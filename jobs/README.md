@@ -88,7 +88,7 @@ Cancelling a running job sends SIGTERM to its whole process group (then SIGKILL 
 
 ## AutoGluon
 
-`jobs/autogluon/` trains [AutoGluon](https://auto.gluon.ai) predictors in the `autogluon` environment (AutoGluon 1.6's tabular part, with every model family, and its time-series part). The AutoGluon section of `/admin` (`frontend/src/admin/autogluon/`) runs these jobs for an admin, and `docs/GUIDE.md` walks through it, then the same with `curl`; what follows is for changing them.
+`jobs/autogluon/` trains [AutoGluon](https://auto.gluon.ai) predictors in the `autogluon` environment (AutoGluon 1.6's tabular part, with every model family, and its time-series part). The ML section of `/admin` (`frontend/src/admin/autogluon/`) runs these jobs for an admin, and `docs/GUIDE.md` walks through it, then the same with `curl`; what follows is for changing them.
 
 | Job | Does | Key params | Then serve it as task |
 |---|---|---|---|

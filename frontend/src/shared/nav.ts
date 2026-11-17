@@ -58,7 +58,7 @@ const ITEMS = [
   { key: "models", label: "Models", href: "/admin#/models", blurb: "Every model by task: load it, see what it needs, and try it", icon: Boxes, group: "models" },
   { key: "playground", label: "Playground", href: "/admin#/playground", blurb: "Try models by category: chat and compare, or run a task", icon: MessagesSquare, group: "models" },
   { key: "evals", label: "Evals", href: "/admin#/evals", blurb: "Datasets, runs of models over them, scores and side-by-side comparison", icon: FlaskConical, group: "models" },
-  { key: "autogluon", label: "AutoGluon", href: "/admin#/autogluon", blurb: "Predict a column of a table or forecast a series: drop in a file, pick the column, train, and serve the predictor like any model", icon: TrendingUp, group: "models" },
+  { key: "autogluon", label: "ML", href: "/admin#/autogluon", blurb: "Predict a column of a table or forecast a series: drop in a file, pick the column, train, and serve the predictor like any model", icon: TrendingUp, group: "models" },
   { key: "data", label: "Data", href: "/admin#/data", blurb: "Workspaces: their tables, graph and rows, queried in SQL, and views and dashboards over them", icon: Database, group: "data" },
   { key: "evidence", label: "Evidence", href: "/admin#/evidence", blurb: "Web pages captured by the browser extension: signed, chained records with their files, kept by workspace, and a check of its ledger", icon: ShieldCheck, group: "data" },
   { key: "workflows", label: "Workflows", href: "/admin#/workflows", blurb: "A table's rows through a graph of models, enrichers, conditions and writes, drawn on a canvas, run by hand or on a trigger", icon: Workflow, group: "automate" },

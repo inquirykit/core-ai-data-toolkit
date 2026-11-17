@@ -221,7 +221,7 @@ job whose environment is not installed yet is refused; the Set up button in
 
 #### AutoGluon: from a table to a served predictor
 
-In `/admin`, the AutoGluon section does it in a few clicks:
+In `/admin`, the ML section (under Models) does it in a few clicks:
 
 1. The first time, **Set up** installs AutoGluon's environment (about 1.8 GB,
    a few minutes; its log shows as it goes).

@@ -158,7 +158,7 @@
   text-transform: lowercase;
   white-space: nowrap;
 }
-/* Modern sets the name in two lines with a colored ampersand; here it is one line of plain text. */
+/* Modern sets parts of the name lighter; here it is plain text. */
 :root[data-style="terminal"] .brand-name span {
   all: unset;
 }

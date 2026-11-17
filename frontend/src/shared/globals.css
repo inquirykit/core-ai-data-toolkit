@@ -33,10 +33,9 @@
   --input: oklch(0.92 0.004 286.32);
   --ring: oklch(0.585 0.233 277.117);
 
-  /* The product's accent: the logo's gradient (indigo, purple, pink) and text selection. */
+  /* The product's accent: the logo's gradient and text selection. */
   --brand-1: oklch(0.585 0.233 277.117);
   --brand-2: oklch(0.627 0.265 303.9);
-  --brand-3: oklch(0.656 0.241 354.308);
 
   /* Charts and status: the series colors, then status hues. A chart of one series uses --series-1; one of several
      (the Overview's routing picture, a line per task) takes them in this order, which is checked for colorblind
@@ -111,7 +110,6 @@
 
   --brand-1: oklch(0.673 0.182 276.935);
   --brand-2: oklch(0.714 0.203 305.504);
-  --brand-3: oklch(0.718 0.202 349.761);
 
   --grid: oklch(0.27 0.006 286.033);
   --axis: oklch(0.37 0.013 285.805);
@@ -180,7 +178,6 @@
   --color-ring: var(--ring);
   --color-brand-1: var(--brand-1);
   --color-brand-2: var(--brand-2);
-  --color-brand-3: var(--brand-3);
   --color-grid: var(--grid);
   --color-axis: var(--axis);
   --color-series-1: var(--series-1);
@@ -330,9 +327,31 @@
   background: color-mix(in oklab, var(--hue) 14%, transparent);
 }
 
+/* The brand's mark (Brand in components.tsx): a signal runs along each edge of its network, and each node swells as
+   the signal reaches it. Each edge and node starts after its own delay; a cycle is 4 s, half of it still. The signal is
+   a dash two fifths of the edge long (the edges' pathLength is 1), hidden before and after it runs. */
+.brand-signal {
+  stroke-dasharray: 0.4 2;
+  stroke-dashoffset: 0.4;
+  animation: brand-signal 4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.brand-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: brand-node 4s ease-out infinite;
+}
+@keyframes brand-signal {
+  0% { stroke-dashoffset: 0.4; }
+  25%, 100% { stroke-dashoffset: -1; }
+}
+@keyframes brand-node {
+  0%, 22%, 100% { scale: 1; }
+  6% { scale: 1.4; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  /* Still, not sped up: the rule below would make an endless drift flicker. (:nth-child(n) outranks the blobs' own rules.) */
-  .shell-sky > span:nth-child(n) { animation: none; }
+  /* Still, not sped up: the rule below would make an endless loop flicker. (:nth-child(n) outranks the blobs' own rules.) */
+  .shell-sky > span:nth-child(n), .brand-signal, .brand-node { animation: none; }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;

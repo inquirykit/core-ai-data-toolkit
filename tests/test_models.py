@@ -281,3 +281,21 @@ def test_a_batch_gets_the_answers_single_requests_get(model_id, task, inputs):
             assert (one.answer, one.start_position, one.end_position) == (together.answer, together.start_position, together.end_position)
             assert abs(one.confidence - together.confidence) < 1e-4
     asyncio.run(model.stop())
+
+
+def test_auto_is_the_cpu_for_torchs_cpu_build_without_importing_torch(monkeypatch):
+    """Linux installs torch's CPU build by default: its version says there is no GPU to find, so starting the service
+    does not import torch (about a second and 200 MB) to ask."""
+    import sys
+    from importlib import metadata
+    from types import SimpleNamespace
+
+    from models import base
+
+    gpu = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True), backends=SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "torch", gpu)  # what importing torch would give, were it asked
+    monkeypatch.setattr(metadata, "version", lambda name: "2.9.1+cpu")
+    assert base.resolve_device("auto") == "cpu"
+    monkeypatch.setattr(metadata, "version", lambda name: "2.9.1")
+    assert base.resolve_device("auto") == "cuda"
+    assert base.resolve_device("mps") == "mps"

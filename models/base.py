@@ -14,6 +14,7 @@ import inspect
 import logging
 import threading
 from abc import ABC, abstractmethod
+from importlib import metadata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Optional, Tuple, List
 
@@ -47,9 +48,16 @@ def _one_at_a_time(fn: Callable, *args, **kwargs) -> Any:
 
 
 def resolve_device(requested: str = "auto") -> str:
-    """Resolve 'auto' to the best available torch device, else honor the request."""
+    """Resolve 'auto' to the best available torch device, else honor the request. torch's CPU build (Linux's default
+    install) has no other, which its version says without importing torch: about a second and 200 MB at startup, for
+    a service that may only ever forward to model servers."""
     if requested and requested != "auto":
         return requested
+    try:
+        if metadata.version("torch").endswith("+cpu"):
+            return "cpu"
+    except metadata.PackageNotFoundError:
+        return "cpu"
     try:
         import torch
     except ImportError:

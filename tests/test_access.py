@@ -8,6 +8,7 @@ import pytest
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
+from access import grants
 from api import deps, public_routes, setup_routes
 from api.app import app
 from core.config import Config
@@ -16,34 +17,8 @@ CLIENT_GUARDS = {deps.require_api_key}
 ADMIN_GUARDS = {deps.require_admin_key}
 # What a client key opens: the models' and the data's routes for apps, and nothing of the service's own (its jobs,
 # queue, settings, the workflows' and views' specs). Running a view or a workflow is the client's; writing one is not.
-CLIENT_ROUTES = {
-    # The models
-    "POST /inference", "POST /inference/batch", "POST /vision-language", "GET /tasks",
-    "GET /models/catalog", "GET /models/list", "GET /models/types", "GET /metrics",
-    "POST /v1/audio/transcriptions", "POST /v1/chat/completions", "POST /v1/completions", "POST /v1/decisions",
-    "POST /v1/embeddings", "GET /v1/models", "POST /v1/rerank",
-    # The data: workspaces' tables, edges and files (a kept one needs the admin key: admin_for_kept), views run
-    "GET /db", "GET /db/{workspace}", "GET /db/{workspace}/_edges", "PUT /db/{workspace}/_edges",
-    "POST /db/{workspace}/_edges/_delete", "GET /db/{workspace}/_graph", "POST /db/{workspace}/_transaction",
-    "POST /db/{workspace}/_views/{name}",
-    "POST /db/{workspace}/{bucket}/_files", "DELETE /db/{workspace}/{bucket}/_files/{file_id}",
-    "GET /db/{workspace}/{bucket}/_files/{file_id}",
-    "GET /db/{workspace}/{table}", "POST /db/{workspace}/{table}", "PUT /db/{workspace}/{table}/_bulk",
-    "POST /db/{workspace}/{table}/_bulk-delete", "POST /db/{workspace}/{table}/_bulk-get",
-    "GET /db/{workspace}/{table}/_count", "GET /db/{workspace}/{table}/_schema", "POST /db/{workspace}/{table}/_search",
-    "DELETE /db/{workspace}/{table}/{row_id}", "GET /db/{workspace}/{table}/{row_id}",
-    "PATCH /db/{workspace}/{table}/{row_id}", "PUT /db/{workspace}/{table}/{row_id}",
-    "GET /db/{workspace}/{table}/{row_id}/_edges", "GET /db/{workspace}/{table}/{row_id}/_neighbors",
-    "GET /db/{workspace}/{table}/{row_id}/_traverse",
-    # Enrichment, and a workflow invoked on rows
-    "POST /enrich", "GET /enrichers", "GET /enrichers/{name}", "POST /workflows/{id}/invoke",
-    # Evidence capture (the browser extension)
-    "POST /evidence/captures", "GET /evidence/captures/{capture_id}", "PUT /evidence/captures/{capture_id}/annotations",
-    "GET /evidence/captures/{capture_id}/artifacts/{name}", "GET /evidence/cases", "POST /evidence/cases",
-    "GET /evidence/cases/{case_id}/annotations", "GET /evidence/cases/{case_id}/captures",
-    "GET /evidence/cases/{case_id}/todos", "PUT /evidence/cases/{case_id}/todos", "GET /evidence/public-key",
-    "GET /evidence/search", "GET /evidence/verify",
-}
+# Each says there what it reaches of a key's tables (access/grants.py).
+CLIENT_ROUTES = set(grants.ROUTES)
 
 
 def _guards(dependant, found):
@@ -79,7 +54,7 @@ def test_only_the_public_routers_routes_need_no_key():
 
 def test_a_client_key_opens_only_the_client_routes():
     client = {name for level, name, _ in _routes() if level == "client"}
-    assert sorted(client - CLIENT_ROUTES) == [], "routes a client key opens: list them here, or give them deps.ADMIN"
+    assert sorted(client - CLIENT_ROUTES) == [], "routes a client key opens: list them in access/grants.py's ROUTES with what they reach, or give them deps.ADMIN"
     assert sorted(CLIENT_ROUTES - client) == [], "listed client routes that are no longer the client's"
 
 

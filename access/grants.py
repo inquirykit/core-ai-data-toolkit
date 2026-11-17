@@ -55,45 +55,92 @@ class Grants(BaseModel):
     manage_models: bool = Field(False, description="The key may load, unload and pin models (its own, with models)")
 
 
-# A route takes its method's action, GET read, DELETE delete, any other write, but these.
-NEEDS: Dict[str, List[Action]] = {
-    "POST /db/{workspace}/{table}/_bulk-get": ["read"],
-    "POST /db/{workspace}/{table}/_search": ["read"],
-    "POST /db/{workspace}/_views/{name}": ["read"],
-    "POST /db/{workspace}/{table}/_bulk-delete": ["delete"],
-    "POST /db/{workspace}/_edges/_delete": ["delete"],
-    "POST /db/{workspace}/_transaction": ["write", "delete"],
-    "PATCH /db/{workspace}/{table}/{row_id}": ["read", "write"],  # it answers the whole row
+# Where a client route reaches, besides nowhere (None): the table in its path ({table}, a bucket's {bucket}), every
+# table of its workspace (a listing, a transaction, edges, the graph, a row's walks, a view: every workspace's for a
+# route of none), or the workspace's evidence (?workspace=, the default's without).
+Where = Literal["table", "workspace", "evidence"]
+R, W, D = ("read",), ("write",), ("delete",)
+
+# Every route a client key opens, and what it needs of a key's tables: the actions it takes and where; None for one
+# that reaches no table. Any of them given _expand reaches the whole workspace. A key held to tables is refused a
+# client route missing here, and tests/test_access.py fails on a client route the app has that is not here (or one
+# here the app no longer has); what a route reaches past its path (a body, a query parameter) is written here by hand.
+ROUTES: Dict[str, Optional[Tuple[Tuple[Action, ...], Where]]] = {
+    # The models
+    "POST /inference": None, "POST /inference/batch": None, "POST /vision-language": None, "GET /tasks": None,
+    "GET /models/catalog": None, "GET /models/list": None, "GET /models/types": None, "GET /metrics": None,
+    "POST /v1/audio/transcriptions": None, "POST /v1/chat/completions": None, "POST /v1/completions": None,
+    "POST /v1/decisions": None, "POST /v1/embeddings": None, "GET /v1/models": None, "POST /v1/rerank": None,
+    # Enrichment, and a workflow invoked on rows (it runs as the admin's, if its spec lets keys invoke it)
+    "POST /enrich": None, "GET /enrichers": None, "GET /enrichers/{name}": None, "POST /workflows/{id}/invoke": None,
+    # The data: workspaces' tables, edges and files (a kept one needs the admin key: admin_for_kept), views run
+    "GET /db": (R, "workspace"),
+    "GET /db/{workspace}": (R, "workspace"),
+    "GET /db/{workspace}/_edges": (R, "workspace"),
+    "PUT /db/{workspace}/_edges": (W, "workspace"),
+    "POST /db/{workspace}/_edges/_delete": (D, "workspace"),
+    "GET /db/{workspace}/_graph": (R, "workspace"),
+    "POST /db/{workspace}/_transaction": (("write", "delete"), "workspace"),
+    "POST /db/{workspace}/_views/{name}": (R, "workspace"),
+    "POST /db/{workspace}/{bucket}/_files": (W, "table"),
+    "DELETE /db/{workspace}/{bucket}/_files/{file_id}": (D, "table"),
+    "GET /db/{workspace}/{bucket}/_files/{file_id}": (R, "table"),
+    "GET /db/{workspace}/{table}": (R, "table"),
+    "POST /db/{workspace}/{table}": (W, "table"),
+    "PUT /db/{workspace}/{table}/_bulk": (W, "table"),
+    "POST /db/{workspace}/{table}/_bulk-delete": (D, "table"),
+    "POST /db/{workspace}/{table}/_bulk-get": (R, "table"),
+    "GET /db/{workspace}/{table}/_count": (R, "table"),
+    "GET /db/{workspace}/{table}/_schema": (R, "table"),
+    "POST /db/{workspace}/{table}/_search": (R, "table"),
+    "DELETE /db/{workspace}/{table}/{row_id}": (D, "table"),
+    "GET /db/{workspace}/{table}/{row_id}": (R, "table"),
+    "PATCH /db/{workspace}/{table}/{row_id}": (("read", "write"), "table"),  # it answers the whole row
+    "PUT /db/{workspace}/{table}/{row_id}": (W, "table"),
+    "GET /db/{workspace}/{table}/{row_id}/_edges": (R, "workspace"),
+    "GET /db/{workspace}/{table}/{row_id}/_neighbors": (R, "workspace"),
+    "GET /db/{workspace}/{table}/{row_id}/_traverse": (R, "workspace"),
+    # Evidence capture (the browser extension)
+    "POST /evidence/captures": (W, "evidence"),
+    "GET /evidence/captures/{capture_id}": (R, "evidence"),
+    "PUT /evidence/captures/{capture_id}/annotations": (W, "evidence"),
+    "GET /evidence/captures/{capture_id}/artifacts/{name}": (R, "evidence"),
+    "GET /evidence/cases": (R, "evidence"),
+    "POST /evidence/cases": (W, "evidence"),
+    "GET /evidence/cases/{case_id}/annotations": (R, "evidence"),
+    "GET /evidence/cases/{case_id}/captures": (R, "evidence"),
+    "GET /evidence/cases/{case_id}/todos": (R, "evidence"),
+    "PUT /evidence/cases/{case_id}/todos": (W, "evidence"),
+    "GET /evidence/public-key": None,  # the signing key's public half, of no workspace
+    "GET /evidence/search": (R, "evidence"),
+    "GET /evidence/verify": (R, "evidence"),
 }
-BY_METHOD: Dict[str, List[Action]] = {"GET": ["read"], "DELETE": ["delete"]}
 # The admin's routes manage_models opens.
 MANAGE_MODELS = frozenset({"/models/load", "/models/{model_id:path}/{task}", "/models/{model_id:path}/{task}/pin"})
-# A row's walks, which reach other tables.
-WALKS = ("/_edges", "/_neighbors", "/_traverse")
 
 
-def target(route: str, params: Mapping[str, str], query: Mapping[str, str]) -> Optional[Tuple[str, str]]:
-    """(workspace, table) a request to ``route`` reaches, "*" for every one; None for a route of no table."""
-    if route == "/evidence/public-key":  # the signing key's public half, of no workspace
-        return None
-    if route.startswith("/evidence"):
+def reach(where: Where, params: Mapping[str, str], query: Mapping[str, str]) -> Tuple[str, str]:
+    """(workspace, table) a client request reaches, by its route's ``where``; "*" for every one."""
+    if where == "evidence":
         return query.get("workspace", DEFAULT), EVIDENCE
-    if route != "/db" and not route.startswith("/db/"):
-        return None
-    table = params.get("table") or params.get("bucket") or "*"
-    if route.endswith(WALKS) or "_expand" in query:
-        table = "*"
-    return params.get("workspace", "*"), table
+    table = params.get("table") or params.get("bucket") if where == "table" and "_expand" not in query else None
+    return params.get("workspace", "*"), table or "*"
 
 
 def check(grants: Grants, method: str, route: str, params: Mapping[str, str], query: Mapping[str, str]) -> None:
     """Forbidden unless ``grants`` let a client request through: ``route`` is the template it matched."""
     tables = grants.tables
-    reached = target(route, params, query) if tables is not None else None
-    if tables is None or reached is None:
+    if tables is None:
         return
-    workspace, table = reached
-    for action in NEEDS.get(f"{method} {route}") or BY_METHOD.get(method, ["write"]):
+    name = f"{method} {route}"
+    if name not in ROUTES:  # a client route nobody said the reach of: shut to a key held to tables
+        raise Forbidden(f"A key held to tables may not use {name}")
+    needs = ROUTES[name]
+    if needs is None:
+        return
+    actions, where = needs
+    workspace, table = reach(where, params, query)
+    for action in actions:
         if not allows(tables, workspace, table, action):
             raise Forbidden(f"This key may not {action} {workspace}.{table}")
 

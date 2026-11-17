@@ -80,7 +80,7 @@ frontend    React pages, typed from the API's schema                          th
   add none. A module with routes of both has two routers, `router` and `admin_router` (included first, so its
   `/db/{workspace}/_query` is not taken for a table). The keys are security schemes, so the schema says which each
   route takes. Only `api/public_routes.py` and `api/setup_routes.py` have routes without a key. `tests/test_access.py`
-  fails on any other, on a client route not in its `CLIENT_ROUTES`, and on a route another one takes.
+  fails on any other, on a client route not in `access/grants.py`'s `ROUTES`, and on a route another one takes.
 - Only `api/app.py`'s `Requests` (one ASGI middleware: a request's tags and priority, internal errors, the audit log)
   wraps every request, inside CORS. Not `@app.middleware("http")`, whose each costs about 0.25 ms a request. A
   dependency that does no blocking work is `async def`, or FastAPI runs it on a thread.
@@ -97,10 +97,10 @@ frontend    React pages, typed from the API's schema                          th
   never a copy; the pages key theirs by the schema's type (`Record<FieldType, ...>`), so tsc fails on a member missing.
 - The audit log keeps every change through an admin route and every delete, by middleware (`api/audit.py`). Mark a
   POST that only reads with `@audit.reads`.
-- A client key's grants (`access/grants.py`) are checked from the route alone: a client route under `/db` or
-  `/evidence` takes its method's action (GET read, DELETE delete, any other write) on the table in its path. One that
-  takes another action goes in `NEEDS`, and one that reaches past its table (by a query parameter, a body) goes in
-  `target`, which then asks for the whole workspace. No test can see what a new route reaches.
+- A client key's grants (`access/grants.py`) are checked from the route alone: every client route has its line in
+  `ROUTES`, saying the actions it takes and where (the table in its path, its whole workspace, its evidence, or no
+  table), and a key held to tables is refused a client route without one. Write what a route reaches past its path (a
+  body, a query parameter) there by hand: no test can see it.
 
 ### Data
 - A store builds on `db/engine.py`: `Store`, `DocumentStore` (declared types and /db tables), or `QueuedStore`
@@ -228,11 +228,11 @@ These tests guard the structure. When one fails, fix the code, not the test:
 | Test | Fails when |
 |---|---|
 | `tests/test_layers.py` | a package imports one in its own layer or above, or a module of `db/`, `tasks/` or `models/` that is not public, FastAPI is imported outside `api/`, `core.config` is read outside `api/`, `core/` and `models/`, or a model file is imported outside `models/` |
-| `tests/test_access.py` | a route has no key check, takes both keys, is opened by a client key without being in `CLIENT_ROUTES`, or is taken by a route included before it |
+| `tests/test_access.py` | a route has no key check, takes both keys, is opened by a client key without a line in `access/grants.py`'s `ROUTES`, or is taken by a route included before it |
 | `tests/test_trained_models.py` | a training job and the model family that serves what it trained disagree on the model ID, task or folder |
 | `tests/test_vocabularies.py` | a list of values kept twice because one side cannot import the other (the Enrich node's statuses, the pages' limits of db/) differs |
 | `tests/test_allowed_models.py` | a route that names a model lets one outside `ALLOWED_MODELS` through |
-| `tests/test_key_grants.py` | a key reaches a table, action or model its grants do not give, a route `NEEDS` or `MANAGE_MODELS` names is gone, or a client POST that deletes takes only write |
+| `tests/test_key_grants.py` | a key reaches a table, action or model its grants do not give, a route `MANAGE_MODELS` names is gone, or a client POST that deletes takes only write |
 | `tests/test_audit.py` | the audit rule stops holding on its sample routes (a sample, not every route) |
 | `tests/test_openapi_snapshot.py` | the API changed and `npm run gen:api` was not run |
 | `tests/test_schemathesis.py` | an answer does not match the schema the route declares |

@@ -6,9 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from access import ClientKeys, Grants
-from access.grants import MANAGE_MODELS, NEEDS, allows, target
+from access.grants import MANAGE_MODELS, ROUTES, allows, check, reach
 from api import app as app_module
 from core.config import Config
+from core.errors import Forbidden
 from models.families.generic.transformers_model import TransformersModel
 from .fakes import FakeModel, swapped
 from .test_access import CLIENT_ROUTES, _routes
@@ -55,26 +56,30 @@ def test_the_whole_workspace_takes_its_own_entry():
 
 
 def test_what_a_route_reaches():
-    assert target("/db/{workspace}/{table}", {"workspace": "docs", "table": "notes"}, {}) == ("docs", "notes")
-    assert target("/db/{workspace}/{bucket}/_files", {"workspace": "docs", "bucket": "pdfs"}, {}) == ("docs", "pdfs")
-    assert target("/db/{workspace}/{table}", {"workspace": "docs", "table": "notes"}, {"_expand": "x"}) == ("docs", "*")
-    assert target("/db/{workspace}/{table}/{row_id}/_neighbors", {"workspace": "docs", "table": "notes"}, {}) == ("docs", "*")
-    assert target("/db/{workspace}/_transaction", {"workspace": "docs"}, {}) == ("docs", "*")
-    assert target("/db", {}, {}) == ("*", "*")
-    assert target("/evidence/cases", {}, {}) == ("default", "_evidence")
-    assert target("/evidence/cases", {}, {"workspace": "crm"}) == ("crm", "_evidence")
-    assert target("/evidence/public-key", {}, {}) is None
-    assert target("/inference", {}, {}) is None
+    assert reach("table", {"workspace": "docs", "table": "notes"}, {}) == ("docs", "notes")
+    assert reach("table", {"workspace": "docs", "bucket": "pdfs"}, {}) == ("docs", "pdfs")
+    assert reach("table", {"workspace": "docs", "table": "notes"}, {"_expand": "x"}) == ("docs", "*")
+    assert reach("workspace", {"workspace": "docs", "table": "notes"}, {}) == ("docs", "*")
+    assert reach("workspace", {}, {}) == ("*", "*")
+    assert reach("evidence", {}, {}) == ("default", "_evidence")
+    assert reach("evidence", {}, {"workspace": "crm"}) == ("crm", "_evidence")
+    assert ROUTES["GET /db/{workspace}/{table}/{row_id}/_neighbors"] == (("read",), "workspace")
+    assert ROUTES["GET /evidence/public-key"] is None and ROUTES["POST /inference"] is None
+
+
+def test_a_client_route_nobody_said_the_reach_of_is_shut_to_a_key_held_to_tables():
+    with pytest.raises(Forbidden, match="may not use"):
+        check(Grants(tables={"*.*": ["read"]}), "GET", "/db/{workspace}/_new_thing", {"workspace": "docs"}, {})
+    check(Grants(), "GET", "/db/{workspace}/_new_thing", {"workspace": "docs"}, {})  # no tables: as any client key
 
 
 def test_the_listed_routes_are_the_apps():
-    """A route renamed would leave its line here doing nothing: each one names a route as the app serves it."""
+    """A route renamed would leave its line doing nothing: each one names a route as the app serves it."""
     served = {(level, name) for level, name, _ in _routes()}
-    assert all(("client", name) in served for name in NEEDS)
     assert MANAGE_MODELS <= {name.split(" ", 1)[1] for level, name in served if level == "admin"}
     # A client route that deletes by POST must say so, or a key that may only write could delete through it.
     deleting = {name for level, name, _ in _routes() if level == "client" and "delete" in name and name.startswith("POST")}
-    assert deleting and all("delete" in NEEDS.get(name, []) for name in deleting)
+    assert deleting and all("delete" in (ROUTES[name] or ((), ""))[0] for name in deleting)
 
 
 # ------------------------------------------------------------------ through the app

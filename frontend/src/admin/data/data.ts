@@ -396,6 +396,8 @@ export interface ListQuery {
   sort: Sort | null;
   limit: number;
   cursor?: string;
+  /** The ref fields whose rows come under each row's _expand (for their names) */
+  expand?: string[];
 }
 
 /** The query of GET /db/{ws}/{table}/_count: each filter as ``field=value``, a field filtered twice under its key twice. */
@@ -406,7 +408,7 @@ export function filterQuery(filters: ListQuery["filters"]): Record<string, strin
 }
 
 /** The API's own parameters of the list, and a filter under any other key (the schema cannot name those). */
-type RowsQuery = { _search?: string; _sort?: string; _limit?: number; _cursor?: string; [field: string]: string[] | string | number | undefined };
+type RowsQuery = { _search?: string; _sort?: string; _limit?: number; _cursor?: string; _expand?: string; [field: string]: string[] | string | number | undefined };
 
 /** The query of GET /db/{ws}/{table}/_count: the filters, and the search when there is one. */
 export function countQuery(q: Pick<ListQuery, "filters" | "search">): RowsQuery {
@@ -421,6 +423,7 @@ export function listQuery(q: ListQuery): RowsQuery {
   if (q.sort) query._sort = `${q.sort.desc ? "-" : ""}${q.sort.field}`;
   query._limit = q.limit;
   if (q.cursor) query._cursor = q.cursor;
+  if (q.expand?.length) query._expand = q.expand.join(",");
   return query;
 }
 

@@ -41,6 +41,7 @@ import { BucketFiles } from "../buckets/DataBucket";
 import { NearestRows, NearestSearch } from "./DataNearest";
 import { PinToggle, type Pins } from "../DataPins";
 import { useRefCells } from "../DataRefs";
+import { tableRefs } from "../refs";
 import { RowEditor } from "../DataRowEditor";
 import { RowsGrid } from "../DataRows";
 import { BucketBadge, KeptBadge, NoRelationships } from "../DataWorkspace";
@@ -251,9 +252,11 @@ function TableRows(props: {
     props.onRowClosed();
   };
 
+  // The rows the table's refs name come along under _expand, which names them in their cells (DataRefs.tsx).
+  const expand = useMemo(() => tableRefs(props.fields).map((f) => f.name), [props.fields]);
   const query: ListQuery = useMemo(
-    () => ({ filters, search, sort, limit, cursor: pages.cursor }),
-    [filters, search, sort, limit, pages.cursor],
+    () => ({ filters, search, sort, limit, cursor: pages.cursor, expand }),
+    [filters, search, sort, limit, pages.cursor, expand],
   );
   const rows = useQuery({
     queryKey: ["db", "rows", workspace, table, "page", query],
@@ -270,9 +273,11 @@ function TableRows(props: {
   const error = errorText(rows.error);
   const loading = rows.isFetching;
   const [page, count] = data ? [data[0], data[1].count] : [null, null];
+  // The rows as the grid shows them: without what _expand added, which the ref cells read (refs).
+  const shown = useMemo(() => page?.rows.map(({ _expand: _, ...row }) => row as Row) ?? null, [page]);
 
   const firstPage = pages.first;
-  const columns = useMemo(() => columnsOf(page?.rows ?? []), [page]);
+  const columns = useMemo(() => columnsOf(shown ?? []), [shown]);
   const declared = useMemo(() => new Map(props.fields.map((f) => [f.name, f])), [props.fields]);
   const refs = useRefCells(workspace, table, props.tables, page?.rows ?? null);
 
@@ -341,7 +346,7 @@ function TableRows(props: {
       <RowsGrid
         columns={[...columns, ...refs.columns]}
         heads={refs.heads}
-        rows={page?.rows ?? null}
+        rows={shown}
         rowKey={(row) => row.id}
         sort={sort}
         onSort={(c) => {

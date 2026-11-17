@@ -12,6 +12,7 @@
 
 import type { Schemas } from "../../../shared/api";
 import { cellKind, type CellKind } from "../data";
+import { NAMING } from "../refs";
 
 export type GraphNode = Schemas["GraphNode"];
 
@@ -329,7 +330,8 @@ export function fieldStats(nodes: Iterable<GraphNode>): FieldStat[] {
   return [...stats.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-const LABEL_CANDIDATES = ["name", "title", "label", "username", "email"];
+// The fields a node is labeled by unless one is chosen: those a row is shown by everywhere (a table ref's name too).
+const LABEL_CANDIDATES = NAMING;
 
 /** The field nodes are labeled by when none is chosen: name, title or label if most rows have it as text, else id. */
 export function defaultLabelField(stats: FieldStat[], total: number): string {

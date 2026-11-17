@@ -59,7 +59,8 @@ from starlette.formparsers import MultiPartException
 
 from core.config import Config
 from core.errors import Forbidden, NotFound, Refused
-from evidence import Ledger, timestamp_one, timestamp_pending, verify_all, verify_uploads
+from evidence import Ledger, timestamp_one, timestamp_pending, verify_uploads
+from evidence import verify as verify_ledger
 from evidence.enrich import enrichment
 from db.tables import DEFAULT, MAX_NAME, MAX_SEARCH
 from . import deps
@@ -357,7 +358,7 @@ async def set_todos(case_id: str, body: TodosBody, ledger: LedgerToWrite) -> Dic
 @router.get("/verify", **responses.answering(responses.VerifyReport))
 async def verify(ledger: WorkspaceLedger) -> Dict[str, Any]:
     """Re-check every record of the workspace."""
-    return await ledger.database.run(verify_all, ledger)
+    return await verify_ledger(ledger)
 
 
 @router.get("/public-key", response_class=PlainTextResponse)

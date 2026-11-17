@@ -48,6 +48,25 @@ def fresh_fake_models():
     FakeModel.reset()
 
 
+def pytest_configure(config):
+    """DuckDB calls block, so none runs on the event loop (AGENTS.md): every test fails on a database cursor opened on
+    a thread that is running one, which is where every call starts."""
+    import asyncio
+
+    from db import engine
+
+    opened = engine.Database.open
+
+    def open_off_the_loop(self):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return opened(self)
+        raise AssertionError("A database call on the event loop: make it @on_pool (db/engine.py)")
+
+    engine.Database.open = open_off_the_loop
+
+
 @pytest.fixture
 def built_pages(tmp_path, monkeypatch):
     """Stand-ins for the pages frontend/ builds, so tests need no Node build."""

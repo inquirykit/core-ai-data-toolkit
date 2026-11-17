@@ -117,7 +117,7 @@ frontend    React pages, typed from the API's schema                          th
   commit, and the data folder is deleted.
 - A new store's `WORKSPACE` must be a name no admin could already have made through /db. Startup refuses a
   workspace that already exists.
-- DuckDB calls block. Never call the database on the event loop: a store's async method is `@on_pool` on the
+- DuckDB calls block. Never call the database on the event loop (every test fails on one, `tests/conftest.py`): a store's async method is `@on_pool` on the
   method, or `name = on_pool(_name)` to keep the blocking `_name` for its own blocking code. A call that may take
   long (SQL someone wrote, a check of every row) is `@on_long_pool` (or `_run(..., long=True)`): it runs on a pool of
   its own, so it never holds the threads the short calls need. Each thread works through its own cursor
@@ -241,6 +241,7 @@ These tests guard the structure. When one fails, fix the code, not the test:
 | `tests/test_paging.py` | a GET answering a list takes no `limit` and `cursor` and is not named as small or still to page |
 | `tests/test_docs.py` | a route has no docstring, a router no row in `STRUCTURE.md`'s API table, or a folder of source files no line in its map |
 | `tests/test_errors.py` | a refusal lost its status |
+| `tests/conftest.py` | any test makes a database call on the event loop (a thread running one opens a cursor) |
 | `npm run typecheck` | a menu entry lacks its view, a task category lacks its tab, a call names a path the API lacks |
 | `npm run test:e2e` | a page, an /admin section in the menu or Settings' tabs, or a playground tab fails to open, throws, logs an error or gets a 5xx |
 

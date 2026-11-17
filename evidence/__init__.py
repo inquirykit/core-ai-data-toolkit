@@ -9,9 +9,9 @@ from .record import GENESIS_HASH, SCHEMA, VerifiedArtifact, verify_uploads
 from .signing import Signer
 from .store import EvidenceStore, Ledger
 from .tsa import Tsa, timestamp_one, timestamp_pending
-from .verify import verify_all
+from .verify import verify
 
 __all__ = [
     "CaptureFiles", "EvidenceStore", "GENESIS_HASH", "Ledger", "SCHEMA", "Signer", "Tsa",
-    "VerifiedArtifact", "timestamp_one", "timestamp_pending", "verify_all", "verify_uploads",
+    "VerifiedArtifact", "timestamp_one", "timestamp_pending", "verify", "verify_uploads",
 ]

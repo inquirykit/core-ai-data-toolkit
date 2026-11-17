@@ -24,6 +24,7 @@ def client():
 def store(own_db, monkeypatch):
     """A store of its own in place of the app's, so the keys a test makes lock no other test's client routes."""
     keys = ClientKeys(own_db)
+    keys._load()  # as the app's lifespan does, so no request reads the keys on the event loop
     monkeypatch.setattr(app_module.app.state, "client_keys", keys)
     monkeypatch.setattr(Config, "ADMIN_API_KEY", "admin-key")
     return keys

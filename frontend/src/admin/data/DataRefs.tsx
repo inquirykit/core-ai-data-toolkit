@@ -4,7 +4,7 @@
 // another table naming the rows is a column of how many of its rows name each,
 // a link to them; a row's editor (DataRowEditor.tsx) lists both under its
 // JSON, its own refs each changed by picking rows of its table, which rewrites
-// the JSON. refs.ts names the rows and writes the SQL of the counts and the picker.
+// the JSON. refs.ts writes their SQL.
 import { useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -15,20 +15,44 @@ import { useDebounced } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
 import { errorText } from "../../shared/query";
 import { dataHash, describeField, type FieldInfo, type Row, type TableInfo } from "./data";
-import { backColumn, backLabel, countsSql, expandedNames, idsOf, pickSql, referrers, tableRefs, withRef, type Referrer } from "./refs";
+import { backColumn, backLabel, countsSql, idsOf, namedIds, namesSql, pickSql, referrers, tableRefs, withRef, type Referrer } from "./refs";
 
-/** The most counts one query reads (POST /db/{ws}/_query's limit). */
-const COUNTS_LIMIT = 1000;
+/** The most names one query reads (POST /db/{ws}/_query's limit): past it, a row is shown by its id. */
+const NAMES_LIMIT = 1000;
 /** The rows a picker offers at once: typing narrows them, once it pauses this long (ms). */
 const PICK_LIMIT = 20;
 const TYPING_PAUSE_MS = 250;
 
+/** By table ref, by id: the name of the row it names (null for a row with none). */
+type Names = Map<string, Map<string, string | null>>;
+const NO_NAMES: Names = new Map();
 /** By referrer's column, by id: how many of its rows name the row. */
 type Counts = Map<string, Map<string, number>>;
 const NO_COUNTS: Counts = new Map();
 
 /** A link's click (or Enter) is not one on the grid's row, which opens that row. */
 const own = (e: SyntheticEvent) => e.stopPropagation();
+
+/** The names, by table ref and id, of the rows the rows' table refs name: a query a ref field, keyed under ``key``. */
+function useRefNames(workspace: string, tables: TableInfo[], refs: FieldInfo[], rows: Row[] | null, key: unknown[]): Names {
+  const client = useApi();
+  const wanted = useMemo(() => refs.map((f) => ({ f, ids: rows ? namedIds(rows, f.name) : [] })).filter((w) => w.ids.length), [refs, rows]);
+  const names = useQuery({
+    queryKey: [...key, "names", wanted.map(({ f, ids }) => [f.name, f.to, ids])],
+    enabled: wanted.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }): Promise<Names> =>
+      Promise.all(
+        wanted.map(async ({ f, ids }) => {
+          const to = f.to!;
+          const body = { ...namesSql(to, tables.find((t) => t.name === to)?.fields ?? [], ids), limit: NAMES_LIMIT };
+          const found = await client.post("/db/{workspace}/_query", { params: { path: { workspace } }, body, signal });
+          return [f.name, new Map(found.rows.map((r) => [String(r.id), r.name == null ? null : String(r.name)]))] as const;
+        }),
+      ).then((pairs) => new Map(pairs)),
+  });
+  return wanted.length ? (names.data ?? NO_NAMES) : NO_NAMES;
+}
 
 /** How many rows of each referrer name each of the rows, by its column: a query a referrer, keyed under ``key``. */
 function useRefCounts(workspace: string, named: Referrer[], rows: Row[] | null, key: unknown[]): Counts {
@@ -41,7 +65,7 @@ function useRefCounts(workspace: string, named: Referrer[], rows: Row[] | null, 
     queryFn: ({ signal }): Promise<Counts> =>
       Promise.all(
         named.map(async (r) => {
-          const body = { ...countsSql(r, ids), limit: COUNTS_LIMIT };
+          const body = { ...countsSql(r, ids), limit: NAMES_LIMIT };
           const found = await client.post("/db/{workspace}/_query", { params: { path: { workspace } }, body, signal });
           return [backColumn(r), new Map(found.rows.map((x) => [String(x.id), Number(x.n)]))] as const;
         }),
@@ -61,8 +85,7 @@ export function useRefCells(workspace: string, table: string, tables: TableInfo[
   const refs = useMemo(() => tableRefs(fields ?? []), [fields]);
   const named = useMemo(() => referrers(tables, table), [tables, table]);
   const key = ["db", "rows", workspace, table];
-  // The rows came with their refs' rows under _expand (TableBrowser.tsx asks for them).
-  const names = useMemo(() => expandedNames(rows ?? [], refs, tables), [rows, refs, tables]);
+  const names = useRefNames(workspace, tables, refs, rows, key);
   const counts = useRefCounts(workspace, named, rows, key);
   const heads = useMemo(
     () =>
@@ -147,8 +170,7 @@ export function RowRefs(props: {
   const row = parsed.ok ? (parsed.value as Row) : null;
   const rows = useMemo(() => (row ? [row] : null), [row]);
   const key = ["db", "rows", workspace, props.table, "editor"];
-  // The rows came with their refs' rows under _expand (TableBrowser.tsx asks for them).
-  const names = useMemo(() => expandedNames(rows ?? [], refs, tables), [rows, refs, tables]);
+  const names = useRefNames(workspace, tables, refs, rows, key);
   const named = useMemo(() => referrers(tables, props.table), [tables, props.table]);
   // Only a row that is there is named: not a new one, nor one whose id is being typed.
   const saved = useMemo(() => (props.id ? [{ id: props.id }] : null), [props.id]);

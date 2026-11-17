@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type FieldInfo, type TableInfo } from "./data";
-import { backColumn, backLabel, countsSql, expandedNames, idsOf, nameSql, pickSql, referrers, rowName, tableRefs, withRef } from "./refs";
+import { backColumn, backLabel, countsSql, idsOf, namedIds, nameSql, namesSql, pickSql, referrers, tableRefs, withRef } from "./refs";
 
 const field = (name: string, more: Partial<FieldInfo> = {}): FieldInfo => ({
   name, type: "string", list: false, required: false, indexed: false, unique: false, fulltext: false, ...more,
@@ -31,29 +31,14 @@ describe("a page's table refs", () => {
     expect(idsOf("c1")).toEqual(["c1"]);
     expect(idsOf(["t1", 5, "t2"])).toEqual(["t1", "t2"]);
     expect(idsOf(null)).toEqual([]);
+    expect(namedIds([{ id: "a", tags: ["t1", "t2"] }, { id: "b", tags: ["t2"] }, { id: "c" }], "tags")).toEqual(["t1", "t2"]);
   });
 
-  it("name the rows the list's _expand put under each row, by the same rule as the SQL", () => {
-    const tables = [
-      { name: "customers", fields: [field("email"), field("name")] },
-      { name: "tags", fields: [] },
-    ] as unknown as TableInfo[];
-    const refs = [field("customer", { type: "ref", to: "customers" }), field("tags", { type: "ref", to: "tags", list: true })];
-    const rows = [
-      { id: "o1", customer: "c1", tags: ["t1"], _expand: { customer: { id: "c1", name: "Ada", email: "a@x" }, tags: [{ id: "t1", label: "vip" }] } },
-      { id: "o2", customer: "c2", _expand: { customer: { id: "c2", email: "b@x" } } },
-    ];
-    const names = expandedNames(rows, refs, tables);
-    expect(names.get("customer")).toEqual(new Map([["c1", "Ada"], ["c2", null]]));
-    expect(names.get("tags")).toEqual(new Map([["t1", "vip"]]));
-    // The rule of nameSql: a declared name first, else an undeclared one the row holds, else the first declared text.
-    expect(rowName({ id: "x", title: "T", email: "e" }, [field("email"), field("title")])).toBe("T");
-    expect(rowName({ id: "x", label: "L", email: "e" }, [field("email")])).toBe("L");
-    expect(rowName({ id: "x", email: "e" }, [field("email")])).toBe("e");
-    expect(rowName({ id: "x" }, [])).toBeNull();
-  });
-
-  it("offer rows whose id or name holds what was typed", () => {
+  it("read their rows' names by id, and offer rows whose id or name holds what was typed", () => {
+    expect(namesSql("customers", [field("name")], ["c1"])).toEqual({
+      query: `SELECT id, CAST("name" AS VARCHAR) AS name FROM "customers" WHERE id = ANY($ids)`,
+      params: { ids: ["c1"] },
+    });
     const pick = pickSql("customers", [field("name")], " 50%_off\\ ");
     expect(pick.params).toEqual({ like: "%50\\%\\_off\\\\%" });
     expect(pick.query).toContain(`WHERE concat_ws(' ', id, CAST("name" AS VARCHAR)) ILIKE $like ESCAPE '\\'`);

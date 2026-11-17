@@ -1,9 +1,8 @@
 // Table refs (ref fields, as the API calls them) as the Data section shows them
-// (DataRefs.tsx): the text a row is shown by (rowName, and nameSql for the
-// same in SQL), the names of the rows a page's table refs name (from what the
-// list's _expand put under each row), and the SQL, run through POST
-// /db/{ws}/_query, of the rows a picker offers and of how many rows of other
-// tables name each row of a page; and the row typed in the editor with a ref set.
+// (DataRefs.tsx): the text a row is shown by, and the SQL, run through POST
+// /db/{ws}/_query, of the names of the rows a page's table refs name, of the
+// rows a picker offers, and of how many rows of other tables name each row of
+// a page; and the row typed in the editor with a ref set.
 import { parseJsonObject } from "../../shared/json";
 import { sqlName, sqlText, type FieldInfo, type Row, type TableInfo } from "./data";
 
@@ -15,36 +14,6 @@ export interface SqlCall {
 
 /** The fields a row is shown by, before any other text field: here, and as the graph labels its nodes. */
 export const NAMING = ["name", "title", "label"];
-
-/**
- * The text a row of a table with these declared fields is shown by, as ``nameSql`` picks it: a field called name,
- * title or label (a declared text field, or one the row holds undeclared), else its first declared text field; null
- * when it has none, and the row is shown by its id.
- */
-export function rowName(row: Record<string, unknown>, fields: FieldInfo[]): string | null {
-  const text = fields.filter((f) => f.type === "string" && !f.list).map((f) => f.name);
-  const named = NAMING.find((n) => text.includes(n));
-  const candidates = named ? [named] : [...NAMING.filter((n) => !fields.some((f) => f.name === n)), ...text.slice(0, 1)];
-  const value = candidates.map((c) => row[c]).find((v) => v != null);
-  return value == null ? null : String(value);
-}
-
-/** By table ref, by id: the name of each row the rows' table refs name, from what the list's _expand put under each row. */
-export function expandedNames(rows: Row[], refs: FieldInfo[], tables: TableInfo[]): Map<string, Map<string, string | null>> {
-  const out = new Map<string, Map<string, string | null>>();
-  for (const f of refs) {
-    const fields = tables.find((t) => t.name === f.to)?.fields ?? [];
-    const names = new Map<string, string | null>();
-    for (const row of rows) {
-      const found = (row._expand as Record<string, unknown> | undefined)?.[f.name];
-      for (const named of Array.isArray(found) ? found : found ? [found] : []) {
-        if (named && typeof named === "object" && "id" in named) names.set(String(named.id), rowName(named as Record<string, unknown>, fields));
-      }
-    }
-    out.set(f.name, names);
-  }
-  return out;
-}
 
 /**
  * The SQL of the text a row of a table with these declared fields is shown by: a field called name, title or label
@@ -67,6 +36,15 @@ export const tableRefs = (fields: FieldInfo[]): FieldInfo[] => fields.filter((f)
 export function idsOf(value: unknown): string[] {
   return (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === "string");
 }
+
+/** The ids the rows name by the table ref ``field``, each once. */
+export const namedIds = (rows: Row[], field: string): string[] => [...new Set(rows.flatMap((r) => idsOf(r[field])))];
+
+/** The SQL of the names of rows of ``to`` (with ``fields`` declared) by id: a row (id, name) each. */
+export const namesSql = (to: string, fields: FieldInfo[], ids: string[]): SqlCall => ({
+  query: `SELECT id, CAST(${nameSql(fields)} AS VARCHAR) AS name FROM ${sqlName(to)} WHERE id = ANY($ids)`,
+  params: { ids },
+});
 
 /** The SQL of the rows of ``to`` a picker offers for what was typed: those whose id or name holds it, by name. */
 export function pickSql(to: string, fields: FieldInfo[], typed: string): SqlCall {

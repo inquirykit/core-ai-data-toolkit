@@ -21,7 +21,6 @@ export function EnrichersSection() {
   const query = client.useQuery("get", "/enrichers");
   const list = query.data ?? null;
   const error = errorText(query.error);
-  const reload = query.refetch;
 
   const types = list?.types.length ? list.types : ENTITY_TYPES;
   const byName = (name: string | undefined) => (name ? list?.enrichers.find((e) => e.name === name) : undefined);
@@ -29,28 +28,18 @@ export function EnrichersSection() {
   let view: ReactNode;
   if (!list) view = <DetailSkeleton />;
   else if (loc.view === "lookup") view = <LookupCard types={types} />;
-  else if (loc.view === "new") {
-    const source = byName(loc.dup);
-    view = (
-      <EnricherEditor
-        key={`new:${loc.dup ?? ""}`}
-        types={types}
-        loaded={null}
-        source={source}
-        onChange={reload}
-      />
-    );
-  } else {
+  else if (loc.view === "new") view = <EnricherEditor key={`new:${loc.dup ?? ""}`} types={types} loaded={null} source={byName(loc.dup)} />;
+  else {
     const current = byName(loc.name);
     view = current ? (
-      <EnricherEditor key={current.name} types={types} loaded={current} onChange={reload} />
+      <EnricherEditor key={current.name} types={types} loaded={current} />
     ) : (
       <EmptyCard icon={Search} title={`No enricher named ${loc.name}`} body="It may have been deleted. Pick one on the left." />
     );
   }
 
   return (
-    <MasterDetail list={<EnrichersCard list={list} loc={loc} error={error} reload={reload} />}>
+    <MasterDetail list={<EnrichersCard list={list} loc={loc} error={error} reload={query.refetch} />}>
       {view}
     </MasterDetail>
   );

@@ -14,9 +14,9 @@ import { formValue } from "../../shared/form-schema";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { SchemaForm, useApiSchema, type SchemaFormHandle, type UiSchema } from "../../shared/schema-form";
 import type { ModelServers, Provider, ProviderInfo } from "../../shared/types";
-import { HOSTED_PROVIDER_PRESETS, ORIGIN, PROVIDER_PRESETS, providerNameProblem } from "./servers";
+import { HOSTED_PROVIDER_PRESETS, MODEL_SERVERS, ORIGIN, PROVIDER_PRESETS, providerNameProblem } from "./servers";
 
-export function ProvidersCard({ data, reload }: { data: ModelServers; reload(): Promise<unknown> }) {
+export function ProvidersCard({ data }: { data: ModelServers }) {
   const client = useApi();
   // The provider being edited ("" for a new one), with the form it starts from.
   const [editing, setEditing] = useState<{ isNew: boolean; name: string; initial: Partial<Provider> | ProviderInfo } | null>(null);
@@ -24,11 +24,11 @@ export function ProvidersCard({ data, reload }: { data: ModelServers; reload(): 
   const remove = useAction(
     async (p: ProviderInfo) => {
       await client.delete("/admin/model-servers/providers/{name}", { params: { path: { name: p.name } } });
-      await reload();
     },
     {
       success: (_, p) => (p.origin === "replaced" ? `${p.name} is back to the file's version.` : `Deleted ${p.name}.`),
       failed: (p) => `Could not delete ${p.name}`,
+      invalidates: [MODEL_SERVERS],
     },
   );
 
@@ -114,10 +114,7 @@ export function ProvidersCard({ data, reload }: { data: ModelServers; reload(): 
           <p className="text-sm text-muted-foreground">No providers yet.</p>
         )}
         {editing ? (
-          <ProviderEditor key={`${editing.isNew}:${editing.name}`} isNew={editing.isNew} name={editing.name} initial={editing.initial} onDone={async (saved) => {
-            setEditing(null);
-            if (saved) await reload();
-          }} />
+          <ProviderEditor key={`${editing.isNew}:${editing.name}`} isNew={editing.isNew} name={editing.name} initial={editing.initial} onDone={() => setEditing(null)} />
         ) : (
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -150,7 +147,7 @@ const PROVIDER_UI: UiSchema = {
   on_evict: { "ui:title": "On evict", "ui:description": "Unload: Ollama frees the memory at once", "ui:enumNames": ["Nothing", "Unload the model"] },
 };
 /** A provider's name (it is in the path), its API key (saved apart, and never shown again) and its settings, a form made from the Provider schema. */
-function ProviderEditor(props: { isNew: boolean; name: string; initial: Partial<Provider> | ProviderInfo; onDone(saved: boolean): void }) {
+function ProviderEditor(props: { isNew: boolean; name: string; initial: Partial<Provider> | ProviderInfo; onDone(): void }) {
   const client = useApi();
   const { schema, error } = useApiSchema("Provider");
   const [name, setName] = useState(props.name);
@@ -168,17 +165,17 @@ function ProviderEditor(props: { isNew: boolean; name: string; initial: Partial<
       const path = { params: { path: { name: name.trim() } } };
       await client.put("/admin/model-servers/providers/{name}", { ...path, body: value as Provider });
       if (apiKey.trim()) await client.put("/admin/model-servers/providers/{name}/key", { ...path, body: { value: apiKey.trim() } });
-      props.onDone(true);
+      props.onDone();
     },
-    { notice: true, success: () => `Saved ${name.trim()}.` },
+    { notice: true, success: () => `Saved ${name.trim()}.`, invalidates: [MODEL_SERVERS] },
   );
 
   const removeKey = useAction(
     async () => {
       await client.put("/admin/model-servers/providers/{name}/key", { params: { path: { name: props.name } }, body: { value: "" } });
-      props.onDone(true);
+      props.onDone();
     },
-    { success: `Removed the API key of ${props.name}.`, failed: "Could not remove the key" },
+    { success: `Removed the API key of ${props.name}.`, failed: "Could not remove the key", invalidates: [MODEL_SERVERS] },
   );
 
   return (
@@ -223,7 +220,7 @@ function ProviderEditor(props: { isNew: boolean; name: string; initial: Partial<
         <Skeleton className="h-32 rounded-lg" />
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={() => props.onDone(false)}>
+        <Button type="button" variant="ghost" onClick={props.onDone}>
           Cancel
         </Button>
         <SubmitButton busy={save.busy}>{props.isNew ? "Add" : "Save"}</SubmitButton>

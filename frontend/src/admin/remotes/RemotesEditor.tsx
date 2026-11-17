@@ -15,6 +15,9 @@ import { DetailSkeleton } from "../layout";
 import { dataHash } from "../data/data";
 import { fmtSteps, newSpec, PRESETS, readiness, remoteHash, sentSpec, type EditedSpec, type RemoteInfo, type RemoteSpec, type RemoteTest } from "./remotes";
 
+/** The list the section finds the remote shown in (GET /remotes): what a save or a delete changes. */
+const REMOTES = ["get", "/remotes"] as const;
+
 /**
  * How the editor lays out and words a remote's fields, beyond what its schema (RemoteSpec) says. While a bucket
  * names the remote, its scheme and options (where the copies are) are read-only, as the server refuses a change; so is
@@ -75,7 +78,7 @@ function remoteUi(opts: { isNew: boolean; named: boolean }): UiSchema {
  * and under it, for a saved one, the buckets that name it and its test. Saving PUTs the whole spec. ``loaded`` is the
  * list's, always: buckets name a remote from their own pages, and the list loads again when one does.
  */
-export function RemoteEditor(props: { loaded: RemoteInfo | null; preset?: string; onChange(): Promise<unknown> }) {
+export function RemoteEditor(props: { loaded: RemoteInfo | null; preset?: string }) {
   const client = useApi();
   const { schema, error: schemaError } = useApiSchema("RemoteSpec");
   const loaded = props.loaded;
@@ -93,24 +96,25 @@ export function RemoteEditor(props: { loaded: RemoteInfo | null; preset?: string
       event.preventDefault();
       if (!value || !form.current?.validate()) throw new Error("Some fields need fixing: see under each");
       const spec = sentSpec(value as RemoteSpec);
-      const saved = await client.put("/remotes/{name}", { params: { path: { name: spec.name } }, body: spec });
-      // The list first, which this form starts from again.
-      await props.onChange();
-      setValue(null);
-      if (isNew) location.hash = remoteHash({ view: "edit", name: saved.name });
-      return saved;
+      return client.put("/remotes/{name}", { params: { path: { name: spec.name } }, body: spec });
     },
-    { notice: true, success: (saved) => `Saved ${saved.name}.` },
+    { notice: true, success: (saved) => `Saved ${saved.name}.`, invalidates: [REMOTES] },
   );
+  // Once the list has loaded again: the form starts over from what it holds now, and a new one opens from it.
+  const submit = async (event: FormEvent) => {
+    const saved = await save.run(event);
+    if (!saved) return;
+    setValue(null);
+    if (isNew) location.hash = remoteHash({ view: "edit", name: saved.name });
+  };
 
   const remove = useAction(
     async () => {
       if (!loaded) return;
       await client.delete("/remotes/{name}", { params: { path: { name: loaded.name } } });
-      await props.onChange();
       location.hash = remoteHash({ view: "intro" });
     },
-    { success: () => `Deleted ${loaded?.name}.`, failed: () => `Could not delete ${loaded?.name}` },
+    { success: () => `Deleted ${loaded?.name}.`, failed: () => `Could not delete ${loaded?.name}`, invalidates: [REMOTES] },
   );
 
   const ready = loaded ? readiness(loaded) : null;
@@ -130,7 +134,7 @@ export function RemoteEditor(props: { loaded: RemoteInfo | null; preset?: string
             )}
           </CardDescription>
         </CardHeader>
-        <form noValidate onSubmit={save.run}>
+        <form noValidate onSubmit={submit}>
           <CardContent className="grid gap-6">
             {isNew && <PresetLinks current={props.preset} />}
             {loaded && loaded.missing.length > 0 && (

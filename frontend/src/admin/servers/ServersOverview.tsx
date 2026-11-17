@@ -7,7 +7,7 @@ import { Facts } from "../../shared/components";
 import type { ModelServers } from "../../shared/types";
 import { ProvidersCard } from "./ServersProviders";
 
-export function OverviewView({ data, reload }: { data: ModelServers; reload(): Promise<unknown> }) {
+export function OverviewView({ data }: { data: ModelServers }) {
   return (
     <div className="grid min-w-0 gap-5">
       <Card className="gap-4">
@@ -64,7 +64,7 @@ export function OverviewView({ data, reload }: { data: ModelServers; reload(): P
           )}
         </CardContent>
       </Card>
-      <ProvidersCard data={data} reload={reload} />
+      <ProvidersCard data={data} />
     </div>
   );
 }

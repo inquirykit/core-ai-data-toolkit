@@ -8,6 +8,9 @@ import type { Status } from "../../shared/types";
 import { parseJsonObject } from "../../shared/json";
 import type { Backend, BackendProbe, ModelEntry, ModelServerInfo, ModelTask, Provider } from "../../shared/types";
 
+/** What the section shows, the entries and the providers (GET /admin/model-servers): what every change here changes. */
+export const MODEL_SERVERS = ["get", "/admin/model-servers"] as const;
+
 // ------------------------------------------------------------------ hash
 export type ServersLocation =
   | { view: "overview" }

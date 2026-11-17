@@ -16,6 +16,9 @@ import { enricherHash, NEW_SPEC, origin, sentSpec, TERMS, usability, type Edited
 import { DetailSkeleton } from "../layout";
 import { TestCard } from "./EnrichersTest";
 
+/** The list the section finds the enricher shown in (GET /enrichers): what a save, a delete or a key changes. */
+const ENRICHERS = ["get", "/enrichers"] as const;
+
 /**
  * How the editor lays out and words an enricher's fields, beyond what its schema (EnricherSpec) says: the sections,
  * titles, placeholders and hints. A field the schema gains shows up at the end with its own title and description.
@@ -89,7 +92,7 @@ function enricherUi(opts: { isNew: boolean; post: boolean; secretForm: ReactNode
  * The form for one enricher (``loaded`` null for a new one, prefilled from ``source`` when duplicating), made from
  * its schema, and under it, for a saved one, the test bench. Saving PUTs the whole spec.
  */
-export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInfo | null; source?: EnricherInfo; onChange(): Promise<unknown> }) {
+export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInfo | null; source?: EnricherInfo }) {
   const client = useApi();
   const { schema, error: schemaError } = useApiSchema("EnricherSpec");
   const [loaded, setLoaded] = useState(props.loaded);
@@ -110,12 +113,15 @@ export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInf
       const saved = await client.put("/enrichers/{name}", { params: { path: { name: spec.name } }, body: spec });
       setLoaded(saved);
       setValue(null);
-      await props.onChange();
-      if (isNew) location.hash = enricherHash({ view: "edit", name: saved.name });
       return saved;
     },
-    { notice: true, success: (saved) => `Saved ${saved.name}.` },
+    { notice: true, success: (saved) => `Saved ${saved.name}.`, invalidates: [ENRICHERS] },
   );
+  // A new one is shown from the list, so it opens once the list has loaded again.
+  const submit = async (event: FormEvent) => {
+    const saved = await save.run(event);
+    if (saved && isNew) location.hash = enricherHash({ view: "edit", name: saved.name });
+  };
 
   const remove = useAction(
     async () => {
@@ -123,7 +129,6 @@ export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInf
       const reset = loaded.builtin;
       await client.delete("/enrichers/{name}", { params: { path: { name: loaded.name } } });
       toast.success(reset ? `${loaded.name} is back to its built-in version.` : `Deleted ${loaded.name}.`);
-      await props.onChange();
       if (!reset) location.hash = enricherHash({ view: "lookup" });
       else {
         // The list now holds the built-in spec; the view is keyed by name, so it keeps this state: load it over.
@@ -131,16 +136,13 @@ export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInf
         setValue(null);
       }
     },
-    { failed: () => `Could not ${loaded?.builtin ? "reset" : "delete"} ${loaded?.name}` },
+    { failed: () => `Could not ${loaded?.builtin ? "reset" : "delete"} ${loaded?.name}`, invalidates: [ENRICHERS] },
   );
 
   const secretForm = loaded?.secret && (
     <SecretForm
       info={loaded}
-      onSaved={(isSet) => {
-        setLoaded({ ...loaded, secret_set: isSet });
-        props.onChange();
-      }}
+      onSaved={(isSet) => setLoaded({ ...loaded, secret_set: isSet })}
     />
   );
   const uiSchema = enricherUi({ isNew, post: (value as EnricherSpec | null)?.request?.method === "POST", secretForm });
@@ -166,7 +168,7 @@ export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInf
             </CardAction>
           )}
         </CardHeader>
-        <form noValidate onSubmit={save.run}>
+        <form noValidate onSubmit={submit}>
           <CardContent className="grid gap-6">
             <Notice notice={save.notice} />
             {schema && value ? (
@@ -227,7 +229,7 @@ function SecretForm({ info, onSaved }: { info: EnricherInfo; onSaved(set: boolea
       onSaved(r.secret_set);
       return r;
     },
-    { notice: true, success: (r) => (r.secret_set ? `Saved ${r.secret}.` : `Cleared ${r.secret}.`) },
+    { notice: true, success: (r) => (r.secret_set ? `Saved ${r.secret}.` : `Cleared ${r.secret}.`), invalidates: [ENRICHERS] },
   );
   return (
     <div className="grid gap-2 rounded-lg border border-dashed p-3">

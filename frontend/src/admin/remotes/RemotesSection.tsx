@@ -20,15 +20,14 @@ export function RemotesSection() {
   const loc = useHash(locationFromHash);
   const query = client.useQuery("get", "/remotes");
   const list = query.data?.remotes ?? null;
-  const reload = query.refetch;
 
   let view: ReactNode;
   if (!list) view = <DetailSkeleton />;
-  else if (loc.view === "new") view = <RemoteEditor key={`new:${loc.preset ?? ""}`} loaded={null} preset={loc.preset} onChange={reload} />;
+  else if (loc.view === "new") view = <RemoteEditor key={`new:${loc.preset ?? ""}`} loaded={null} preset={loc.preset} />;
   else if (loc.view === "edit") {
     const current = list.find((r) => r.name === loc.name);
     view = current ? (
-      <RemoteEditor key={current.name} loaded={current} onChange={reload} />
+      <RemoteEditor key={current.name} loaded={current} />
     ) : (
       <EmptyCard icon={CloudUpload} title={`No remote named ${loc.name}`} body="It may have been deleted. Pick one on the left." />
     );
@@ -50,7 +49,7 @@ export function RemotesSection() {
   }
 
   return (
-    <MasterDetail list={<RemotesCard list={list} loc={loc} error={errorText(query.error)} reload={reload} />}>
+    <MasterDetail list={<RemotesCard list={list} loc={loc} error={errorText(query.error)} reload={query.refetch} />}>
       {view}
     </MasterDetail>
   );

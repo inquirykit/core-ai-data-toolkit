@@ -11,14 +11,14 @@ import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { ConfirmButton, Field, Heading, Notice, SelectField, SubmitButton } from "../../shared/components";
 import type { ModelServerInfo, ModelServerProbe, ModelServers, ModelTask } from "../../shared/types";
-import { emptyBackend, entryForm, entryFromForm, formKey, ORIGIN, serversHash, validateEntry, type BackendForm, type EntryForm } from "./servers";
+import { emptyBackend, entryForm, entryFromForm, formKey, MODEL_SERVERS, ORIGIN, serversHash, validateEntry, type BackendForm, type EntryForm } from "./servers";
 import { BackendEditor } from "./ServersBackendEditor";
 
 /**
  * The form for one entry (``loaded`` null for a new one): its task and its
  * backends in order. Test probes the form as it stands; saving PUTs it whole.
  */
-export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo | null; initial: EntryForm; reload(): Promise<unknown> }) {
+export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo | null; initial: EntryForm }) {
   const client = useApi();
   const { data, loaded } = props;
   const [form, setForm] = useState(props.initial);
@@ -67,11 +67,15 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
       // As the server keeps it (tags trimmed, say), so the form is not left looking edited.
       const saved = listing.models.find((m) => m.model_id === id);
       if (saved) setForm(entryForm(saved, id));
-      await props.reload();
-      if (isNew) location.hash = serversHash({ view: "model", id });
+      return id;
     },
-    { notice: true },
+    { notice: true, invalidates: [MODEL_SERVERS] },
   );
+  // A new one is shown from the list, so it opens once the list has loaded again.
+  const submit = async (event: FormEvent) => {
+    const id = await save.run(event);
+    if (id && isNew) location.hash = serversHash({ view: "model", id });
+  };
 
   const remove = useAction(
     async () => {
@@ -81,9 +85,8 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
       toast.success(revert ? `${loaded.model_id} is back to the file's entry.` : `Deleted ${loaded.model_id}.`);
       if (revert) setForm(entryForm(loaded.file_entry!, loaded.model_id));
       else location.hash = serversHash({ view: "overview" });
-      await props.reload();
     },
-    { failed: () => `Could not ${loaded?.origin === "replaced" ? "revert" : "delete"} ${loaded?.model_id}` },
+    { failed: () => `Could not ${loaded?.origin === "replaced" ? "revert" : "delete"} ${loaded?.model_id}`, invalidates: [MODEL_SERVERS] },
   );
 
   const addBackend = () => set({ backends: [...form.backends, emptyBackend(providers.length ? "provider" : "url", providers[0])] });
@@ -110,7 +113,7 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
             </CardAction>
           )}
         </CardHeader>
-        <form onSubmit={save.run}>
+        <form onSubmit={submit}>
           <CardContent className="grid gap-6">
             <Notice notice={save.notice.text ? save.notice : test.notice} />
 

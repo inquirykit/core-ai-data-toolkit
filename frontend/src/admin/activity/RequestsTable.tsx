@@ -6,11 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import { StatusLabel } from "../../shared/components";
 import { fmtMs, fmtTime, statusOf } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Status } from "../../shared/types";
+import type { RequestRow, Status } from "../../shared/types";
 import type { RequestItem } from "./activity";
 
 /** A request's outcome: its label and colour, here and in the trace dialog. */
-export const STATUS_STYLE: Record<string, Status> = {
+export const STATUS_STYLE: Record<RequestRow["status"], Status> = {
   ok: { label: "OK", color: "var(--good)" },
   client_error: { label: "Client error", color: "var(--serious)" },
   error: { label: "Server error", color: "var(--critical)" },

@@ -87,11 +87,11 @@ describe("event clusters", () => {
 });
 
 describe("logs", () => {
-  const line = (id: number, level: string, message: string, logger = "api"): LogLine => ({
+  const line = (id: number, level: LogLine["level"], message: string, logger = "api"): LogLine => ({
     id,
     ts: NOW + id,
     level,
-    levelno: { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40 }[level] ?? 0,
+    levelno: { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 }[level],
     logger,
     message,
   });

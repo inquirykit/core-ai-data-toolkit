@@ -351,7 +351,7 @@ export const ORIGIN: Record<ModelServerInfo["origin"], string> = {
   replaced: "edited here",
 };
 
-export const STATUS_COLOR: Record<string, string> = {
+export const STATUS_COLOR: Record<ModelServerInfo["status"], string> = {
   loaded: "var(--good)",
   loading: "var(--warning)",
   unloaded: "var(--muted-foreground)",

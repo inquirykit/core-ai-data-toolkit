@@ -5830,8 +5830,11 @@ export interface components {
         LogLine: {
             /** Id */
             id: number;
-            /** Level */
-            level: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
             /** Levelno */
             levelno: number;
             /** Logger */
@@ -5924,8 +5927,11 @@ export interface components {
             duration_ms: number | null;
             /** Id */
             id: number;
-            /** Kind */
-            kind: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "load" | "load_failed" | "evict" | "unload" | "pin" | "unpin" | "limits";
             /** Model Key */
             model_key: string;
             /** Ts */
@@ -5989,8 +5995,11 @@ export interface components {
             origin: "file" | "saved" | "replaced";
             /** Serving */
             serving: string | null;
-            /** Status */
-            status: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "loaded" | "loading" | "unloaded";
             /**
              * Tags
              * @description Labels to filter by in the model browser
@@ -6723,8 +6732,11 @@ export interface components {
             session: string | null;
             /** Source */
             source?: string | null;
-            /** Status */
-            status: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "client_error" | "error";
             /** Tags */
             tags: string[];
             /** Task */
@@ -8877,8 +8889,11 @@ export interface components {
             preview: string;
             /** Session */
             session: string | null;
-            /** Status */
-            status: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "client_error" | "error";
             /** Tags */
             tags: string[];
             /** Task */

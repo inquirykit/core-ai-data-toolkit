@@ -37,20 +37,19 @@ export const GRID_COLUMNS = 12;
 export const MAX_SERIES = 8;
 export const OTHER = "Other";
 
-export const DISPLAYS: [DisplayType, string][] = [
-  ["table", "Table"],
-  ["number", "Number"],
-  ["line", "Line"],
-  ["bar", "Bar"],
-  ["pie", "Pie"],
-  ["graph", "Graph"],
-  ["files", "Files"],
-];
-export const SOURCES: [SourceKind, string][] = [
-  ["sql", "SQL"],
-  ["rows", "Rows"],
-  ["search", "Search"],
-];
+/** Each display and source in words, in the order the editor offers them; keyed by the schema's, so none is missed. */
+const DISPLAY_LABELS: Record<DisplayType, string> = {
+  table: "Table",
+  number: "Number",
+  line: "Line",
+  bar: "Bar",
+  pie: "Pie",
+  graph: "Graph",
+  files: "Files",
+};
+const SOURCE_LABELS: Record<SourceKind, string> = { sql: "SQL", rows: "Rows", search: "Search" };
+export const DISPLAYS = Object.entries(DISPLAY_LABELS) as [DisplayType, string][];
+export const SOURCES = Object.entries(SOURCE_LABELS) as [SourceKind, string][];
 
 // ----------------------------------------------------------------- params
 type Property = { type?: unknown; default?: unknown; enum?: unknown; const?: unknown; anyOf?: unknown; oneOf?: unknown; allOf?: unknown };

@@ -8,11 +8,13 @@ import type { ModelEvent, Status } from "../../shared/types";
  * Each kind of model event: its label and colour (status hues, so the chart and the feed agree). Still tuples,
  * read through statusOf, as every status table is; the activity chart (ActivityChart.tsx) reads them too.
  */
-export const EVENT_STYLE: Record<string, Status> = {
+export const EVENT_STYLE: Record<ModelEvent["kind"], Status> = {
   load: { label: "Loaded", color: "var(--good)" },
   load_failed: { label: "Load failed", color: "var(--critical)" },
   evict: { label: "Evicted", color: "var(--warning)" },
   unload: { label: "Unloaded", color: "var(--axis)" },
+  pin: { label: "Pinned", color: "var(--series-2)" },
+  unpin: { label: "Unpinned", color: "var(--axis)" },
   limits: { label: "Limits changed", color: "var(--series-1)" },
 };
 const EVICT_REASON: Record<string, string> = { max_models: "MAX_MODELS reached", max_memory_gb: "over MAX_MEMORY_GB" };

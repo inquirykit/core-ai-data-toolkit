@@ -15,11 +15,8 @@ import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
 import { SECTIONS } from "./sections";
 
 const REFRESH_MS = 5000;
-const WINDOWS: [StatsWindow, string][] = [
-  ["1h", "1 hour"],
-  ["24h", "24 hours"],
-  ["7d", "7 days"],
-];
+const WINDOW_LABELS: Record<StatsWindow, string> = { "1h": "1 hour", "24h": "24 hours", "7d": "7 days" };
+const WINDOWS = Object.entries(WINDOW_LABELS) as [StatsWindow, string][];
 const NO_CATALOG: CatalogInfo = { tasks: [], taskOf: {} };
 const wholeHash = (hash: string) => hash;
 

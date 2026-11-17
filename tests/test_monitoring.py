@@ -99,6 +99,10 @@ def test_log_buffer_keeps_the_newest_lines():
     assert [l["level"] for l in buffer.lines(level="error")] == ["ERROR", "ERROR"]
     assert [l["message"] for l in buffer.lines(limit=1)][0].startswith("five")
     assert buffer.lines(level="nope") == lines
+    # A library's own level is shown at the standard one below it, so every line has one of the five.
+    log.log(25, "between info and warning")
+    log.log(60, "past critical")
+    assert [l["level"] for l in buffer.lines()][-2:] == ["INFO", "CRITICAL"]
     log.removeHandler(buffer)
 
 

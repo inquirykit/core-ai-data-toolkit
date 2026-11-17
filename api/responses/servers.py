@@ -5,7 +5,7 @@ from typing import List, Literal, Optional
 from pydantic import ConfigDict
 
 from models.servers import ModelEntry, Provider
-from .common import OPEN, Out
+from .common import OPEN, ModelStatus, Out
 
 
 # Where an entry comes from: MODEL_SERVERS_FILE, the file /admin saves to, or saved over the file's.
@@ -35,8 +35,7 @@ class ModelServerInfo(ModelEntry):
     origin: Origin
     # The file's version, when a saved one replaces it
     file_entry: Optional[ModelEntry]
-    # "loaded", "loading" or "unloaded"
-    status: str
+    status: ModelStatus
     # The backend that answers now, when loaded, e.g. "ollama: qwen3.5:4b"
     serving: Optional[str]
 

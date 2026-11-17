@@ -6,7 +6,7 @@ import { fmtTime } from "../../shared/format";
 import type { LogLine } from "../../shared/types";
 
 /** Each level's colour: the dot of its lines and of the level filter's options. */
-export const LEVEL_COLOR: Record<string, string> = {
+export const LEVEL_COLOR: Record<LogLine["level"], string> = {
   DEBUG: "var(--axis)",
   INFO: "var(--muted-foreground)",
   WARNING: "var(--warning)",

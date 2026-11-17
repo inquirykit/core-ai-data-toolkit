@@ -8,7 +8,7 @@ const ITEMS: LegendItem[] = [
   { label: "Failed", color: "var(--critical)", mark: "rect" },
   { label: "p95", color: "var(--series-1)", mark: "line" },
   { label: "p50", color: "var(--series-1)", mark: "dashed" },
-  ...["load", "evict", "load_failed", "unload"].map((kind): LegendItem => ({ ...EVENT_STYLE[kind], mark: "dot" })),
+  ...(["load", "evict", "load_failed", "unload"] as const).map((kind): LegendItem => ({ ...EVENT_STYLE[kind], mark: "dot" })),
 ];
 
 export function ActivityLegend({ className }: { className?: string }) {

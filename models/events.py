@@ -54,6 +54,11 @@ class Call:
 # How a request went: "ok"; "client_error" for one the client got wrong (a ValueError, errors.Refused...); else
 # "error". The request log counts each (monitoring/store.py), and the API declares it (api/responses/common.py).
 RequestStatus = Literal["ok", "client_error", "error"]
+# Where a model is in the cache (models/cache.py's state).
+ModelState = Literal["loaded", "loading", "unloaded"]
+# What happened to a model, as the model events record it: loaded, failed to load, evicted for room, unloaded (by hand,
+# or idle), pinned or unpinned; and the cache's limits changed.
+ModelEventKind = Literal["load", "load_failed", "evict", "unload", "pin", "unpin", "limits"]
 
 
 @dataclass

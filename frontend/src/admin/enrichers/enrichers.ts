@@ -52,12 +52,13 @@ export type EditedSpec = Partial<EnricherSpec>;
 export const NEW_SPEC: EditedSpec = { name: "", inputs: [], request: { url: "" } as EnricherSpec["request"] };
 
 /** The terms, in words, for the editor's choice of them. */
-export const TERMS: [EnricherTerms, string][] = [
-  ["open", "Free to use, no conditions"],
-  ["attribution", "Free, with credit to the source"],
-  ["non_commercial", "Free for non-commercial use only"],
-  ["paid", "A paid plan or contract"],
-];
+const TERM_LABELS: Record<EnricherTerms, string> = {
+  open: "Free to use, no conditions",
+  attribution: "Free, with credit to the source",
+  non_commercial: "Free for non-commercial use only",
+  paid: "A paid plan or contract",
+};
+export const TERMS = Object.entries(TERM_LABELS) as [EnricherTerms, string][];
 
 /**
  * The spec as the editor sends it. A GET has no body (the server refuses one), so a body written before switching

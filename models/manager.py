@@ -13,7 +13,7 @@ from core.priorities import HIGH
 from . import memory, registry, contracts
 from .base import BaseModel, NullMonitor, TryNextBackend, resolve_device
 from .cache import CapacityError, Entry, ModelCache
-from .events import Call, RequestContext, RequestEvent, Sink, request_context
+from .events import Call, ModelState, RequestContext, RequestEvent, Sink, request_context
 
 logger = logging.getLogger(__name__)
 
@@ -348,7 +348,7 @@ class ModelManager:
         except KeyError:
             raise NotFound(f"Model {model_key} not found in cache") from None
 
-    def model_state(self, model_id: str, task: str) -> str:
+    def model_state(self, model_id: str, task: str) -> ModelState:
         """"loaded", "loading" or "unloaded"."""
         return self.cache.state(self._create_model_key(model_id, task))
 

@@ -3,7 +3,9 @@
 from typing import Any, Dict, List, Literal, Optional
 
 
-from .common import Json, Out
+from monitoring.logs import Level
+
+from .common import Json, ModelEventKind, Out, RequestStatus
 
 
 class TimelinePoint(Out):
@@ -147,7 +149,7 @@ class Stats(Timeline):
 class ModelEvent(Out):
     id: int
     ts: float
-    kind: str  # load, load_failed, evict, unload, pin, unpin, limits
+    kind: ModelEventKind
     model_key: str
     duration_ms: Optional[float]
     detail: Optional[str]
@@ -188,7 +190,7 @@ class RequestRow(Out):
     ts: float
     model_id: str
     task: str
-    status: str  # ok, client_error, error
+    status: RequestStatus
     duration_ms: float
     cold: bool
     # The error's type
@@ -225,7 +227,7 @@ class Trace(Out):
     ts: float
     model_id: str
     task: str
-    status: str
+    status: RequestStatus
     duration_ms: float
     cold: bool
     # The request's error, with its text
@@ -243,7 +245,7 @@ class Trace(Out):
 class LogLine(Out):
     id: int
     ts: float
-    level: str
+    level: Level
     levelno: int
     logger: str
     message: str

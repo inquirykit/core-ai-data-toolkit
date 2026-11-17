@@ -47,6 +47,7 @@ from core.priorities import HIGH, LOW
 from . import memory
 from .base import BaseModel, ModelInfo, NullMonitor
 from .batching import Batcher, Slots
+from .events import ModelState
 
 logger = logging.getLogger(__name__)
 
@@ -526,7 +527,7 @@ class ModelCache:
                         await self._unload(key, "unload", "idle")
 
     # -------------------------------------------------------------- stats
-    def state(self, key: str) -> str:
+    def state(self, key: str) -> ModelState:
         """"loaded", "loading" (or waiting to), or "unloaded"."""
         if key in self.entries:
             return "loaded"

@@ -13,9 +13,11 @@ while the admin's routes need no key yet.
 import logging
 import threading
 from collections import deque
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional, get_args
 
-LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+# A line's level: a record at a level of a library's own is shown at the standard one below it.
+Level = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+LEVELS = list(get_args(Level))
 CONSOLE_ONLY = {"console_only": True}
 
 
@@ -41,7 +43,7 @@ class LogBuffer(logging.Handler):
             self._lines.append({
                 "id": self._next_id,
                 "ts": record.created,
-                "level": record.levelname,
+                "level": LEVELS[min(max(record.levelno // 10 - 1, 0), len(LEVELS) - 1)],
                 "levelno": record.levelno,
                 "logger": record.name,
                 "message": message,

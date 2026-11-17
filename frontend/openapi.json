@@ -6657,6 +6657,13 @@
             "type": "integer"
           },
           "level": {
+            "enum": [
+              "DEBUG",
+              "INFO",
+              "WARNING",
+              "ERROR",
+              "CRITICAL"
+            ],
             "title": "Level",
             "type": "string"
           },
@@ -6929,6 +6936,15 @@
             "type": "integer"
           },
           "kind": {
+            "enum": [
+              "load",
+              "load_failed",
+              "evict",
+              "unload",
+              "pin",
+              "unpin",
+              "limits"
+            ],
             "title": "Kind",
             "type": "string"
           },
@@ -7089,6 +7105,11 @@
             "title": "Serving"
           },
           "status": {
+            "enum": [
+              "loaded",
+              "loading",
+              "unloaded"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -8837,6 +8858,11 @@
             "title": "Source"
           },
           "status": {
+            "enum": [
+              "ok",
+              "client_error",
+              "error"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -13971,6 +13997,11 @@
             "title": "Session"
           },
           "status": {
+            "enum": [
+              "ok",
+              "client_error",
+              "error"
+            ],
             "title": "Status",
             "type": "string"
           },

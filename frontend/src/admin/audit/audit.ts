@@ -42,7 +42,7 @@ export function outcomeOf(status: number): Status {
   return { label: `Done · ${status}`, color: "var(--good)" };
 }
 
-const ACTORS: Record<string, string> = {
+const ACTORS: Record<AuditEntry["actor"], string> = {
   admin: "Admin key",
   client: "Client key",
   none: "No key",
@@ -51,6 +51,6 @@ const ACTORS: Record<string, string> = {
 };
 
 /** Which key an entry's request carried, in words. */
-export const actorLabel = (actor: string): string => ACTORS[actor] ?? actor;
+export const actorLabel = (actor: string): string => ACTORS[actor as AuditEntry["actor"]] ?? actor;
 
 export const ACTOR_OPTIONS = Object.entries(ACTORS).map(([value, label]) => ({ value, label }));

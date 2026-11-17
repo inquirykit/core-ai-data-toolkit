@@ -1,6 +1,6 @@
 """What every response module builds on: ``Out`` (open at run time, closed in the schema), ``answering``."""
 
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List
 
 from pydantic import BaseModel, ConfigDict
 
@@ -40,7 +40,9 @@ class Deleted(Out):
 
 
 # How the cache knows a model: what the model browser and GET /v1/models show.
-ModelStatus = Literal["loaded", "loading", "unloaded"]
+ModelStatus = events.ModelState
+# What happened to a model, as the model events record it.
+ModelEventKind = events.ModelEventKind
 # How a request to a model went (a trace's, a request row's): answered, refused as the client's fault, or failed.
 RequestStatus = events.RequestStatus
 

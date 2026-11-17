@@ -1,4 +1,4 @@
-import { Fragment, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronRight, Database, Files, LayoutDashboard, Link2Off, Lock, Network, Pin, Plus, Search, Shapes, Spline, SquareTerminal, Table2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -33,7 +33,8 @@ import { QueryPanel } from "./query/DataQuery";
 import { useWorkspaceViews, ViewPage } from "./views/DataViews";
 import { ViewIcon } from "./views/ViewDisplay";
 import { TableBrowser } from "./tables/TableBrowser";
-import { WorkspaceDiagram } from "./diagram/DataDiagram";
+// Lazy, as the workflow canvas is: React Flow loads only when a diagram is opened.
+const WorkspaceDiagram = lazy(() => import("./diagram/DataDiagram").then((m) => ({ default: m.WorkspaceDiagram })));
 import { DetailSkeleton, ListCard, MasterDetail, NavRow, NoRows } from "../layout";
 
 /**
@@ -81,7 +82,9 @@ export function DataSection() {
       ) : current && loc.diagram && !current.tables.length ? (
         <EmptyCard icon={Shapes} title={`No tables in ${current.name} yet`} body="The diagram draws the workspace's tables and what joins them. Create one on the left, or let a client's first write make it." />
       ) : current && loc.diagram ? (
-        <WorkspaceDiagram key={`${current.name}/diagram`} workspace={current} />
+        <Suspense fallback={<DetailSkeleton />}>
+          <WorkspaceDiagram key={`${current.name}/diagram`} workspace={current} />
+        </Suspense>
       ) : current && loc.query ? (
         <QueryPanel key={`${current.name}/sql`} workspace={current} kind="sql" startTable={loc.queryTable} />
       ) : current && loc.graph ? (

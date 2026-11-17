@@ -109,7 +109,7 @@ function line(workspace: string, l: DiagramLink): Line {
   return {
     id: l.id,
     source: l.from,
-    sourceHandle: ref ? l.field : "out",
+    sourceHandle: l.field ?? "out",
     target: l.to,
     targetHandle: "in",
     label: l.label,

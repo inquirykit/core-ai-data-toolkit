@@ -12,7 +12,7 @@ export interface DiagramLink {
   kind: "ref" | "relationship";
   from: string;
   to: string;
-  /** A ref's field */
+  /** A ref's field, when its box lists it (one of its first MAX_FIELDS); else the line leaves from the box */
   field?: string;
   /** A ref's "one" or "several", a relationship's type */
   label: string;
@@ -30,7 +30,14 @@ export function diagramLinks(tables: TableInfo[], edgeTypes: EdgeTypeJoins[]): D
   const refs = tables.flatMap((t) =>
     t.fields
       .filter((f) => f.type === "ref" && f.to && names.has(f.to))
-      .map((f): DiagramLink => ({ id: `ref:${t.name}.${f.name}`, kind: "ref", from: t.name, to: f.to!, field: f.name, label: f.list ? "several" : "one" })),
+      .map((f): DiagramLink => ({
+        id: `ref:${t.name}.${f.name}`,
+        kind: "ref",
+        from: t.name,
+        to: f.to!,
+        field: t.fields.indexOf(f) < MAX_FIELDS ? f.name : undefined,
+        label: f.list ? "several" : "one",
+      })),
   );
   const relationships = edgeTypes.flatMap((e) =>
     e.joins

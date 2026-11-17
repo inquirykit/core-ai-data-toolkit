@@ -29,6 +29,13 @@ describe("a workspace's diagram", () => {
     ]);
   });
 
+  it("draws a ref its box does not list from the box, not from a field that has no handle", () => {
+    const plain = (name: string): FieldInfo => ({ ...ref(name, "x"), type: "string", to: undefined });
+    const wide = table("wide", [...Array.from({ length: MAX_FIELDS }, (_, i) => plain(`f${i}`)), ref("late", "customers")]);
+    const [link] = diagramLinks([table("customers"), wide], []);
+    expect(link).toMatchObject({ from: "wide", to: "customers", field: undefined });
+  });
+
   it("puts a table right of the tables whose refs name it", () => {
     const links = diagramLinks(shop, []);
     const columns = columnsOf(shop.map((t) => t.name), links);

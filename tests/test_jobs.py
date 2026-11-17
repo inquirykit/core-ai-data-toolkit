@@ -322,11 +322,14 @@ def test_an_environment_is_ready_once_its_install_finished_and_its_python_resolv
     assert procs.env_python(tmp_path, "env") is None
 
 
-def test_the_setup_job_installs_an_environment_from_its_requirements(client, monkeypatch, tmp_path):
+@pytest.mark.parametrize("linux", [False, True])
+def test_the_setup_job_installs_an_environment_from_its_requirements(client, monkeypatch, tmp_path, linux):
     """The job runs scripts/setup_job_env.sh with the service's uv; a stand-in uv here, so nothing is downloaded."""
     import uv
     from jobs.base import JobContext
     from jobs.envs import setup
+
+    monkeypatch.setattr(setup, "LINUX", linux)
 
     # Makes a venv (its last argument) whose python is this one; installs fail while FAIL_INSTALL names a file.
     fake_uv = tmp_path / "uv"
@@ -347,7 +350,9 @@ def test_the_setup_job_installs_an_environment_from_its_requirements(client, mon
         types = {j["name"]: j for j in client.get("/jobs/types").json()["jobs"]}
         assert types["autogluon-tabular"]["env_ready"] and types["autogluon-tabular"]["env_current"]
         # The requirements changed since: still ready, but not current, so the pages offer an update.
-        (target / ".ready").write_text("autogluon==0.1\n")
+        backend = [line for line in (target / ".ready").read_text().splitlines(True) if line.startswith("# UV_TORCH")]
+        assert len(backend) == linux
+        (target / ".ready").write_text("autogluon==0.1\n" + "".join(backend))
         assert runner.env_ready("autogluon") and not runner.env_current("autogluon")
         # An update that fails leaves it serving as it was, still out of date.
         failing.touch()
@@ -361,6 +366,39 @@ def test_the_setup_job_installs_an_environment_from_its_requirements(client, mon
         assert not runner.env_ready("autogluon")
         setup.SetupEnv().run(JobContext("j3", tmp_path, 1, "cpu"), params)
         assert runner.env_ready("autogluon") and runner.env_current("autogluon")
+    finally:
+        shutil.rmtree(target, ignore_errors=True)
+
+
+def test_on_linux_an_environment_gets_the_torch_job_device_asks_for(client, monkeypatch, tmp_path):
+    """JOB_DEVICE=cpu: torch's CPU build; auto (or cuda): the CUDA one. A change makes the environment again, since uv
+    keeps an installed torch whichever build the backend names."""
+    import uv
+    from jobs.base import JobContext
+    from jobs.envs import setup
+
+    calls = tmp_path / "calls"
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text(f'#!/bin/sh\nfor last; do :; done\ncase "$1" in\n'
+                       f'  venv) echo venv >> "{calls}"; rm -rf "$last" && mkdir -p "$last/bin" && ln -sf "{sys.executable}" "$last/bin/python" ;;\n'
+                       f'  pip) echo "pip $UV_TORCH_BACKEND" >> "{calls}" ;;\nesac\n')
+    fake_uv.chmod(0o755)
+    monkeypatch.setattr(uv, "find_uv_bin", lambda: str(fake_uv))
+    monkeypatch.setattr(setup, "LINUX", True)
+    monkeypatch.setenv("UV_TORCH_BACKEND", "cu118")  # one the service was started with: JOB_DEVICE decides
+    runner = client.app.state.jobs
+    monkeypatch.setattr(runner, "device", "cpu")
+    target = runner.envs_dir / "autogluon"
+    params = setup.SetupParams(name="autogluon")
+    try:
+        setup.SetupEnv().run(JobContext("j1", tmp_path, 1, "cpu"), params)
+        assert (target / ".ready").read_text().endswith("\n# UV_TORCH_BACKEND=cpu\n") and runner.env_current("autogluon")
+        setup.SetupEnv().run(JobContext("j2", tmp_path, 1, "cpu"), params)  # the same build: updated in place
+        monkeypatch.setattr(runner, "device", "auto")
+        assert runner.env_ready("autogluon") and not runner.env_current("autogluon")
+        setup.SetupEnv().run(JobContext("j3", tmp_path, 1, "auto"), params)
+        assert runner.env_current("autogluon")
+        assert calls.read_text().split() == ["venv", "pip", "cpu", "pip", "cpu", "venv", "pip", "auto"]
     finally:
         shutil.rmtree(target, ignore_errors=True)
 

@@ -53,7 +53,8 @@ class JobType(Out):
     env: str
     # Whether that environment is set up (a job in one that is not is refused); the setup-env job sets it up
     env_ready: bool
-    # Whether it was set up from its requirements file as it is now; false: the setup-env job updates it
+    # Whether it was set up from its requirements file as it is now, with the torch JOB_DEVICE asks for (on Linux);
+    # false: the setup-env job updates it
     env_current: bool
     # The JSON Schema of its params
     params: Json

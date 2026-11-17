@@ -37,6 +37,7 @@ from tasks.webhooks import Webhooks
 from . import registry
 from .base import DATA_DIR_ENV
 from .data import DataFiles, existing, listing
+from .envs.setup import ready_contents
 
 logger = logging.getLogger(__name__)
 
@@ -107,11 +108,12 @@ class JobRunner:
         return self.python_for(env) is not None
 
     def env_current(self, env: str) -> bool:
-        """Whether ``env`` was set up from its requirements file as it is now (else the pages offer an update)."""
+        """Whether ``env`` was set up from its requirements file as it is now, with the torch JOB_DEVICE asks for (else
+        the pages offer an update)."""
         if env == "default":
             return True
         try:
-            return (self.envs_dir / env / ".ready").read_bytes() == (PROJECT_ROOT / f"requirements-{env}.txt").read_bytes()
+            return (self.envs_dir / env / ".ready").read_bytes() == ready_contents(env, self.device)
         except OSError:
             return False
 

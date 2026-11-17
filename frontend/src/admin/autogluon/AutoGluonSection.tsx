@@ -86,7 +86,7 @@ function EnvSetup(props: { update: boolean; onReady(): void }) {
         <CardTitle>{props.update ? "AutoGluon's environment is out of date" : "Set up AutoGluon"}</CardTitle>
         <CardDescription>
           {props.update
-            ? "It was installed from another requirements-autogluon.txt than this service's. Updating installs the packages it names now; predictors keep working meanwhile."
+            ? "It was installed from another requirements-autogluon.txt than this service's, or with torch for another JOB_DEVICE. Updating installs what they ask for now; predictors keep working meanwhile, unless torch's build changes: that installs the environment again."
             : "AutoGluon runs in a Python environment of its own (about 1.8 GB, a few minutes to install), set apart from the service's models. It installs from PyPI once you click Set up, here or in a container alike."}
         </CardDescription>
       </CardHeader>

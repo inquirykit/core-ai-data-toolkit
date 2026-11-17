@@ -224,7 +224,10 @@ job whose environment is not installed yet is refused; the Set up button in
 In `/admin`, the ML section (under Models) does it in a few clicks:
 
 1. The first time, **Set up** installs AutoGluon's environment (about 1.8 GB,
-   a few minutes; its log shows as it goes).
+   a few minutes; its log shows as it goes). On Linux its torch is the CPU
+   build unless `JOB_DEVICE` lets jobs use a GPU (`auto` or `cuda`): then it is
+   the CUDA one. Fast, Good and Best run well on a CPU; the job's
+   `extreme_quality` preset (`POST /jobs`) wants a GPU.
 2. **New predictor**: choose *Predict a column* or *Forecast a series*, and
    drop in a CSV (any delimiter), TSV, Parquet or JSON Lines file. Its summary
    shows each column's type, missing share and distinct values.

@@ -13,7 +13,7 @@ import { errorText } from "../../shared/query";
 import { EmptyCard, Field, Notice, SubmitButton } from "../../shared/components";
 import { fmtInt, plural } from "../../shared/format";
 import type { Dataset } from "../../shared/types";
-import { evalsFromHash, evalsHref } from "./evals";
+import { DATASETS, evalsFromHash, evalsHref } from "./evals";
 import { CompareView } from "./EvalsCompare";
 import { DatasetView } from "./EvalsDataset";
 import { RunView } from "./EvalsRun";
@@ -26,11 +26,10 @@ export function EvalsSection({ catalog }: { catalog: CatalogInfo }) {
   const query = client.useQuery("get", "/admin/datasets", undefined, { select: (d) => d.datasets });
   const datasets = query.data ?? null;
   const error = errorText(query.error);
-  const reload = query.refetch;
 
   const current = datasets?.find((d) => d.id === loc.dataset);
   return (
-    <MasterDetail list={<DatasetsCard datasets={datasets} current={loc.dataset} error={error} reload={reload} />}>
+    <MasterDetail list={<DatasetsCard datasets={datasets} current={loc.dataset} error={error} reload={query.refetch} />}>
       {!datasets ? (
         <DetailSkeleton />
       ) : loc.dataset && !current ? (
@@ -38,9 +37,9 @@ export function EvalsSection({ catalog }: { catalog: CatalogInfo }) {
       ) : current && loc.compare ? (
         <CompareView key={loc.compare.join()} dataset={current} runs={loc.compare} />
       ) : current && loc.run ? (
-        <RunView key={loc.run} dataset={current} runId={loc.run} onChange={reload} />
+        <RunView key={loc.run} dataset={current} runId={loc.run} />
       ) : current ? (
-        <DatasetView key={current.id} dataset={current} catalog={catalog} onChange={reload} />
+        <DatasetView key={current.id} dataset={current} catalog={catalog} />
       ) : (
         <EmptyCard
           icon={FlaskConical}
@@ -62,11 +61,15 @@ function DatasetsCard(props: { datasets: Dataset[] | null; current: string | nul
       event.preventDefault();
       const created = await client.post("/admin/datasets", { body: { name: name.trim() } });
       setName("");
-      await props.reload();
-      location.hash = evalsHref(created.id);
+      return created;
     },
-    { notice: true },
+    { notice: true, invalidates: [DATASETS] },
   );
+  // The section shows a dataset from the list, so the new one opens once the list has loaded again.
+  const submit = async (event: FormEvent) => {
+    const created = await create.run(event);
+    if (created) location.hash = evalsHref(created.id);
+  };
 
   const runs = props.datasets?.reduce((n, d) => n + d.runs, 0) ?? 0;
   return (
@@ -78,7 +81,7 @@ function DatasetsCard(props: { datasets: Dataset[] | null; current: string | nul
       loaded={Boolean(props.datasets)}
       error={props.error}
       footer={
-        <form className="grid gap-2" onSubmit={create.run}>
+        <form className="grid gap-2" onSubmit={submit}>
           <Field label="New dataset">
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" required maxLength={120} />
           </Field>

@@ -23,6 +23,9 @@ import { fmtInt, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Dataset, MetricsInfo, Run, RunDetail, RunItem } from "../../shared/types";
 import {
+  DATASET,
+  DATASETS,
+  RUN,
   TONE_CLASS,
   evalsHref,
   fmtMean,
@@ -38,14 +41,14 @@ import { MODEL_IDS_LIST } from "../catalog";
 import { DetailSkeleton } from "../layout";
 import { ClassificationReportView } from "./EvalsReport";
 
-export function RunView(props: { dataset: Dataset; runId: string; onChange(): Promise<unknown> }) {
+export function RunView(props: { dataset: Dataset; runId: string }) {
   const client = useApi();
   const { dataset, runId } = props;
   const [open, setOpen] = useState<string | null>(null);
 
   // Polled while the run is queued, running or being judged.
   const query = useQuery({
-    queryKey: ["evals", "run", runId, dataset.id],
+    queryKey: [...RUN, runId, dataset.id],
     queryFn: async ({ signal }) => {
       const [run, s] = await Promise.all([
         client.get("/admin/runs/{run_id}", { params: { path: { run_id: runId } }, signal }),
@@ -56,7 +59,7 @@ export function RunView(props: { dataset: Dataset; runId: string; onChange(): Pr
     },
     ...poll((d?: { run: RunDetail }) => (d && (isActive(d.run) || (d.run.activity && !d.run.activity.error)) ? POLL_ACTIVE_MS : 0)),
   });
-  const { data, refetch: reload } = query;
+  const { data } = query;
   const error = errorText(query.error);
   const run = data?.run ?? null;
   const siblings = data?.siblings ?? [];
@@ -65,24 +68,21 @@ export function RunView(props: { dataset: Dataset; runId: string; onChange(): Pr
   const cancel = useAction(
     async () => {
       await client.post("/admin/runs/{run_id}/cancel", { params: { path: { run_id: runId } } });
-      await reload();
     },
-    { failed: "Could not cancel" },
+    { failed: "Could not cancel", invalidates: [RUN] },
   );
   const resume = useAction(
     async () => {
       await client.post("/admin/runs/{run_id}/resume", { params: { path: { run_id: runId } } });
-      await reload();
     },
-    { failed: "Could not resume" },
+    { failed: "Could not resume", invalidates: [RUN] },
   );
   const remove = useAction(
     async () => {
       await client.delete("/admin/runs/{run_id}", { params: { path: { run_id: runId } } });
-      await props.onChange();
       location.hash = evalsHref(dataset.id);
     },
-    { failed: "Could not delete the run" },
+    { failed: "Could not delete the run", invalidates: [DATASET, DATASETS] },
   );
 
   if (error) return <EmptyCard icon={FlaskConical} title="Could not load the run" body={error} />;
@@ -130,8 +130,8 @@ export function RunView(props: { dataset: Dataset; runId: string; onChange(): Pr
               Resume
             </SubmitButton>
           )}
-          {run.status === "succeeded" && metrics && <ScoreDialog run={run} metrics={metrics} onDone={reload} />}
-          {run.status === "succeeded" && metrics && <JudgeDialog run={run} metrics={metrics} others={siblings.filter((r) => r.id !== run.id && r.status === "succeeded")} onStarted={reload} />}
+          {run.status === "succeeded" && metrics && <ScoreDialog run={run} metrics={metrics} />}
+          {run.status === "succeeded" && metrics && <JudgeDialog run={run} metrics={metrics} others={siblings.filter((r) => r.id !== run.id && r.status === "succeeded")} />}
           <ConfirmButton
             iconOnly
             label="Delete run"
@@ -287,7 +287,7 @@ function ItemDetail({ item }: { item: RunItem }) {
 
 type MetricName = MetricsInfo["metrics"][number]["name"];
 
-function ScoreDialog(props: { run: RunDetail; metrics: MetricsInfo; onDone(): Promise<unknown> }) {
+function ScoreDialog(props: { run: RunDetail; metrics: MetricsInfo }) {
   const client = useApi();
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<MetricName[]>(["exact_match", "contains"]);
@@ -295,10 +295,9 @@ function ScoreDialog(props: { run: RunDetail; metrics: MetricsInfo; onDone(): Pr
   const score = useAction(
     async () => {
       await client.post("/admin/runs/{run_id}/score", { params: { path: { run_id: props.run.id } }, body: { metrics: chosen } });
-      await props.onDone();
       setOpen(false);
     },
-    { failed: "Could not score" },
+    { failed: "Could not score", invalidates: [RUN] },
   );
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -332,7 +331,7 @@ function ScoreDialog(props: { run: RunDetail; metrics: MetricsInfo; onDone(): Pr
   );
 }
 
-function JudgeDialog(props: { run: RunDetail; metrics: MetricsInfo; others: Run[]; onStarted(): Promise<unknown> }) {
+function JudgeDialog(props: { run: RunDetail; metrics: MetricsInfo; others: Run[] }) {
   const client = useApi();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"rubric" | "pairwise">("rubric");
@@ -350,11 +349,10 @@ function JudgeDialog(props: { run: RunDetail; metrics: MetricsInfo; others: Run[
           rubric,
         },
       });
-      await props.onStarted();
       setOpen(false);
       toast.success("Judging started", { description: "Scores appear when it finishes." });
     },
-    { failed: "Could not start the judge" },
+    { failed: "Could not start the judge", invalidates: [RUN] },
   );
 
   const ready = model.trim() && (mode === "rubric" || against);

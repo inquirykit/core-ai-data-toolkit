@@ -16,9 +16,9 @@ import { errorText } from "../../shared/query";
 import { Field, Notice, Pane, SelectField, SubmitButton } from "../../shared/components";
 import { fmtInt } from "../../shared/format";
 import type { Dataset, Run } from "../../shared/types";
-import { fmtShare, inputPreview, labelForKey, matchingLabel, parseLabels, parseReference, suggestionOf } from "./evals";
+import { DATASETS, fmtShare, inputPreview, labelForKey, matchingLabel, parseLabels, parseReference, suggestionOf } from "./evals";
 
-export function LabelTab(props: { dataset: Dataset; runs: Run[]; onChange(): Promise<unknown> }) {
+export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
   const client = useApi();
   const { dataset } = props;
   const [runId, setRunId] = useState("");
@@ -43,9 +43,9 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[]; onChange(): Pro
         params: { path: { dataset_id: dataset.id, example_id: example.id } },
         body: { reference },
       });
-      await query.refetch();
     },
-    { failed: "Could not label" },
+    // The queue, which goes on to the next example.
+    { failed: "Could not label", invalidates: [["get", "/admin/datasets/{dataset_id}/to-label"]] },
   );
 
   // Keys: 1-9 pick a choice, Enter the suggestion, S passes over; not while typing or choosing, nor held down.
@@ -73,7 +73,7 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[]; onChange(): Pro
   return (
     <div className="grid gap-5 p-4">
       <div className="grid gap-4 lg:grid-cols-2">
-        <LabelChoices dataset={dataset} onChange={props.onChange} />
+        <LabelChoices dataset={dataset} />
         <SelectField
           label="Suggestions from"
           hint="A finished run's answers, or what the model a trace came from answered"
@@ -143,16 +143,16 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[]; onChange(): Pro
 }
 
 /** The dataset's label choices, typed as a list. */
-function LabelChoices(props: { dataset: Dataset; onChange(): Promise<unknown> }) {
+function LabelChoices(props: { dataset: Dataset }) {
   const client = useApi();
   const [text, setText] = useState(props.dataset.labels.join(", "));
   const save = useAction(
     async (event: FormEvent) => {
       event.preventDefault();
       await client.patch("/admin/datasets/{dataset_id}", { params: { path: { dataset_id: props.dataset.id } }, body: { labels: parseLabels(text) } });
-      await props.onChange();
     },
-    { notice: true, success: () => ({ text: "Saved", kind: "ok" }) },
+    // The label choices are the dataset's, as the list has it.
+    { notice: true, success: () => ({ text: "Saved", kind: "ok" }), invalidates: [DATASETS] },
   );
   return (
     <form className="grid content-start gap-2" onSubmit={save.run}>

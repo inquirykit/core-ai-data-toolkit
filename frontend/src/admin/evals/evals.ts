@@ -1,7 +1,7 @@
 // What the Evals section (and the request detail on Activity & logs) needs
-// that is not drawing: where the hash points, previews of inputs and
-// outputs, how a score reads, and the JSON the forms take. Tested in
-// evals.test.ts.
+// that is not drawing: where the hash points, the keys its loads are cached
+// under, previews of inputs and outputs, how a score reads, and the JSON the
+// forms take. Tested in evals.test.ts.
 
 import { parseHash } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
@@ -34,6 +34,18 @@ export function evalsHref(dataset?: string | null, run?: string | null): string 
 
 export const compareHref = (dataset: string, a: string, b: string): string =>
   `#/evals/${encodeURIComponent(dataset)}/compare/${encodeURIComponent(a)}/${encodeURIComponent(b)}`;
+
+// ------------------------------------------------------------------- loads
+// The keys the section's loads are cached under, each a prefix of every load of its kind: what a write invalidates.
+
+/** The datasets, with their counts and label choices (GET /admin/datasets). */
+export const DATASETS = ["get", "/admin/datasets"] as const;
+/** A dataset's own load, with its runs; then the dataset's ID. */
+export const DATASET = ["evals", "dataset"] as const;
+/** A page of a dataset's examples. */
+export const EXAMPLES = ["get", "/admin/datasets/{dataset_id}/examples"] as const;
+/** A run's load, with the dataset's other runs; then the run's ID and the dataset's. */
+export const RUN = ["evals", "run"] as const;
 
 // ---------------------------------------------------------------- previews
 const VECTOR_KEYS = new Set(["embedding", "embeddings", "vector"]);

@@ -29,7 +29,10 @@ import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Dataset, Example, Priority, Run } from "../../shared/types";
 import {
   compareHref,
+  DATASET,
+  DATASETS,
   evalsHref,
+  EXAMPLES,
   inputPreview,
   outputPreview,
   parseObject,
@@ -45,14 +48,17 @@ import { PRIORITY_OPTIONS } from "../../shared/tasks";
 // Examples a page of the examples tab shows.
 const EXAMPLES_PAGE = 100;
 
-export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onChange(): Promise<unknown> }) {
+/** What an example added, imported, deleted or given another reference changes: the examples, and the counts the header and the list show. */
+const EXAMPLES_CHANGED = [EXAMPLES, DATASET, DATASETS];
+
+export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo }) {
   const client = useApi();
   const { dataset } = props;
   const [tab, setTab] = useState(dataset.examples && !dataset.runs ? "examples" : dataset.runs ? "runs" : "examples");
 
   // Polled while runs are in progress, to keep their rows moving.
   const query = useQuery({
-    queryKey: ["evals", "dataset", dataset.id],
+    queryKey: [...DATASET, dataset.id],
     queryFn: ({ signal }) => client.get("/admin/datasets/{dataset_id}", { params: { path: { dataset_id: dataset.id } }, signal }),
     // (A judging that failed stays in the activity with its error; nothing more will happen to it.)
     ...poll((d?: { run_list: Run[] }) => (d?.run_list.some((r) => isActive(r) || (r.activity && !r.activity.error)) ? POLL_ACTIVE_MS : 0)),
@@ -63,7 +69,7 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onC
   const loadedExamples = client.useQuery("get", "/admin/datasets/{dataset_id}/examples", {
     params: { path: { dataset_id: dataset.id }, query: { limit: EXAMPLES_PAGE, cursor: pages.cursor } },
   });
-  const { data, refetch: reload } = query;
+  const { data } = query;
   const error = errorText(query.error) || errorText(loadedExamples.error);
   const detail = data ?? null;
   const examples = loadedExamples.data?.examples ?? null;
@@ -83,15 +89,6 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onC
     if (error) toast.error("Could not load the dataset", { description: error });
   }, [error]);
 
-  const changed = async () => {
-    await reload();
-    await props.onChange();
-  };
-  // An example added, imported or deleted: the examples, and the counts the header and the list show.
-  const examplesChanged = async () => {
-    await Promise.all([loadedExamples.refetch(), changed()]);
-  };
-
   const exportJsonl = useAction(
     async () => downloadResponse(await client.raw("get", "/admin/datasets/{dataset_id}/export", { params: { path: { dataset_id: dataset.id } } }), `${dataset.name}.jsonl`),
     { failed: "Could not export" },
@@ -100,10 +97,9 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onC
   const remove = useAction(
     async () => {
       await client.delete("/admin/datasets/{dataset_id}", { params: { path: { dataset_id: dataset.id } } });
-      await props.onChange();
       location.hash = evalsHref();
     },
-    { failed: "Could not delete the dataset" },
+    { failed: "Could not delete the dataset", invalidates: [DATASETS] },
   );
 
   return (
@@ -137,20 +133,20 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onC
           </TabsList>
         </div>
         <TabsContent value="examples">
-          <ExamplesTab dataset={dataset} examples={examples} pager={pager} onChange={examplesChanged} />
+          <ExamplesTab dataset={dataset} examples={examples} pager={pager} />
         </TabsContent>
         <TabsContent value="label">
-          <LabelTab dataset={dataset} runs={detail?.run_list ?? []} onChange={props.onChange} />
+          <LabelTab dataset={dataset} runs={detail?.run_list ?? []} />
         </TabsContent>
         <TabsContent value="runs">
-          <RunsTab dataset={dataset} runs={detail?.run_list ?? null} catalog={props.catalog} onChange={changed} />
+          <RunsTab dataset={dataset} runs={detail?.run_list ?? null} catalog={props.catalog} />
         </TabsContent>
       </Tabs>
     </Card>
   );
 }
 
-function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; pager: ReactNode; onChange(): Promise<unknown> }) {
+function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; pager: ReactNode }) {
   const client = useApi();
   const { dataset, examples } = props;
   const [input, setInput] = useState('{"text": ""}');
@@ -169,19 +165,17 @@ function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; page
         body: { examples: [{ input: parsed.value, reference: parseReference(reference), task: task || null }] },
       });
       setReference("");
-      await props.onChange();
     },
-    { notice: true, success: () => ({ text: "Example added", kind: "ok" }) },
+    { notice: true, success: () => ({ text: "Example added", kind: "ok" }), invalidates: EXAMPLES_CHANGED },
   );
 
   const importLines = useAction(
     async () => {
       const r = await client.post("/admin/datasets/{dataset_id}/examples", { params: { path: { dataset_id: dataset.id } }, body: { jsonl } });
       setJsonl("");
-      await props.onChange();
       return r;
     },
-    { success: (r) => `Imported ${plural(r.added, "example")}`, failed: "Could not import" },
+    { success: (r) => `Imported ${plural(r.added, "example")}`, failed: "Could not import", invalidates: EXAMPLES_CHANGED },
   );
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -193,9 +187,8 @@ function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; page
   const remove = useAction(
     async (id: string) => {
       await client.delete("/admin/datasets/{dataset_id}/examples/{example_id}", { params: { path: { dataset_id: dataset.id, example_id: id } } });
-      await props.onChange();
     },
-    { failed: "Could not delete the example" },
+    { failed: "Could not delete the example", invalidates: EXAMPLES_CHANGED },
   );
 
   // The opened example shows whole, the others cut to two lines.
@@ -225,7 +218,7 @@ function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; page
       className: "max-w-xs whitespace-normal",
       render: (e) =>
         open === e.id ? (
-          <ReferenceEditor key={e.id} dataset={dataset} example={e} onChange={props.onChange} />
+          <ReferenceEditor key={e.id} dataset={dataset} example={e} />
         ) : (
           <span className="line-clamp-2 [overflow-wrap:anywhere]">{referencePreview(e.reference, 2000) || <span className="text-muted-foreground">none</span>}</span>
         ),
@@ -318,7 +311,7 @@ function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; page
 }
 
 /** An opened example's reference, to correct or take away (it is then one to label again). */
-function ReferenceEditor(props: { dataset: Dataset; example: Example; onChange(): Promise<unknown> }) {
+function ReferenceEditor(props: { dataset: Dataset; example: Example }) {
   const client = useApi();
   const start = typeof props.example.reference === "string" ? props.example.reference : props.example.reference == null ? "" : JSON.stringify(props.example.reference);
   const [text, setText] = useState(start);
@@ -328,9 +321,8 @@ function ReferenceEditor(props: { dataset: Dataset; example: Example; onChange()
         params: { path: { dataset_id: props.dataset.id, example_id: props.example.id } },
         body: { reference },
       });
-      await props.onChange();
     },
-    { failed: "Could not change the reference" },
+    { failed: "Could not change the reference", invalidates: EXAMPLES_CHANGED },
   );
   return (
     // A click here edits, not closes the row.
@@ -372,7 +364,7 @@ const RUN_COLUMNS: GridColumn<Run>[] = [
   { key: "started", label: "Started", className: "text-muted-foreground tabular-nums", render: (r) => (r.started ? fmtAgo(r.started) : "–") },
 ];
 
-function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: CatalogInfo; onChange(): Promise<unknown> }) {
+function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: CatalogInfo }) {
   const client = useApi();
   const { dataset, runs } = props;
   const taskLabel = useTaskLabels();
@@ -393,10 +385,9 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
         body: { dataset_id: dataset.id, model_id: model.trim(), task: task || null, params: parsed.value, name: name.trim(), priority },
       });
       setName("");
-      await props.onChange();
       location.hash = evalsHref(dataset.id, run.id);
     },
-    { notice: true },
+    { notice: true, invalidates: [DATASET, DATASETS] },
   );
 
   return (

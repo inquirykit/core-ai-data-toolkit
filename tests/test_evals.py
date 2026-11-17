@@ -15,7 +15,7 @@ from api import app as app_module  # noqa: E402
 from core.config import Config  # noqa: E402
 from evals import scoring  # noqa: E402
 from models.capture import compact, compacted, input_text, output_text, text_of  # noqa: E402
-from evals.scoring import METRICS, score_items  # noqa: E402
+from evals.scoring import METRICS, score_metric  # noqa: E402
 from evals.scoring import classification_report, summarize_scores  # noqa: E402
 from models.families.generic.transformers_model import TransformersModel  # noqa: E402
 from models.manager import ModelManager  # noqa: E402
@@ -101,7 +101,7 @@ def test_metrics_score_items_and_summaries_count_them():
         {"id": "i2", "example_id": "e2", "status": "ok", "output": {"text": '{"a": 1}'}, "reference": None, "input": {"text": "q"}},
         {"id": "i3", "example_id": "e3", "status": "error", "output": None, "reference": "x", "input": {"text": "q"}},
     ]
-    score = lambda metric: asyncio.run(score_items(items, METRICS[metric][1]()))  # noqa: E731
+    score = lambda metric: score_metric(items, METRICS[metric][1])  # noqa: E731
     by_value = lambda rows: [r["value"] for r in sorted(rows, key=lambda r: r["item_id"])]  # noqa: E731
     assert by_value(score("exact_match")) == [1.0, None, None]
     assert by_value(score("contains")) == [1.0, None, None]
@@ -127,8 +127,33 @@ def test_word_error_rate_counts_the_words_to_change_per_reference_word():
         {"id": "i3", "example_id": "e3", "status": "ok", "output": {"text": "yes yes yes"}, "reference": "yes", "input": {}},
         {"id": "i4", "example_id": "e4", "status": "ok", "output": {"text": "anything"}, "reference": None, "input": {}},
     ]
-    rows = {r["item_id"]: r["value"] for r in asyncio.run(score_items(items, METRICS["wer"][1]()))}
+    rows = {r["item_id"]: r["value"] for r in score_metric(items, METRICS["wer"][1])}
     assert rows == {"i1": 0.5, "i2": 0.0, "i3": 2.0, "i4": None}
+
+
+def test_metrics_score_off_the_event_loop(client, monkeypatch):
+    """A word error rate over long transcripts takes seconds of plain Python: not on the loop every request needs."""
+    import threading
+
+    from evals import scoring
+
+    where = {}
+
+    def recording(items, metric):
+        where["scored"] = threading.get_ident()
+        return []
+
+    async def loop_thread():
+        return threading.get_ident()
+
+    async def no_items(run_id):
+        return []
+
+    runs = client.app.state.runs
+    monkeypatch.setattr(scoring, "score_metric", recording)
+    monkeypatch.setattr(runs.store, "items", no_items)
+    client.portal.call(runs.score, "a-run", ["wer"])
+    assert where["scored"] != client.portal.call(loop_thread)
 
 
 def test_ranking_metrics_read_the_relevant_documents_from_the_reference():
@@ -137,7 +162,7 @@ def test_ranking_metrics_read_the_relevant_documents_from_the_reference():
                 "output": {"results": [{"index": i, "score": 1.0 - n / 10} for n, i in enumerate(order)]}}
 
     def score(metric, item):
-        return asyncio.run(score_items([item], METRICS[metric][1]()))[0]["value"]
+        return score_metric([item], METRICS[metric][1])[0]["value"]
 
     assert score("mrr", ranked([2, 0, 1], [0])) == 0.5
     assert score("mrr", ranked([2, 0, 1], {"relevant": [2, 1]})) == 1.0

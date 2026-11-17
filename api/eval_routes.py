@@ -16,7 +16,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from core.config import Config
-from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge, classification_report, score_items, summarize_scores
+from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge, classification_report, summarize_scores
 from core.errors import NotFound, Refused
 from db.tables import decode_cursor, encode_cursor
 from . import deps
@@ -315,12 +315,9 @@ async def resume_run(runs: deps.Runs, run_id: str):
 
 
 @router.post("/runs/{run_id}/score", **responses.answering(responses.Scored))
-async def score_run(store: deps.Evals, run_id: str, body: ScoreRequest):
+async def score_run(runs: deps.Runs, run_id: str, body: ScoreRequest):
     """Score the run's items with metrics that need no model; replaces those metrics' earlier scores."""
-    items = await store.items(run_id)
-    for metric in body.metrics:
-        await store.replace_scores(run_id, metric, await score_items(items, METRICS[metric][1]()))
-    return {"summary": summarize_scores(await store.scores(run_id))}
+    return {"summary": await runs.score(run_id, body.metrics)}
 
 
 @router.post("/runs/{run_id}/judge", status_code=202, **responses.answering(responses.JudgeStarted))

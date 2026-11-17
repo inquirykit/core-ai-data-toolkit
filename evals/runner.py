@@ -84,6 +84,15 @@ class RunExecutor:
         """The run, with its newest task's status, times and error."""
         return (await self.with_status([await self.store.run(run_id)]))[0]
 
+    async def score(self, run_id: str, metrics: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Score the run's items with ``metrics``, which need no model, replacing their earlier scores; the summary
+        of all its scores. Off the event loop: a word error rate over long transcripts takes seconds."""
+        items = await self.store.items(run_id)
+        for metric in metrics:
+            rows = await asyncio.to_thread(scoring.score_metric, items, scoring.METRICS[metric][1])
+            await self.store.replace_scores(run_id, metric, rows)
+        return scoring.summarize_scores(await self.store.scores(run_id))
+
     async def runs(self, dataset_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Every run (of one dataset), newest first, each with its newest task's status, times and error."""
         return await self.with_status(await self.store.runs(dataset_id))

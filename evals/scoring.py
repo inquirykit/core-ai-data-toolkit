@@ -1,20 +1,19 @@
 """
-How a run's items are scored, on Pydantic Evals.
+How a run's items are scored.
 
-Each item is a case: its id is the case's input (the task looks the stored
-output up, as text), the example's reference is the expected output, and the
-words of the example's input ride in the metadata. One evaluator gives each
-case a score (and maybe a label) with its reason, and the report's cases
-become score rows, one per item. An item the model failed on scores None
-with that reason; one the evaluator failed on, likewise.
+Every way of scoring gives a run one score row per item: a value (and maybe a
+label) with its reason. An item the model failed on scores None with that
+reason; one the scoring failed on, likewise.
 
-METRICS need no model: they compare the output's text with the reference's
-(word error rate is the one lower-is-better), or a ranking's documents with
-the relevant ones the reference names. The classification report is the
+METRICS need no model: plain functions that compare the output's text with
+the reference's (word error rate is the one lower-is-better), or a ranking's
+documents with the relevant ones the reference names, run over the items
+off the event loop. The classification report is the
 run's, not an item's: precision and a confusion matrix are no sums of
 per-item scores, so it is worked out from the items when the run is read.
 
-The judge is a chat model asked through this service's own /v1, reached
+The judge goes through Pydantic Evals: each item is a case (its id the case's input, the reference its expected
+output, the words of the example's input in its metadata). It is a chat model asked through this service's own /v1, reached
 in-process, so it is any model the service serves: one it runs, or one on
 another server through a model server entry (JUDGE_MODEL is the default).
 Pydantic-evals' grading agent asks it for a structured verdict (a score 0–1, pass or fail, and the reason), so there is
@@ -57,41 +56,36 @@ SCORE, LABEL = "score", "label"
 
 
 # --------------------------------------------------------------- metrics
+def _failed(item: Dict[str, Any]) -> bool:
+    return item.get("status") != "ok" or item.get("output") is None
+
+
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().casefold().strip(".!?\"' ")
 
 
-@dataclass(repr=False)
-class ExactMatch(Evaluator):
-    """1 when the output equals the reference, ignoring case and spacing; nothing without a reference."""
-
-    def evaluate(self, ctx: EvaluatorContext) -> Dict[str, float]:
-        if ctx.expected_output is None:
-            return {}
-        return {SCORE: float(_norm(ctx.output) == _norm(ctx.expected_output))}
+# A metric's score for one item, from its output as text, its reference as text (None without one) and the item
+# itself (a ranking reads the output and the reference as they are); None where it does not apply.
+Metric = Callable[[str, Optional[str], Dict[str, Any]], Optional[float]]
 
 
-@dataclass(repr=False)
-class Contains(Evaluator):
-    """1 when the output contains the reference, ignoring case and spacing; nothing without a reference."""
-
-    def evaluate(self, ctx: EvaluatorContext) -> Dict[str, float]:
-        if ctx.expected_output is None:
-            return {}
-        return {SCORE: float(_norm(ctx.expected_output) in _norm(ctx.output))}
+def exact_match(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
+    """1 when the output equals the reference, ignoring case and spacing."""
+    return None if reference is None else float(_norm(output) == _norm(reference))
 
 
-@dataclass(repr=False)
-class JsonValid(Evaluator):
+def contains(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
+    """1 when the output contains the reference, ignoring case and spacing."""
+    return None if reference is None else float(_norm(reference) in _norm(output))
+
+
+def json_valid(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
     """1 when the output parses as JSON (code fences allowed)."""
-
-    def evaluate(self, ctx: EvaluatorContext) -> Dict[str, float]:
-        body = re.sub(r"^```(?:json)?\s*|\s*```$", "", ctx.output.strip())
-        try:
-            json.loads(body)
-            return {SCORE: 1.0}
-        except ValueError:
-            return {SCORE: 0.0}
+    try:
+        json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", output.strip()))
+        return 1.0
+    except ValueError:
+        return 0.0
 
 
 def _words(text: str) -> List[str]:
@@ -109,22 +103,17 @@ def edit_distance(a: Sequence[Any], b: Sequence[Any]) -> int:
     return row[-1]
 
 
-@dataclass(repr=False)
-class WordErrorRate(Evaluator):
+def word_error_rate(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
     """The words to insert, delete or change to turn the output into the reference, per word of the reference,
-    ignoring case and punctuation: 0 is a perfect transcript, and it can pass 1; nothing without a reference."""
-
-    def evaluate(self, ctx: EvaluatorContext) -> Dict[str, float]:
-        reference = _words(ctx.expected_output or "")
-        if not reference:
-            return {}
-        return {SCORE: edit_distance(reference, _words(ctx.output)) / len(reference)}
+    ignoring case and punctuation: 0 is a perfect transcript, and it can pass 1."""
+    words = _words(reference or "")
+    return edit_distance(words, _words(output)) / len(words) if words else None
 
 
-def _ranking(ctx: EvaluatorContext) -> Optional[Tuple[List[Any], set]]:
+def _ranking(item: Dict[str, Any]) -> Optional[Tuple[List[Any], set]]:
     """The documents a rerank output put first (their indexes, best first) and the relevant ones the reference names
     (a list of indexes, or {"relevant": [...]}); None for an output that is no ranking or a reference that names none."""
-    result, relevant = ctx.metadata.get("result"), ctx.metadata.get("expected")
+    result, relevant = item.get("output"), item.get("reference")
     if isinstance(relevant, dict):
         relevant = relevant.get("relevant")
     results = result.get("results") if isinstance(result, dict) else None
@@ -134,41 +123,55 @@ def _ranking(ctx: EvaluatorContext) -> Optional[Tuple[List[Any], set]]:
     return [r.get("index") for r in results if isinstance(r, dict)], relevant
 
 
-@dataclass(repr=False)
-class ReciprocalRank(Evaluator):
+def reciprocal_rank(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
     """1 over the rank of the first relevant document: 1 when it comes first, 0 when none is ranked."""
-
-    def evaluate(self, ctx: EvaluatorContext) -> Dict[str, float]:
-        ranking = _ranking(ctx)
-        if ranking is None:
-            return {}
-        order, relevant = ranking
-        return {SCORE: next((1 / rank for rank, index in enumerate(order, 1) if index in relevant), 0.0)}
+    ranking = _ranking(item)
+    if ranking is None:
+        return None
+    order, relevant = ranking
+    return next((1 / rank for rank, index in enumerate(order, 1) if index in relevant), 0.0)
 
 
-@dataclass(repr=False)
-class NDCG(Evaluator):
+def ndcg_at_10(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
     """nDCG@10: the relevant documents among the first ten, the higher the more, against the best order possible."""
-
-    def evaluate(self, ctx: EvaluatorContext) -> Dict[str, float]:
-        ranking = _ranking(ctx)
-        if ranking is None:
-            return {}
-        order, relevant = ranking
-        gain = sum(1 / math.log2(rank + 1) for rank, index in enumerate(order[:10], 1) if index in relevant)
-        best = sum(1 / math.log2(rank + 1) for rank in range(1, min(10, len(relevant)) + 1))
-        return {SCORE: gain / best}
+    ranking = _ranking(item)
+    if ranking is None:
+        return None
+    order, relevant = ranking
+    gain = sum(1 / math.log2(rank + 1) for rank, index in enumerate(order[:10], 1) if index in relevant)
+    best = sum(1 / math.log2(rank + 1) for rank in range(1, min(10, len(relevant)) + 1))
+    return gain / best
 
 
-METRICS: Dict[str, Tuple[str, Callable[[], Evaluator]]] = {
-    "exact_match": ("The output equals the reference, ignoring case and spacing", ExactMatch),
-    "contains": ("The output contains the reference", Contains),
-    "json_valid": ("The output parses as JSON", JsonValid),
-    "wer": ("Word error rate of a transcript against the reference, lower is better", WordErrorRate),
+METRICS: Dict[str, Tuple[str, Metric]] = {
+    "exact_match": ("The output equals the reference, ignoring case and spacing", exact_match),
+    "contains": ("The output contains the reference", contains),
+    "json_valid": ("The output parses as JSON", json_valid),
+    "wer": ("Word error rate of a transcript against the reference, lower is better", word_error_rate),
     "mrr": ("A ranking's reciprocal rank of the first relevant document (the reference lists their indexes)",
-            ReciprocalRank),
-    "ndcg_at_10": ("A ranking's nDCG@10 against the relevant documents (the reference lists their indexes)", NDCG),
+            reciprocal_rank),
+    "ndcg_at_10": ("A ranking's nDCG@10 against the relevant documents (the reference lists their indexes)", ndcg_at_10),
 }
+
+
+def score_metric(items: List[Dict[str, Any]], metric: Metric) -> List[Dict[str, Any]]:
+    """One score row (item_id, example_id, value, label, rationale) per item, by a metric that needs no model.
+    Plain work, and a word error rate over long transcripts takes seconds: its caller runs it off the event loop."""
+    rows = []
+    for item in items:
+        row: Dict[str, Any] = {"item_id": item["id"], "example_id": item["example_id"], "value": None, "label": None,
+                               "rationale": None}
+        if _failed(item):
+            row["rationale"] = "This model failed on this example"
+        else:
+            try:
+                row["value"] = metric(output_text(item["output"]), reference_text(item.get("reference")), item)
+            except Exception as e:  # one odd output is that item's, not the run's
+                row["rationale"] = f"The metric failed: {e}"[:1000]
+        rows.append(row)
+    return rows
+
+
 # The metrics where less is better; the pages read their summary the other way round.
 LOWER_IS_BETTER = {"wer"}
 
@@ -346,14 +349,10 @@ class PairJudge(Evaluator):
 
 
 # ---------------------------------------------------------------- scoring
-def _failed(item: Dict[str, Any]) -> bool:
-    return item.get("status") != "ok" or item.get("output") is None
-
-
 async def score_items(items: List[Dict[str, Any]], evaluator: Evaluator, *, others: Optional[Dict[str, Dict[str, Any]]] = None,
                       concurrency: Optional[int] = None, retry: Optional[RetryConfig] = None,
                       progress: Optional[Callable[[int], Awaitable[None]]] = None) -> List[Dict[str, Any]]:
-    """One score row (item_id, example_id, value, label, rationale) per item, by ``evaluator``.
+    """One score row (item_id, example_id, value, label, rationale) per item, by ``evaluator`` (the judge's).
 
     ``others`` (the other run's items by example id) makes it pairwise: an example the other run never answered is
     skipped, and one either model failed on is decided without asking. ``progress`` hears how many are scored so far.
@@ -380,10 +379,8 @@ async def score_items(items: List[Dict[str, Any]], evaluator: Evaluator, *, othe
             rows.append(row)
             continue
         outputs[item["id"]] = output_text(item["output"])
-        # The output and reference as they are ride along too, for the metrics that read a ranking.
         cases.append(Case(name=item["id"], inputs=item["id"], expected_output=reference_text(item.get("reference")),
-                          metadata={"prompt": input_text(item["input"]), "other": output_text(other["output"]) if other else None,
-                                    "result": item["output"], "expected": item.get("reference")}))
+                          metadata={"prompt": input_text(item["input"]), "other": output_text(other["output"]) if other else None}))
     if not cases:
         return rows
 

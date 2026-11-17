@@ -20,7 +20,7 @@ DATA_URL = re.compile(r"^data:([\w.+/-]+);base64,", re.I)
 # A data URL shorter than this is kept as it is.
 MEDIA_MIN_CHARS = 512
 MAX_LIST_ITEMS = 256
-# A list of more floats than this (an embedding) is kept as how many there were: its numbers are no use to read, and a
+# A list of more floats than this under a key of VECTOR_KEYS (an embedding) is kept as how many there were: its numbers are no use to read, and a
 # request of 256 vectors kept even at MAX_LIST_ITEMS numbers each is over a megabyte of trace.
 MAX_NUMBERS = 32
 # Levels of objects and lists kept (a client's JSON is rarely deeper than a handful), and what stands for the rest.
@@ -52,9 +52,9 @@ def _vector(items: List[Any]) -> bool:
     return any(type(v) is float for v in items) and all(type(v) in (int, float) for v in items)
 
 
-def compact(value: Any, max_chars: int = 8000, _depth: int = 0) -> Any:
+def compact(value: Any, max_chars: int = 8000, _depth: int = 0, _vectors: bool = False) -> Any:
     """``value`` as JSON-ready data no bigger than a trace should be, and storable: what is nested past MAX_DEPTH is
-    left out, saying so."""
+    left out, saying so. ``_vectors``: under a key of VECTOR_KEYS, where a list of floats is a vector."""
     if _depth > MAX_DEPTH:
         return DEEPER
     if hasattr(value, "model_dump"):
@@ -70,12 +70,12 @@ def compact(value: Any, max_chars: int = 8000, _depth: int = 0) -> Any:
             return f"{value[:max_chars]}… [{len(value) - max_chars} more chars]"
         return value
     if isinstance(value, dict):
-        return {storable(str(k)): compact(v, max_chars, _depth + 1) for k, v in value.items()}
+        return {storable(str(k)): compact(v, max_chars, _depth + 1, _vectors or k in VECTOR_KEYS) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         items = list(value)
-        if len(items) > MAX_NUMBERS and _vector(items):
+        if _vectors and len(items) > MAX_NUMBERS and _vector(items):
             return {"$numbers": len(items)}
-        out = [compact(v, max_chars, _depth + 1) for v in items[:MAX_LIST_ITEMS]]
+        out = [compact(v, max_chars, _depth + 1, _vectors) for v in items[:MAX_LIST_ITEMS]]
         if len(items) > MAX_LIST_ITEMS:
             out.append(f"… {len(items) - MAX_LIST_ITEMS} more items")
         return out

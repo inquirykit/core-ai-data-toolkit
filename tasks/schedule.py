@@ -27,7 +27,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Set
 
 from pydantic import ConfigDict, Field
 
-from core.errors import NotFound, Refused
+from core.errors import NotFound, Refused, ServiceError
 
 from core.priorities import Priority
 from .runner import Retries
@@ -172,9 +172,9 @@ class ScheduleSpec(Retries):
     webhook_url: Optional[str] = Field(None, max_length=2000, description="POSTed to when what it submits finishes")
     priority: Priority = Field("normal", description="The priority of what it submits")
     keep_last: Optional[int] = Field(KEEP_LAST, ge=1, le=100_000,
-                                     description="The latest of the tasks it made that ended are kept, the older ones "
-                                                 "deleted (a job with its files, but one that trained a model); null "
-                                                 "keeps every one")
+                                     description="A job schedule's: the latest of the jobs it made that ended are "
+                                                 "kept, the older deleted with their files (but one that trained a "
+                                                 "model); null keeps every one")
 
 
 @dataclass(frozen=True)
@@ -306,8 +306,9 @@ class Scheduler:
             try:
                 task = await self._submit(row)
             except Exception as e:  # whatever it is, this schedule's alone: the ones due after it still run
+                # A refusal (a workflow gone, a model no longer allowed) says why in a line; anything else is a bug.
                 logger.warning("Schedule %s (%s) could not submit its task: %s", row["id"], row["name"], e,
-                               exc_info=not isinstance(e, ValueError))
+                               exc_info=not isinstance(e, (ValueError, ServiceError)))
                 await self.store.mark_schedule_run(row["id"], now, None, next_run)
                 continue
             await self.store.mark_schedule_run(row["id"], now, task["id"], next_run)

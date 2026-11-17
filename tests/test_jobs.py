@@ -274,6 +274,7 @@ def test_training_reads_a_file_with_the_columns_its_summary_shows(client):
              "tabs.tsv": "text\tlabel\ngreat\tpos\nawful\tneg\nfine, thanks\tpos\n",
              "lines.jsonl": "".join(json.dumps({"text": t, "label": l}) + "\n"
                                     for t, l in (("great", "pos"), ("awful", "neg"), ("fine, thanks", "pos")))}
+    files["lines.json"] = files["lines.jsonl"]  # JSON Lines under .json, as the summary reads it too
     for name, text in files.items():
         assert client.post("/jobs/data", files={"file": (name, text.encode())}).status_code == 201
         summary = client.get(f"/jobs/data/{name}/summary").json()

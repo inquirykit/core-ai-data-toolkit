@@ -251,7 +251,7 @@ class Config:
     # cpu, cuda, mps or auto. Jobs get their own process, so on an Apple GPU
     # they do not take turns with the models; cpu keeps them off it.
     JOB_DEVICE = setting(str, "cpu")
-    # Webhooks: URLs POSTed to when a job or an eval run finishes, and the secret the
+    # Webhooks: URLs POSTed to when a job, an eval run or a workflow run finishes, and the secret the
     # X-Toolkit-Signature header signs the body with (empty: no signature).
     WEBHOOK_URLS = setting(items, "")
     WEBHOOK_SECRET = setting(optional, None, secret=True)

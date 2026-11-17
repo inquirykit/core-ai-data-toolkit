@@ -158,8 +158,9 @@ class WorkflowRunner:
                     pass
                 await self.store.set_schedule(id, None)
             return
+        # Its runs go by WORKFLOW_RUN_DAYS (keep_s), not by keep_last, which is a job schedule's.
         body = ScheduleSpec(job=id, name=f"Workflow: {spec.name}", cron=spec.trigger.cron,
-                            interval_s=spec.trigger.interval_s, priority="low")
+                            interval_s=spec.trigger.interval_s, priority="low", keep_last=None)
         if schedule_id:
             try:
                 await self.scheduler.update(schedule_id, body)

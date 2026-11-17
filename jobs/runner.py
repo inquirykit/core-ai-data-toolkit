@@ -232,7 +232,10 @@ class JobRunner:
             return
         for old in await self.tasks.ended_for_schedule(row["schedule_id"], keep):
             if not (isinstance(old.get("result"), dict) and old["result"].get("model_id")):
-                await self.delete(old["id"])
+                try:
+                    await self.delete(old["id"])
+                except NotFound:
+                    pass  # another of its jobs, ending at the same time, deleted it
 
     # ------------------------------------------------------------ execution
     async def _run(self, row: Dict[str, Any]) -> Any:

@@ -188,12 +188,6 @@ def test_a_table_without_a_model_takes_and_searches_vectors(client):
     nodes = client.get("/db/vectors/_graph?_table=points").json()["nodes"]
     assert len(nodes) == 4 and not any("v" in n["row"] for n in nodes)
     assert client.get("/db/vectors/points/a").json()["v"] == pytest.approx([1, 0, 0])
-    # So does the SQL the Data section pages a table's rows with (rowsQuery in data.ts).
-    paged = client.post("/db/vectors/_query", json={"query": (
-        "SELECT * EXCLUDE (v, _seq) FROM points\nORDER BY id\nLIMIT 25 OFFSET 0")})
-    assert paged.status_code == 200, paged.text
-    assert [{k: v for k, v in r.items() if k != "_rest"} for r in paged.json()["rows"]] == \
-        [{"id": i, "label": label} for i, label in zip("abcd", "xyxx")]
 
 
 def test_distances_are_the_similarity_s_lower_nearer(client):

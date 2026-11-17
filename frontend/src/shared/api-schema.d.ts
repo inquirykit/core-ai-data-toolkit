@@ -7390,7 +7390,7 @@ export interface components {
             job: string;
             /**
              * Keep Last
-             * @description The latest of the tasks it made that ended are kept, the older ones deleted (a job with its files, but one that trained a model); null keeps every one
+             * @description A job schedule's: the latest of the jobs it made that ended are kept, the older deleted with their files (but one that trained a model); null keeps every one
              * @default 100
              */
             keep_last: number | null;
@@ -7475,7 +7475,7 @@ export interface components {
             job: string;
             /**
              * Keep Last
-             * @description The latest of the tasks it made that ended are kept, the older ones deleted (a job with its files, but one that trained a model); null keeps every one
+             * @description A job schedule's: the latest of the jobs it made that ended are kept, the older deleted with their files (but one that trained a model); null keeps every one
              * @default 100
              */
             keep_last?: number | null;

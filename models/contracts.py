@@ -62,8 +62,6 @@ class TaskContract:
     input: type
     output: type
     description: str = ""
-    # The Hub's pipeline tag for models of this task (the model browser's Hub search filters on it).
-    hub_tag: Optional[str] = None
     # The task's tab, and its short name for people (the task's name when it has none).
     category: Category = "other"
     label: str = ""
@@ -99,7 +97,6 @@ def define_task(
     input: type,
     output: type,
     description: str = "",
-    hub_tag: Optional[str] = None,
     category: Optional[Category] = None,
     label: str = "",
     variant_of: Optional[str] = None,
@@ -120,7 +117,7 @@ def define_task(
     if category == "chat" and name not in CHAT_TASKS:
         raise ValueError(f"the chat tab holds the tasks /v1/chat/completions serves ({', '.join(CHAT_TASKS)}); "
                          f"give {name} another one")
-    contract = TaskContract(name, input, output, description, hub_tag, category, label or name, variant_of)
+    contract = TaskContract(name, input, output, description, category, label or name, variant_of)
     _contracts[name] = contract
     return contract
 
@@ -316,7 +313,6 @@ define_task(
     TextGenerationInput,
     GeneratedText,
     "Continue a prompt, or reply to a chat",
-    hub_tag="text-generation",
     category="chat",
     label="Text generation",
 )
@@ -344,7 +340,6 @@ define_task(
     TextClassificationInput,
     TextClassificationOutput,
     "Label a text, with a probability for every label",
-    hub_tag="text-classification",
     category="text",
     label="Classification",
 )
@@ -383,7 +378,6 @@ define_task(
     ZeroShotClassificationInput,
     TextClassificationOutput,
     "Label a text with labels named in the request, with a probability for each (no training)",
-    hub_tag="zero-shot-classification",
     label="Your labels",
     variant_of="text-classification",
 )
@@ -407,7 +401,6 @@ define_task(
     QuestionAnsweringInput,
     QuestionAnsweringOutput,
     "Extract the answer to a question from a passage",
-    hub_tag="question-answering",
     category="text",
     label="Question answering",
 )
@@ -535,7 +528,6 @@ define_task(
     VisionLanguageInput,
     GeneratedText,
     "Answer a prompt or a chat about images (and, for models that take it, audio)",
-    hub_tag="image-text-to-text",
     category="vision",
     label="Vision-language",
 )
@@ -558,7 +550,6 @@ define_task(
     EmbeddingInput,
     EmbeddingOutput,
     "Turn texts into vectors for search and similarity",
-    hub_tag="feature-extraction",
     category="text",
     label="Embedding",
 )
@@ -588,7 +579,6 @@ define_task(
     RerankInput,
     RerankOutput,
     "Score documents by relevance to a query (a cross-encoder reads each pair)",
-    hub_tag="text-ranking",
     category="text",
     label="Rerank",
 )
@@ -620,7 +610,6 @@ define_task(
     SpeechToTextInput,
     Transcript,
     "Transcribe speech",
-    hub_tag="automatic-speech-recognition",
     category="audio",
     label="Speech to text",
 )

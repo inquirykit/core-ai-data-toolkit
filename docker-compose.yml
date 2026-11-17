@@ -20,7 +20,7 @@ services:
       - hf-cache:/app/.cache/huggingface   # persisted model weights
       - data:/app/data                     # everything the service keeps (DATA_DIR): back this one up
       - envs:/opt/envs                     # job environments installed from /admin (AutoGluon): rebuilt, not backed up
-      - ./data/images:/app/data/images:ro,Z  # images for /vision-language (Z: SELinux label, a no-op elsewhere)
+      - ./data/images:/app/data/images:ro,Z  # a vision-language request's images (Z: SELinux label, a no-op elsewhere)
     restart: unless-stopped
     # With an NVIDIA GPU, docker-compose.cuda.yml goes on top: TORCH=cuda make up
     healthcheck:

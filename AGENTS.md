@@ -130,8 +130,9 @@ frontend    React pages, typed from the API's schema                          th
   `_seq` are set, and reads a whole row back with `decoded` (`db/rows.py`). Many rows go in one call: it is one
   statement, where a row at a time costs a statement each (about 1.5 ms).
 - Traces, requests, audit rows and the enrichers' cache have a retention setting and an hourly prune (the loops in
-  `lifespan`). The task table, evals, evidence and /db tables are kept until deleted. A new store that records per
-  request or per event needs a retention and a place in those loops.
+  `lifespan`). The task table (but for a kind's `keep_s` and a job schedule's `keep_last`), evals, evidence and /db
+  tables are kept until deleted. A new store that records per request or per event needs a retention and a place in
+  those loops.
 - A route that lists rows of a growing table pages them (`encode_cursor`/`decode_cursor`, `db/schema.py`); it
   never returns them all. `tests/test_paging.py` fails on a GET answering a list without paging that it does not name
   as small (with why) or as still to page. It takes `limit` and `cursor` (`deps.Cursor`) and answers `next`, the next page's cursor

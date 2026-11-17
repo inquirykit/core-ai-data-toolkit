@@ -1,6 +1,6 @@
 """
-The native endpoints: /inference (one input or a batch) and /vision-language
-run a model; /tasks and /models/* list, load, pin, unload and estimate models.
+The native endpoints: /inference (one input or a batch) runs a model; /tasks
+and /models/* list, load, pin, unload and estimate models.
 
 ``POST /inference`` takes ``{model_id, task, input}`` and returns the task's
 result; ``POST /inference/batch`` takes ``{model_id, task, inputs}`` and

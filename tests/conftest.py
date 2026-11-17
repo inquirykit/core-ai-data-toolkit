@@ -48,10 +48,16 @@ def fresh_fake_models():
     FakeModel.reset()
 
 
+# Where a database cursor was opened on the event loop during the current test (pytest_configure watches).
+ON_THE_LOOP: list = []
+
+
 def pytest_configure(config):
-    """DuckDB calls block, so none runs on the event loop (AGENTS.md): every test fails on a database cursor opened on
-    a thread that is running one, which is where every call starts."""
+    """DuckDB calls block, so none runs on the event loop (AGENTS.md): a database cursor opened on a thread that is
+    running one, which is where every call starts, is refused and noted, and the test fails at its end
+    (``no_database_calls_on_the_loop``), even when the refusal was caught (a 500, a task's log)."""
     import asyncio
+    import traceback
 
     from db import engine
 
@@ -62,9 +68,17 @@ def pytest_configure(config):
             asyncio.get_running_loop()
         except RuntimeError:
             return opened(self)
+        ON_THE_LOOP.append("".join(traceback.format_stack(limit=8)[:-1]))
         raise AssertionError("A database call on the event loop: make it @on_pool (db/engine.py)")
 
     engine.Database.open = open_off_the_loop
+
+
+@pytest.fixture(autouse=True)
+def no_database_calls_on_the_loop():
+    ON_THE_LOOP.clear()
+    yield
+    assert not ON_THE_LOOP, f"A database call on the event loop: make it @on_pool (db/engine.py)\n{ON_THE_LOOP[0]}"
 
 
 @pytest.fixture

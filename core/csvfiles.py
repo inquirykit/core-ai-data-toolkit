@@ -51,6 +51,10 @@ def records(path: str) -> List[Dict[str, Any]]:
             return [json.loads(line) for line in f if line.strip()]
     if suffix == ".json":
         with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+            text = f.read()
+        try:
+            data = json.loads(text)
+        except ValueError:  # JSON Lines under .json, which the summary's read_json reads too
+            return [json.loads(line) for line in text.splitlines() if line.strip()]
         return data if isinstance(data, list) else [data]
     raise ValueError(f"{os.path.basename(path)}: give a CSV, TSV, JSON Lines or JSON file")

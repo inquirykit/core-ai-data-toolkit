@@ -305,7 +305,10 @@ checks every 15 seconds, and never overlaps a schedule with itself: a run that
 comes due while the previous job is still going is skipped. A run missed while
 the service was down is made once when it is back, not once per miss; a cron
 run more than an hour late is skipped until its next time, so a nightly job
-does not start at noon after a long downtime.
+does not start at noon after a long downtime. A schedule keeps the last
+`keep_last` jobs it made that ended (100 unless it says; `null` keeps every
+one): when one ends, the older ones are deleted with their folders, but a job
+that trained a model, which is served from its folder.
 A schedule is changed with `PUT` (its next run is recomputed; `"enabled": false`
 pauses it) and run at once with `POST /jobs/schedules/{id}/run`. The dashboard's
 **Jobs** section (`/admin#/jobs`) edits schedules, submits jobs, follows their

@@ -373,13 +373,6 @@ class ModelManager:
         """Get current cache status"""
         return self.cache.get_cache_stats()
 
-    def model_queue(self, model_id: str, task: str) -> Dict[str, Any]:
-        """How busy a model is: requests waiting and the wait the next one can expect (zeros when not loaded)."""
-        entry = self.cache.entries.get(self._create_model_key(model_id, task))
-        if entry is None:
-            return {"in_use": 0, "queued": 0, "estimated_wait_ms": None}
-        return {"in_use": entry.inflight, "queued": entry.queued, "estimated_wait_ms": entry.estimated_wait_ms}
-
     async def set_limits(self, max_models: Optional[int] = None, max_memory_gb: Optional[float] = None) -> List[str]:
         """Change MAX_MODELS / MAX_MEMORY_GB live; returns the model keys evicted to meet them."""
         return await self.cache.set_limits(max_models, max_memory_gb)

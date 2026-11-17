@@ -183,11 +183,6 @@ def ordered(names: Iterable[str]) -> List[str]:
     return defined + sorted(names - set(defined))
 
 
-def hub_tags() -> Dict[str, str]:
-    """Each task that has one -> its Hub pipeline tag."""
-    return {name: c.hub_tag for name, c in _contracts.items() if c.hub_tag}
-
-
 # ------------------------------------------------------------ shared parts
 class GenerationParams(TaskInput):
     max_length: Optional[int] = Field(

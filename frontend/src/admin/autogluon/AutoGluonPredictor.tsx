@@ -52,19 +52,17 @@ export function PredictorPage({ id }: { id: string }) {
   if (!predictor) return <Notice notice={{ text: `Job ${id} is a ${job.data.job} job, not an AutoGluon predictor's training.`, kind: "error" }} />;
   return (
     <div className="grid min-w-0 gap-5">
-      <HeaderCard predictor={predictor} onChange={job.refetch} />
+      <HeaderCard predictor={predictor} />
       {predictor.status !== "succeeded" ? <TrainingCard job={job.data} /> : predictor.result && <Trained predictor={predictor} result={predictor.result} />}
     </div>
   );
 }
 
-function HeaderCard({ predictor, onChange }: { predictor: Predictor; onChange(): unknown }) {
+function HeaderCard({ predictor }: { predictor: Predictor }) {
   const client = useApi();
   const { job } = predictor;
-  const cancel = useAction(async () => {
-    await client.post("/jobs/{id}/cancel", { params: { path: { id: job.id } } });
-    await onChange();
-  });
+  // The page is its training job's (GET /jobs/{id}).
+  const cancel = useAction(() => client.post("/jobs/{id}/cancel", { params: { path: { id: job.id } } }), { invalidates: [["get", "/jobs/{id}"]] });
   const remove = useAction(
     async () => {
       await client.delete("/jobs/{id}", { params: { path: { id: job.id } } });

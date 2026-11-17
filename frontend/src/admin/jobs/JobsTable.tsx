@@ -15,7 +15,7 @@ import { fmtAgo, fmtClock, fmtSeconds } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { isActive, progressValue } from "../../shared/tasks";
 import type { Job, JobType, Schedule } from "../../shared/types";
-import { fmtRetries, fmtUntil, jobDuration, JOBS_LIMIT, scheduleName, sortJobs } from "./jobs";
+import { fmtRetries, fmtUntil, jobDuration, JOBS, JOBS_LIMIT, scheduleName, sortJobs } from "./jobs";
 import { EnvNotice, JobResult } from "./JobsResult";
 import { SubmitDialog } from "./JobsSubmit";
 import { LoadedCard, Pager, type useCursorPages } from "../layout";
@@ -31,7 +31,7 @@ export function JobsCard(props: {
   schedules: Schedule[];
   types: JobType[] | null;
   typesError: string;
-  onChange(): Promise<unknown>;
+  onRefresh(): void;
   onOpenLog(jobId: string): void;
 }) {
   const client = useApi();
@@ -43,16 +43,14 @@ export function JobsCard(props: {
   const cancel = useAction(
     async (j: Job) => {
       await client.post("/jobs/{id}/cancel", { params: { path: { id: j.id } } });
-      await props.onChange();
     },
-    { failed: (j) => `Could not cancel ${j.job}` },
+    { failed: (j) => `Could not cancel ${j.job}`, invalidates: [JOBS] },
   );
   const remove = useAction(
     async (j: Job) => {
       await client.delete("/jobs/{id}", { params: { path: { id: j.id } } });
-      await props.onChange();
     },
-    { success: (_, j) => `Deleted job ${j.id}.`, failed: (j) => `Could not delete job ${j.id}` },
+    { success: (_, j) => `Deleted job ${j.id}.`, failed: (j) => `Could not delete job ${j.id}`, invalidates: [JOBS] },
   );
 
   const rows = jobs ? sortJobs(jobs) : [];
@@ -167,14 +165,14 @@ export function JobsCard(props: {
         }}
         data={jobs}
         error={props.error}
-        onRefresh={props.onChange}
+        onRefresh={props.onRefresh}
         actions={
           <Button type="button" size="sm" onClick={() => setSubmitting(true)}>
             <Play aria-hidden="true" />
             Submit job
           </Button>
         }
-        top={<EnvNotice types={props.types} onQueued={props.onChange} />}
+        top={<EnvNotice types={props.types} />}
         isEmpty={() => rows.length === 0 && !pages.hasPrevious}
         empty="No jobs yet. Submit one, or let a schedule above start it."
         after={
@@ -206,7 +204,7 @@ export function JobsCard(props: {
           </div>
         )}
       </LoadedCard>
-      {submitting && <SubmitDialog types={props.types} typesError={props.typesError} onClose={() => setSubmitting(false)} onSubmitted={props.onChange} />}
+      {submitting && <SubmitDialog types={props.types} typesError={props.typesError} onClose={() => setSubmitting(false)} />}
     </>
   );
 }

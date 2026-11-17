@@ -14,6 +14,11 @@ import type { Job, JobType, Priority, Schedule, ScheduleBody, WebhookDelivery, W
 /** The latest jobs the Jobs section lists; the menu counts the active ones among the same list (one request). */
 export const JOBS_LIMIT = 50;
 
+/** Every load of the jobs (GET /jobs, each page and filter): what a job submitted, cancelled or deleted changes. */
+export const JOBS = ["get", "/jobs"] as const;
+/** The schedules (GET /jobs/schedules), with each one's next and last run. */
+export const SCHEDULES = ["get", "/jobs/schedules"] as const;
+
 /**
  * Where the model a job trained opens: an AutoGluon predictor on its page, any other (a fine-tuned classifier) in the
  * Models section, where it can be tried. Null for a job that trained none, or has not succeeded.

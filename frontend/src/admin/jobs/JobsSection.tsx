@@ -44,8 +44,7 @@ export function JobsSection() {
         error={errorText(schedules.error)}
         types={types.data ?? null}
         typesError={typesError}
-        onChange={schedules.refetch}
-        onJobStarted={jobs.refetch}
+        onRefresh={schedules.refetch}
         onOpenLog={setLogId}
       />
       <JobsCard
@@ -57,7 +56,7 @@ export function JobsSection() {
         schedules={schedules.data ?? []}
         types={types.data ?? null}
         typesError={typesError}
-        onChange={jobs.refetch}
+        onRefresh={jobs.refetch}
         onOpenLog={setLogId}
       />
       <WebhooksCard webhooks={webhooks.data ?? null} error={errorText(webhooks.error)} />

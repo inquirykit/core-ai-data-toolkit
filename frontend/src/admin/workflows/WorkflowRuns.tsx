@@ -13,11 +13,12 @@ import { errorText } from "../../shared/query";
 import type { WorkflowRun } from "../../shared/types";
 import { LoadedCard } from "../layout";
 import { isActive, taskStatus } from "../../shared/tasks";
+import { WORKFLOW_RUNS } from "./workflows";
 
 export function WorkflowRuns(props: {
   runs: WorkflowRun[] | null;
   error: unknown;
-  onRefresh(): Promise<unknown>;
+  onRefresh(): void;
   /** The run whose counts the canvas shows */
   chosen: string | null;
   onChoose(id: string | null): void;
@@ -27,9 +28,8 @@ export function WorkflowRuns(props: {
   const cancel = useAction(
     async (run: WorkflowRun) => {
       await client.post("/workflows/runs/{run_id}/cancel", { params: { path: { run_id: run.id } } });
-      await props.onRefresh();
     },
-    { failed: "Not cancelled" },
+    { failed: "Not cancelled", invalidates: [WORKFLOW_RUNS] },
   );
   return (
     <LoadedCard

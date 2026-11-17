@@ -5,7 +5,6 @@
 
 import { useState } from "react";
 import { ChevronLeft, FlaskConical, Play, RotateCcw, Save } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,7 +26,10 @@ import {
   runsPoll,
   specOf,
   toFlow,
+  WORKFLOW,
+  WORKFLOW_RUNS,
   workflowHash,
+  WORKFLOWS,
   type Counts,
   type StepEdge,
   type StepNode,
@@ -43,7 +45,6 @@ type Shown = { kind: "dry"; result: WorkflowDryRun } | { kind: "run"; id: string
 
 export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; saved: WorkflowInfo | null }) {
   const client = useApi();
-  const queries = useQueryClient();
   const id = saved?.id ?? "";
   // Drawn once from the spec; from then on the editor's own until it is saved.
   const [start] = useState(() => {
@@ -71,7 +72,6 @@ export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; sa
   const counts: Counts | null = shown?.kind === "dry" ? shown.result : shown?.kind === "run" ? (runs.data?.find((r) => r.id === shown.id) ?? null) : null;
 
   const set = (patch: Partial<WorkflowFields>) => setFields((f) => ({ ...f, ...patch }));
-  const reloadList = () => queries.invalidateQueries({ queryKey: ["get", "/workflows"] });
 
   const save = useAction(
     async () => {
@@ -81,18 +81,15 @@ export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; sa
         location.hash = workflowHash({ view: "edit", id: made.id });
       }
       setBaseline(valueKey(spec));
-      void reloadList();
-      void queries.invalidateQueries({ queryKey: ["get", "/workflows/{id}"] });
     },
-    { success: "Saved", failed: "Not saved" },
+    { success: "Saved", failed: "Not saved", invalidates: [WORKFLOWS, WORKFLOW] },
   );
   const remove = useAction(
     async () => {
       await client.delete("/workflows/{id}", { params: { path: { id } } });
-      void reloadList();
       location.hash = workflowHash({ view: "list" });
     },
-    { success: `Deleted ${fields.name || "the workflow"}`, failed: "Not deleted" },
+    { success: `Deleted ${fields.name || "the workflow"}`, failed: "Not deleted", invalidates: [WORKFLOWS] },
   );
   const dry = useAction(
     async () => {
@@ -104,17 +101,15 @@ export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; sa
   const run = useAction(
     async () => {
       const queued = await client.post("/workflows/{id}/run", { params: { path: { id } }, body: { priority: "low" } });
-      await runs.refetch();
       setShown({ kind: "run", id: queued.id });
     },
-    { success: "Run queued", failed: "Not started" },
+    { success: "Run queued", failed: "Not started", invalidates: [WORKFLOW_RUNS] },
   );
   const reset = useAction(
     async () => {
       await client.post("/workflows/{id}/reset", { params: { path: { id } } });
-      void queries.invalidateQueries({ queryKey: ["get", "/workflows/{id}"] });
     },
-    { success: "The next run reads the whole table", failed: "Not reset" },
+    { success: "The next run reads the whole table", failed: "Not reset", invalidates: [WORKFLOW] },
   );
 
   const shownWhat =

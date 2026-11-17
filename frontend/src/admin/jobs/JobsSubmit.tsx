@@ -14,12 +14,12 @@ import { Field, Notice, SelectField, SubmitButton } from "../../shared/component
 import { formSchema } from "../../shared/form-schema";
 import { SchemaForm, type SchemaFormHandle } from "../../shared/schema-form";
 import type { JobType, Priority, SubmitJobBody } from "../../shared/types";
-import { EMPTY_RETRY_FORM, retryBody, validateRetryForm, type RetryForm } from "./jobs";
+import { EMPTY_RETRY_FORM, JOBS, retryBody, validateRetryForm, type RetryForm } from "./jobs";
 import { PRIORITY_OPTIONS } from "../../shared/tasks";
 
 const ENV_HINT = "environment not set up: Set up is above the jobs list";
 
-export function SubmitDialog(props: { types: JobType[] | null; typesError: string; onClose(): void; onSubmitted(): Promise<unknown> }) {
+export function SubmitDialog(props: { types: JobType[] | null; typesError: string; onClose(): void }) {
   const client = useApi();
   const [job, setJob] = useState("");
   const [params, setParams] = useState<Record<string, unknown>>({});
@@ -38,10 +38,9 @@ export function SubmitDialog(props: { types: JobType[] | null; typesError: strin
       if (webhook.trim()) body.webhook_url = webhook.trim();
       const row = await client.post("/jobs", { body });
       toast.success(`Submitted ${row.job}`, { description: `Job ${row.id}` });
-      await props.onSubmitted();
       props.onClose();
     },
-    { notice: true },
+    { notice: true, invalidates: [JOBS] },
   );
 
   return (

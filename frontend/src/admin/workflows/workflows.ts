@@ -1,8 +1,9 @@
 // What the Workflows section (WorkflowsSection.tsx, Workflow*.tsx) needs that
-// is not drawing: where the hash points, a spec as React Flow's nodes and
-// edges and back, each node's outputs, the checks a new edge must pass, where
-// a node with no place of its own goes, the next free node id, a trigger as
-// its form, and the counts of a dry run or a run as words on the canvas.
+// is not drawing: where the hash points, the keys its loads are cached under,
+// a spec as React Flow's nodes and edges and back, each node's outputs, the
+// checks a new edge must pass, where a node with no place of its own goes, the
+// next free node id, a trigger as its form, and the counts of a dry run or a
+// run as words on the canvas.
 
 import type { Edge, Node, XYPosition } from "@xyflow/react";
 import { parseHash } from "../../shared/browser";
@@ -39,6 +40,16 @@ export function workflowHash(loc: WorkflowLocation): string {
       return `#/workflows/${encodeURIComponent(loc.id)}`;
   }
 }
+
+// ------------------------------------------------------------------ loads
+// The keys the section's loads are cached under, each a prefix of every load of its kind: what a write invalidates.
+
+/** The workflows, each page of them (GET /workflows). */
+export const WORKFLOWS = ["get", "/workflows"] as const;
+/** A saved workflow's spec (GET /workflows/{id}). */
+export const WORKFLOW = ["get", "/workflows/{id}"] as const;
+/** A workflow's runs (GET /workflows/{id}/runs). */
+export const WORKFLOW_RUNS = ["get", "/workflows/{id}/runs"] as const;
 
 // ------------------------------------------------------------------ graph
 export type NodeKind = WorkflowNode["type"];

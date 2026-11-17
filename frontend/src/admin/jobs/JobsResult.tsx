@@ -14,7 +14,7 @@ import { CodeBlock, Disclosure, Facts, SubmitButton } from "../../shared/compone
 import { fmtBytes } from "../../shared/format";
 import { errorText } from "../../shared/query";
 import type { Job, JobType } from "../../shared/types";
-import { envsToSetUp, resultFacts, trainedModelHref } from "./jobs";
+import { envsToSetUp, JOBS, resultFacts, trainedModelHref } from "./jobs";
 
 /** Files past these are not listed here (GET /jobs/{id}/files lists them all). */
 const SHOWN_FILES = 30;
@@ -75,7 +75,7 @@ export function JobResult({ job }: { job: Job }) {
  * The environments some jobs need that are not set up (or were set up from an older requirements file), each with a
  * button that queues the setup-env job for it. Nothing installs unless clicked.
  */
-export function EnvNotice({ types, onQueued }: { types: JobType[] | null; onQueued?(): unknown }) {
+export function EnvNotice({ types }: { types: JobType[] | null }) {
   const client = useApi();
   const [queued, setQueued] = useState<string[]>([]);
   const setUp = useAction(
@@ -83,9 +83,8 @@ export function EnvNotice({ types, onQueued }: { types: JobType[] | null; onQueu
       await client.post("/jobs", { body: { job: "setup-env", params: { name: env }, priority: "high" } });
       setQueued((q) => [...q, env]);
       toast.success(`Installing the ${env} environment`, { description: "The setup-env job installs it; its jobs can be submitted once it succeeds." });
-      await onQueued?.();
     },
-    { failed: (env) => `Could not set up ${env}` },
+    { failed: (env) => `Could not set up ${env}`, invalidates: [JOBS] },
   );
   const envs = envsToSetUp(types ?? []);
   if (!envs.length) return null;

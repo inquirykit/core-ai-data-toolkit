@@ -21,6 +21,8 @@ import {
   EMPTY_SCHEDULE_FORM,
   fmtUntil,
   formFromSchedule,
+  JOBS,
+  SCHEDULES,
   scheduleBody,
   sortSchedules,
   toggledBody,
@@ -38,8 +40,7 @@ export function SchedulesCard(props: {
   error: string;
   types: JobType[] | null;
   typesError: string;
-  onChange(): Promise<unknown>;
-  onJobStarted(): Promise<unknown>;
+  onRefresh(): void;
   onOpenLog(jobId: string): void;
 }) {
   const client = useApi();
@@ -51,26 +52,23 @@ export function SchedulesCard(props: {
     async (s: Schedule) => {
       const job = await client.post("/jobs/schedules/{id}/run", { params: { path: { id: s.id } } });
       toast.success(`Started ${s.name}`, { description: `Job ${job.id}` });
-      await Promise.all([props.onJobStarted(), props.onChange()]);
     },
-    { failed: (s) => `Could not run ${s.name}` },
+    { failed: (s) => `Could not run ${s.name}`, invalidates: [JOBS, SCHEDULES] },
   );
   const running = runNow.running?.[0].id ?? null;
 
   const toggle = useAction(
     async (s: Schedule, enabled: boolean) => {
       await client.put("/jobs/schedules/{id}", { params: { path: { id: s.id } }, body: toggledBody(s, enabled) });
-      await props.onChange();
     },
-    { failed: (s, enabled) => (enabled ? `Could not enable ${s.name}` : `Could not disable ${s.name}`) },
+    { failed: (s, enabled) => (enabled ? `Could not enable ${s.name}` : `Could not disable ${s.name}`), invalidates: [SCHEDULES] },
   );
 
   const remove = useAction(
     async (s: Schedule) => {
       await client.delete("/jobs/schedules/{id}", { params: { path: { id: s.id } } });
-      await props.onChange();
     },
-    { success: (_, s) => `Deleted ${s.name}.`, failed: (s) => `Could not delete ${s.name}` },
+    { success: (_, s) => `Deleted ${s.name}.`, failed: (s) => `Could not delete ${s.name}`, invalidates: [SCHEDULES] },
   );
 
   const rows = schedules ? sortSchedules(schedules) : [];
@@ -166,7 +164,7 @@ export function SchedulesCard(props: {
         description={(list) => `${list.length} · ${list.filter((s) => s.enabled).length} enabled`}
         data={schedules}
         error={props.error}
-        onRefresh={props.onChange}
+        onRefresh={props.onRefresh}
         actions={
           <Button type="button" size="sm" onClick={() => setEditing({ form: EMPTY_SCHEDULE_FORM, schedule: null })}>
             <Plus aria-hidden="true" />
@@ -190,7 +188,6 @@ export function SchedulesCard(props: {
           initial={editing.form}
           schedule={editing.schedule}
           onClose={() => setEditing(undefined)}
-          onSaved={props.onChange}
         />
       )}
     </>
@@ -204,7 +201,6 @@ function ScheduleDialog(props: {
   /** The schedule being edited, or null for a new one */
   schedule: Schedule | null;
   onClose(): void;
-  onSaved(): Promise<unknown>;
 }) {
   const client = useApi();
   const [form, setForm] = useState(props.initial);
@@ -221,11 +217,10 @@ function ScheduleDialog(props: {
       const body = scheduleBody(form);
       if (props.schedule) await client.put("/jobs/schedules/{id}", { params: { path: { id: props.schedule.id } }, body });
       else await client.post("/jobs/schedules", { body });
-      await props.onSaved();
       props.onClose();
       return body;
     },
-    { notice: true, success: (body) => (props.schedule ? `Saved ${body.name}.` : `Created ${body.name}.`) },
+    { notice: true, success: (body) => (props.schedule ? `Saved ${body.name}.` : `Created ${body.name}.`), invalidates: [SCHEDULES] },
   );
 
   return (

@@ -42,6 +42,7 @@ import contextvars
 import heapq
 import itertools
 import logging
+import math
 import time
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Tuple
@@ -152,7 +153,8 @@ class Batcher:
         self._asking: Optional[Ask] = None
         # Set when a full batch is waiting, so a worker waiting for company stops waiting.
         self._full = asyncio.Event()
-        # Running average of a batch's time in ms, for the expected wait; None before the first batch.
+        # Running average of a pass's time in ms (a batch of up to max_size items), for the expected wait; None before
+        # the first batch.
         self.avg_ms: Optional[float] = None
         # How many batches went out, and of how many requests: what /models/status could show.
         self.batches = 0
@@ -178,8 +180,8 @@ class Batcher:
         return sum(w.items for p, waiting in self._pending.items() if p >= priority for w in waiting if not w.future.done())
 
     def expected_wait_s(self, priority: int = LOW) -> Optional[float]:
-        """How long a request of ``priority`` joining now would wait: the batches ahead of it (of the items of the
-        requests as urgent or more), at the average batch time."""
+        """How long a request of ``priority`` joining now would wait: the passes ahead of it (of the items of the
+        requests as urgent or more), at the average time of a pass."""
         if self.avg_ms is None:
             return None
         return (self.items_at(priority) // self.max_size + 1) * self.avg_ms / 1000
@@ -221,7 +223,9 @@ class Batcher:
                     except Exception as e:
                         failed = e
                     else:
-                        ms = (time.perf_counter() - started) * 1000
+                        # The time of a pass of up to max_size items: a bulk request's batch is several passes.
+                        passes = max(1, math.ceil(sum(w.items for w in batch) / self.max_size))
+                        ms = (time.perf_counter() - started) * 1000 / passes
                         self.note(ms)
                         self.avg_ms = ms if self.avg_ms is None else 0.8 * self.avg_ms + 0.2 * ms
                 if failed is None:

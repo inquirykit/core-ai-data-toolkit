@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from models import memory, registry, servers
+from models.contracts import EmbeddingInput
 from models.manager import ModelManager
 from models.servers import ServerModel, parse_specs
 from models.servers.entries import Provider, parse_entry
@@ -133,8 +134,8 @@ def test_crashed_server_is_dropped_and_restarted():
         first = mgr.cache.get_model("local/chat:text-generation").process.pid
         with pytest.raises(httpx.HTTPError):
             await mgr.run_inference("local/chat", "text-generation", chat("crash"))
-        # The next request finds it gone (dropped as it ended, or refused by its port), and starts another: however
-        # soon the exit is noticed, which no wait here could promise.
+        # Dropped as it ended, though its exit is seen a moment after the request broke off.
+        await until_async(lambda: mgr.get_cache_status()["cache_size"] == 0, 2.5, "the dead server is still cached")
         out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
         assert out["cold_start"] is True
         assert mgr.cache.get_model("local/chat:text-generation").process.pid != first
@@ -615,6 +616,7 @@ class BatchingEmbedder(FakeModel):
 
     load_settings = ("revision",)
     batch_size = 8
+    items_field = "texts"
     sizes = []
 
     @classmethod
@@ -646,6 +648,9 @@ def test_hub_backend_gets_its_load_settings_batches_and_has_its_models_prompts()
             assert sum(BatchingEmbedder.sizes) == 4 and len(BatchingEmbedder.sizes) < 4
             inner = mgr.cache.get_model("my-emb:embedding").choice.inner
             assert inner.options["revision"] == "v2"
+            # A batch counts the in-process model's items, the texts, as it would alone.
+            entry = mgr.cache.get_model("my-emb:embedding")
+            assert entry.items_in(EmbeddingInput(texts=["a", "b", "c"])) == 3
 
         run(scenario)
         assert registry.prompts("my-emb") == {"query": "org/emb@v2: "}

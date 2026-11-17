@@ -221,8 +221,12 @@ class ServerModel(BaseModel):
 
     @property
     def batch_size(self) -> int:
-        """The requests the Batcher gathers into one call: the in-process model's own number."""
+        """The items the Batcher gathers into one call: the in-process model's own number."""
         return getattr(self.choice.inner, "batch_size", 32) if self.choice and self.choice.inner else 1
+
+    def items_in(self, request: Any) -> int:
+        """The items a request holds, as the in-process model counts them (an embedding's texts); one for a server."""
+        return self.choice.inner.items_in(request) if self.choice and self.choice.inner else 1
 
     async def predict_batch(self, requests: List[Any]) -> List[Any]:
         """The in-process model's batch; a server's requests one by one, as before batching (POST /inference/batch)."""
@@ -240,6 +244,16 @@ class ServerModel(BaseModel):
         cls = registry.resolve(backend.hub, spec.task) if backend else None
         # An entry's hub model is never another entry (see _probe_hub), so neither are its prompts.
         return {} if cls in (None, ServerModel) else cls.prompts(backend.hub, backend.revision)
+
+    async def _seen_ending(self, within: float = 1.0) -> None:
+        """A request to the command's server broke off: give its process a moment to be seen ending (behind its
+        watchdog, a few ms after the command), so the cache drops it now rather than at the next request."""
+        process = getattr(self, "process", None)
+        if process is not None and process.returncode is None:
+            try:
+                await asyncio.wait_for(asyncio.shield(process.wait()), within)
+            except asyncio.TimeoutError:
+                pass  # still running: a server that broke off one request
 
     @property
     def alive(self) -> bool:
@@ -374,6 +388,9 @@ class ServerModel(BaseModel):
             # instance and the manager retries the request once, on the backend chosen next.
             self._gone = True
             raise TryNextBackend(f"{self.model_id}: {self.choice.backend.label()} stopped answering ({e})") from e
+        except (httpx.RemoteProtocolError, httpx.ReadError):
+            await self._seen_ending()
+            raise
         # Another toolkit says which of its backends answered: ours goes on to it (none: a model of its own).
         hop = self.client.toolkit
         if hop is not None:

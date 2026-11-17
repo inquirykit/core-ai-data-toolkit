@@ -41,10 +41,14 @@ def main(argv: List[str]) -> int:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: None)  # a handler, not SIG_IGN, which the command would inherit
     try:
-        return subprocess.call(argv)
+        code = subprocess.call(argv)
     except FileNotFoundError:
         print(f"{argv[0]} not found", file=sys.stderr)
         return 127
+    if code < 0:  # ended by a signal: end by it too, so the service sees what ended the command
+        signal.signal(-code, signal.SIG_DFL)
+        os.kill(os.getpid(), -code)
+    return code
 
 
 if __name__ == "__main__":

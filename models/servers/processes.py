@@ -66,12 +66,13 @@ async def spawn(model_id: str, backend: Backend) -> Tuple[asyncio.subprocess.Pro
     port = _free_port()
     argv = [arg.replace("{port}", str(port)) for arg in backend.cmd]
     logger.info("Starting model server for %s: %s", model_id, shlex.join(argv))
-    if shutil.which(argv[0]) is None:
+    env = procs.child_env(**backend.env)
+    # Found on the PATH the command runs with (an entry's env may set its own), as a plain exec would look.
+    if shutil.which(argv[0], path=env.get("PATH")) is None:
         raise RuntimeError(f"{model_id}: {argv[0]} not found; install it or fix cmd")
     # Behind the watchdog, which ends the server's group if this service dies without stopping it.
     process = await asyncio.create_subprocess_exec(
-        sys.executable, str(WATCHDOG), str(os.getpid()), *argv, env=procs.child_env(**backend.env),
-        start_new_session=True,
+        sys.executable, str(WATCHDOG), str(os.getpid()), *argv, env=env, start_new_session=True,
     )
     _processes[process.pid] = procs.track(process)
     return process, f"http://127.0.0.1:{port}"

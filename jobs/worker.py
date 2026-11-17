@@ -15,10 +15,8 @@ import importlib
 import json
 import logging
 import os
-import signal
 import sys
 import threading
-import time
 import traceback
 from pathlib import Path
 from typing import Any, Callable, TextIO
@@ -44,25 +42,6 @@ def emitter(channel: TextIO) -> Callable[..., None]:
     return emit
 
 
-def exit_with_parent(every: float = 2.0) -> None:
-    """End this process group if the service that started it goes away.
-
-    The job runs in its own session, so it would otherwise outlive a crashed
-    service and keep its CPUs busy with nobody to report to.
-    """
-    parent = os.getppid()
-
-    def watch() -> None:
-        while True:
-            time.sleep(every)
-            if os.getppid() != parent:
-                # SIGKILL, not SIGTERM: SIGTERM would end this process first,
-                # leaving no one to stop children that ignore it (Ray's monitor).
-                os.killpg(os.getpgrp(), signal.SIGKILL)
-
-    threading.Thread(target=watch, daemon=True, name="exit-with-parent").start()
-
-
 def load_class(module: str, qualname: str) -> type:
     target: Any = importlib.import_module(module)
     for part in qualname.split("."):
@@ -74,6 +53,8 @@ def main(argv: list) -> int:
     module, qualname, workdir = argv
     workdir = Path(workdir)
     emit = emitter(open_channel())
+    from core.watchdog import exit_with_parent  # the standard library only, as this environment has
+
     exit_with_parent()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 

@@ -279,10 +279,6 @@ class TaskRunner:
         resumes or is retried: how far it got, so it goes on from there. Kept as long as the task."""
         await self.store.checkpoint(id, state)
 
-    async def set_pid(self, id: str, pid: int) -> None:
-        """Note the process (its group) a running task started."""
-        await self.store.set_pid(id, pid)
-
     async def delete(self, id: str) -> None:
         """Forget a task: the owner says when (a job deleted)."""
         await self.store.delete(id)

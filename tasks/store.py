@@ -34,7 +34,6 @@ TABLES: Dict[str, TableSchema] = {
         "result:any",            # what the task gave, as JSON
         "error:string",
         "created:number+", "started:number", "finished:number",
-        "pid:integer",           # the job's process (its process group)
         "attempts:integer",      # times it was resumed after the service died while it ran
         "cancel:boolean",
         "schedule_id:string+",   # the schedule that submitted it, if any
@@ -229,7 +228,7 @@ class TaskStore(DocumentStore):
     def requeue(self, id: str, attempts: int) -> bool:
         """Put a running task back in the queue (the service stopped under it), its resumes counted as ``attempts``."""
         return self._command(
-            f"UPDATE {TASK} SET status = $queued, started = null, pid = null, progress = null, "
+            f"UPDATE {TASK} SET status = $queued, started = null, progress = null, "
             f"message = 'resumed after a restart', attempts = $attempts WHERE id = $id AND status = $running",
             {"queued": QUEUED, "attempts": attempts, "id": id, "running": RUNNING},
         ) == 1
@@ -239,7 +238,7 @@ class TaskStore(DocumentStore):
         """Put a running task that failed back in the queue until ``not_before``, as its ``retried``th retry; False if
         it is no longer running, or is being cancelled."""
         return self._command(
-            f"UPDATE {TASK} SET status = $queued, started = null, pid = null, progress = null, message = $message, "
+            f"UPDATE {TASK} SET status = $queued, started = null, progress = null, message = $message, "
             f"error = $error, retried = $retried, not_before = $not_before "
             f"WHERE id = $id AND status = $running AND cancel = false",
             {"queued": QUEUED, "message": message, "error": error,
@@ -251,10 +250,6 @@ class TaskStore(DocumentStore):
         """Make a queued task that waits for its retry due now; False if it is not queued."""
         return self._command(f"UPDATE {TASK} SET not_before = null WHERE id = $id AND status = $queued",
                              {"id": id, "queued": QUEUED}) == 1
-
-    @on_pool
-    def set_pid(self, id: str, pid: int) -> None:
-        self._command(f"UPDATE {TASK} SET pid = $pid WHERE id = $id", {"pid": pid, "id": id})
 
     @on_pool
     def progress(self, id: str, fraction: Optional[float], message: str) -> None:

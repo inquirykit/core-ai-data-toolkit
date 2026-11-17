@@ -266,7 +266,6 @@ class JobRunner:
             start_new_session=True, limit=CHANNEL_LIMIT,
         )
         self._processes[id] = procs.track(process)
-        await self.tasks.set_pid(id, process.pid)
         logger.info("Started job %s (%s) as pid %d", id, job.name, process.pid)
         if (await self.get(id))["cancel"]:  # cancelled as it started: it ends as cancelled
             await procs.stop(process, STOP_GRACE)

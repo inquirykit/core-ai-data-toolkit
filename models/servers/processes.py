@@ -13,17 +13,22 @@ server started, sleeping ones included, at shutdown.
 
 import asyncio
 import logging
+import os
 import shlex
+import shutil
 import socket
+import sys
 import time
 from typing import Any, Dict, Optional, Tuple
 
-from core import procs
+from core import PROJECT_ROOT, procs
 from core.background import to_its_end
 
 from .entries import Backend
 
 logger = logging.getLogger(__name__)
+# What runs a server's command, watched (core/watchdog.py): as a script, so the command gets no PYTHONPATH of ours.
+WATCHDOG = PROJECT_ROOT / "core" / "watchdog.py"
 
 # Every server process started, so shutdown can stop them all; and the
 # sleeping ones (on_evict = "sleep"), by model ID, with their base URL.
@@ -61,12 +66,13 @@ async def spawn(model_id: str, backend: Backend) -> Tuple[asyncio.subprocess.Pro
     port = _free_port()
     argv = [arg.replace("{port}", str(port)) for arg in backend.cmd]
     logger.info("Starting model server for %s: %s", model_id, shlex.join(argv))
-    try:
-        process = await asyncio.create_subprocess_exec(
-            *argv, env=procs.child_env(**backend.env), start_new_session=True
-        )
-    except FileNotFoundError:
-        raise RuntimeError(f"{model_id}: {argv[0]} not found; install it or fix cmd") from None
+    if shutil.which(argv[0]) is None:
+        raise RuntimeError(f"{model_id}: {argv[0]} not found; install it or fix cmd")
+    # Behind the watchdog, which ends the server's group if this service dies without stopping it.
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, str(WATCHDOG), str(os.getpid()), *argv, env=procs.child_env(**backend.env),
+        start_new_session=True,
+    )
     _processes[process.pid] = procs.track(process)
     return process, f"http://127.0.0.1:{port}"
 

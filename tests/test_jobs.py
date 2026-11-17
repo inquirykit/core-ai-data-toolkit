@@ -645,14 +645,24 @@ def test_forecasts_follow_their_contract(client, predictor):
 
 def test_a_job_cancelled_as_its_process_starts_ends_cancelled(client, monkeypatch):
     """The cancel lands after the claim but before the process is known: the runner stops it as it starts."""
+    from core import procs
+
     runner = client.app.state.jobs
-    set_pid = runner.tasks.store.set_pid
+    track, get = procs.track, runner.get
+    process_started = []
 
-    async def set_pid_after_a_cancel(id, pid):
-        await runner.tasks.store.request_cancel(id)
-        await set_pid(id, pid)
+    def tracked(process):
+        process_started.append(process)
+        return track(process)
 
-    monkeypatch.setattr(runner.tasks.store, "set_pid", set_pid_after_a_cancel)
+    async def get_after_a_cancel(id):
+        if process_started and process_started[-1] is not None:  # the first look once its process is there
+            process_started.append(None)
+            await runner.tasks.store.request_cancel(id)
+        return await get(id)
+
+    monkeypatch.setattr(procs, "track", tracked)
+    monkeypatch.setattr(runner, "get", get_after_a_cancel)
     started = time.monotonic()
     id = submit(client, "test-sleep")
     assert wait(client, id)["status"] == "cancelled"

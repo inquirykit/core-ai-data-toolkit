@@ -17,7 +17,8 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable, Dict
 
-from jobs.worker import emitter, exit_with_parent, open_channel
+from core.watchdog import exit_with_parent
+from jobs.worker import emitter, open_channel
 
 from ._common import PREDICTOR_DIR, forecast_table, records, series_frame
 

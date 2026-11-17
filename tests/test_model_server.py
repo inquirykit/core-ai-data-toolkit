@@ -133,8 +133,8 @@ def test_crashed_server_is_dropped_and_restarted():
         first = mgr.cache.get_model("local/chat:text-generation").process.pid
         with pytest.raises(httpx.HTTPError):
             await mgr.run_inference("local/chat", "text-generation", chat("crash"))
-        # Give the exit a moment to be noticed, as a later request would.
-        await until_async(lambda: mgr.get_cache_status()["cache_size"] == 0, 2.5, "the dead server is still cached")
+        # The next request finds it gone (dropped as it ended, or refused by its port), and starts another: however
+        # soon the exit is noticed, which no wait here could promise.
         out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
         assert out["cold_start"] is True
         assert mgr.cache.get_model("local/chat:text-generation").process.pid != first
@@ -704,3 +704,32 @@ def test_ollama_is_asked_to_unload_on_evict():
         assert httpx.get(f"http://127.0.0.1:{port}/v1/models").json()["unloaded"] == ["fake"]
     finally:
         proc.kill()
+
+
+def test_a_server_ends_with_a_service_killed_without_stopping_it():
+    """A server's command runs behind core/watchdog.py: a service killed hard (SIGKILL, out of memory) takes it along,
+    so it does not hold its GPU memory with nobody to stop it."""
+    import os
+
+    from models.servers.processes import WATCHDOG
+    from tests.waits import until
+
+    service = subprocess.Popen([sys.executable, "-c", (
+        "import subprocess, sys, time\n"
+        "import os\n"
+        f"p = subprocess.Popen([sys.executable, {str(WATCHDOG)!r}, str(os.getpid()), 'sleep', '60'], "
+        "start_new_session=True)\n"
+        "print(p.pid, flush=True)\n"
+        "time.sleep(60)\n")], stdout=subprocess.PIPE, text=True)
+    group = int(service.stdout.readline())
+    service.kill()
+    service.wait()
+
+    def ended():
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    until(ended, 8, "the server's process group to end")

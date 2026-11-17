@@ -211,7 +211,7 @@ class Config:
     TRUST_REMOTE_CODE = setting(flag, True)
     TRUST_REMOTE_CODE_MODELS = setting(items, "apple/FastVLM-0.5B,apple/FastVLM-1.5B,apple/FastVLM-7B")
 
-    # Directory that image paths given to /vision-language must live under; DATA_DIR/images unless set.
+    # Directory a vision-language request's image must be inside; DATA_DIR/images unless set.
     IMAGE_DIR = setting(folder, lambda: str(SETTINGS["DATA_DIR"].read() / "images"))
 
     # Most memory DuckDB may use for its work (it shares the process with the models): its memory_limit, as 1GB, 512MB,

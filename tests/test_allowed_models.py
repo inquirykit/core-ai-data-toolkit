@@ -30,7 +30,6 @@ VECTOR_FIELDS = [{"name": "text", "type": "string"}, {"name": "v", "type": "vect
 REQUESTS = {
     "POST /inference": dict(json={"model_id": OTHER, "task": "text-generation", "input": {"text": "hi"}}),
     "POST /inference/batch": dict(json={"model_id": OTHER, "task": "text-generation", "inputs": [{"text": "hi"}]}),
-    "POST /vision-language": dict(json={"model_id": OTHER, "input_text": "hi"}),
     "POST /models/load": dict(json={"model_id": OTHER, "task": "text-generation"}),
     "GET /models/estimate": dict(params={"model_id": OTHER, "task": "text-generation"}),
     "POST /v1/chat/completions": dict(json={"model": OTHER, "messages": [{"role": "user", "content": "hi"}]}),

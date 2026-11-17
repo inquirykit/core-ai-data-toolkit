@@ -66,7 +66,7 @@ ai_toolkit/
 | `embedding` | Granite Embedding R2 (English, multilingual), GTE ModernBERT, any sentence-transformers model | `texts` → `embeddings`, `tokens` | `/v1/embeddings`, `/inference` |
 | `rerank` | BGE reranker v2 m3, GTE reranker ModernBERT, mxbai rerank, any cross-encoder | `query`, `documents` (+ `top_n`) → `results` (`index`, `score`), `tokens` | `/v1/rerank`, `/inference` |
 | `speech-to-text` | Moonshine tiny and base, Parakeet TDT v3, Qwen3-ASR | `audio` (+ `language`, `prompt`) → `text`, `language` | `/v1/audio/transcriptions`, `/inference` |
-| `vision-language` | Qwen3.5, LFM2.5-VL, MiniCPM-V 4.6, SmolVLM2, Qwen3-VL, Apple FastVLM | `text`, `image` (+ generation fields) → `text` | `/vision-language`, `/inference` |
+| `vision-language` | Qwen3.5, LFM2.5-VL, MiniCPM-V 4.6, SmolVLM2, Qwen3-VL, Apple FastVLM | `text`, `image` (+ generation fields) → `text` | `/inference` |
 | `decision` | vegaml (`vega-0.8b`, `vega-4b`) | `state` or `image`, `questions` → `answers`, `n_tokens` | `/v1/decisions`, `/inference` |
 | `custom` | `custom:*` echo example | `text` → `text` | `/inference` |
 | `tabular-prediction` | `autogluon:<job id>` from the `autogluon-tabular` job | `rows` (+ `probabilities`) → `predictions`, `probabilities` | `/inference` |
@@ -76,7 +76,7 @@ A task exists as soon as a model file registers for it.
 
 ## Task Contracts
 
-Each task has one contract in `models/contracts.py`: a Pydantic model for what `predict()` receives and one for what it returns, so the models of a task are interchangeable and a client sees one shape whichever model answers. A request that does not fit is a 400 (422 when FastAPI catches it first); a result that does not fit is a `ContractViolation` (500), since it is a bug in the model. `POST /inference` and `GET /tasks` are built from the contracts, so `/docs` lists each task's exact fields, and the routes that follow an outside API (`/v1/chat/completions`, `/v1/decisions`, `/vision-language`) translate into and out of the same contracts. A model file adds a task with `define_task()`, naming its `category` (its tab in the playground and the model browser, drawn as `frontend/src/shared/categories.ts` says) and `label`, or `variant_of` for a task that does another's job with another kind of model. Zero-shot versions of a task are such variants, never an optional field of the task, since a model that needs the labels cannot stand in for one that takes none. [models/README.md](models/README.md) has the details.
+Each task has one contract in `models/contracts.py`: a Pydantic model for what `predict()` receives and one for what it returns, so the models of a task are interchangeable and a client sees one shape whichever model answers. A request that does not fit is a 400 (422 when FastAPI catches it first); a result that does not fit is a `ContractViolation` (500), since it is a bug in the model. `POST /inference` and `GET /tasks` are built from the contracts, so `/docs` lists each task's exact fields, and the routes that follow an outside API (`/v1/chat/completions`, `/v1/decisions`) translate into and out of the same contracts. A model file adds a task with `define_task()`, naming its `category` (its tab in the playground and the model browser, drawn as `frontend/src/shared/categories.ts` says) and `label`, or `variant_of` for a task that does another's job with another kind of model. Zero-shot versions of a task are such variants, never an optional field of the task, since a model that needs the labels cannot stand in for one that takes none. [models/README.md](models/README.md) has the details.
 
 ## How a Request Is Served
 
@@ -144,7 +144,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | Routes | Router | Key |
 |---|---|---|
 | `/`, `/health`, the page `/admin` | `public_routes.py` | none |
-| `/inference`, `/inference/batch`, `/tasks`, `/vision-language`, `/models/...` | `inference_routes.py` | client; admin to load, unload and pin, and for `/models/status` and `/models/estimate` |
+| `/inference`, `/inference/batch`, `/tasks`, `/models/...` | `inference_routes.py` | client; admin to load, unload and pin, and for `/models/status` and `/models/estimate` |
 | `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions` | `openai_routes.py` | client |
 | `/v1/decisions` (Perplexity's Decisions API, below) | `decision_routes.py` | client |
 | `/admin/stats`, `timeline`, `events`, `requests`, `traces/{id}`, `logs`, `config`, `limits`, `audit` | `admin_routes.py` | admin |

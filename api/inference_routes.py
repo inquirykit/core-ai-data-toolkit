@@ -19,7 +19,6 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, create_model
 
 from core.config import Config
-from core.errors import NotFound, Refused
 from models import ModelManager, registry, contracts
 from . import deps, responses
 
@@ -143,21 +142,6 @@ InferenceRequest, InferenceResult = build_inference_models()
 BatchInferenceRequest, BatchInferenceResult = build_inference_models(batch=True)
 
 
-class VisionLanguageRequest(BaseModel):
-    """/vision-language's own field names; the route turns them into the vision-language input."""
-
-    model_config = ConfigDict(protected_namespaces=())
-
-    model_id: str = Field("apple/FastVLM-1.5B", min_length=1, max_length=256)
-    task: str = "vision-language"
-    input_text: str = Field(..., min_length=1, max_length=Config.MAX_INPUT_CHARS)
-    image_path: Optional[str] = Field(None, max_length=1024, description="Path relative to IMAGE_DIR")
-    max_new_tokens: int = Field(128, ge=1, le=Config.MAX_GENERATION_LENGTH)
-    temperature: float = Field(0.7, gt=0.0, le=5.0)
-    top_p: float = Field(0.9, gt=0.0, le=1.0)
-    do_sample: bool = True
-
-
 class ModelLoadRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
@@ -179,21 +163,6 @@ router = APIRouter(dependencies=deps.CLIENT)
 admin_router = APIRouter(dependencies=deps.ADMIN)
 
 
-def _resolve_image_path(image_path: Optional[str]) -> Optional[str]:
-    """Confine user-supplied image paths to Config.IMAGE_DIR."""
-    if image_path is None:
-        return None
-    base = Config.IMAGE_DIR
-    candidate = (base / image_path).resolve()
-    try:
-        candidate.relative_to(base)
-    except ValueError:
-        raise Refused("image_path must be inside the configured IMAGE_DIR")
-    if not candidate.is_file():
-        raise NotFound("Image not found")
-    return str(candidate)
-
-
 async def _infer(manager: ModelManager, model_id: str, task: str, request: Any) -> Dict[str, Any]:
     """Run ``request`` and wrap the result in the inference response."""
     output = await manager.run_inference(model_id, task, request)
@@ -213,21 +182,6 @@ async def run_batch_inference(manager: deps.Manager, request: BatchInferenceRequ
     models) do; others answer them one by one."""
     output = await manager.run_batch(request.model_id, request.task, request.inputs)
     return {"task": request.task, **output}
-
-
-@router.post("/vision-language", response_model=InferenceResult)
-async def run_vision_language_inference(manager: deps.Manager, request: VisionLanguageRequest):
-    """Run vision-language inference on a FastVLM model: the same as POST /inference with task vision-language, under
-    older field names. ``image_path`` is relative to IMAGE_DIR."""
-    vision_input = {
-        "text": request.input_text,
-        "image": _resolve_image_path(request.image_path),
-        "max_length": request.max_new_tokens,
-        "temperature": request.temperature,
-        "top_p": request.top_p,
-        "do_sample": request.do_sample,
-    }
-    return await _infer(manager, request.model_id, request.task, vision_input)
 
 
 @router.get("/tasks", **responses.answering(responses.Tasks))

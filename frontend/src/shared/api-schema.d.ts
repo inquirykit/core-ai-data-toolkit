@@ -2980,27 +2980,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/vision-language": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Run Vision Language Inference
-         * @description Run vision-language inference on a FastVLM model: the same as POST /inference with task vision-language, under
-         *     older field names. ``image_path`` is relative to IMAGE_DIR.
-         */
-        post: operations["run_vision_language_inference_vision_language_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/workflows": {
         parameters: {
             query?: never;
@@ -9476,49 +9455,6 @@ export interface components {
             temperature?: number;
             /** Text */
             text: string;
-            /**
-             * Top P
-             * @default 0.9
-             */
-            top_p?: number;
-        };
-        /**
-         * VisionLanguageRequest
-         * @description /vision-language's own field names; the route turns them into the vision-language input.
-         */
-        VisionLanguageRequest: {
-            /**
-             * Do Sample
-             * @default true
-             */
-            do_sample?: boolean;
-            /**
-             * Image Path
-             * @description Path relative to IMAGE_DIR
-             */
-            image_path?: string | null;
-            /** Input Text */
-            input_text: string;
-            /**
-             * Max New Tokens
-             * @default 128
-             */
-            max_new_tokens?: number;
-            /**
-             * Model Id
-             * @default apple/FastVLM-1.5B
-             */
-            model_id?: string;
-            /**
-             * Task
-             * @default vision-language
-             */
-            task?: string;
-            /**
-             * Temperature
-             * @default 0.7
-             */
-            temperature?: number;
             /**
              * Top P
              * @default 0.9
@@ -17367,48 +17303,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description The body or a parameter does not fit */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ValidationProblem"];
-                };
-            };
-            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-        };
-    };
-    run_vision_language_inference_vision_language_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VisionLanguageRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TextGenerationInferenceResponse"] | components["schemas"]["TextClassificationInferenceResponse"] | components["schemas"]["ZeroShotClassificationInferenceResponse"] | components["schemas"]["QuestionAnsweringInferenceResponse"] | components["schemas"]["VisionLanguageInferenceResponse"] | components["schemas"]["EmbeddingInferenceResponse"] | components["schemas"]["RerankInferenceResponse"] | components["schemas"]["SpeechToTextInferenceResponse"] | components["schemas"]["DecisionInferenceResponse"] | components["schemas"]["TabularPredictionInferenceResponse"] | components["schemas"]["TimeseriesForecastInferenceResponse"] | components["schemas"]["CustomInferenceResponse"] | components["schemas"]["UntypedInferenceResponse"];
                 };
             };
             /** @description The body or a parameter does not fit */

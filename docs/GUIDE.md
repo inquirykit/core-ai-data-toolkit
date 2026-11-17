@@ -113,7 +113,7 @@ that file is out of date, so an API change cannot silently break the pages.
 Useful environment variables (see `env.example`): `DEFAULT_DEVICE` (auto/cpu/cuda/mps),
 `MAX_MODELS` and `MAX_MEMORY_GB` (see [Model memory](#model-memory)), `RELOAD` and
 `DEBUG` (development only), `MAX_GENERATION_LENGTH`, and `IMAGE_DIR`, the only
-directory `/vision-language` will read images from.
+directory a vision-language request's `image` is read from.
 
 ## Using the API
 

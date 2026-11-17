@@ -67,7 +67,7 @@ R, W, D = ("read",), ("write",), ("delete",)
 # here the app no longer has); what a route reaches past its path (a body, a query parameter) is written here by hand.
 ROUTES: Dict[str, Optional[Tuple[Tuple[Action, ...], Where]]] = {
     # The models
-    "POST /inference": None, "POST /inference/batch": None, "POST /vision-language": None, "GET /tasks": None,
+    "POST /inference": None, "POST /inference/batch": None, "GET /tasks": None,
     "GET /models/catalog": None, "GET /models/list": None, "GET /models/types": None, "GET /metrics": None,
     "POST /v1/audio/transcriptions": None, "POST /v1/chat/completions": None, "POST /v1/completions": None,
     "POST /v1/decisions": None, "POST /v1/embeddings": None, "GET /v1/models": None, "POST /v1/rerank": None,

@@ -192,20 +192,15 @@ def test_batch_inference_error_points_at_the_input(client):
 
 
 def test_image_path_is_confined_to_image_dir(client):
-    base = {"model_id": "apple/FastVLM-1.5B", "input_text": "describe"}
-    assert client.post("/vision-language", json={**base, "image_path": "../conftest.py"}).status_code == 400
-    assert client.post("/vision-language", json={**base, "image_path": "/etc/passwd"}).status_code == 400
-    assert client.post("/vision-language", json={**base, "image_path": "missing.png"}).status_code == 404
-    r = client.post("/vision-language", json={**base, "image_path": "ok.png", "max_new_tokens": 7})
+    vision = {"model_id": "apple/FastVLM-1.5B", "task": "vision-language"}
+    for outside in ("../conftest.py", "/etc/passwd", "missing.png"):
+        r = client.post("/inference", json={**vision, "input": {"text": "x", "image": outside}})
+        assert r.status_code == 422, outside
+    r = client.post("/inference", json={**vision, "input": {"text": "describe", "image": "ok.png", "max_length": 7}})
     assert r.status_code == 200, r.text
     assert FakeModel.last_request.image == str(IMAGES / "ok.png")
     assert FakeModel.last_request.max_length == 7
     assert r.json()["result"]["text"] == "echo: describe"
-    assert r.json()["processing_time"] >= 0
-    # /inference reaches the same model, with the same confinement.
-    vision = {"model_id": "apple/FastVLM-1.5B", "task": "vision-language"}
-    assert client.post("/inference", json={**vision, "input": {"text": "x", "image": "/etc/passwd"}}).status_code == 422
-    assert client.post("/inference", json={**vision, "input": {"text": "x", "image": "ok.png"}}).status_code == 200
 
 
 def test_errors_do_not_leak_details(client):
@@ -250,8 +245,6 @@ def test_allowed_models_enforced(client, monkeypatch):
     assert client.post("/inference", json=generate(model_id="evil/model")).status_code == 403
     assert client.post("/inference", json=generate(model_id="ok/model")).status_code == 200
     assert client.post("/models/load", json={"model_id": "evil/model", "task": "t"}).status_code == 403
-    r = client.post("/vision-language", json={"model_id": "evil/x-fastvlm", "input_text": "hi"})
-    assert r.status_code == 403
 
 
 def test_qa_question_and_context_reach_the_model(client):

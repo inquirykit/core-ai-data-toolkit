@@ -80,8 +80,7 @@ MAX_RETRY_DELAY_S = 3600.0
 
 
 class Retries(BaseModel):
-    """What happens to a task that fails or runs too long: the fields ``submit`` takes, with the bounds
-    ``retry_policy`` holds them to."""
+    """What happens to a task that fails or runs too long: the fields ``submit`` takes, and their bounds."""
 
     retries: int = Field(0, ge=0, le=MAX_RETRIES, description="Times a task that fails (a timeout too) is queued again")
     retry_delay_s: float = Field(RETRY_DELAY_S, ge=1, le=MAX_RETRY_DELAY_S, allow_inf_nan=False,
@@ -92,16 +91,10 @@ class Retries(BaseModel):
 
 def retry_policy(retries: Optional[int] = 0, retry_delay_s: Optional[float] = None,
                  timeout_s: Optional[float] = None) -> Dict[str, Any]:
-    """The retry and timeout fields of a task, checked: ValueError for any out of range."""
-    retries = retries or 0
-    retry_delay_s = RETRY_DELAY_S if retry_delay_s is None else float(retry_delay_s)
-    if not 0 <= retries <= MAX_RETRIES:
-        raise ValueError(f"retries must be 0 to {MAX_RETRIES}")
-    if not 1 <= retry_delay_s <= MAX_RETRY_DELAY_S:
-        raise ValueError(f"retry_delay_s must be 1 to {MAX_RETRY_DELAY_S:.0f}")
-    if timeout_s is not None and not (timeout_s >= 1 and math.isfinite(timeout_s)):
-        raise ValueError("timeout_s must be at least 1")
-    return {"retries": int(retries), "retry_delay_s": retry_delay_s, "timeout_s": timeout_s}
+    """The retry and timeout fields of a task, held to Retries' bounds: its ValidationError (a ValueError) for any
+    out of range."""
+    return Retries(retries=retries or 0, retry_delay_s=RETRY_DELAY_S if retry_delay_s is None else retry_delay_s,
+                   timeout_s=timeout_s).model_dump()
 
 
 def retry_delay(row: Dict[str, Any]) -> float:

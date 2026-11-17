@@ -297,8 +297,9 @@ class Scheduler:
                 continue
             try:
                 task = await self._submit(row)
-            except ValueError as e:
-                logger.warning("Schedule %s (%s) could not submit its task: %s", row["id"], row["name"], e)
+            except Exception as e:  # whatever it is, this schedule's alone: the ones due after it still run
+                logger.warning("Schedule %s (%s) could not submit its task: %s", row["id"], row["name"], e,
+                               exc_info=not isinstance(e, ValueError))
                 await self.store.mark_schedule_run(row["id"], now, None, next_run)
                 continue
             await self.store.mark_schedule_run(row["id"], now, task["id"], next_run)

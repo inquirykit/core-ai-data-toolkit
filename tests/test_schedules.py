@@ -183,6 +183,32 @@ def test_any_kind_that_declares_itself_is_scheduled_and_one_undeclared_is_left_a
     asyncio.run(go())
 
 
+def test_a_schedule_whose_submit_fails_does_not_hold_up_the_others(own_db):
+    from core.errors import NotFound
+    from db.tables import TableStore
+    from tasks.store import TaskStore
+
+    store = TaskStore(own_db, TableStore(own_db))
+
+    async def submit(name, params, **fields):
+        if name == "gone":
+            raise NotFound("No workflow 'gone'")  # not a ValueError: any refusal, or a database error
+        return await store.insert(f"t{time.time_ns()}", name, params, schedule_id=fields["schedule_id"], kind="echo")
+
+    async def go():
+        scheduler = schedule.Scheduler(store)
+        scheduler.add(schedule.Schedulable("echo", check=lambda name, params: (name, params), submit=submit))
+        broken = await scheduler.create(schedule.ScheduleSpec(job="gone", interval_s=60), "echo")
+        healthy = await scheduler.create(schedule.ScheduleSpec(job="fine", interval_s=60), "echo")
+        later = broken["next_run"] + 1
+        submitted = await scheduler.tick(now=later)
+        assert [t["schedule_id"] for t in submitted] == [healthy["id"]]
+        # The failing one moved on to its next time, so it is not first again on every tick.
+        assert (await store.schedule(broken["id"]))["next_run"] > later
+
+    asyncio.run(go())
+
+
 def test_interval_schedules_keep_their_pace(client):
     runner = client.app.state.jobs
     sched = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "pace", "steps": 1}, "interval_s": 600}).json()

@@ -185,12 +185,9 @@ class WorkflowRunner:
         return _spec_of(await self.store.get(id))
 
     async def _scheduled(self, name: str, params: Dict[str, Any], **fields: Any) -> Dict[str, Any]:
-        """A schedule's run (tasks/schedule.py): its task's row. A workflow gone, or one a check now refuses, is a
-        ValueError, which the scheduler logs and skips."""
-        try:
-            run = await self.start(name, priority=fields.get("priority") or "low", schedule_id=fields.get("schedule_id"))
-        except (NotFound, Forbidden) as e:
-            raise ValueError(str(e)) from e
+        """A schedule's run (tasks/schedule.py): its task's row. A workflow gone, or one a check now refuses, raises,
+        and the scheduler logs it and skips this time."""
+        run = await self.start(name, priority=fields.get("priority") or "low", schedule_id=fields.get("schedule_id"))
         return await self.tasks.get(run["id"])
 
     async def run(self, run_id: str) -> Dict[str, Any]:

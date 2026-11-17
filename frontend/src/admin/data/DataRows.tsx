@@ -1,6 +1,5 @@
 // The grid the Data section draws a page of rows in: a table's rows
-// (TableBrowser.tsx), a graph table's rows and a relationship's edges
-// (DataGraphRows.tsx). Its header cells are sort buttons, which is why it is
+// (TableBrowser.tsx) and a relationship's edges (DataGraphRows.tsx). Its header cells are sort buttons, which is why it is
 // not shared/grid.tsx; the pager under it is layout.tsx's. Cell draws a value
 // here and in the query panel's results, EdgeEnd an edge's end here and in a
 // row's editor.

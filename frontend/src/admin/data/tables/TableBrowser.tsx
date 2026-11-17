@@ -1,11 +1,11 @@
 // A table of the Data section: a page of its rows, filtered and sorted by the
 // server, or its schema (DataSchema.tsx). A table with full-text fields has a
-// search box, whose results are a page of the list (GET ?_search=) for a graph
-// table too; one with a vector field has a search for its nearest rows
-// (DataNearest.tsx), shown in place of its rows. A graph table's rows (every table's,
-// unless made plain) filter by an SQL condition (DataGraphRows.tsx); the
-// relationships joining them are their own pages (DataEdgeType.tsx) and its
-// drawing the Graph query's. A row opens in
+// search box, whose results are a page of the list (GET ?_search=); one with a
+// vector field has a search for its nearest rows (DataNearest.tsx), shown in
+// place of its rows. Every table's rows, a graph table's too, are the list's; a
+// condition the list cannot take is the SQL query's. The relationships joining
+// a graph table's rows are their own pages (DataEdgeType.tsx) and its drawing
+// the Graph query's. A row opens in
 // RowEditor (DataRowEditor.tsx); the grid is DataRows.tsx's. A bucket shows its
 // files (DataBucket.tsx) instead, with no row editor, schema or search.
 import { useEffect, useMemo, useState, type FormEvent } from "react";

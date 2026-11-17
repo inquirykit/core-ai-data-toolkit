@@ -1350,9 +1350,9 @@ rows: a text its model embeds (a vector, as JSON, without a model), how many
 rows, words for its full-text fields, a **Hybrid** switch when it has them,
 and a rerank model; the rows found are listed with their distance, and the
 score of a hybrid or reranked search. A table's page
-has its rows filtered by an SQL condition (`age > 30`, `name LIKE 'A%'`,
-`_rest->>'kind' = 'lead'` for a field it does not declare); a row opens with
-its relationships listed, each linked to its type and to the row at the other
+has its rows filtered by field = value and sorted as the list route does
+(any other condition is the **SQL query**'s, a button away); a graph table's
+row opens with its relationships listed, each linked to its type and to the row at the other
 end. A relationship's page lists its edges (from, to and their properties)
 filtered by a condition on its columns (`from_id = 'ann'`,
 `props->>'since' >= '2020'`), and names the tables it joins

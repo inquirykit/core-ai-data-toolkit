@@ -243,7 +243,7 @@ These tests guard the structure. When one fails, fix the code, not the test:
 | `tests/test_errors.py` | a refusal lost its status |
 | `tests/conftest.py` | any test makes a database call on the event loop (a thread running one opens a cursor) |
 | `npm run typecheck` | a menu entry lacks its view, a task category lacks its tab, a call names a path the API lacks |
-| `npm run test:e2e` | a page, an /admin section in the menu or Settings' tabs, or a playground tab fails to open, throws, logs an error or gets a 5xx |
+| `npm run test:e2e` | a page, an /admin section in the menu or Settings' tabs, a playground tab, or a kind of page of the Data section (`PAGE_SAMPLES`) fails to open, throws, logs an error or gets a 5xx |
 
 ## Working here
 

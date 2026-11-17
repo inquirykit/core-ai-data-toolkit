@@ -573,7 +573,7 @@ class EmbeddingRequest(BaseModel):
     dimensions: Optional[int] = Field(None, ge=1)
 
 
-@router.post("/embeddings")
+@router.post("/embeddings", **responses.answering(responses.OpenAIEmbeddings))
 async def embeddings(manager: deps.Manager, request: EmbeddingRequest):
     """One vector per input, L2-normalized (see the embedding task)."""
     if request.dimensions is not None:

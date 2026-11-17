@@ -6215,6 +6215,41 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** OpenAIEmbedding */
+        OpenAIEmbedding: {
+            /** Embedding */
+            embedding: number[] | string;
+            /** Index */
+            index: number;
+            /**
+             * Object
+             * @constant
+             */
+            object: "embedding";
+        };
+        /**
+         * OpenAIEmbeddings
+         * @description POST /v1/embeddings
+         */
+        OpenAIEmbeddings: {
+            /** Data */
+            data: components["schemas"]["OpenAIEmbedding"][];
+            /** Model */
+            model: string;
+            /**
+             * Object
+             * @constant
+             */
+            object: "list";
+            /** Toolkit */
+            toolkit: {
+                [key: string]: unknown;
+            };
+            /** Usage */
+            usage: {
+                [key: string]: number;
+            };
+        };
         /** OpenAIModel */
         OpenAIModel: {
             /** Created */
@@ -17237,7 +17272,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OpenAIEmbeddings"];
                 };
             };
             /** @description The body or a parameter does not fit */

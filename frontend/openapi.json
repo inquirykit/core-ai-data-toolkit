@@ -7748,6 +7748,82 @@
         "title": "ObservedField",
         "type": "object"
       },
+      "OpenAIEmbedding": {
+        "properties": {
+          "embedding": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Embedding"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "object": {
+            "const": "embedding",
+            "title": "Object",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object",
+          "index",
+          "embedding"
+        ],
+        "title": "OpenAIEmbedding",
+        "type": "object"
+      },
+      "OpenAIEmbeddings": {
+        "description": "POST /v1/embeddings",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/OpenAIEmbedding"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "object": {
+            "const": "list",
+            "title": "Object",
+            "type": "string"
+          },
+          "toolkit": {
+            "additionalProperties": true,
+            "title": "Toolkit",
+            "type": "object"
+          },
+          "usage": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Usage",
+            "type": "object"
+          }
+        },
+        "required": [
+          "object",
+          "data",
+          "model",
+          "usage",
+          "toolkit"
+        ],
+        "title": "OpenAIEmbeddings",
+        "type": "object"
+      },
       "OpenAIModel": {
         "properties": {
           "created": {
@@ -29296,7 +29372,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIEmbeddings"
+                }
               }
             },
             "description": "Successful Response"

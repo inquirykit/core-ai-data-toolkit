@@ -1,6 +1,6 @@
 """Setup, models and tasks: /tasks, /models/*, /v1/models, /playground/limits."""
 
-from typing import Dict, List, Literal, Optional
+from typing import Dict, List, Literal, Optional, Union
 
 from pydantic import ConfigDict, Field
 
@@ -75,6 +75,23 @@ class OpenAIModels(Out):
     """GET /v1/models"""
     object: Literal["list"]
     data: List[OpenAIModel]
+
+
+class OpenAIEmbedding(Out):
+    object: Literal["embedding"]
+    index: int
+    # The vector, or with encoding_format "base64" its little-endian float32 numbers in base64
+    embedding: Union[List[float], str]
+
+
+class OpenAIEmbeddings(Out):
+    """POST /v1/embeddings"""
+    object: Literal["list"]
+    data: List[OpenAIEmbedding]
+    model: str
+    usage: Dict[str, int]
+    # processing_ms, cold_start and the backend that answered
+    toolkit: Json
 
 
 class ModelType(Out):

@@ -255,7 +255,7 @@ def test_manager_and_cache_report_requests_and_model_events():
         await mgr.run_inference("a", "t", "hi")           # cold
         await mgr.run_inference("a", "t", "hi")           # warm
         with pytest.raises(ValueError):
-            await mgr.run_inference("a", "nope", "hi")    # unsupported task
+            await mgr.run_inference("a", "nope", "hi")    # unsupported task: refused before it is recorded
         with pytest.raises(RuntimeError):
             await mgr.run_inference("b", "fail", "hi")    # loads b, evicting a
         await mgr.unload_model("b", "fail")
@@ -264,11 +264,10 @@ def test_manager_and_cache_report_requests_and_model_events():
     with registered(FakeModel, task="t", fallback=True), registered(Failing, task="fail", fallback=True):
         monitor = asyncio.run(scenario())
 
-    assert [(r.status, r.cold) for r in monitor.requests] == [
-        ("ok", True), ("ok", False), ("client_error", False), ("error", True),
-    ]
-    assert monitor.requests[2].error == "UnsupportedModel"
-    assert monitor.requests[3].error_message == "RuntimeError: boom"
+    # A task the model does not serve is no request of it, as a model outside the allow-list is not: a name a client
+    # makes up leaves no count behind.
+    assert [(r.status, r.cold) for r in monitor.requests] == [("ok", True), ("ok", False), ("error", True)]
+    assert monitor.requests[2].error_message == "RuntimeError: boom"
     assert [(e["kind"], e["model_key"], e.get("detail")) for e in monitor.events] == [
         ("load", "a:t", "FakeModel"),
         # Room is made before b loads, so a and b are never loaded together.

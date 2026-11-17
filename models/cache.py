@@ -177,8 +177,8 @@ class ModelCache:
         self.entries: "OrderedDict[str, Entry]" = OrderedDict()
         # Loads under way or waiting for room (the key's state() is "loading").
         self.loads_pending = 0
-        # Per key: one load at a time for that model.
-        self._locks: Dict[str, asyncio.Lock] = {}
+        # Per key: one load at a time for that model, and how many hold or wait for it (the lock goes with the last).
+        self._locks: Dict[str, Tuple[asyncio.Lock, List[int]]] = {}
         # Across keys: one load (and the room-making before it) at a time.
         self._load_lock = asyncio.Lock()
         # Loads waiting for room -> their rank, (-priority, since): the lowest makes room first.
@@ -250,11 +250,22 @@ class ModelCache:
             after = max(after, since + self.turn_s - time.monotonic())
         return after
 
-    def lock_for(self, key: str) -> asyncio.Lock:
-        lock = self._locks.get(key)
-        if lock is None:
-            lock = self._locks[key] = asyncio.Lock()
-        return lock
+    @asynccontextmanager
+    async def _one_at_a_time(self, key: str) -> AsyncIterator[None]:
+        """Hold ``key``'s lock. It is made for the first who asks and dropped when the last leaves, so a key nobody
+        uses (one a client made up) leaves nothing behind."""
+        held = self._locks.get(key)
+        if held is None:
+            held = self._locks[key] = (asyncio.Lock(), [0])
+        lock, users = held
+        users[0] += 1
+        try:
+            async with lock:
+                yield
+        finally:
+            users[0] -= 1
+            if not users[0]:
+                del self._locks[key]
 
     # ----------------------------------------------------------- check out
     async def checkout(
@@ -270,7 +281,7 @@ class ModelCache:
         has to wait for room.
         """
         since = time.monotonic()
-        async with self.lock_for(key):
+        async with self._one_at_a_time(key):
             entry = await self._usable(key)
             if entry is not None:
                 self._touch(key, entry)
@@ -531,8 +542,7 @@ class ModelCache:
         """"loaded", "loading" (or waiting to), or "unloaded"."""
         if key in self.entries:
             return "loaded"
-        lock = self._locks.get(key)
-        return "loading" if lock is not None and lock.locked() else "unloaded"
+        return "loading" if key in self._locks and self._locks[key][0].locked() else "unloaded"
 
     def get_model(self, key: str) -> Optional[BaseModel]:
         entry = self.entries.get(key)

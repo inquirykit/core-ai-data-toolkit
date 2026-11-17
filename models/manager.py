@@ -261,11 +261,14 @@ class ModelManager:
         ``grouped``, the one request goes through the model's batcher when it
         has one, sharing a slot and a forward pass with others arriving now.
         """
-        # Before anything is recorded: a model outside the allow-list is no request of this model's.
+        # Before anything is recorded: a model outside the allow-list is no request of this model's, nor is a task it
+        # does not serve (UnsupportedModel, a 400), so the names a client makes up leave no count behind (/metrics).
         self.check_allowed(model_id)
+        model_key = self._create_model_key(model_id, task)
+        if model_key not in self.cache.entries:
+            registry.entry_for(model_id, task)
         start_time = time.time()
         started = time.perf_counter()
-        model_key = self._create_model_key(model_id, task)
         trace_ids = [uuid.uuid4().hex for _ in requests]
         context = request_context.get() or RequestContext()
         cold = False

@@ -128,6 +128,24 @@ def test_unsupported_task_is_rejected_before_loading():
     asyncio.run(scenario())
 
 
+def test_names_a_client_makes_up_leave_nothing_behind():
+    """A task the model does not serve is refused before it is recorded, and each model's load lock goes with its
+    last user: neither grows with the names clients send (GET /metrics, the cache)."""
+    async def scenario():
+        reported = []
+        mgr = make_manager(sinks=[reported.append])
+        await mgr.run_inference("x", "t", "hi")
+        for i in range(50):
+            with pytest.raises(UnsupportedModel):
+                await mgr.run_inference("x", f"made-up-{i}", "hi")
+            with pytest.raises(UnsupportedModel):
+                await mgr.run_inference(f"made-up-{i}", f"made-up-{i}", "hi")
+        assert [(e.model_id, e.task) for e in reported] == [("x", "t")]
+        assert mgr.cache._locks == {}
+
+    asyncio.run(scenario())
+
+
 def test_unload_and_clear():
     async def scenario():
         mgr = make_manager()

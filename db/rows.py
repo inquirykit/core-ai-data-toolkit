@@ -595,10 +595,12 @@ class Rows:
         edge_refs = [check_edge_ref(e) for e in delete_edges]
         self._check_owner(workspace, [*puts, *deletes, *_ends(ref for ref, _ in checked_edges), *_ends(edge_refs)], owner)
         # Deleting from a table that does not exist yet deletes nothing: only puts need tables. The gates are those of
-        # every table it writes, edges' ends among them, so a drop of one waits for it (ddl.py).
+        # every table it writes that exists (once the puts' are made), edges' ends among them, so a drop of one waits
+        # for it (ddl.py); a table a client only names gets none, so names made up leave no gate behind.
         ends = [t for ref, _ in checked_edges for t in (ref.from_table, ref.to_table)]
         with self._making(workspace, [t for t, rows in puts.items() if rows], [ref.type for ref, _ in checked_edges],
-                          owner), self._writing(workspace, [*puts, *deletes, *ends]) as db:
+                          owner), self._writing(workspace, [t for t in {*puts, *deletes, *ends}
+                                                            if t in self._tables(workspace)]) as db:
             self._fits(workspace, puts, checked, merge)
             for table, rows in puts.items():
                 if merge:

@@ -1230,3 +1230,14 @@ def test_a_kept_table_is_read_with_the_admin_key_and_never_written_through_db(cl
     assert client.get("/db/books/_graph", headers=as_client).json()["tables"] == ["notes"]
     assert client.get("/db/books", headers=as_client).status_code == 200
     client.portal.call(lambda: store.drop_workspace("books", owner=KEEPER))
+
+
+def test_deleting_from_tables_that_are_not_there_leaves_nothing_behind(client, app_ns):
+    """A row's or a table's delete naming a table that does not exist makes no gate for it (db/ddl.py): names a client
+    makes up cost no memory."""
+    gates = client.app.state.tables._gates
+    before = len(gates)
+    for i in range(20):
+        assert client.delete(f"/db/app/nosuch{i}/r1").status_code == 204
+        assert client.delete(f"/db/app/nosuch{i}").status_code == 404
+    assert len(gates) == before

@@ -171,6 +171,8 @@ class Ddl:
         writes are done (what a failed write made, which another may have filled meanwhile). Conflict while a ref
         of another table names it, unless the whole workspace goes (``whole_workspace``)."""
         self._check_owner(workspace, [table], owner, rows=False)
+        if not self._has(workspace, table):  # before its gate is made, so a name made up leaves none
+            raise NotFound(f"No table {table!r} in {workspace!r}")
         with self._schema_lock, self._ref_lock(workspace), self._gate(workspace, table).alone():
             if not self._has(workspace, table):
                 raise NotFound(f"No table {table!r} in {workspace!r}")

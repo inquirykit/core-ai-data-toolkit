@@ -656,6 +656,29 @@ def test_hub_backend_gets_its_load_settings_batches_and_has_its_models_prompts()
         assert registry.prompts("my-emb") == {"query": "org/emb@v2: "}
 
 
+def test_an_entry_says_the_revision_of_the_backend_that_answers(monkeypatch):
+    """The commit of the weights loaded: the hub backend's at the entry's revision, none for a server elsewhere (not
+    its hub fallback's)."""
+    from models import hub
+    from models.servers.model import Choice
+
+    monkeypatch.setattr(hub, "commit_of", lambda repo_id, revision=None: f"{repo_id}@{revision or 'main'}")
+    with registered(BatchingEmbedder, task="embedding", ids=["org/emb"]):
+        servers.register_specs({"my-emb": parse_entry("my-emb", {"task": "embedding", "hub": "org/emb",
+                                                                 "revision": "v2"})})
+
+        async def scenario():
+            out = await ModelManager(device="cpu").run_inference("my-emb", "embedding", {"texts": ["x"]})
+            assert out["revision"] == "org/emb@v2"
+
+        run(scenario)
+        servers.register_specs({"two": parse_entry("two", {"task": "embedding", "backends": [
+            {"url": "http://127.0.0.1:9"}, {"hub": "org/emb"}]})})
+        model = ServerModel("two", "embedding")
+        model.choice = Choice(0, model.spec.backends[0])
+        assert model.find_revision() is None
+
+
 def test_hub_backend_with_a_setting_its_model_does_not_read_is_refused():
     with registered(BatchingEmbedder, task="embedding", ids=["org/emb"]):
         servers.register_specs({"my-emb": parse_entry("my-emb", {

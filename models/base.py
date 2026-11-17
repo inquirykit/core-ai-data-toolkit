@@ -519,11 +519,17 @@ class BaseModel(ABC):
 
     async def _load_and_find_revision(self, load: Callable) -> None:
         await _call(load)
-        source = self.weights_source(self.model_id)
-        if source:
-            from .hub import commit_of
+        self.revision = await asyncio.to_thread(self.find_revision)
 
-            self.revision = await asyncio.to_thread(commit_of, source, self.options.get("revision"))
+    def find_revision(self) -> Optional[str]:
+        """The Hub commit of the weights load() read (blocking, after it): its weights source's, at the revision its
+        options ask for; None for a model that reads none from the Hub cache."""
+        source = self.weights_source(self.model_id)
+        if not source:
+            return None
+        from .hub import commit_of
+
+        return commit_of(source, self.options.get("revision"))
 
     async def _undo(self, loading: "asyncio.Future[None]", before: Dict[str, Any]) -> None:
         """Once ``loading`` has ended, however it ended, undo what it got done."""

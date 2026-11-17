@@ -275,6 +275,18 @@ class ServerModel(BaseModel):
                 return backend.hub
         return None
 
+    def find_revision(self) -> Optional[str]:
+        """The weights of the backend chosen, not of the entry's first local one: the in-process model's own commit
+        (at the entry's revision), a command's model's in the Hub cache, none for a server elsewhere."""
+        choice = self.choice
+        if choice is None or not (choice.inner or choice.backend.cmd):
+            return None
+        if choice.inner is not None:
+            return choice.inner.revision
+        from ..hub import commit_of
+
+        return commit_of(choice.backend.upstream_model or self.model_id)
+
     async def _chosen(self) -> Choice:
         """The backend this instance uses, chosen on first need: estimate_bytes(), which the cache calls
         before loading, so the room it makes is for this backend."""

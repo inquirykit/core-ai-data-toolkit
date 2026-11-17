@@ -303,11 +303,13 @@ class ModelManager:
                         await self.cache.discard(model_key, entry, "crashed")
             # A model server on another toolkit has heard by now where that one went on to.
             backend = entry.model.backend
-        except Exception as e:
-            # A request the client got wrong (a ValueError: a bad input, an unknown model) is theirs; a full cache
-            # (errors.Unavailable) or anything else is ours.
+        except (Exception, asyncio.CancelledError) as e:
+            # A request the client got wrong (a ValueError: a bad input, an unknown model) is theirs, and so is one
+            # its caller stopped waiting for (a client that left, a task cancelled); a full cache (errors.Unavailable)
+            # or anything else is ours.
             self._report(RequestEvent(
-                model_id=model_id, task=task, status="client_error" if isinstance(e, ValueError) else "error",
+                model_id=model_id, task=task,
+                status="client_error" if isinstance(e, (ValueError, asyncio.CancelledError)) else "error",
                 duration_ms=_ms_since(started), cold=cold, calls=[Call(t, r) for t, r in zip(trace_ids, requests)],
                 backend=backend, error=type(e).__name__, error_message=f"{type(e).__name__}: {str(e)[:500]}",
                 context=context,

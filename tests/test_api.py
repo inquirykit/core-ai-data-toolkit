@@ -44,6 +44,58 @@ def test_inference_roundtrip_and_cache(client):
     assert "some/model:text-generation" in client.get("/models/status").json()["cached_models"]
 
 
+def test_a_client_that_leaves_stops_its_request_before_the_model_answers_it(client):
+    """One request holds the model; a second waits behind it, and its client leaves. It stops at once, sends nothing,
+    is logged as the client's, and the model never answers it."""
+    import asyncio
+    import json
+    import time
+
+    def scope():
+        return {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+                "path": "/inference", "raw_path": b"/inference", "query_string": b"", "root_path": "",
+                "headers": [(b"content-type", b"application/json"), (b"host", b"test")],
+                "client": ("127.0.0.1", 1), "server": ("test", 80), "state": {}}
+
+    async def call(text, leaves_after=None):
+        body = [{"type": "http.request", "body": json.dumps(generate(text)).encode(), "more_body": False}]
+        sent = []
+
+        async def receive():
+            if body:
+                return body.pop()
+            if leaves_after is None:
+                await asyncio.Event().wait()  # stays for the answer
+            await asyncio.sleep(leaves_after)
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+
+        started = time.perf_counter()
+        await client.app(scope(), receive, send)
+        return sent, time.perf_counter() - started
+
+    async def scenario():
+        stays = asyncio.create_task(call("stays"))
+        await asyncio.sleep(0.05)  # the model is busy with it
+        left = await call("leaves", leaves_after=0.05)
+        return left, await stays
+
+    statuses = []
+    sinks = client.app.state.manager.sinks
+    sinks.append(lambda event: statuses.append(event.status))
+    FakeModel.predict_delay = 0.4
+    try:
+        (left_sent, took), (stayed_sent, _) = client.portal.call(scenario)
+    finally:
+        sinks.pop()
+    assert left_sent == [] and took < 0.3
+    assert stayed_sent[0]["status"] == 200
+    assert statuses == ["client_error", "ok"]
+    assert FakeModel.last_request.text == "stays", "the request that left never reached the model"
+
+
 def test_x_priority_says_how_urgent_a_request_is(client):
     seen = []
     sinks = client.app.state.manager.sinks

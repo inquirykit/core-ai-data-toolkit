@@ -8,7 +8,7 @@ import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
-from typing import Any, Dict, Optional, cast
+from typing import Any, Callable, Dict, Optional, cast
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -84,12 +84,61 @@ async def value_error_response(request: Request, exc: ValueError) -> JSONRespons
     return _answer(request, describe(exc, "Invalid request", Config.DEBUG), 400)
 
 
+# Where the routes that wait for a model are (inference, OpenAI's and the decisions'): a client that leaves before its
+# answer stops its request there, so the model does no work nobody reads.
+WAITS_FOR_A_MODEL = ("/inference", "/v1/")
+
+
+async def _stopped_if_the_client_leaves(app: ASGIApp, scope: Scope, receive: Receive, send: Send,
+                                        answered: Callable[[], bool]) -> bool:
+    """Run ``app`` on the request, and once its body is read, hear for the client leaving: if it leaves before the
+    answer starts, the request is cancelled (a request waiting for a model is left out of its next batch,
+    models/batching.py). True when it was. An answer under way (a stream) hears it through ``receive`` as before."""
+    task = asyncio.current_task()
+    assert task is not None
+    left = asyncio.Event()
+    watcher: Optional["asyncio.Task[None]"] = None
+    stopped = False
+
+    async def watch() -> None:
+        nonlocal stopped
+        while (await receive())["type"] != "http.disconnect":
+            pass
+        left.set()
+        if not answered():
+            stopped = True
+            task.cancel()
+
+    async def receiving() -> Message:
+        nonlocal watcher
+        if watcher is not None:  # the body was read: the next message is the watcher's
+            await left.wait()
+            return {"type": "http.disconnect"}
+        message = await receive()
+        if message["type"] == "http.request" and not message.get("more_body"):
+            watcher = asyncio.create_task(watch())
+        return message
+
+    try:
+        await app(scope, receiving, send)
+    except asyncio.CancelledError:
+        # Raised on for a cancel of anyone else's too (the service stopping).
+        if not stopped or task.uncancel() > 0:
+            raise
+    finally:
+        if watcher is not None:
+            watcher.cancel()
+    return stopped
+
+
 class Requests:
     """What every HTTP request goes through, as one ASGI middleware (Starlette's ``@app.middleware("http")``, one per
     concern, cost about 0.25 ms a request each):
 
     - its trace's tags from X-Trace-Tag (comma-separated) and X-Session-Id, and from X-Priority (high, normal or low;
       high when not given) how urgent it is when models compete for room (models/cache.py): a 400 for another;
+    - a request to a route that waits for a model (WAITS_FOR_A_MODEL) stops when its client leaves before the answer,
+      so the model does not answer nobody;
     - anything a route did not expect is a 500 naming the error's type (its text too with DEBUG on), logged with its
       traceback, so no route maps exceptions to statuses; only a reply streamed already reports its own failure
       (api/streaming.py), since its status has gone out;
@@ -122,7 +171,11 @@ class Requests:
             # task, whose own context it keeps.
             token = request_context.set(context)
             try:
-                await self.app(scope, receive, sending)
+                if scope["method"] == "POST" and scope["path"].startswith(WAITS_FOR_A_MODEL):
+                    if await _stopped_if_the_client_leaves(self.app, scope, receive, sending, lambda: answered):
+                        status = 499  # as nginx says it: the client closed the request
+                else:
+                    await self.app(scope, receive, sending)
             except Exception as e:
                 if answered:
                     raise

@@ -18,7 +18,9 @@ const generation: JSONSchema = {
 
 describe("property", () => {
   it("narrows optional fields and follows refs, keeping the outer default", () => {
-    expect(property(generation, "max_length")).toMatchObject({ type: "integer", maximum: 1024, default: null });
+    // An optional field's null default is no default, as the schema forms read it (?? takes the caller's).
+    expect(property(generation, "max_length")).toMatchObject({ type: "integer", maximum: 1024 });
+    expect(property(generation, "max_length")?.default).toBeUndefined();
     expect(property(generation, "mood")).toMatchObject({ enum: ["calm", "loud"], default: "calm" });
     expect(property(generation, "nothing")).toBeNull();
     expect(property(null, "text")).toBeNull();

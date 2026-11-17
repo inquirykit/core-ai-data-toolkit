@@ -3,7 +3,9 @@
 // show. The inputs read their caps and defaults from here instead of
 // repeating the server's numbers; tasks without their own input get a form
 // made from the schema (SchemaFormInput, shared/schema-form.tsx).
+import type { RJSFSchema } from "@rjsf/utils";
 import type { Schemas } from "../api";
+import { formSchema } from "../form-schema";
 
 export interface JSONSchema {
   type?: string | string[];
@@ -38,24 +40,13 @@ export type TaskInfo = Omit<Schemas["TaskInfo"], "input" | "output"> & { input: 
 export type TasksResponse = Omit<Schemas["Tasks"], "tasks"> & { tasks: Record<string, TaskInfo> };
 
 /**
- * ``schema`` as the value looks when set: a ``$ref`` followed (within
+ * ``schema`` as the value looks when set: its ``$ref``s followed (within
  * ``root``), and an optional field's ``anyOf: [X, null]`` narrowed to X,
- * keeping the outer title, description and default.
+ * keeping the outer title, description and default; as the schema forms
+ * read it (shared/form-schema.ts).
  */
 export function resolve(schema: JSONSchema, root: JSONSchema): JSONSchema {
-  if (schema.$ref) {
-    const name = schema.$ref.replace(/^#\/\$defs\//, "");
-    const { $ref: _ref, ...rest } = schema;
-    return resolve({ ...(root.$defs?.[name] ?? {}), ...rest }, root);
-  }
-  if (schema.anyOf) {
-    const set = schema.anyOf.filter((s) => s.type !== "null");
-    if (set.length === 1) {
-      const { anyOf: _anyOf, ...rest } = schema;
-      return resolve({ ...set[0], ...rest }, root);
-    }
-  }
-  return schema;
+  return formSchema(schema as RJSFSchema, root as RJSFSchema) as JSONSchema;
 }
 
 /** The resolved schema of ``root``'s property ``name``, or null if it has none. */

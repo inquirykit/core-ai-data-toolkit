@@ -1,9 +1,10 @@
 // The one way the pages change things: useAction, a TanStack Query mutation
 // with the pages' way of telling its outcome. ``report`` decides what is told
-// (a toast, a line under the form, or nothing) apart from React, so it can be
+// (a toast, a line under the form, or nothing) and ``invalidating`` marks what
+// a write changed for loading again, both apart from React, so they can be
 // tested without a DOM; the hook runs the call and tells it.
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { NoticeState } from "./components";
 import { failure } from "./errors";
@@ -18,6 +19,11 @@ export interface ActionOptions<A extends unknown[], R> {
   notice?: boolean;
   /** The error toast's title, a text or one made from the arguments; without one the error is the title. Not with ``notice``. */
   failed?: string | ((...args: A) => string);
+  /**
+   * What the call changes, as query keys or their prefixes (``["get", "/jobs"]`` is every load of /jobs,
+   * whatever its options): invalidated when it works, and those shown loaded again before it is told.
+   */
+  invalidates?: readonly QueryKey[];
 }
 
 export interface Action<A extends unknown[], R> {
@@ -61,6 +67,16 @@ export function report<A extends unknown[], R>(
   return { toast: { kind: "error", title: title ?? text, description: title ? text : undefined } };
 }
 
+/**
+ * ``work``'s reply, once the queries under ``keys`` are marked stale and those a view shows have loaded again,
+ * so what the page shows next is fresh. A failed call invalidates nothing: its failure is passed on.
+ */
+export async function invalidating<R>(queries: QueryClient, keys: readonly QueryKey[] | undefined, work: Promise<R>): Promise<R> {
+  const result = await work;
+  await Promise.all((keys ?? []).map((queryKey) => queries.invalidateQueries({ queryKey })));
+  return result;
+}
+
 const IDLE: NoticeState = { text: "" };
 
 /** A started call, as the mutation's variables: the mutation follows the work the button began. */
@@ -71,7 +87,8 @@ interface Call<A, R> {
 
 /**
  * ``fn`` as a button's work: ``busy`` while it runs, its failure (and, with ``options.success``, its outcome)
- * toasted, or kept in ``notice`` for a line under the form. Only the newest call's state is shown.
+ * toasted, or kept in ``notice`` for a line under the form. Only the newest call's state is shown. What it
+ * changed (``options.invalidates``) is loaded again before the call ends, and is still ``busy`` until then.
  */
 export function useAction<A extends unknown[], R>(fn: (...args: A) => Promise<R>, options: ActionOptions<A, R> = {}): Action<A, R> {
   // ``fn`` and ``options`` are new closures each render; the call made uses the newest.
@@ -79,6 +96,7 @@ export function useAction<A extends unknown[], R>(fn: (...args: A) => Promise<R>
   useLayoutEffect(() => {
     latest.current = { fn, options };
   });
+  const queries = useQueryClient();
   const calls = useRef(0);
   const [notice, setNotice] = useState<NoticeState>(IDLE);
   const { mutateAsync, isPending, variables } = useMutation({ mutationFn: (call: Call<A, R>) => call.work });
@@ -89,7 +107,7 @@ export function useAction<A extends unknown[], R>(fn: (...args: A) => Promise<R>
       setNotice(IDLE);
       // Begun here rather than by the mutation, which starts it a tick later: a submit's preventDefault()
       // has to run while the event is still being handled.
-      const work = latest.current.fn(...args);
+      const work = invalidating(queries, latest.current.options.invalidates, latest.current.fn(...args));
       let told: Report;
       let result: R | undefined;
       try {
@@ -103,7 +121,7 @@ export function useAction<A extends unknown[], R>(fn: (...args: A) => Promise<R>
       if (told.notice && n === calls.current) setNotice(told.notice);
       return result;
     },
-    [mutateAsync],
+    [mutateAsync, queries],
   );
   const clear = useCallback(() => setNotice(IDLE), []);
 

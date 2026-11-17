@@ -169,7 +169,8 @@ frontend    React pages, typed from the API's schema                          th
   `frontend/src/shared/api-schema.d.ts`. A part gets the page's client with `useApi()`, which each page's App gives
   with `ApiProvider`, not as a prop.
 - Loads are TanStack Query queries (`shared/query.ts`, `poll()` for polling). Writes go through `useAction`
-  (`shared/action.ts`), which gives busy state and error reporting, and invalidate what they changed.
+  (`shared/action.ts`), which gives busy state and error reporting, and invalidate what they changed by its
+  `invalidates` (query keys or their prefixes), not by a reload handed down as a prop.
 - Use the shared pieces before writing new ones: `DataGrid` (`shared/grid.tsx`) for tables, `SchemaForm`
   (`shared/schema-form.tsx`) for forms made from the API's JSON Schema, `LoadedCard` and the pager
   (`admin/layout.tsx`), `shared/tasks.ts` for a task's status, polling and cadence wherever tasks are listed, and

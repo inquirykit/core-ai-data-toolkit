@@ -1,0 +1,15 @@
+# On top of docker-compose.yml, for an NVIDIA GPU: torch's CUDA build and every GPU of the host.
+# TORCH=cuda make up, or docker compose -f docker-compose.yml -f docker-compose.cuda.yml up --build -d.
+# Needs the NVIDIA Container Toolkit on the host.
+services:
+  core-ai-data-toolkit:
+    build:
+      args:
+        TORCH: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

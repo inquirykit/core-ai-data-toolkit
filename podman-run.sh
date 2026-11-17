@@ -32,7 +32,7 @@ print_usage() {
 
 build_image() {
     echo -e "${YELLOW}Building container image...${NC}"
-    podman build -t $IMAGE_NAME .
+    podman build --build-arg TORCH="${TORCH:-cpu}" -t $IMAGE_NAME .
     echo -e "${GREEN}Image built successfully!${NC}"
 }
 

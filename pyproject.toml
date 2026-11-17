@@ -13,7 +13,7 @@ dependencies = [
     "fastapi==0.143.0",
     "uvicorn[standard]==0.54.0",
     "transformers>=4.56.0",
-    "torch>=2.0.0",
+    # torch and torchvision: the cpu and cuda groups below
     "psutil==7.2.2",
     "pydantic==2.14.1",
     "accelerate==1.15.0",

@@ -9,7 +9,9 @@ re-read any, and a test checks env.example mentions each.
 
 import os
 import re
+import shutil
 from dataclasses import dataclass
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, TypeVar, cast
 
@@ -349,4 +351,16 @@ class Config:
             found.append("DEBUG is on: error responses include exception text")
         if cls.MODEL_TURN_S and cls.MODEL_TURN_S >= cls.MODEL_WAIT_TIMEOUT:
             found.append("MODEL_TURN_S is not below MODEL_WAIT_TIMEOUT: a load gives up (503) before its turn comes")
+        if cls.DEFAULT_DEVICE in ("auto", "cuda") and _cpu_torch_beside_a_gpu():
+            found.append("torch is the CPU build, but this machine has an NVIDIA GPU: models run on the CPU. Install the"
+                         " CUDA build (TORCH=cuda make up, or UV_NO_GROUP=cpu; docs/GUIDE.md), or set DEFAULT_DEVICE=cpu")
         return found
+
+
+def _cpu_torch_beside_a_gpu() -> bool:
+    """Whether torch is the CPU build (the default install on Linux) while nvidia-smi says there is an NVIDIA GPU,
+    so DEFAULT_DEVICE=auto quietly runs on the CPU. Read from the installed package, without importing torch."""
+    try:
+        return metadata.version("torch").endswith("+cpu") and shutil.which("nvidia-smi") is not None
+    except metadata.PackageNotFoundError:
+        return False

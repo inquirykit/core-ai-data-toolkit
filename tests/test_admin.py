@@ -138,6 +138,19 @@ def test_config_hides_keys_and_lists_warnings(client, monkeypatch):
     assert any("ALLOWED_MODELS" in w for w in body["warnings"])
 
 
+def test_warns_of_cpu_torch_beside_a_gpu(monkeypatch):
+    from core import config
+    monkeypatch.setattr(config.metadata, "version", lambda name: "2.15.0+cpu")
+    monkeypatch.setattr(config.shutil, "which", lambda name: "/usr/bin/nvidia-smi")
+    monkeypatch.setattr(Config, "DEFAULT_DEVICE", "auto")
+    assert any("CPU build" in w for w in Config.warnings())
+    monkeypatch.setattr(Config, "DEFAULT_DEVICE", "cpu")
+    assert not any("CPU build" in w for w in Config.warnings())
+    monkeypatch.setattr(Config, "DEFAULT_DEVICE", "auto")
+    monkeypatch.setattr(config.shutil, "which", lambda name: None)
+    assert not any("CPU build" in w for w in Config.warnings())
+
+
 ADMIN_ROUTES = [
     ("get", "/admin/stats"),
     ("get", f"/admin/timeline?since={time.time() - 60}"),

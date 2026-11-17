@@ -2,9 +2,6 @@ services:
   core-ai-data-toolkit:
     build:
       context: .
-      args:
-        # torch for the CPU, or cuda for an NVIDIA GPU: TORCH=cuda make up
-        TORCH: ${TORCH:-cpu}
     ports:
       - "8000:8000"
     environment:
@@ -25,14 +22,7 @@ services:
       - envs:/opt/envs                     # job environments installed from /admin (AutoGluon): rebuilt, not backed up
       - ./data/images:/app/data/images:ro,Z  # images for /vision-language (Z: SELinux label, a no-op elsewhere)
     restart: unless-stopped
-    # NVIDIA GPU: build with TORCH=cuda and uncomment (needs the NVIDIA Container Toolkit on the host).
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: all
-    #           capabilities: [gpu]
+    # With an NVIDIA GPU, docker-compose.cuda.yml goes on top: TORCH=cuda make up
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s

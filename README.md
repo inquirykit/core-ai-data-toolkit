@@ -96,8 +96,8 @@ make logs                          # follow the log
 make down                          # stop; weights and settings stay in named volumes
 ```
 
-The image's torch runs on the CPU. On an NVIDIA host, uncomment the `deploy:`
-block in `docker-compose.yml` and build with `TORCH=cuda make up`.
+The image's torch runs on the CPU. On an NVIDIA host, `TORCH=cuda make up`
+builds the CUDA one and gives it the GPUs (`docker-compose.cuda.yml`).
 More setup options are in the [guide](docs/GUIDE.md#setup-details).
 
 On first start the log shows a link to the setup wizard

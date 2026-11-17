@@ -301,17 +301,15 @@ tokenizers==0.23.3
     #   ai-toolkit
     #   sentence-transformers
     #   transformers
-torch==2.15.0 ; sys_platform == 'darwin'
+torch==2.15.0 ; sys_platform != 'linux'
     # via
     #   accelerate
-    #   ai-toolkit
     #   sentence-transformers
     #   timm
     #   torchvision
-torch==2.15.0+cpu ; sys_platform != 'darwin'
+torch==2.15.0+cpu ; sys_platform == 'linux'
     # via
     #   accelerate
-    #   ai-toolkit
     #   sentence-transformers
     #   timm
     #   torchvision

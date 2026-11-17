@@ -37,10 +37,12 @@ Model weights live in one named volume and everything else the service keeps
 in another, `data` (its `DATA_DIR`: the wizard's settings, request history,
 `/db` tables, the buckets' files, jobs and evidence captures with their
 signing key), so they survive `down`/`up` and image rebuilds. The image's
-torch is the CPU build, which saves about 3 GB. On an NVIDIA host, uncomment the
-`deploy:` block in `docker-compose.yml` (it needs the NVIDIA Container Toolkit)
-and build the CUDA one: `TORCH=cuda make up`, or `docker build --build-arg
-TORCH=cuda`. A third volume, `envs`, holds the job environments
+torch is the CPU build, which saves about 3 GB. On an NVIDIA host (with the
+NVIDIA Container Toolkit), `TORCH=cuda make up` builds the CUDA one and gives it
+the GPUs: it adds `docker-compose.cuda.yml` (`docker compose -f
+docker-compose.yml -f docker-compose.cuda.yml up --build -d`). Without compose,
+`docker build --build-arg TORCH=cuda` and `docker run --gpus all`. If the CPU
+build meets a GPU, startup warns. A third volume, `envs`, holds the job environments
 (AutoGluon's, several GB) that the Set up button installs from `/admin`.
 
 Without compose, mount the weights and the data so they persist:

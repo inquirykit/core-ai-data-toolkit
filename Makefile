@@ -28,12 +28,13 @@ lint:  ## Unused imports and variables, undefined names (ruff); the wiring's typ
 
 lock:  ## After editing pyproject.toml: refresh uv.lock and the requirements files the image installs (CPU, CUDA)
 	uv lock
-	uv export --no-dev --no-hashes --no-emit-project --emit-index-url -o requirements.txt
+	# env -u: a GPU host's UV_NO_GROUP=cpu would put the CUDA packages in the CPU export
+	env -u UV_NO_GROUP uv export --no-dev --no-hashes --no-emit-project --emit-index-url -o requirements.txt
 	# No index URLs here: given PyTorch's CPU index, pip would take its torch X+cpu for torch==X.
 	uv export --no-dev --no-group cpu --no-hashes --no-emit-project -o requirements.cuda.txt
 
-up:  ## Build the image and start the container
-	$(COMPOSE) up --build -d
+up:  ## Build the image and start the container (TORCH=cuda make up: with an NVIDIA GPU)
+	$(COMPOSE) $(if $(filter cuda,$(TORCH)),-f docker-compose.yml -f docker-compose.cuda.yml) up --build -d
 
 down:  ## Stop the container (volumes with weights and settings are kept)
 	$(COMPOSE) down

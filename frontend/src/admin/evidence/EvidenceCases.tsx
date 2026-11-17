@@ -11,7 +11,7 @@ import { Notice, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtIso, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { CaptureSummary, EvidenceCase } from "../../shared/types";
-import { captureLabel, DEFAULT_WORKSPACE, evidenceHash, shortHash, timestampState, workspaceQuery } from "./evidence";
+import { CASES, captureLabel, DEFAULT_WORKSPACE, evidenceHash, shortHash, timestampState, workspaceQuery } from "./evidence";
 import { ListCard, LoadedCard, NavRow } from "../layout";
 import { LedgerCard } from "./EvidenceLedger";
 
@@ -35,11 +35,15 @@ export function CasesCard(props: {
       const made = await client.post("/evidence/cases", { params: { query: workspaceQuery(props.workspace) }, body: { name: trimmed } });
       setName("");
       setAdding(false);
-      await props.reload();
-      location.hash = evidenceHash(props.workspace, made.case.id);
+      return made;
     },
-    { notice: true },
+    { notice: true, invalidates: [CASES] },
   );
+  // The section shows a case from the list, so the new one opens once the list has loaded again.
+  const submit = async (event: FormEvent) => {
+    const made = await create.run(event);
+    if (made) location.hash = evidenceHash(props.workspace, made.case.id);
+  };
 
   return (
     <ListCard
@@ -57,7 +61,7 @@ export function CasesCard(props: {
       error={props.error}
       top={
         adding && (
-          <form className="grid gap-2 px-2 pb-1" onSubmit={create.run}>
+          <form className="grid gap-2 px-2 pb-1" onSubmit={submit}>
             <Input
               autoFocus
               aria-label="Case name"

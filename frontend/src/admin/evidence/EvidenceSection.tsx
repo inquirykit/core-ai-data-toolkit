@@ -5,7 +5,7 @@ import { useApi, ApiError } from "../../shared/api";
 import { useHash } from "../../shared/browser";
 import { errorText } from "../../shared/query";
 import { EmptyCard } from "../../shared/components";
-import { INBOX, locationFromHash, workspaceQuery } from "./evidence";
+import { CASES, INBOX, locationFromHash, workspaceQuery } from "./evidence";
 import { DetailSkeleton, MasterDetail } from "../layout";
 import { CaptureView } from "./EvidenceCapture";
 import { CaseView, CasesCard } from "./EvidenceCases";
@@ -25,7 +25,7 @@ export function EvidenceSection() {
   // The workspaces are the Data section's (GET /db, without the service's own).
   const loadedWorkspaces = client.useQuery("get", "/db", {}, { select: (d) => d.workspaces });
   const loadedCases = useQuery({
-    queryKey: ["evidence", "cases", workspace],
+    queryKey: [...CASES, workspace],
     queryFn: async ({ signal }) => {
       try {
         return { workspace, list: (await client.get("/evidence/cases", { params: { query: workspaceQuery(workspace) }, signal })).cases };

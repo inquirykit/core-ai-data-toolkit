@@ -4,7 +4,6 @@
 // grants, changed in a dialog), and revokes it. The admin's own key stays
 // ADMIN_API_KEY, which no one revokes from here. Helpers in keys.ts.
 import { useRef, useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Ban, KeyRound, Pencil, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +36,9 @@ import {
   type KeyFilter,
 } from "./keys";
 
+/** The client keys, each page and filter of them (GET /admin/keys): what making, revoking or changing one changes. */
+const KEYS = ["get", "/admin/keys"] as const;
+
 export function KeysSection() {
   const [made, setMade] = useState<ClientKeyMade | null>(null);
   return (
@@ -50,7 +52,6 @@ export function KeysSection() {
 
 function NewKeyCard({ onMade }: { onMade(made: ClientKeyMade): void }) {
   const client = useApi();
-  const queries = useQueryClient();
   const [name, setName] = useState("");
   const [expiry, setExpiry] = useState(DEFAULT_EXPIRY);
   const [grants, setGrants] = useState(NO_GRANTS);
@@ -63,9 +64,8 @@ function NewKeyCard({ onMade }: { onMade(made: ClientKeyMade): void }) {
       setName("");
       setGrants(NO_GRANTS);
       onMade(made);
-      await queries.invalidateQueries({ queryKey: ["get", "/admin/keys"] });
     },
-    { notice: true },
+    { notice: true, invalidates: [KEYS] },
   );
   return (
     <Card>
@@ -124,7 +124,6 @@ function TokenCard({ made, onDone }: { made: ClientKeyMade; onDone(): void }) {
 
 function KeysCard() {
   const client = useApi();
-  const queries = useQueryClient();
   const [state, setState] = useState<KeyFilter>("");
   const [editing, setEditing] = useState<ClientKey | null>(null);
   const pages = useCursorPages(state);
@@ -133,9 +132,8 @@ function KeysCard() {
   const revoke = useAction(
     async (key: ClientKey) => {
       await client.post("/admin/keys/{key_id}/revoke", { params: { path: { key_id: key.id } } });
-      await queries.invalidateQueries({ queryKey: ["get", "/admin/keys"] });
     },
-    { success: (_, key) => `Revoked ${key.name}.`, failed: (key) => `Could not revoke ${key.name}` },
+    { success: (_, key) => `Revoked ${key.name}.`, failed: (key) => `Could not revoke ${key.name}`, invalidates: [KEYS] },
   );
 
   const columns: GridColumn<ClientKey>[] = [
@@ -253,16 +251,14 @@ function KeysCard() {
 
 function GrantsDialog({ clientKey, onClose }: { clientKey: ClientKey; onClose(): void }) {
   const client = useApi();
-  const queries = useQueryClient();
   const [form, setForm] = useState(() => grantsForm(clientKey.grants));
   const save = useAction(
     async (event: FormEvent) => {
       event.preventDefault();
       await client.patch("/admin/keys/{key_id}", { params: { path: { key_id: clientKey.id } }, body: { grants: grantsBody(form) } });
-      await queries.invalidateQueries({ queryKey: ["get", "/admin/keys"] });
       onClose();
     },
-    { notice: true },
+    { notice: true, invalidates: [KEYS] },
   );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

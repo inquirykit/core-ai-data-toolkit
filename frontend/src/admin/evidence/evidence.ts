@@ -45,6 +45,9 @@ export const INBOX = "inbox";
 /** The default workspace's name: clients that name none (the browser extension) capture there. */
 export const DEFAULT_WORKSPACE = "default";
 
+/** The key a workspace's cases are loaded under, then the workspace's name: what making a case changes. */
+export const CASES = ["evidence", "cases"] as const;
+
 /** What "#/evidence", "#/evidence/<case>" and "#/evidence/<case>/<capture>" point at, each with "?workspace=<name>"
  * for a workspace other than the default one. */
 export function locationFromHash(hash: string): EvidenceLocation {

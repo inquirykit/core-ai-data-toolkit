@@ -3,7 +3,7 @@
 // of a dataset.
 
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { BookmarkPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,7 @@ import { errorText } from "../../shared/query";
 import { Field, Pane, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtMs, plural, statusOf } from "../../shared/format";
 import type { TraceCapture } from "../../shared/types";
-import { evalsHref } from "../evals/evals";
+import { DATASETS, evalsHref } from "../evals/evals";
 import { STATUS_STYLE } from "./RequestsTable";
 
 /** What a missing trace means, given how tracing is set up. */
@@ -52,7 +52,6 @@ export function TraceDialog({ id, capture, onClose }: { id: string | null; captu
   const missing = shown?.trace === null;
   const error = loaded.isFetching ? "" : errorText(loaded.error);
   const datasets = client.useQuery("get", "/admin/datasets", undefined, { select: (d) => d.datasets, enabled: Boolean(id) }).data ?? [];
-  const queries = useQueryClient();
 
   const save = useAction(
     async () => {
@@ -69,10 +68,9 @@ export function TraceDialog({ id, capture, onClose }: { id: string | null; captu
       });
       setTarget("");
       setNewName("");
-      // The dataset has one more example, or is new: the lists of datasets (here and in Evals) load again.
-      void queries.invalidateQueries({ queryKey: ["get", "/admin/datasets"] });
     },
-    { failed: "Could not save the example" },
+    // The dataset has one more example, or is new: the lists of datasets (here and in Evals) load again.
+    { failed: "Could not save the example", invalidates: [DATASETS] },
   );
 
   const canSave = Boolean(trace) && (target === "new" ? newName.trim().length > 0 : Boolean(target));

@@ -1,7 +1,6 @@
 // The workspace picker: the workspaces of /db, and making a new one (admin key).
 
 import { useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +19,6 @@ type Workspace = Schemas["WorkspaceEntry"];
 export function WorkspaceCard(props: { workspaces: Workspace[] | null; active: string }) {
   const client = useApi();
   const { workspaces, active } = props;
-  const queries = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [label, setLabel] = useState("");
@@ -32,12 +30,16 @@ export function WorkspaceCard(props: { workspaces: Workspace[] | null; active: s
       setName("");
       setLabel("");
       setAdding(false);
-      // The workspaces here and in the Data section.
-      await queries.invalidateQueries({ queryKey: ["get", "/db"] });
-      location.hash = evidenceHash(made.name, null);
+      return made;
     },
-    { notice: true },
+    // The workspaces here and in the Data section.
+    { notice: true, invalidates: [["get", "/db"]] },
   );
+  // The section shows a workspace from the list, so the new one opens once the list has loaded again.
+  const submit = async (event: FormEvent) => {
+    const made = await create.run(event);
+    if (made) location.hash = evidenceHash(made.name, null);
+  };
 
   return (
     <Card className="gap-3 py-4">
@@ -62,7 +64,7 @@ export function WorkspaceCard(props: { workspaces: Workspace[] | null; active: s
           options={(workspaces ?? []).map((w) => ({ value: w.name, label: w.label || w.name, title: w.label ? w.name : undefined }))}
         />
         {adding && (
-          <form className="grid gap-2 pt-1" onSubmit={create.run}>
+          <form className="grid gap-2 pt-1" onSubmit={submit}>
             <Input
               autoFocus
               aria-label="Workspace name"

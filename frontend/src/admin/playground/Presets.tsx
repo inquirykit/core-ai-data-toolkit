@@ -11,6 +11,9 @@ import type { Limits } from "../../shared/types";
 import { settingsProblem, type Settings } from "./chat";
 import type { Preset, PresetBody } from "./saved";
 
+/** The saved presets (GET /playground/presets): what saving one changes. */
+const PRESETS = ["get", "/playground/presets"] as const;
+
 /**
  * The settings card's presets: a list of the saved ones to fill the system
  * prompt, temperature and max tokens from, with saving the current settings
@@ -94,10 +97,7 @@ export function PresetPicker(props: {
           settings={props.settings}
           current={current}
           onClose={() => setSaving(false)}
-          onSaved={async (preset) => {
-            props.onSaved(preset);
-            await list.refetch();
-          }}
+          onSaved={props.onSaved}
         />
       )}
     </div>
@@ -134,7 +134,7 @@ function SavePresetDialog(props: {
       props.onClose();
       return saved;
     },
-    { notice: true, success: (saved) => `Saved the preset "${saved.name}".` },
+    { notice: true, success: (saved) => `Saved the preset "${saved.name}".`, invalidates: [PRESETS] },
   );
 
   return (

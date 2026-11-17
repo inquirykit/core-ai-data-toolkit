@@ -17,7 +17,7 @@ import { useApi } from "../../shared/api";
 import { CodeBlock, ConfirmButton, CopyButton, Notice, Segmented, SubmitButton } from "../../shared/components";
 import { fmtAgo, fmtBytes, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NAME_INPUT, NEW_ENTRY, vectorField, type TableInfo, type Workspace } from "./data";
+import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NAME_INPUT, NEW_ENTRY, vectorField, WORKSPACE_CHANGED, WORKSPACES, type TableInfo, type Workspace } from "./data";
 import { joinLabel } from "./graph/edges";
 import { useEdgeTypes } from "./graph/DataEdgeType";
 import { PinToggle, type Pins } from "./DataPins";
@@ -26,7 +26,7 @@ import { ViewIcon } from "./views/ViewDisplay";
 import { describeView, type DashboardInfo, type ViewInfo } from "./views/views";
 import { SAMPLES, sampleTransaction, type SampleKey } from "./samples";
 
-export function WorkspaceCard({ workspace, pins, onChange }: { workspace: Workspace; pins: Pins; onChange(): void }) {
+export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins: Pins }) {
   const client = useApi();
   const rows = workspace.tables.reduce((sum, t) => sum + t.count, 0);
   const edges = workspace.edges.reduce((sum, e) => sum + e.count, 0);
@@ -47,9 +47,9 @@ export function WorkspaceCard({ workspace, pins, onChange }: { workspace: Worksp
     async () => {
       await client.delete("/db/{workspace}", { params: { path: { workspace: workspace.name } } });
       location.hash = dataHash({});
-      onChange();
     },
-    { success: `Deleted ${workspace.name}.`, failed: `Could not delete ${workspace.name}` },
+    // The list only: the workspace's own load is gone with it.
+    { success: `Deleted ${workspace.name}.`, failed: `Could not delete ${workspace.name}`, invalidates: [WORKSPACES] },
   );
 
   return (
@@ -59,7 +59,7 @@ export function WorkspaceCard({ workspace, pins, onChange }: { workspace: Worksp
           <span className="max-w-full truncate font-mono text-lg" title={workspace.name}>
             {workspace.name}
           </span>
-          <LabelEditor workspace={workspace} onChange={onChange} />
+          <LabelEditor workspace={workspace} />
         </CardTitle>
         <CardDescription>
           {workspace.tables.length} tables · {fmtInt(rows)} rows
@@ -113,12 +113,12 @@ export function WorkspaceCard({ workspace, pins, onChange }: { workspace: Worksp
         {own ? (
           <Notice notice={{ text: `Read-only here: kept by the service (${workspace.managed}).` }} />
         ) : (
-          <NewForm workspace={workspace.name} graphTables={graphTables} onCreated={onChange} />
+          <NewForm workspace={workspace.name} graphTables={graphTables} />
         )}
         {groups.map((group) =>
           group.key === "graph" ? (
             <Group key={group.key} title="Relationships">
-              <EdgeTypes workspace={workspace} onChange={onChange} />
+              <EdgeTypes workspace={workspace} />
             </Group>
           ) : (
             <Group key={group.key} title={headed ? group.label : undefined}>
@@ -147,7 +147,7 @@ export function WorkspaceCard({ workspace, pins, onChange }: { workspace: Worksp
  * The workspace's label beside its name, and, unless the service keeps it, a button that edits it in place: saved
  * on Enter, cleared when saved empty (PATCH /db/{workspace}).
  */
-function LabelEditor({ workspace, onChange }: { workspace: Workspace; onChange(): void }) {
+function LabelEditor({ workspace }: { workspace: Workspace }) {
   const client = useApi();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
@@ -156,9 +156,8 @@ function LabelEditor({ workspace, onChange }: { workspace: Workspace; onChange()
       event.preventDefault();
       await client.patch("/db/{workspace}", { params: { path: { workspace: workspace.name } }, body: { label: text.trim() || null } });
       setEditing(false);
-      onChange();
     },
-    { notice: true },
+    { notice: true, invalidates: WORKSPACE_CHANGED },
   );
   if (editing) {
     return (
@@ -369,15 +368,14 @@ function QueryButton(props: { href: string; disabled: boolean; title: string; ic
  * and opens its page. ``joins`` (GET /db/{ws}/_edges, a read of every edge) comes after the list. An admin
  * can drop one unless the service keeps the workspace.
  */
-function EdgeTypes({ workspace, onChange }: { workspace: Workspace; onChange(): void }) {
+function EdgeTypes({ workspace }: { workspace: Workspace }) {
   const client = useApi();
   const details = useEdgeTypes(workspace.name).data;
   const drop = useAction(
     async (name: string) => {
       await client.delete("/db/{workspace}/_edges/{edge_type}", { params: { path: { workspace: workspace.name, edge_type: name } } });
-      onChange();
     },
-    { success: (_, name) => `Dropped the relationship ${name}.`, failed: (name) => `Could not drop ${name}` },
+    { success: (_, name) => `Dropped the relationship ${name}.`, failed: (name) => `Could not drop ${name}`, invalidates: WORKSPACE_CHANGED },
   );
 
   const columns: GridColumn<Workspace["edges"][number]>[] = [
@@ -466,7 +464,7 @@ const START_OPTIONS = [["empty", "Empty"], ...Object.entries(SAMPLES).map(([key,
  * One form for both: what to make, its name, and a line saying what it is; a table can start from a sample.
  * It opens what it made: an empty table at its schema, a sample's at its rows.
  */
-function NewForm(props: { workspace: string; graphTables: number; onCreated(): void }) {
+function NewForm(props: { workspace: string; graphTables: number }) {
   const client = useApi();
   const [making, setMaking] = useState<Making>("table");
   const [name, setName] = useState("");
@@ -487,16 +485,12 @@ function NewForm(props: { workspace: string; graphTables: number; onCreated(): v
       if (making === "edge") {
         const made = await client.post("/db/{workspace}/_edges", { params: { path }, body: { name: name.trim() } });
         setName("");
-        props.onCreated();
-        location.hash = dataHash({ workspace: props.workspace, edge: made.name });
-        return;
+        return dataHash({ workspace: props.workspace, edge: made.name });
       }
       if (making === "bucket") {
         const made = await client.post("/db/{workspace}", { params: { path }, body: { name: name.trim(), bucket: true } });
         setName("");
-        props.onCreated();
-        location.hash = dataHash({ workspace: props.workspace, table: made.name });
-        return;
+        return dataHash({ workspace: props.workspace, table: made.name });
       }
       const made = await client.post("/db/{workspace}", { params: { path }, body: { name: name.trim(), fields: sample?.fields } });
       if (sample) {
@@ -510,15 +504,19 @@ function NewForm(props: { workspace: string; graphTables: number; onCreated(): v
       }
       setName("");
       setStart("empty");
-      props.onCreated();
-      location.hash = dataHash({ workspace: props.workspace, table: made.name, view: sample ? undefined : "schema" });
+      return dataHash({ workspace: props.workspace, table: made.name, view: sample ? undefined : "schema" });
     },
-    { notice: true },
+    { notice: true, invalidates: WORKSPACE_CHANGED },
   );
+  // What it made is shown from the workspace as read, so it opens once the workspace has loaded again.
+  const submit = async (event: FormEvent) => {
+    const page = await create.run(event);
+    if (page) location.hash = page;
+  };
   return (
     <div className="grid gap-2">
       <div className="text-sm font-medium">New</div>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={create.run}>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
         <Segmented<Making> label="What to create" options={MAKING_OPTIONS} value={making} onChange={setMaking} />
         <Input
           aria-label={`Name of the new ${text.label.toLowerCase()}`}

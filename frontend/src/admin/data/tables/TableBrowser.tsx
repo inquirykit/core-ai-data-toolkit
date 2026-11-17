@@ -35,6 +35,7 @@ import {
   type TableInfo,
   type TableView,
   vectorField,
+  WORKSPACE_CHANGED,
 } from "../data";
 import { type NearestQuery } from "./vectors";
 import { BucketFiles } from "../buckets/DataBucket";
@@ -58,7 +59,6 @@ export function TableBrowser(props: {
   /** The field and value the rows start filtered by (``?customer=c1``), as a link to the rows naming a row filters them */
   filter?: [string, string];
   pins: Pins;
-  onChange(): void;
 }) {
   const client = useApi();
   const { table, view } = props;
@@ -73,23 +73,21 @@ export function TableBrowser(props: {
   const keeper = keeperOf(props.workspace, info);
   const readOnly = Boolean(keeper);
   const queries = useQueryClient();
-  // Every load of the table is keyed under this: its rows and a row's edges.
+  // Every load of the table is keyed under this: its rows and a row's edges. A write to it invalidates them, and the
+  // workspace's counts; Refresh loads them all again.
   const tableKey = ["db", "rows", workspace, table];
   const loading = useIsFetching({ queryKey: tableKey }) > 0;
-
-  // A write can change any of them, and the workspace's counts.
   const refresh = () => {
-    void queries.invalidateQueries({ queryKey: tableKey });
-    props.onChange();
+    for (const queryKey of [tableKey, ...WORKSPACE_CHANGED]) void queries.invalidateQueries({ queryKey });
   };
 
   const drop = useAction(
     async () => {
       await client.delete("/db/{workspace}/{table}", { params: { path: { workspace, table } } });
       location.hash = dataHash({ workspace });
-      props.onChange();
     },
-    { success: `Dropped ${workspace}/${table}.`, failed: `Could not drop ${table}` },
+    // Not the table's own loads, which would only find it gone.
+    { success: `Dropped ${workspace}/${table}.`, failed: `Could not drop ${table}`, invalidates: WORKSPACE_CHANGED },
   );
 
   const tabs: [TableView, string][] = [
@@ -181,9 +179,9 @@ export function TableBrowser(props: {
         {!bucket && view === "rows" && vector && <NearestSearch field={vector} words={wordy} active={nearest !== null} onSearch={setAsked} />}
         {!bucket && view === "rows" && wordy.length > 0 && !nearest && <SearchForm fields={wordy} search={search} onSearch={setSearch} />}
         {bucket ? (
-          <BucketFiles workspace={workspace} bucket={table} readOnly={readOnly} onChange={refresh} />
+          <BucketFiles workspace={workspace} bucket={table} readOnly={readOnly} />
         ) : view === "schema" ? (
-          <SchemaEditor workspace={workspace} table={table} readOnly={readOnly} onSaved={refresh} />
+          <SchemaEditor workspace={workspace} table={table} readOnly={readOnly} />
         ) : nearest && vector ? (
           <NearestRows
             workspace={workspace}
@@ -194,7 +192,6 @@ export function TableBrowser(props: {
             tables={tables}
             graph={graph}
             readOnly={readOnly}
-            onChange={refresh}
           />
         ) : (
           <TableRows
@@ -205,7 +202,6 @@ export function TableBrowser(props: {
             search={searching ? search : undefined}
             graph={graph}
             readOnly={readOnly}
-            onChange={refresh}
             {...located}
           />
         )}
@@ -234,7 +230,6 @@ function TableRows(props: {
   filter?: [string, string];
   /** The editor closed */
   onRowClosed(): void;
-  onChange(): void;
 }) {
   const client = useApi();
   const { workspace, table, search } = props;
@@ -380,10 +375,6 @@ function TableRows(props: {
         vector={vectorField(props.fields)}
         columns={[...new Set([...columns, ...props.fields.map((f) => f.name)])]}
         onClose={close}
-        onSaved={() => {
-          close();
-          props.onChange();
-        }}
       />
     </>
   );

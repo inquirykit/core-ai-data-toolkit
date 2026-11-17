@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi, type Schemas } from "../../shared/api";
 import { Notice, SelectInput, SubmitButton } from "../../shared/components";
-import { NAME_INPUT } from "../data/data";
+import { NAME_INPUT, WORKSPACES } from "../data/data";
 import { evidenceHash } from "./evidence";
 
 /** A workspace as GET /db lists it: the Data section's. */
@@ -33,7 +33,7 @@ export function WorkspaceCard(props: { workspaces: Workspace[] | null; active: s
       return made;
     },
     // The workspaces here and in the Data section.
-    { notice: true, invalidates: [["get", "/db"]] },
+    { notice: true, invalidates: [WORKSPACES] },
   );
   // The section shows a workspace from the list, so the new one opens once the list has loaded again.
   const submit = async (event: FormEvent) => {

@@ -19,13 +19,16 @@ import { fmtAgo, fmtBytes, fmtInt } from "../../../shared/format";
 import { DataGrid, type GridColumn } from "../../../shared/grid";
 import { errorText, poll, useReloadOn } from "../../../shared/query";
 import { copiedCell, copyBehind, copying, copyStatus, shortHash, uploadReport, type BucketFile, type BucketRemote } from "./buckets";
-import { listQuery } from "../data";
+import { listQuery, WORKSPACE_CHANGED } from "../data";
 import { PAGE_SIZES, Pager, useCursorPages } from "../../layout";
 
-export function BucketFiles(props: { workspace: string; bucket: string; readOnly: boolean; onChange(): void }) {
+export function BucketFiles(props: { workspace: string; bucket: string; readOnly: boolean }) {
   const client = useApi();
+  const queries = useQueryClient();
   const { workspace, bucket } = props;
   const path = { workspace, bucket };
+  // What an upload or a delete changes: the bucket's loads (its files, its remote's counts) and the workspace's counts.
+  const changes = [["db", "rows", workspace, bucket], ...WORKSPACE_CHANGED];
   const [limit, setLimit] = useState(25);
   const pages = useCursorPages(limit);
   const picker = useRef<HTMLInputElement>(null);
@@ -74,7 +77,8 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
         }
       } finally {
         setProgress(null);
-        props.onChange();
+        // Even when some failed: the others are in.
+        for (const queryKey of changes) void queries.invalidateQueries({ queryKey });
       }
       const report = uploadReport(chosen.length, failed);
       if (report.failed) throw new Error(`${report.done} Not uploaded: ${report.failed}`);
@@ -92,9 +96,8 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
   const remove = useAction(
     async (file: BucketFile) => {
       await client.delete("/db/{workspace}/{bucket}/_files/{file_id}", { params: { path: { ...path, file_id: file.id } } });
-      props.onChange();
     },
-    { success: (_, file) => `Deleted ${file.name}.`, failed: (file) => `Could not delete ${file.name}` },
+    { success: (_, file) => `Deleted ${file.name}.`, failed: (file) => `Could not delete ${file.name}`, invalidates: changes },
   );
 
   const pick = (event: ChangeEvent<HTMLInputElement>) => {
@@ -154,7 +157,7 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
 
   return (
     <>
-      <RemoteBar workspace={workspace} bucket={bucket} readOnly={props.readOnly} onRemote={setRemote} onChange={props.onChange} />
+      <RemoteBar workspace={workspace} bucket={bucket} readOnly={props.readOnly} onRemote={setRemote} />
       <div className="flex flex-wrap items-center gap-2">
         {!props.readOnly && (
           <>
@@ -210,7 +213,6 @@ function RemoteBar(props: {
   bucket: string;
   readOnly: boolean;
   onRemote(remote: string | null): void;
-  onChange(): void;
 }) {
   const client = useApi();
   const { workspace, bucket } = props;
@@ -233,15 +235,14 @@ function RemoteBar(props: {
     async (remote: string) => {
       const next = await client.put("/db/{workspace}/{bucket}/_remote", { params: { path }, body: { remote: remote || null } });
       queries.setQueryData(["db", "rows", workspace, bucket, "remote"], next);
-      // The remotes list the buckets that name them.
-      void queries.invalidateQueries({ queryKey: ["get", "/remotes"] });
-      props.onChange();
       return next;
     },
     {
       success: (_next, remote) =>
         remote ? `Each file of ${bucket} is copied to ${remote}.` : `${bucket} has no remote now: what was copied stays at the remote.`,
       failed: "Could not change the remote",
+      // The remotes list the buckets that name them; the workspace lists the bucket's remote.
+      invalidates: [["get", "/remotes"], ["db", "rows", workspace, bucket], ...WORKSPACE_CHANGED],
     },
   );
 

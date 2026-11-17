@@ -11,7 +11,7 @@ import { useAction } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
 import { CodeBlock, ConfirmButton, CopyButton, Notice } from "../../../shared/components";
 import { fmtInt, plural } from "../../../shared/format";
-import { dataHash, type Workspace } from "../data";
+import { dataHash, WORKSPACE_CHANGED, type Workspace } from "../data";
 import { joinLabel } from "./edges";
 import { EdgeRows } from "./DataGraphRows";
 
@@ -21,7 +21,7 @@ export function useEdgeTypes(workspace: string) {
   return client.useQuery("get", "/db/{workspace}/_edges", { params: { path: { workspace } } }, { select: (d) => d.edges });
 }
 
-export function EdgeTypeBrowser(props: { workspace: Workspace; type: string; onChange(): void }) {
+export function EdgeTypeBrowser(props: { workspace: Workspace; type: string }) {
   const client = useApi();
   const { type } = props;
   const workspace = props.workspace.name;
@@ -31,19 +31,18 @@ export function EdgeTypeBrowser(props: { workspace: Workspace; type: string; onC
   const queries = useQueryClient();
   const loading = useIsFetching({ queryKey: ["db", "edges", workspace, type] }) > 0;
 
+  // Refresh: its edges, the tables it joins, and the workspace's counts.
   const refresh = () => {
-    void queries.invalidateQueries({ queryKey: ["db", "edges", workspace, type] });
-    void queries.invalidateQueries({ queryKey: ["get", "/db/{workspace}/_edges"] });
-    props.onChange();
+    const keys = [["db", "edges", workspace, type], ["get", "/db/{workspace}/_edges"], ...WORKSPACE_CHANGED];
+    for (const queryKey of keys) void queries.invalidateQueries({ queryKey });
   };
 
   const drop = useAction(
     async () => {
       await client.delete("/db/{workspace}/_edges/{edge_type}", { params: { path: { workspace, edge_type: type } } });
       location.hash = dataHash({ workspace });
-      props.onChange();
     },
-    { success: `Dropped the relationship ${type}.`, failed: `Could not drop ${type}` },
+    { success: `Dropped the relationship ${type}.`, failed: `Could not drop ${type}`, invalidates: WORKSPACE_CHANGED },
   );
 
   const count = info?.count ?? 0;

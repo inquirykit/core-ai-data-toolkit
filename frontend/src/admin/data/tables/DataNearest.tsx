@@ -137,7 +137,6 @@ export function NearestRows(props: {
   /** A graph table: a row opens with its relationships */
   graph: boolean;
   readOnly: boolean;
-  onChange(): void;
 }) {
   const client = useApi();
   const { workspace, table, query } = props;
@@ -209,10 +208,6 @@ export function NearestRows(props: {
         vector={props.field}
         columns={props.fields.map((f) => f.name)}
         onClose={() => setEditing(null)}
-        onSaved={() => {
-          setEditing(null);
-          props.onChange();
-        }}
       />
     </>
   );

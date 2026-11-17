@@ -3,10 +3,11 @@ import { parseHash } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
 
 // What the Data section's pages share that is not drawing: where the hash points,
-// the groups the sidebar lists a workspace's contents in, the columns of a page of
-// rows, the /db list query, reading a row typed as JSON, and quoting SQL. Each
-// area's own is in its folder: tables/vectors.ts, graph/edges.ts (and the graph
-// view's graph.ts), views/views.ts, query/queries.ts, buckets/buckets.ts.
+// the keys of the loads every page reads, the groups the sidebar lists a
+// workspace's contents in, the columns of a page of rows, the /db list query,
+// reading a row typed as JSON, and quoting SQL. Each area's own is in its
+// folder: tables/vectors.ts, graph/edges.ts (and the graph view's graph.ts),
+// views/views.ts, query/queries.ts, buckets/buckets.ts.
 
 /** A row of a /db table: a JSON object with a string id. */
 export type Row = Schemas["Row"];
@@ -287,6 +288,19 @@ export function dataHash(loc: DataLocation): string {
   }
   return parts.join("/");
 }
+
+// ------------------------------------------------------------------- loads
+// The keys of the loads every page reads, each a prefix of every load of its kind: what a write invalidates. A
+// table's own loads (its rows, a row's relationships, a bucket's files) are under ["db", "rows", workspace, table],
+// which its page builds.
+
+/** The workspaces (GET /db, each page and filter), with their tables' and edge types' names. */
+export const WORKSPACES = ["get", "/db"] as const;
+/**
+ * What a change in a workspace changes: the list, which names its tables and edge types, and the workspace read
+ * whole (GET /db/{workspace}), with their counts, sizes and schemas.
+ */
+export const WORKSPACE_CHANGED = [WORKSPACES, ["get", "/db/{workspace}"]] as const;
 
 // ------------------------------------------------------------------ sidebar
 /** A workspace with the tables and edge types the sidebar lists under it. */

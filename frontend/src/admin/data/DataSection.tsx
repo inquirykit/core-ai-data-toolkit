@@ -27,6 +27,7 @@ import {
   type WorkspaceEntry,
   NAME_INPUT,
   pageOf,
+  WORKSPACES,
 } from "./data";
 import { DashboardPage } from "./views/DataDashboard";
 import { EdgeTypeBrowser } from "./graph/DataEdgeType";
@@ -58,6 +59,7 @@ export function DataSection() {
   // The workspace the location names, never the one before it, which the query shows until the new one arrives.
   const current = known && opened.data && opened.data.name === loc.workspace ? opened.data : null;
   const error = errorText(query.error);
+  // The Refresh of the list: a write invalidates what it changed (WORKSPACE_CHANGED) instead.
   const reload = async () => {
     await Promise.all([query.refetch(), known && opened.refetch()]);
   };
@@ -66,7 +68,7 @@ export function DataSection() {
   const workspaces = all?.filter((w) => !isOwn(w)).length ?? 0;
   // Each page of a workspace (pageOf says which a location is): keyed by DataPage, so tsc fails on one left out.
   const pages: Record<Exclude<DataPage, "workspaces">, (w: Workspace) => ReactNode> = {
-    workspace: (w) => <WorkspaceCard key={w.name} workspace={w} pins={pins} onChange={reload} />,
+    workspace: (w) => <WorkspaceCard key={w.name} workspace={w} pins={pins} />,
     table: (w) => (
       <TableBrowser
         key={`${w.name}/${loc.table}?${loc.filter?.join("=") ?? ""}`}
@@ -76,12 +78,11 @@ export function DataSection() {
         row={loc.row}
         filter={loc.filter}
         pins={pins}
-        onChange={reload}
       />
     ),
     edge: (w) =>
       w.edges.some((e) => e.name === loc.edge) ? (
-        <EdgeTypeBrowser key={`${w.name}/_edges/${loc.edge}`} workspace={w} type={loc.edge!} onChange={reload} />
+        <EdgeTypeBrowser key={`${w.name}/_edges/${loc.edge}`} workspace={w} type={loc.edge!} />
       ) : (
         <EmptyCard icon={Spline} title={`No relationship named ${loc.edge} in ${w.name}`} body="It may have been dropped. Create one on the workspace's page (New, Relationship)." />
       ),
@@ -175,11 +176,15 @@ function WorkspacesCard(props: {
       const made = await client.post("/db", { body: { name: name.trim(), label: label.trim() || undefined } });
       setName("");
       setLabel("");
-      await props.reload();
-      location.hash = dataHash({ workspace: made.name });
+      return made;
     },
-    { notice: true },
+    { notice: true, invalidates: [WORKSPACES] },
   );
+  // The section opens a workspace the list names, so the new one opens once the list has loaded again.
+  const submit = async (event: FormEvent) => {
+    const made = await create.run(event);
+    if (made) location.hash = dataHash({ workspace: made.name });
+  };
 
   const detailsOf = (workspace: string) => (props.current?.name === workspace ? props.current : undefined);
   const entry = (e: TreeEntry) => (
@@ -196,7 +201,7 @@ function WorkspacesCard(props: {
       top={props.all?.length ? <TreeSearch value={search} onChange={setSearch} /> : undefined}
       footer={
         <>
-          <form className="grid gap-2" onSubmit={create.run}>
+          <form className="grid gap-2" onSubmit={submit}>
             <div className="flex gap-2">
               <Input
                 aria-label="New workspace"

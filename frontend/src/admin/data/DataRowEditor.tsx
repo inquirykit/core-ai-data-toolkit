@@ -17,7 +17,7 @@ import { CodeEditor } from "../../shared/code-editor";
 import { useApi } from "../../shared/api";
 import { ConfirmButton, CopyButton, Notice, SubmitButton } from "../../shared/components";
 import { errorText } from "../../shared/query";
-import { dataHash, parseRow, preview, without, type FieldInfo, type Row, type TableInfo } from "./data";
+import { dataHash, parseRow, preview, without, WORKSPACE_CHANGED, type FieldInfo, type Row, type TableInfo } from "./data";
 import { RowRefs } from "./DataRefs";
 import { EdgeEnd } from "./DataRows";
 
@@ -34,8 +34,8 @@ export function RowEditor(props: {
   /** The table's vector field, if it has one */
   vector?: FieldInfo;
   columns: string[];
+  /** It closed: cancelled, or the row saved or deleted */
   onClose(): void;
-  onSaved(): void;
 }) {
   const client = useApi();
   const { row, vector } = props;
@@ -53,6 +53,9 @@ export function RowEditor(props: {
   const read = row && row !== "new" && whole.data?.id === row.id ? whole.data : undefined;
   // Until it is read whole, the row cannot be saved: what a list gave lacks its vector.
   const waiting = Boolean(row && row !== "new" && !read && !whole.error);
+  // What a save or a delete changes: every load of the table (its rows, a search, a row's refs), and the workspace's
+  // counts; a first row makes the table.
+  const changes = [["db", "rows", props.workspace, props.table], ...WORKSPACE_CHANGED];
 
   const save = useAction(
     async () => {
@@ -63,15 +66,15 @@ export function RowEditor(props: {
       const path = { workspace: props.workspace, table: props.table };
       if (row === "new") {
         const made = await client.post("/db/{workspace}/{table}", { params: { path }, body: parsed.row });
-        props.onSaved();
+        props.onClose();
         return `Added ${made.id}.`;
       }
       if (parsed.row.id !== row.id) throw new Error("The id cannot change here: add a new row with the new id instead.");
       await client.put("/db/{workspace}/{table}/{row_id}", { params: { path: { ...path, row_id: row.id } }, body: parsed.row });
-      props.onSaved();
+      props.onClose();
       return `Saved ${row.id}.`;
     },
-    { notice: true, success: (said) => said },
+    { notice: true, success: (said) => said, invalidates: changes },
   );
 
   const remove = useAction(
@@ -79,10 +82,10 @@ export function RowEditor(props: {
       if (isNew || !row) return;
       save.clear();
       await client.delete("/db/{workspace}/{table}/{row_id}", { params: { path: { workspace: props.workspace, table: props.table, row_id: row.id } } });
-      props.onSaved();
+      props.onClose();
       return row.id;
     },
-    { notice: true, success: (id) => id && `Deleted ${id}.` },
+    { notice: true, success: (id) => id && `Deleted ${id}.`, invalidates: changes },
   );
   const notice = save.notice.text ? save.notice : remove.notice.text ? remove.notice : { text: errorText(whole.error), kind: "error" as const };
 

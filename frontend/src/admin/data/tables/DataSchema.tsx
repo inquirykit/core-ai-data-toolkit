@@ -32,6 +32,7 @@ import {
   PROMPTS,
   SIMILARITIES,
   VECTOR_OPTIONS,
+  WORKSPACE_CHANGED,
   type FieldInfo,
   type FieldType,
   type ObservedField,
@@ -98,7 +99,7 @@ const schemaKey = (strict: boolean, fields: FieldInfo[]) =>
  * rows actually hold. Saving replaces it (PUT _schema); the server checks
  * the rows there first and refuses, changing nothing, if any do not fit.
  */
-export function SchemaEditor(props: { workspace: string; table: string; readOnly?: boolean; onSaved(): void }) {
+export function SchemaEditor(props: { workspace: string; table: string; readOnly?: boolean }) {
   const client = useApi();
   const query = client.useQuery("get", "/db/{workspace}/{table}/_schema", {
     params: { path: { workspace: props.workspace, table: props.table }, query: { _sample: 1000 } },
@@ -121,11 +122,19 @@ export function SchemaEditor(props: { workspace: string; table: string; readOnly
         params: { path: { workspace: props.workspace, table: props.table } },
         body: { strict, fields: draft.map((f) => plain(f, savedVector(info?.fields, f))) },
       });
-      void reload();
-      props.onSaved();
+      return true;
     },
-    { notice: true, success: () => `Saved the schema of ${props.table}.` },
+    {
+      notice: true,
+      success: () => `Saved the schema of ${props.table}.`,
+      // The schema, the table's rows (their columns) and the workspace, which holds each table's fields.
+      invalidates: [["get", "/db/{workspace}/{table}/_schema"], ["db", "rows", props.workspace, props.table], ...WORKSPACE_CHANGED],
+    },
   );
+  // Once the schema has loaded again, the draft starts over from it, even when it comes back the same.
+  const submit = async () => {
+    if (await save.run()) setDrafted(null);
+  };
 
   if (info && info !== drafted) {
     setDrafted(info);
@@ -360,7 +369,7 @@ export function SchemaEditor(props: { workspace: string; table: string; readOnly
           <Button type="button" variant="outline" disabled={!dirty || save.busy} onClick={reload}>
             Reset
           </Button>
-          <SubmitButton type="button" busy={save.busy} disabled={props.readOnly || !dirty || draft.some((f) => !f.name || (f.type === "ref" && !f.to))} onClick={save.run}>
+          <SubmitButton type="button" busy={save.busy} disabled={props.readOnly || !dirty || draft.some((f) => !f.name || (f.type === "ref" && !f.to))} onClick={submit}>
             Save schema
           </SubmitButton>
         </div>

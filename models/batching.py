@@ -38,6 +38,7 @@ priority).
 """
 
 import asyncio
+import contextvars
 import heapq
 import itertools
 import logging
@@ -47,6 +48,8 @@ from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Tuple
 
 from core.errors import Unavailable
 from core.priorities import HIGH, LOW
+
+from .events import check_left, unless_left
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +109,7 @@ class Ask:
 
     async def __aenter__(self) -> None:
         slots = self.slots
+        check_left()
         # A free slot means nobody waits: a slot that frees goes straight to the next waiter.
         if slots._free > 0:
             slots._free -= 1
@@ -113,7 +117,7 @@ class Ask:
         self._handed = handed = asyncio.get_running_loop().create_future()
         slots._wait(self.priority, handed)
         try:
-            await handed
+            await unless_left(handed)
         except asyncio.CancelledError:
             if handed.done() and not handed.cancelled():
                 slots._release()  # handed the slot just as it stopped waiting: the next one gets it
@@ -169,8 +173,9 @@ class Batcher:
         return sum(len(waiting) for p, waiting in self._pending.items() if p >= priority)
 
     def items_at(self, priority: int = LOW) -> int:
-        """The items of the requests waiting that go before one of ``priority`` joining now."""
-        return sum(w.items for p, waiting in self._pending.items() if p >= priority for w in waiting)
+        """The items of the requests waiting that go before one of ``priority`` joining now (not those whose caller
+        stopped waiting, which the next batch leaves out)."""
+        return sum(w.items for p, waiting in self._pending.items() if p >= priority for w in waiting if not w.future.done())
 
     def expected_wait_s(self, priority: int = LOW) -> Optional[float]:
         """How long a request of ``priority`` joining now would wait: the batches ahead of it (of the items of the
@@ -182,6 +187,7 @@ class Batcher:
     async def run(self, request: Any, priority: int = HIGH) -> Any:
         """The result of ``request``, answered in the next batch the model runs that has room for it after the
         more urgent requests."""
+        check_left()
         future: "asyncio.Future[Any]" = asyncio.get_running_loop().create_future()
         items = max(1, self.model.items_in(request))
         self._pending.setdefault(priority, deque()).append(Waiting(request, future, time.monotonic(), priority, items))
@@ -190,8 +196,9 @@ class Batcher:
         if self.items_at() >= self.max_size:
             self._full.set()
         if self._worker is None or self._worker.done():
-            self._worker = asyncio.create_task(self._work())
-        return await future
+            # Of no request's, though started from one's: a client leaving stops its own wait, never the worker's.
+            self._worker = asyncio.create_task(self._work(), context=contextvars.Context())
+        return await unless_left(future)
 
     async def _work(self) -> None:
         """Answer what is waiting, a batch at a time, until nothing is."""

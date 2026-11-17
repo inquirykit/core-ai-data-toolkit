@@ -8,7 +8,7 @@ import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
-from typing import Any, Callable, Dict, Optional, cast
+from typing import Any, Dict, Optional, cast
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,7 +27,7 @@ from core.keystore import KeyStore
 from core.background import every
 from models import ModelManager, servers
 from evals import EvalStore, RunExecutor
-from models.events import RequestContext, request_context
+from models.events import ClientLeft, RequestContext, request_context
 from monitoring import CONSOLE_ONLY, AuditLog, LogBuffer, Metrics, MonitoringStore
 from db import Database
 from db.graph import GraphStore
@@ -85,29 +85,21 @@ async def value_error_response(request: Request, exc: ValueError) -> JSONRespons
 
 
 # Where the routes that wait for a model are (inference, OpenAI's and the decisions'): a client that leaves before its
-# answer stops its request there, so the model does no work nobody reads.
+# answer stops its request there while it waits for the model, so the model does no work nobody reads.
 WAITS_FOR_A_MODEL = ("/inference", "/v1/")
 
 
-async def _stopped_if_the_client_leaves(app: ASGIApp, scope: Scope, receive: Receive, send: Send,
-                                        answered: Callable[[], bool]) -> bool:
-    """Run ``app`` on the request, and once its body is read, hear for the client leaving: if it leaves before the
-    answer starts, the request is cancelled (a request waiting for a model is left out of its next batch,
-    models/batching.py). True when it was. An answer under way (a stream) hears it through ``receive`` as before."""
-    task = asyncio.current_task()
-    assert task is not None
-    left = asyncio.Event()
+async def _hearing_the_client_leave(app: ASGIApp, scope: Scope, receive: Receive, send: Send,
+                                    left: asyncio.Event) -> None:
+    """Run ``app`` on the request and, once its body is read, hear for the client leaving: ``left`` is set then, which
+    stops the request if it still waits for a slot or a batch (models/events.py's unless_left). Nothing is cancelled:
+    a load or an answer under way goes on to its end, and a stream hears it through ``receive`` as before."""
     watcher: Optional["asyncio.Task[None]"] = None
-    stopped = False
 
     async def watch() -> None:
-        nonlocal stopped
         while (await receive())["type"] != "http.disconnect":
             pass
         left.set()
-        if not answered():
-            stopped = True
-            task.cancel()
 
     async def receiving() -> Message:
         nonlocal watcher
@@ -121,14 +113,9 @@ async def _stopped_if_the_client_leaves(app: ASGIApp, scope: Scope, receive: Rec
 
     try:
         await app(scope, receiving, send)
-    except asyncio.CancelledError:
-        # Raised on for a cancel of anyone else's too (the service stopping).
-        if not stopped or task.uncancel() > 0:
-            raise
     finally:
         if watcher is not None:
             watcher.cancel()
-    return stopped
 
 
 class Requests:
@@ -137,8 +124,8 @@ class Requests:
 
     - its trace's tags from X-Trace-Tag (comma-separated) and X-Session-Id, and from X-Priority (high, normal or low;
       high when not given) how urgent it is when models compete for room (models/cache.py): a 400 for another;
-    - a request to a route that waits for a model (WAITS_FOR_A_MODEL) stops when its client leaves before the answer,
-      so the model does not answer nobody;
+    - a request to a route that waits for a model (WAITS_FOR_A_MODEL) stops waiting when its client leaves before the
+      answer, so the model does not answer nobody;
     - anything a route did not expect is a 500 naming the error's type (its text too with DEBUG on), logged with its
       traceback, so no route maps exceptions to statuses; only a reply streamed already reports its own failure
       (api/streaming.py), since its status has gone out;
@@ -172,10 +159,12 @@ class Requests:
             token = request_context.set(context)
             try:
                 if scope["method"] == "POST" and scope["path"].startswith(WAITS_FOR_A_MODEL):
-                    if await _stopped_if_the_client_leaves(self.app, scope, receive, sending, lambda: answered):
-                        status = 499  # as nginx says it: the client closed the request
+                    context.left = asyncio.Event()
+                    await _hearing_the_client_leave(self.app, scope, receive, sending, context.left)
                 else:
                     await self.app(scope, receive, sending)
+            except ClientLeft:
+                status = 499  # as nginx says it: the client closed the request, and nobody is there to answer
             except Exception as e:
                 if answered:
                     raise

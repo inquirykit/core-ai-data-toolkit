@@ -44,42 +44,48 @@ def test_inference_roundtrip_and_cache(client):
     assert "some/model:text-generation" in client.get("/models/status").json()["cached_models"]
 
 
-def test_a_client_that_leaves_stops_its_request_before_the_model_answers_it(client):
-    """One request holds the model; a second waits behind it, and its client leaves. It stops at once, sends nothing,
-    is logged as the client's, and the model never answers it."""
+def _asgi_post(client, body, leaves_after=None):
+    """POST /inference straight to the app, as a client that sends ``body`` and leaves ``leaves_after`` seconds after
+    (None: stays for the answer): what was sent back, and how long the app took. A coroutine for client.portal."""
     import asyncio
     import json
     import time
 
-    def scope():
-        return {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
-                "path": "/inference", "raw_path": b"/inference", "query_string": b"", "root_path": "",
-                "headers": [(b"content-type", b"application/json"), (b"host", b"test")],
-                "client": ("127.0.0.1", 1), "server": ("test", 80), "state": {}}
-
-    async def call(text, leaves_after=None):
-        body = [{"type": "http.request", "body": json.dumps(generate(text)).encode(), "more_body": False}]
+    async def call():
+        messages = [{"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}]
         sent = []
 
         async def receive():
-            if body:
-                return body.pop()
+            if messages:
+                return messages.pop()
             if leaves_after is None:
-                await asyncio.Event().wait()  # stays for the answer
+                await asyncio.Event().wait()
             await asyncio.sleep(leaves_after)
             return {"type": "http.disconnect"}
 
         async def send(message):
             sent.append(message)
 
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+                 "path": "/inference", "raw_path": b"/inference", "query_string": b"", "root_path": "",
+                 "headers": [(b"content-type", b"application/json"), (b"host", b"test")],
+                 "client": ("127.0.0.1", 1), "server": ("test", 80), "state": {}}
         started = time.perf_counter()
-        await client.app(scope(), receive, send)
+        await client.app(scope, receive, send)
         return sent, time.perf_counter() - started
 
+    return call()
+
+
+def test_a_client_that_leaves_stops_its_request_before_the_model_answers_it(client):
+    """One request holds the model; a second waits behind it, and its client leaves. It stops at once, sends nothing,
+    is logged as the client's, and the model never answers it."""
+    import asyncio
+
     async def scenario():
-        stays = asyncio.create_task(call("stays"))
+        stays = asyncio.create_task(_asgi_post(client, generate("stays")))
         await asyncio.sleep(0.05)  # the model is busy with it
-        left = await call("leaves", leaves_after=0.05)
+        left = await _asgi_post(client, generate("leaves"), leaves_after=0.05)
         return left, await stays
 
     statuses = []
@@ -94,6 +100,19 @@ def test_a_client_that_leaves_stops_its_request_before_the_model_answers_it(clie
     assert stayed_sent[0]["status"] == 200
     assert statuses == ["client_error", "ok"]
     assert FakeModel.last_request.text == "stays", "the request that left never reached the model"
+
+
+def test_a_load_goes_on_when_the_client_that_asked_for_it_leaves(client):
+    """Only a wait for the model stops: a client that leaves during a cold load does not throw the load away, so one
+    whose timeout is shorter than the load is answered on its next try, not loaded for again and again."""
+    body = generate("hi", model_id="cold/leaving")
+    FakeModel.load_delay = 0.4
+    sent, took = client.portal.call(lambda: _asgi_post(client, body, leaves_after=0.1))
+    assert sent == [] and took >= 0.4  # it waited for the load, then stopped before the model answered
+    FakeModel.load_delay = 0.0
+    again = client.post("/inference", json=body)
+    assert again.status_code == 200 and again.json()["cold_start"] is False
+    assert [what for what, model in FakeModel.log if model == "cold/leaving"] == ["load"]
 
 
 def test_x_priority_says_how_urgent_a_request_is(client):

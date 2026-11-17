@@ -14,6 +14,7 @@ keep its own requests out of the traces (``skip``), and says how urgent the
 request is for the model cache (``priority``).
 """
 
+import asyncio
 import contextvars
 from dataclasses import dataclass, field
 from typing import Any, Callable, List, Literal, Optional
@@ -37,9 +38,47 @@ class RequestContext:
     # The only models the request's client key may use (access/grants.py; api/deps.py's model_allowed holds it to
     # them); None for any the allow-list lets through. A workflow's own context has none: its models are the admin's.
     models: Optional[List[str]] = None
+    # Set when the request's client leaves before its answer (api/app.py hears it, for the routes that wait for a
+    # model): a request still waiting for a slot or a batch stops waiting (``unless_left``); a load or an answer under
+    # way goes on to its end. None where nobody can leave (a task's requests, a test).
+    left: Optional[asyncio.Event] = None
 
 
 request_context: contextvars.ContextVar[Optional[RequestContext]] = contextvars.ContextVar("request_context", default=None)
+
+
+class ClientLeft(Exception):
+    """The request's client left while it waited for the model: nothing was asked of the model for it."""
+
+
+def check_left() -> None:
+    """ClientLeft if the current request's client has left: what a request checks before it takes the model, a slot
+    being free or not."""
+    context = request_context.get()
+    if context is not None and context.left is not None and context.left.is_set():
+        raise ClientLeft("The client left before the model answered")
+
+
+async def unless_left(future: "asyncio.Future[Any]") -> Any:
+    """``future``'s result (a slot handed over, a batch's answer), unless the current request's client leaves first:
+    the future is cancelled then, as a cancel of the wait would, and ClientLeft raised."""
+    context = request_context.get()
+    left = context.left if context is not None else None
+    if left is None:
+        return await future
+    if not left.is_set():
+        leaving = asyncio.ensure_future(left.wait())
+        try:
+            await asyncio.wait({future, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:
+            future.cancel()
+            raise
+        finally:
+            leaving.cancel()
+        if future.done():
+            return future.result()
+    future.cancel()
+    raise ClientLeft("The client left before the model answered")
 
 
 @dataclass

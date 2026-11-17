@@ -13,7 +13,7 @@ from core.priorities import HIGH
 from . import memory, registry, contracts
 from .base import BaseModel, NullMonitor, TryNextBackend, resolve_device
 from .cache import CapacityError, Entry, ModelCache
-from .events import Call, ModelState, RequestContext, RequestEvent, Sink, request_context
+from .events import Call, ClientLeft, ModelState, RequestContext, RequestEvent, Sink, request_context
 
 logger = logging.getLogger(__name__)
 
@@ -309,7 +309,7 @@ class ModelManager:
             # or anything else is ours.
             self._report(RequestEvent(
                 model_id=model_id, task=task,
-                status="client_error" if isinstance(e, (ValueError, asyncio.CancelledError)) else "error",
+                status="client_error" if isinstance(e, (ValueError, asyncio.CancelledError, ClientLeft)) else "error",
                 duration_ms=_ms_since(started), cold=cold, calls=[Call(t, r) for t, r in zip(trace_ids, requests)],
                 backend=backend, error=type(e).__name__, error_message=f"{type(e).__name__}: {str(e)[:500]}",
                 context=context,

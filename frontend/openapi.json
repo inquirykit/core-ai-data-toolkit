@@ -5060,18 +5060,6 @@
             ],
             "title": "On Delete"
           },
-          "quantization": {
-            "anyOf": [
-              {
-                "const": "NONE",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quantization"
-          },
           "query_prompt": {
             "anyOf": [
               {
@@ -5242,19 +5230,6 @@
             ],
             "description": "A ref field's: what deleting a row it names does to the rows naming it. restrict (the default) refuses the delete, unset takes the id out, cascade deletes them too (not for a list)",
             "title": "On Delete"
-          },
-          "quantization": {
-            "anyOf": [
-              {
-                "const": "NONE",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A vector field's storage: NONE, its numbers as 4-byte floats (NONE when unset)",
-            "title": "Quantization"
           },
           "query_prompt": {
             "anyOf": [

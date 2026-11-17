@@ -60,7 +60,7 @@ def docs(client):
     # Its dimensions were found by embedding a probe text.
     assert next(f for f in r.json()["fields"] if f["name"] == "embedding") == {
         "name": "embedding", "type": "vector", "list": False, "required": False, "indexed": False, "unique": False,
-        "fulltext": False, "dimensions": 4, "similarity": "COSINE", "quantization": "NONE", "model": "kw:embed",
+        "fulltext": False, "dimensions": 4, "similarity": "COSINE", "model": "kw:embed",
         "from": "text", "query_prompt": "", "document_prompt": ""}
     KeywordEmbedder.batches.clear()
     assert client.put("/db/vectors/docs/_bulk", json={"rows": DOCS}).status_code == 204
@@ -615,7 +615,7 @@ def test_a_field_made_before_its_prompts_shows_none():
     from db.schema import Field
 
     before = Field.from_dict({"name": "v", "type": "vector", "dimensions": 4, "similarity": "COSINE",
-                              "quantization": "NONE", "model": "m", "from": "text"})
+                              "model": "m", "from": "text"})
     assert before.to_dict() == {"name": "v", "type": "vector", "list": False, "required": False, "indexed": False,
                                 "unique": False, "fulltext": False, "dimensions": 4, "similarity": "COSINE",
-                                "quantization": "NONE", "model": "m", "from": "text"}
+                                "model": "m", "from": "text"}

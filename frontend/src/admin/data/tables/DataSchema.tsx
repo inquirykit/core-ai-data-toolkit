@@ -46,7 +46,7 @@ const wordy = (f: Pick<FieldInfo, "type" | "list">) => f.type === "string" && !f
 /**
  * What a field's settings allow: only some types index, a list cannot be unique, unique is indexed, only a plain
  * string is full-text, and a field is indexed or full-text: the one just turned on (``change``) wins. A vector
- * field is none of those, has its similarity and quantization (COSINE and NONE unless chosen), and is not required
+ * field is none of those, has its similarity (COSINE unless chosen), and is not required
  * while it is embedded; any other field has no vector options. A ref field is indexed unless a list, and its
  * on_delete is one the server takes: no cascade for a list, no unset for a required ref (restrict instead).
  */
@@ -61,7 +61,6 @@ function normalized(f: DraftField, change: Partial<FieldInfo> = {}): DraftField 
       fulltext: false,
       required: f.required && !f.model,
       similarity: f.similarity ?? "COSINE",
-      quantization: f.quantization ?? "NONE",
     };
   }
   const rest = { ...f };

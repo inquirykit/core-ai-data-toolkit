@@ -36,7 +36,7 @@ export const onDeleteText = (v: OnDelete, table: string, field: string, list: bo
 
 /**
  * A declared field: rows hold ``type`` there (a list of it when ``list``), or leave it out unless ``required``. A
- * vector field has its options too: ``dimensions``, ``similarity``, ``quantization``, and ``model`` with ``from`` and
+ * vector field has its options too: ``dimensions``, ``similarity``, and ``model`` with ``from`` and
  * the prompts put before the texts it embeds (``query_prompt``, ``document_prompt``).
  */
 export type FieldInfo = Schemas["FieldInfo"];
@@ -45,7 +45,7 @@ export type FieldInfo = Schemas["FieldInfo"];
 const SIMILARITY_ORDER: Record<NonNullable<FieldInfo["similarity"]>, null> = { COSINE: null, DOT_PRODUCT: null, EUCLIDEAN: null };
 export const SIMILARITIES = Object.keys(SIMILARITY_ORDER) as NonNullable<FieldInfo["similarity"]>[];
 /** The options only a vector field has. */
-export const VECTOR_OPTIONS = ["dimensions", "similarity", "quantization", "model", "from", "query_prompt", "document_prompt"] as const;
+export const VECTOR_OPTIONS = ["dimensions", "similarity", "model", "from", "query_prompt", "document_prompt"] as const;
 /** The vector options whose "" is a value (no prompt) once the field is saved. */
 export const PROMPTS = ["query_prompt", "document_prompt"] as const;
 

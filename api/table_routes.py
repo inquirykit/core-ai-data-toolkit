@@ -88,7 +88,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from db.tables import (
     BACK_LIMIT, DIRECTIONS, EXPAND_DEPTH, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS,
-    MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, QUANTIZATIONS, SIMILARITIES, TYPES, Field as SchemaField, TableSchema,
+    MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, SIMILARITIES, TYPES, Field as SchemaField, TableSchema,
     check_id, decode_cursor, make_schema, sort_keys,
 )
 from core.config import Config
@@ -176,8 +176,6 @@ class FieldSpec(BaseModel):
     dimensions: Optional[int] = Field(None, ge=1, le=MAX_DIMENSIONS,
                                       description="A vector field's numbers; with a model, left out to take the model's")
     similarity: Optional[Literal[SIMILARITIES]] = Field(None, description="A vector field's comparison (COSINE when unset)")
-    quantization: Optional[Literal[QUANTIZATIONS]] = Field(
-        None, description="A vector field's storage: NONE, its numbers as 4-byte floats (NONE when unset)")
     model: Optional[str] = Field(None, min_length=1, max_length=256,
                                  description="A vector field's embedding model, which embeds ``from`` on every write")
     from_: Optional[str] = Field(None, alias="from", pattern=r"^[A-Za-z][A-Za-z0-9_]{0,127}$",

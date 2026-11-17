@@ -133,7 +133,7 @@ from .workspaces import (DEFAULT, FILES, KEPT_PREFIX, UNDECLARED, FileKeeper, Ma
 from .schema import (EMPTY, Conflict, Field, TableError, check_id, decode_cursor, encode_cursor, make_schema,  # noqa: F401
                      merge_patch, schema_of, search_query, sort_keys, table_type)
 from .schema import (DIRECTIONS, FIELD, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS, MAX_FILE_NAME,  # noqa: F401
-                     MAX_K, MAX_NAME, MAX_PROMPT, MAX_SEARCH, NAME, ON_DELETE, QUANTIZATIONS, SIMILARITIES, TYPES)
+                     MAX_K, MAX_NAME, MAX_PROMPT, MAX_SEARCH, NAME, ON_DELETE, SIMILARITIES, TYPES)
 
 
 class TableStore(Workspaces, Ddl, Refs, Rows, Vectors, Store):

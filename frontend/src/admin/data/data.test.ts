@@ -274,7 +274,7 @@ describe("fields", () => {
     expect(describeField({ ...field, type: "integer", list: true, indexed: true })).toBe("list of integer, indexed");
     expect(describeField({ ...field, type: "any" })).toBe("any");
     expect(describeField({ ...field, fulltext: true })).toBe("string, full-text");
-    const vector = { ...field, name: "v", type: "vector" as const, dimensions: 384, similarity: "COSINE" as const, quantization: "NONE" as const };
+    const vector = { ...field, name: "v", type: "vector" as const, dimensions: 384, similarity: "COSINE" as const };
     expect(describeField(vector)).toBe("vector of 384, COSINE");
     expect(describeField({ ...vector, model: "m/e", from: "text" })).toBe("vector of 384, COSINE, embedded from text by m/e");
     const ref = { ...field, type: "ref" as const, to: "customers", on_delete: "restrict" as const, indexed: true };

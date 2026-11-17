@@ -71,12 +71,11 @@ TYPES = ("string", "integer", "number", "boolean", "object", "any", REF, VECTOR)
 ON_DELETE = ("restrict", "unset", "cascade")
 # The Field attributes only a ref field has.
 REF_OPTIONS = ("to", "on_delete")
-# A vector field's options: how a search compares two vectors, and how it stores them (as floats: NONE, the one way).
+# How a vector field's search compares two vectors (each number a 4-byte float).
 SIMILARITIES = ("COSINE", "DOT_PRODUCT", "EUCLIDEAN")
-QUANTIZATIONS = ("NONE",)
 MAX_DIMENSIONS = 4096
 # The Field attributes only a vector field has.
-VECTOR_OPTIONS = ("dimensions", "similarity", "quantization", "model", "from_", "query_prompt", "document_prompt")
+VECTOR_OPTIONS = ("dimensions", "similarity", "model", "from_", "query_prompt", "document_prompt")
 # The longest prompt a vector field puts before a text, in characters.
 MAX_PROMPT = 1000
 # The nearest rows a vector search returns at most.
@@ -149,11 +148,10 @@ class Field:
     unique: bool = False
     # Its words are searchable (_search): a string field in the table's full-text index.
     fulltext: bool = False
-    # A vector field's options (only its): how many numbers, how its index compares them, how it stores them, and the
-    # embedding model that makes them from the string field ``from_`` (the API's "from") on every write.
+    # A vector field's options (only its): how many numbers, how its index compares them, and the embedding model
+    # that makes them from the string field ``from_`` (the API's "from") on every write.
     dimensions: Optional[int] = None
     similarity: Optional[str] = None
-    quantization: Optional[str] = None
     model: Optional[str] = None
     from_: Optional[str] = None
     # With a model, the texts put before a search's text and a row's ("" for none); None until the table store has
@@ -174,8 +172,7 @@ class Field:
     def vector_options(self) -> Tuple[Any, ...]:
         """What a vector field's index and values depend on, so none of it changes once the field is made (the
         query prompt is not among them: only searches use it)."""
-        return (self.type, self.dimensions, self.similarity, self.quantization, self.model, self.from_,
-                self.document_prompt)
+        return (self.type, self.dimensions, self.similarity, self.model, self.from_, self.document_prompt)
 
     def to_dict(self) -> Dict[str, Any]:
         """As the API shows it and the table's schema record keeps it: a vector field's options only on a vector
@@ -185,7 +182,7 @@ class Field:
         if self.type == REF:
             out.update(to=self.to, on_delete=self.on_delete)
         if self.type == VECTOR:
-            out.update(dimensions=self.dimensions, similarity=self.similarity, quantization=self.quantization)
+            out.update(dimensions=self.dimensions, similarity=self.similarity)
             if self.model is not None:
                 out.update({"model": self.model, "from": self.from_})
                 out.update({k: v for k, v in (("query_prompt", self.query_prompt),
@@ -318,8 +315,7 @@ def check_field_spec(f: Field) -> Field:
     if f.type == VECTOR:
         return _check_vector_spec(f)
     if any(getattr(f, option) is not None for option in VECTOR_OPTIONS):
-        raise TableError(f"{f.name}: dimensions, similarity, quantization, model, from and the prompts are a vector "
-                         "field's")
+        raise TableError(f"{f.name}: dimensions, similarity, model, from and the prompts are a vector field's")
     if f.type == REF:
         f = _check_ref_spec(f)
     if f.unique:
@@ -352,7 +348,7 @@ def _check_ref_spec(f: Field) -> Field:
 
 
 def _check_vector_spec(f: Field) -> Field:
-    """A vector field's spec, with its similarity and quantization filled in (COSINE, NONE). Its dimensions may be
+    """A vector field's spec, with its similarity filled in (COSINE unless given). Its dimensions may be
     left out when it has a model, until the table store finds them by embedding a probe text."""
     if f.list or f.indexed or f.unique or f.fulltext:
         raise TableError(f"{f.name}: a vector field is never a list, indexed, unique or full-text: its own index "
@@ -362,11 +358,9 @@ def _check_vector_spec(f: Field) -> Field:
         raise TableError(f"{f.name}: dimensions is 1 to {MAX_DIMENSIONS}")
     if f.dimensions is None and f.model is None:
         raise TableError(f"{f.name}: a vector field needs its dimensions, or a model that says them")
-    f = replace(f, similarity=f.similarity or "COSINE", quantization=f.quantization or "NONE")
+    f = replace(f, similarity=f.similarity or "COSINE")
     if f.similarity not in SIMILARITIES:
         raise TableError(f"{f.name}: similarity is one of {', '.join(SIMILARITIES)}")
-    if f.quantization not in QUANTIZATIONS:
-        raise TableError(f"{f.name}: quantization is one of {', '.join(QUANTIZATIONS)}")
     if (f.model is None) != (f.from_ is None):
         raise TableError(f"{f.name}: model and from go together: the model embeds the text of the string field from")
     if f.model is not None and (not isinstance(f.model, str) or not f.model.strip() or len(f.model) > 256):

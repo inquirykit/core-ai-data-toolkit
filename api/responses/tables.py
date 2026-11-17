@@ -4,7 +4,7 @@ from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from db.tables import ON_DELETE, QUANTIZATIONS, SIMILARITIES, TYPES
+from db.tables import ON_DELETE, SIMILARITIES, TYPES
 
 from .common import OPEN, Json, Out
 
@@ -33,7 +33,6 @@ class FieldInfo(Out):
     # A vector field's: how a search compares vectors
     similarity: Optional[Literal[SIMILARITIES]] = None
     # A vector field's storage: NONE, its numbers as 4-byte floats
-    quantization: Optional[Literal[QUANTIZATIONS]] = None
     # A vector field's embedding model, which embeds the text of ``from`` on every write that sets it
     model: Optional[str] = None
     # "from" is a Python keyword: the field is read from and written as "from".

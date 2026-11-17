@@ -1006,9 +1006,8 @@ curl localhost:8000/db/default/kb/_search -H 'Content-Type: application/json' -d
 
 A vector field's options are `dimensions` (1 to 4096; with a model, left
 out to take the model's, found by embedding a probe text when the field is
-made), `similarity` (`COSINE`, the default, `DOT_PRODUCT` or `EUCLIDEAN`),
-`quantization` (`NONE`, the one there is: each number a 4-byte float) and
-the optional `model` with `from`. A vector field is never a list, indexed, unique,
+made), `similarity` (`COSINE`, the default, `DOT_PRODUCT` or `EUCLIDEAN`; each
+number is a 4-byte float) and the optional `model` with `from`. A vector field is never a list, indexed, unique,
 full-text or a filter. Without a model, a row carries its vector itself, as
 a list of exactly `dimensions` numbers or `null`, and a search gives a
 `vector`. With one, a row that sends the vector is refused (`400`: it is

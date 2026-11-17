@@ -5211,8 +5211,6 @@ export interface components {
             name: string;
             /** On Delete */
             on_delete?: ("restrict" | "unset" | "cascade") | null;
-            /** Quantization */
-            quantization?: "NONE" | null;
             /** Query Prompt */
             query_prompt?: string | null;
             /** Required */
@@ -5279,11 +5277,6 @@ export interface components {
              * @description A ref field's: what deleting a row it names does to the rows naming it. restrict (the default) refuses the delete, unset takes the id out, cascade deletes them too (not for a list)
              */
             on_delete?: ("restrict" | "unset" | "cascade") | null;
-            /**
-             * Quantization
-             * @description A vector field's storage: NONE, its numbers as 4-byte floats (NONE when unset)
-             */
-            quantization?: "NONE" | null;
             /**
              * Query Prompt
              * @description With a model: the text put before a search's text ("" for none); left out, the model's own prompt named query, and may change

@@ -8,7 +8,6 @@
 // kept), save and delete. Runs go through POST /db/{ws}/_views/{name}, as a
 // client's do; the editor's writes need the admin key the page holds.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Eye, LayoutDashboard, Pencil, Play, RotateCw, Save, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,13 +49,14 @@ import {
   type ViewSpec,
 } from "./views";
 
-/** The pages' queries of a workspace's views and dashboards, loaded again after a write. */
-export function invalidateViews(queries: QueryClient): void {
-  for (const path of ["/db/{workspace}/_views", "/db/{workspace}/_views/{name}", "/db/{workspace}/_dashboards", "/db/{workspace}/_dashboards/{name}"]) {
-    void queries.invalidateQueries({ queryKey: ["get", path] });
-  }
-  void queries.invalidateQueries({ queryKey: ["post", "/db/{workspace}/_views/{name}"] });
-}
+/** The pages' loads of a workspace's views and dashboards, and the views' runs: what saving or deleting one changes. */
+export const VIEWS_CHANGED = [
+  ["get", "/db/{workspace}/_views"],
+  ["get", "/db/{workspace}/_views/{name}"],
+  ["get", "/db/{workspace}/_dashboards"],
+  ["get", "/db/{workspace}/_dashboards/{name}"],
+  ["post", "/db/{workspace}/_views/{name}"],
+] as const;
 
 /** A workspace's views and dashboards (the first 500 of each, by name): for the sidebar, its page and the editors. */
 export function useWorkspaceViews(workspace: string, enabled = true) {
@@ -157,7 +157,6 @@ export function ViewPage({ workspace, name, values }: { workspace: Workspace; na
     { params: { path: { workspace: ws, name } }, body: { params: savedParams } },
     { enabled: Boolean(spec) && !isNew },
   );
-  const queries = useQueryClient();
 
   const tryDraft = useAction(
     async (with_: ParamValues) => {
@@ -268,7 +267,6 @@ export function ViewPage({ workspace, name, values }: { workspace: Workspace; na
           onChange={setDraft}
           result={shown?.result}
           onSaved={(made) => {
-            invalidateViews(queries);
             setPreview(null);
             setDraft(null);
             location.hash = dataHash({ workspace: ws, viewName: made.name, values });
@@ -304,7 +302,6 @@ function ViewEditor(props: {
   const ws = props.workspace.name;
   const set = (part: Partial<ViewDraft>) => props.onChange({ ...draft, ...part });
   const setDisplay = (part: Partial<DisplayDraft>) => set({ display: { ...draft.display, ...part } });
-  const queries = useQueryClient();
   const tables = props.workspace.tables;
   const schema = useMemo(
     () => Object.fromEntries([...tables.map((t) => [t.name, t.fields.map((f) => f.name)]), ...props.workspace.edges.map((e) => [e.name, []])]),
@@ -321,16 +318,15 @@ function ViewEditor(props: {
       props.onSaved(made.spec);
       return done;
     },
-    { notice: true, success: (done) => `Saved ${done.name}.` },
+    { notice: true, success: (done) => `Saved ${done.name}.`, invalidates: VIEWS_CHANGED },
   );
   const remove = useAction(
     async () => {
       if (!saved) return;
       await client.delete("/db/{workspace}/_views/{name}", { params: { path: { workspace: ws, name: saved.name } } });
-      invalidateViews(queries);
       location.hash = dataHash({ workspace: ws });
     },
-    { success: () => `Deleted ${saved?.name}.`, failed: () => `Could not delete ${saved?.name}` },
+    { success: () => `Deleted ${saved?.name}.`, failed: () => `Could not delete ${saved?.name}`, invalidates: VIEWS_CHANGED },
   );
 
   // Another kind of source starts from its example over the first table (SQL keeps what was typed).

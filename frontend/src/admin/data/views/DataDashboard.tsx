@@ -7,7 +7,6 @@
 // editor: title, params, refresh, and the items (add a view, its width, move it
 // up or down, remove it).
 import { useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, LayoutDashboard, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +19,7 @@ import { ConfirmButton, EmptyState, Field, Notice, SelectInput, SubmitButton } f
 import { errorText, poll } from "../../../shared/query";
 import { DetailSkeleton } from "../../layout";
 import { dataHash, NAME_INPUT, NEW_ENTRY, type Workspace } from "../data";
-import { invalidateViews, ParamsForm, RanAt, useWorkspaceViews } from "./DataViews";
+import { ParamsForm, RanAt, useWorkspaceViews, VIEWS_CHANGED } from "./DataViews";
 import { ResultView } from "./ViewDisplay";
 import {
   clampWidth,
@@ -198,7 +197,6 @@ function DashboardEditor(props: {
   const { draft, saved, workspace: ws } = props;
   const set = (part: Partial<DashboardDraft>) => props.onChange({ ...draft, ...part });
   const setItems = (items: DashboardItem[]) => set({ items });
-  const queries = useQueryClient();
   const labelOf = (name: string) => props.views.find((v) => v.name === name)?.label ?? name;
   const options = props.views.map((v) => ({ value: v.name, label: v.label ? `${v.label} (${v.name})` : v.name }));
 
@@ -207,21 +205,19 @@ function DashboardEditor(props: {
       const made = dashboardSpecOf(draft);
       if ("error" in made) throw new Error(made.error);
       const done = await client.put("/db/{workspace}/_dashboards/{name}", { params: { path: { workspace: ws, name: made.spec.name } }, body: made.spec });
-      invalidateViews(queries);
       props.onSaved();
       location.hash = dataHash({ workspace: ws, dashboard: done.name });
       return done;
     },
-    { notice: true, success: (done) => `Saved ${done.name}.` },
+    { notice: true, success: (done) => `Saved ${done.name}.`, invalidates: VIEWS_CHANGED },
   );
   const remove = useAction(
     async () => {
       if (!saved) return;
       await client.delete("/db/{workspace}/_dashboards/{name}", { params: { path: { workspace: ws, name: saved.name } } });
-      invalidateViews(queries);
       location.hash = dataHash({ workspace: ws });
     },
-    { success: () => `Deleted ${saved?.name}.`, failed: () => `Could not delete ${saved?.name}` },
+    { success: () => `Deleted ${saved?.name}.`, failed: () => `Could not delete ${saved?.name}`, invalidates: VIEWS_CHANGED },
   );
   const fromViews = () => {
     const shown = draft.items.flatMap((i) => props.views.filter((v) => v.name === i.view));

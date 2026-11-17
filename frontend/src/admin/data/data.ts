@@ -167,6 +167,47 @@ export interface DataLocation {
 /** What a view's or dashboard's location names for a new one: no name starts with "_". */
 export const NEW_ENTRY = "_new";
 
+/** The pages of the Data section: what a location shows (``pageOf``). */
+export type DataPage = "workspaces" | "workspace" | "table" | "edge" | "query" | "graph" | "diagram" | "view" | "dashboard";
+
+/** The page a location shows: the one place its fields' precedence is said (a location may hold more than one). */
+export function pageOf(loc: DataLocation): DataPage {
+  if (!loc.workspace) return "workspaces";
+  if (loc.diagram) return "diagram";
+  if (loc.query) return "query";
+  if (loc.graph) return "graph";
+  if (loc.viewName) return "view";
+  if (loc.dashboard) return "dashboard";
+  if (loc.edge) return "edge";
+  if (loc.table) return "table";
+  return "workspace";
+}
+
+/** The names a workspace holds, for a location of each page (``PAGE_SAMPLES``). */
+export interface SampleNames {
+  workspace: string;
+  table: string;
+  edge: string;
+  view: string;
+  dashboard: string;
+}
+
+/**
+ * A location of each page, given a workspace's names: keyed by DataPage, so a new page has one, and the smoke test
+ * (e2e/smoke.e2e.ts) opens every one. The table's schema is a page of its own to open, though the same kind.
+ */
+export const PAGE_SAMPLES: Record<DataPage, (n: SampleNames) => DataLocation[]> = {
+  workspaces: () => [{}],
+  workspace: (n) => [{ workspace: n.workspace }],
+  table: (n) => [{ workspace: n.workspace, table: n.table }, { workspace: n.workspace, table: n.table, view: "schema" }],
+  edge: (n) => [{ workspace: n.workspace, edge: n.edge }],
+  query: (n) => [{ workspace: n.workspace, query: true, queryTable: n.table }],
+  graph: (n) => [{ workspace: n.workspace, graph: true, graphTable: n.table }],
+  diagram: (n) => [{ workspace: n.workspace, diagram: true }],
+  view: (n) => [{ workspace: n.workspace, viewName: n.view }, { workspace: n.workspace, viewName: NEW_ENTRY }],
+  dashboard: (n) => [{ workspace: n.workspace, dashboard: n.dashboard }],
+};
+
 /**
  * The workspace and table "#/data/app/todo" points at; "#/data/app/todo/schema" for its schema, "#/data/app/_edges/knows"
  * for an edge type, "#/data/app/_views/sales?year=2025" for a view with its params' values (_dashboards for a dashboard).

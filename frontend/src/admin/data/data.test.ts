@@ -28,6 +28,8 @@ import {
   type FieldType,
   type TableInfo,
   type WorkspaceEntry,
+  PAGE_SAMPLES,
+  pageOf,
 } from "./data";
 
 describe("the data location in the hash", () => {
@@ -333,3 +335,18 @@ describe("vectors", () => {
   });
 });
 
+describe("the page a location shows", () => {
+  it("is decided in one order, whatever else the location holds", () => {
+    expect(pageOf({})).toBe("workspaces");
+    expect(pageOf({ workspace: "app" })).toBe("workspace");
+    expect(pageOf({ workspace: "app", table: "people", view: "schema" })).toBe("table");
+    expect(pageOf({ workspace: "app", table: "people", query: true })).toBe("query");
+    expect(pageOf({ workspace: "app", edge: "knows", table: "people" })).toBe("edge");
+    expect(pageOf({ workspace: "app", diagram: true, graph: true })).toBe("diagram");
+  });
+
+  it("has a sample location of each kind, which shows that kind", () => {
+    const names = { workspace: "w", table: "t", edge: "e", view: "v", dashboard: "d" };
+    for (const [kind, samples] of Object.entries(PAGE_SAMPLES)) for (const loc of samples(names)) expect(pageOf(loc)).toBe(kind);
+  });
+});

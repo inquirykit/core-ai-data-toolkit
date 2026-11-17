@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { dataHash, PAGE_SAMPLES } from "../src/admin/data/data";
 
 // The pages as a user opens them, against a service of their own (e2e/serve.sh): every /admin section in the menu and
 // in its sections' tabs, every tab of its playground and the setup page load without an uncaught error, an error in the
@@ -209,6 +210,40 @@ test("a client key is made, shown once, opens the client routes, is limited to s
   });
   expect((await page.request.get("/tasks", { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(401);
   expect(seen.problems).toEqual([]);
+});
+
+// The Data section's pages are not in the menu: a workspace holding one of each thing is seeded, and a location of each
+// kind of page (data.ts's PAGE_SAMPLES, which tsc holds to its kinds) is opened.
+test("every kind of page of the Data section opens", async ({ page, request }) => {
+  const headers = { "X-API-Key": ADMIN_KEY };
+  const ok = async (call: Promise<{ ok(): boolean; status(): number; text(): Promise<string> }>) => {
+    const r = await call;
+    expect(r.ok(), `${r.status()} ${await r.text()}`).toBe(true);
+  };
+  await request.post("/db", { headers, data: { name: "smoke_pages" } });
+  await ok(request.put("/db/smoke_pages/people/_bulk", { headers, data: { rows: [{ id: "ann", name: "Ann" }, { id: "bob", name: "Bob" }] } }));
+  await ok(request.put("/db/smoke_pages/_edges", { headers, data: { edges: [{ type: "knows", from: "people/ann", to: "people/bob" }] } }));
+  await ok(
+    request.put("/db/smoke_pages/_views/latest", {
+      headers,
+      data: { name: "latest", label: "Latest people", source: { kind: "rows", table: "people", sort: "-id", limit: 5 }, display: { type: "table" } },
+    }),
+  );
+  await ok(request.put("/db/smoke_pages/_dashboards/main", { headers, data: { name: "main", title: "Main", refresh_s: 30, items: [{ view: "latest", width: 6 }] } }));
+
+  await signIn(page);
+  const seen = watch(page);
+  const names = { workspace: "smoke_pages", table: "people", edge: "knows", view: "latest", dashboard: "main" };
+  for (const [kind, samples] of Object.entries(PAGE_SAMPLES)) {
+    for (const loc of samples(names)) {
+      const hash = dataHash(loc);
+      await opens(seen, `Data ${kind} ${hash}`, async () => {
+        await page.goto(`/admin${hash}`);
+        await expect(page.locator("main")).toBeVisible();
+        await settle(page);
+      });
+    }
+  }
 });
 
 // A workspace's views and dashboards hold nothing until made: these are seeded through the API, as an admin would, and

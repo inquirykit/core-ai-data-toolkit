@@ -18,6 +18,7 @@ import {
   pinnedTables,
   searchTree,
   type DataLocation,
+  type DataPage,
   type EdgeTypeEntry,
   type TableEntry,
   type TableInfo,
@@ -25,6 +26,7 @@ import {
   type Workspace,
   type WorkspaceEntry,
   NAME_INPUT,
+  pageOf,
 } from "./data";
 import { DashboardPage } from "./views/DataDashboard";
 import { EdgeTypeBrowser } from "./graph/DataEdgeType";
@@ -62,6 +64,52 @@ export function DataSection() {
   const pins = usePins();
 
   const workspaces = all?.filter((w) => !isOwn(w)).length ?? 0;
+  // Each page of a workspace (pageOf says which a location is): keyed by DataPage, so tsc fails on one left out.
+  const pages: Record<Exclude<DataPage, "workspaces">, (w: Workspace) => ReactNode> = {
+    workspace: (w) => <WorkspaceCard key={w.name} workspace={w} pins={pins} onChange={reload} />,
+    table: (w) => (
+      <TableBrowser
+        key={`${w.name}/${loc.table}?${loc.filter?.join("=") ?? ""}`}
+        workspace={w}
+        table={loc.table!}
+        view={loc.view ?? "rows"}
+        row={loc.row}
+        filter={loc.filter}
+        pins={pins}
+        onChange={reload}
+      />
+    ),
+    edge: (w) =>
+      w.edges.some((e) => e.name === loc.edge) ? (
+        <EdgeTypeBrowser key={`${w.name}/_edges/${loc.edge}`} workspace={w} type={loc.edge!} onChange={reload} />
+      ) : (
+        <EmptyCard icon={Spline} title={`No relationship named ${loc.edge} in ${w.name}`} body="It may have been dropped. Create one on the workspace's page (New, Relationship)." />
+      ),
+    query: (w) =>
+      w.tables.length ? (
+        <QueryPanel key={`${w.name}/sql`} workspace={w} kind="sql" startTable={loc.queryTable} />
+      ) : (
+        <EmptyCard icon={SquareTerminal} title={`No tables in ${w.name} yet`} body="SQL query reads the workspace's tables. Create one on the left, or let a client's first write make it." />
+      ),
+    graph: (w) =>
+      w.tables.some((t) => t.graph) ? (
+        <QueryPanel key={`${w.name}/graph`} workspace={w} kind="graph" startTable={loc.graphTable} startEdge={loc.graphEdge} startNode={loc.graphNode} />
+      ) : (
+        <EmptyCard icon={Network} title={`No tables for relationships in ${w.name}`} body="Graph query reads tables that relationships can join. Create one on the workspace's page (New, Table), then link its rows with relationships." />
+      ),
+    diagram: (w) =>
+      w.tables.length ? (
+        <Suspense fallback={<DetailSkeleton />}>
+          <WorkspaceDiagram key={`${w.name}/diagram`} workspace={w} />
+        </Suspense>
+      ) : (
+        <EmptyCard icon={Shapes} title={`No tables in ${w.name} yet`} body="The diagram draws the workspace's tables and what joins them. Create one on the left, or let a client's first write make it." />
+      ),
+    view: (w) => <ViewPage key={`${w.name}/_views/${loc.viewName}`} workspace={w} name={loc.viewName!} values={loc.values ?? {}} />,
+    dashboard: (w) => <DashboardPage key={`${w.name}/_dashboards/${loc.dashboard}`} workspace={w} name={loc.dashboard!} values={loc.values ?? {}} />,
+  };
+  const page = pageOf(loc);
+  const workspacePage = (w: Workspace) => (page === "workspaces" ? null : pages[page](w));
   return (
     <MasterDetail
       list={<WorkspacesCard all={all} more={Boolean(query.data?.next)} current={current} loc={loc} pins={pins} error={error} reload={reload} />}
@@ -76,48 +124,8 @@ export function DataSection() {
         ) : (
           <DetailSkeleton />
         )
-      ) : current && loc.query && !current.tables.length ? (
-        <EmptyCard icon={SquareTerminal} title={`No tables in ${current.name} yet`} body="SQL query reads the workspace's tables. Create one on the left, or let a client's first write make it." />
-      ) : current && loc.graph && !current.tables.some((t) => t.graph) ? (
-        <EmptyCard icon={Network} title={`No tables for relationships in ${current.name}`} body="Graph query reads tables that relationships can join. Create one on the workspace's page (New, Table), then link its rows with relationships." />
-      ) : current && loc.diagram && !current.tables.length ? (
-        <EmptyCard icon={Shapes} title={`No tables in ${current.name} yet`} body="The diagram draws the workspace's tables and what joins them. Create one on the left, or let a client's first write make it." />
-      ) : current && loc.diagram ? (
-        <Suspense fallback={<DetailSkeleton />}>
-          <WorkspaceDiagram key={`${current.name}/diagram`} workspace={current} />
-        </Suspense>
-      ) : current && loc.query ? (
-        <QueryPanel key={`${current.name}/sql`} workspace={current} kind="sql" startTable={loc.queryTable} />
-      ) : current && loc.graph ? (
-        <QueryPanel
-          key={`${current.name}/graph`}
-          workspace={current}
-          kind="graph"
-          startTable={loc.graphTable}
-          startEdge={loc.graphEdge}
-          startNode={loc.graphNode}
-        />
-      ) : current && loc.viewName ? (
-        <ViewPage key={`${current.name}/_views/${loc.viewName}`} workspace={current} name={loc.viewName} values={loc.values ?? {}} />
-      ) : current && loc.dashboard ? (
-        <DashboardPage key={`${current.name}/_dashboards/${loc.dashboard}`} workspace={current} name={loc.dashboard} values={loc.values ?? {}} />
-      ) : current && loc.edge && !current.edges.some((e) => e.name === loc.edge) ? (
-        <EmptyCard icon={Spline} title={`No relationship named ${loc.edge} in ${current.name}`} body="It may have been dropped. Create one on the workspace's page (New, Relationship)." />
-      ) : current && loc.edge ? (
-        <EdgeTypeBrowser key={`${current.name}/_edges/${loc.edge}`} workspace={current} type={loc.edge} onChange={reload} />
-      ) : current && loc.table ? (
-        <TableBrowser
-          key={`${current.name}/${loc.table}?${loc.filter?.join("=") ?? ""}`}
-          workspace={current}
-          table={loc.table}
-          view={loc.view ?? "rows"}
-          row={loc.row}
-          filter={loc.filter}
-          pins={pins}
-          onChange={reload}
-        />
       ) : current ? (
-        <WorkspaceCard key={current.name} workspace={current} pins={pins} onChange={reload} />
+        workspacePage(current)
       ) : (
         <EmptyCard
           icon={Database}

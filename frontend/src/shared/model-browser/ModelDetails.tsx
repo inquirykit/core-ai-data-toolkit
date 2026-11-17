@@ -12,7 +12,7 @@ import { Facts, Notice, type Fact, type NoticeState } from "../components";
 import { fmtGB, fmtMs } from "../format";
 import { errorText, useReloadOn } from "../query";
 import { TryPanel } from "../task-io/TryPanel";
-import { CHAT_TASKS, memoryBar, planSummary, type CatalogModel, type LoadPlan } from "./catalog";
+import { CHAT_TASKS, LOADING_CHANGES, memoryBar, planSummary, type CatalogModel, type LoadPlan } from "./catalog";
 import { message } from "../errors";
 import { Section, StateBadge, Tags, type PickedModel } from "./parts";
 
@@ -31,7 +31,6 @@ export function ModelDetails(props: {
   taskLabel: string;
   pick?: { label: string; onPick(model: PickedModel): void };
   onBack(): void;
-  onChange(): void;
   onDone(): void;
 }) {
   const client = useApi();
@@ -76,11 +75,9 @@ export function ModelDetails(props: {
         }
         toast.error(`Could not ${kind} ${picked.id}`, { id: toastId, description: message(e) });
         throw new Error(`Could not ${kind}: ${message(e)}`);
-      } finally {
-        props.onChange();
       }
     },
-    { notice: true, success: (outcome) => outcome },
+    { notice: true, success: (outcome) => outcome, invalidates: LOADING_CHANGES },
   );
   const busy = act.busy;
   // While it runs, the notice says so; after, it says how it went.
@@ -115,7 +112,7 @@ export function ModelDetails(props: {
         </div>
 
         <TabsContent value="try" className="min-h-0 animate-rise overflow-y-auto px-5 pt-4 pb-5">
-          <TryPanel modelId={picked.id} task={picked.task} loaded={loaded} onRan={props.onChange} />
+          <TryPanel modelId={picked.id} task={picked.task} loaded={loaded} />
         </TabsContent>
         <TabsContent value="overview" className="stagger grid min-h-0 content-start gap-3.5 overflow-y-auto px-5 pt-4 pb-5">
           <Section title="Model">

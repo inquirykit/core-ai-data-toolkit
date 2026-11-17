@@ -24,7 +24,7 @@ interface BrowseOptions {
   /** A model to open on, its details shown (with ``load``): a link to it (catalog.ts, ``modelHref``). */
   startOn?: PickedModel;
   pick?: { label: string; onPick(model: PickedModel): void };
-  load?: { onChange(): void };
+  load?: boolean;
 }
 
 /**
@@ -98,10 +98,6 @@ export function ModelBrowserPanel(props: BrowseOptions & { onDone?(): void; refr
             taskLabel={taskTitle(current)}
             pick={pick}
             onBack={() => setSelected(null)}
-            onChange={() => {
-              void listing.refetch();
-              load.onChange();
-            }}
             onDone={() => props.onDone?.()}
           />
         ) : current ? (

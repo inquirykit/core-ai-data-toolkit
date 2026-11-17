@@ -15,8 +15,6 @@ export function TaskView(props: {
   onGroup(key: string): void;
   choice: Choice | null;
   onChoice(choice: Choice): void;
-  /** After a run: it may have loaded the model. */
-  onRan(): void;
 }) {
   const { group, choice } = props;
   const chosen = choice && entryFor(group, choice);
@@ -55,7 +53,6 @@ export function TaskView(props: {
             modelId={choice.id}
             task={choice.task}
             loaded={chosen?.status === "loaded"}
-            onRan={props.onRan}
           />
         ) : (
           <EmptyState icon={MousePointerClick}>

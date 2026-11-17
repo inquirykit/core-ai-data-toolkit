@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Loader2, Play } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -7,6 +8,7 @@ import { useApi, AuthError, type InferenceResponse } from "../api";
 import { CodeBlock, Disclosure } from "../components";
 import { message } from "../errors";
 import { fmtMs } from "../format";
+import { LOADING_CHANGES } from "../model-browser/catalog";
 import { errorText } from "../query";
 import type { Built } from "./build";
 import * as inputs from "./inputs";
@@ -43,10 +45,13 @@ const RAW_LIMIT = 20000;
 /**
  * Send ``task`` requests to ``modelId`` through POST /inference: the task's
  * input (checked against its contract and limits before sending), and its
- * result drawn for reading, with the raw response a click away.
+ * result drawn for reading, with the raw response a click away. A run loads
+ * the model first when it is not in memory, so after each the models'
+ * statuses and the cache load again (LOADING_CHANGES), then ``onRan`` is told.
  */
 export function TryPanel(props: { modelId: string; task: string; loaded: boolean; onRan?(): void }) {
   const client = useApi();
+  const queries = useQueryClient();
   const { modelId, task } = props;
   // GET /tasks changes only with a restart: asked once per page, every panel sharing the reply.
   const contracts = client.useQuery("get", "/tasks", undefined, { staleTime: Infinity, select: (d): TasksResponse => d });
@@ -88,6 +93,8 @@ export function TryPanel(props: { modelId: string; task: string; loaded: boolean
       if (!(e instanceof AuthError)) setError(message(e));
     } finally {
       setRunning(false);
+      // Even after a failure: the model may have been loaded before it.
+      for (const queryKey of LOADING_CHANGES) void queries.invalidateQueries({ queryKey });
       props.onRan?.();
     }
   }

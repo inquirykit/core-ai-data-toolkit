@@ -32,8 +32,6 @@ export interface Dashboard {
   /** GET /admin/stats over the time window, polled; null until it first arrives */
   stats: Stats | null;
   catalog: CatalogInfo;
-  /** Ask for the stats again now, after a change they show */
-  refresh(): void;
 }
 
 export interface SectionView {
@@ -55,12 +53,12 @@ export const SECTIONS: Record<Section, SectionView> = {
       const open = modelFromParams(parseHash(location.hash).params);
       return (
         <Card className="h-[calc(100svh-8rem)] min-h-[520px] gap-0 overflow-hidden py-0">
-          <ModelBrowserPanel key={open ? `${open.id}\n${open.task}` : ""} startOn={open} load={{ onChange: d.refresh }} refreshKey={loadedKeys(d.stats)} />
+          <ModelBrowserPanel key={open ? `${open.id}\n${open.task}` : ""} startOn={open} load refreshKey={loadedKeys(d.stats)} />
         </Card>
       );
     },
   },
-  running: { windowed: true, render: (d) => <RunningSection stats={d.stats} catalog={d.catalog} refresh={d.refresh} /> },
+  running: { windowed: true, render: (d) => <RunningSection stats={d.stats} catalog={d.catalog} /> },
   servers: { render: () => <ServersSection /> },
   playground: { fill: true, render: () => <PlaygroundSection /> },
   activity: { render: (d) => <ActivitySection monitoring={d.stats ? d.stats.monitoring.enabled : null} /> },

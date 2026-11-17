@@ -7,6 +7,13 @@ export type CatalogTask = Schemas["CatalogTask"];
 export type CatalogModel = Schemas["CatalogModel"];
 export type LoadPlan = Schemas["LoadPlan"];
 
+/**
+ * What a model loading or unloading changes, as the keys their loads are cached under: the models' statuses (this
+ * catalog) and the cache the dashboard's stats show. A request to a model not in memory loads it first, so a run
+ * changes them too.
+ */
+export const LOADING_CHANGES = [["get", "/models/catalog"], ["get", "/admin/stats"]] as const;
+
 export type StatusFilter = "all" | "loaded" | "on_disk";
 
 export interface ModelFilter {

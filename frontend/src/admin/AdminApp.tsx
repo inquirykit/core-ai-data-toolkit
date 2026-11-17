@@ -107,7 +107,6 @@ export function AdminApp() {
                   config: config.data,
                   stats: stats.data ?? null,
                   catalog: catalog.data ?? NO_CATALOG,
-                  refresh: () => void stats.refetch(),
                 })}
               </Boundary>
             </PageMain>

@@ -78,7 +78,7 @@ function Playground() {
   const limits = limitsLoad.data ?? DEFAULT_LIMITS;
   const catalog = catalogLoad.data ?? [];
   const started = limitsLoad.data !== undefined && catalogLoad.data !== undefined;
-  // After a run the model may be loaded, so the catalog is read again (onRan); if that fails, the old statuses will do.
+  // After a run the model may be loaded, so TryPanel has the catalog read again; if that fails, the old statuses will do.
   const failure = errorText(limitsLoad.error) || (catalogLoad.data ? "" : errorText(catalogLoad.error));
   const ready = started || Boolean(failure);
   const notice: NoticeState = failure ? { text: `Could not reach the server: ${failure}`, kind: "error" } : { text: "" };
@@ -132,7 +132,7 @@ function Playground() {
               {category.key === "chat" ? (
                 <ChatView limits={limits} models={modelsOf(tasksIn(category, catalog))} linked={opening.chatLink} />
               ) : (
-                <CategoryView category={category} catalog={catalog} prefs={prefs} setPrefs={setPrefs} onRan={() => void catalogLoad.refetch()} />
+                <CategoryView category={category} catalog={catalog} prefs={prefs} setPrefs={setPrefs} />
               )}
             </Boundary>
           </TabsContent>
@@ -166,7 +166,6 @@ function CategoryView(props: {
   catalog: CatalogTask[];
   prefs: TabPrefs;
   setPrefs(update: (p: TabPrefs) => TabPrefs): void;
-  onRan(): void;
 }) {
   const { category, prefs, setPrefs } = props;
   const groups = groupsIn(category, props.catalog);
@@ -178,7 +177,6 @@ function CategoryView(props: {
       onGroup={(key) => setPrefs((p) => ({ ...p, tasks: { ...p.tasks, [category.key]: key } }))}
       choice={choiceIn(group, prefs)}
       onChoice={(choice) => setPrefs((p) => withChoice(p, group.key, choice))}
-      onRan={props.onRan}
     />
   );
 }

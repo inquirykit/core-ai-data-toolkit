@@ -13,19 +13,20 @@ import { useTaskLabels } from "../shared/categories";
 import { ConfirmButton, Field, Notice, SelectField, StatusLabel, SubmitButton, StatusBadge } from "../shared/components";
 import { fmtAgo, fmtGB, fmtInt, fmtMs } from "../shared/format";
 import { DataGrid, type GridColumn } from "../shared/grid";
+import { LOADING_CHANGES } from "../shared/model-browser/catalog";
 import { errorText, poll } from "../shared/query";
 import type { LoadedModel, ModelStats, Stats, Status, Task } from "../shared/types";
 import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
 import { LoadedCard } from "./layout";
 import { isActive, pollInterval } from "../shared/tasks";
 
-export function RunningSection(props: { stats: Stats | null; catalog: CatalogInfo; refresh(): void }) {
-  const { stats, catalog, refresh } = props;
+export function RunningSection(props: { stats: Stats | null; catalog: CatalogInfo }) {
+  const { stats, catalog } = props;
   if (!stats) return null;
   return (
     <>
-      <ModelsCard stats={stats} catalog={catalog} refresh={refresh} />
-      <LimitsCard stats={stats} refresh={refresh} />
+      <ModelsCard stats={stats} catalog={catalog} />
+      <LimitsCard stats={stats} />
       <QueueCard />
     </>
   );
@@ -52,13 +53,11 @@ function QueueCard() {
     ...poll((d?: { tasks: Task[] }) => pollInterval(d?.tasks ?? null)),
   });
   const newest = client.useQuery("get", "/queue", { params: { query: { limit: ENDED_LIMIT } } }, { select: (d) => d.tasks, ...poll(pollInterval(active.data ?? null)) });
-  const refetch = () => Promise.all([active.refetch(), newest.refetch()]);
   const cancel = useAction(
     async (t: Task) => {
       await client.post("/queue/{id}/cancel", { params: { path: { id: t.id } } });
-      await refetch();
     },
-    { failed: (t) => `Could not cancel the ${t.kind} task ${t.id}` },
+    { failed: (t) => `Could not cancel the ${t.kind} task ${t.id}`, invalidates: [["get", "/queue"]] },
   );
   const columns: GridColumn<Task>[] = [
     { key: "kind", label: "Kind", render: (t) => t.kind },
@@ -91,7 +90,7 @@ function QueueCard() {
       description="Jobs, eval runs, webhook deliveries, bucket copies and workflow runs: what is queued or running, then the newest that ended"
       data={active.data && newest.data ? queueRows(active.data, newest.data) : null}
       error={errorText(active.error) || errorText(newest.error)}
-      onRefresh={() => void refetch()}
+      onRefresh={() => void Promise.all([active.refetch(), newest.refetch()])}
     >
       {(tasks) => <DataGrid columns={columns} rows={tasks} rowKey={(t) => t.id} empty="Nothing has been queued yet" />}
     </LoadedCard>
@@ -137,9 +136,8 @@ function deviceMemory(stats: Stats): string | null {
   return host ? `${stats.process.device === "mps" ? "unified" : "host"} memory: ${fmtGB(host.total_gb)}` : null;
 }
 
-function LimitsCard(props: { stats: Stats; refresh(): void }) {
+function LimitsCard(props: { stats: Stats }) {
   const client = useApi();
-  const { refresh } = props;
   const cache = props.stats.cache;
   const [memory, setMemory] = useState(String(cache.max_memory_gb));
   const [models, setModels] = useState(String(cache.max_models));
@@ -157,18 +155,15 @@ function LimitsCard(props: { stats: Stats; refresh(): void }) {
       event.preventDefault();
       const body = limitsBody(memory, models);
       if (typeof body === "string") throw new Error(body);
-      try {
-        const result = await client.put("/admin/limits", { body });
-        const evicted = result.evicted.length ? `Unloaded ${result.evicted.join(", ")} to fit.` : "";
-        toast.success(`Applied and saved to ${result.env_file}.`, {
-          description: [evicted, ...result.notes].filter(Boolean).join(" ") || undefined,
-        });
-        setEdited(false);
-      } finally {
-        refresh();
-      }
+      const result = await client.put("/admin/limits", { body });
+      const evicted = result.evicted.length ? `Unloaded ${result.evicted.join(", ")} to fit.` : "";
+      toast.success(`Applied and saved to ${result.env_file}.`, {
+        description: [evicted, ...result.notes].filter(Boolean).join(" ") || undefined,
+      });
+      setEdited(false);
     },
-    { notice: true },
+    // The stats hold the limits, and models may have been unloaded to fit them.
+    { notice: true, invalidates: LOADING_CHANGES },
   );
 
   const device = deviceMemory(props.stats);
@@ -253,9 +248,9 @@ const failedOf = (s?: ModelStats): number => (s?.errors ?? 0) + (s?.client_error
 const LOADED: Status = { label: "Loaded", color: "var(--good)" };
 const NOT_LOADED: Status = { label: "Not loaded", color: "var(--axis)" };
 
-function ModelsCard(props: { stats: Stats; catalog: CatalogInfo; refresh(): void }) {
+function ModelsCard(props: { stats: Stats; catalog: CatalogInfo }) {
   const client = useApi();
-  const { catalog, refresh } = props;
+  const { catalog } = props;
   const [modelId, setModelId] = useState("");
   const [task, setTask] = useValidTask(catalog.tasks);
   const taskLabel = useTaskLabels();
@@ -273,20 +268,18 @@ function ModelsCard(props: { stats: Stats; catalog: CatalogInfo; refresh(): void
       } catch (e) {
         toast.dismiss(toastId);
         throw e;
-      } finally {
-        refresh();
       }
     },
-    { failed: (id) => `Could not load ${id}` },
+    { failed: (id) => `Could not load ${id}`, invalidates: LOADING_CHANGES },
   );
 
   const unload = useAction(
-    (row: ModelRow) => client.delete("/models/{model_id}/{task}", { params: { path: { model_id: row.model_id, task: row.task } } }).finally(refresh),
-    { success: (_, row) => `Unloaded ${row.model_id}.`, failed: (row) => `Could not unload ${row.model_id}` },
+    (row: ModelRow) => client.delete("/models/{model_id}/{task}", { params: { path: { model_id: row.model_id, task: row.task } } }),
+    { success: (_, row) => `Unloaded ${row.model_id}.`, failed: (row) => `Could not unload ${row.model_id}`, invalidates: LOADING_CHANGES },
   );
 
   // Asked to confirm first, by the dialog around the "Unload all" button.
-  const clearAll = useAction(() => client.delete("/models/clear").finally(refresh), { success: "Unloaded all models.", failed: "Could not unload" });
+  const clearAll = useAction(() => client.delete("/models/clear"), { success: "Unloaded all models.", failed: "Could not unload", invalidates: LOADING_CHANGES });
 
   // The row (or form) whose request is running, to disable its button.
   const busy = load.running?.[3] ?? unload.running?.[0].key ?? (clearAll.busy ? "all" : null);

@@ -33,9 +33,10 @@
   --input: oklch(0.92 0.004 286.32);
   --ring: oklch(0.585 0.233 277.117);
 
-  /* The product's accent: the logo gradient and text selection. */
+  /* The product's accent: the logo's gradient (indigo, purple, pink) and text selection. */
   --brand-1: oklch(0.585 0.233 277.117);
   --brand-2: oklch(0.627 0.265 303.9);
+  --brand-3: oklch(0.656 0.241 354.308);
 
   /* Charts and status: the series colors, then status hues. A chart of one series uses --series-1; one of several
      (the Overview's routing picture, a line per task) takes them in this order, which is checked for colorblind
@@ -110,6 +111,7 @@
 
   --brand-1: oklch(0.673 0.182 276.935);
   --brand-2: oklch(0.714 0.203 305.504);
+  --brand-3: oklch(0.718 0.202 349.761);
 
   --grid: oklch(0.27 0.006 286.033);
   --axis: oklch(0.37 0.013 285.805);
@@ -178,6 +180,7 @@
   --color-ring: var(--ring);
   --color-brand-1: var(--brand-1);
   --color-brand-2: var(--brand-2);
+  --color-brand-3: var(--brand-3);
   --color-grid: var(--grid);
   --color-axis: var(--axis);
   --color-series-1: var(--series-1);

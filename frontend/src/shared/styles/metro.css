@@ -139,6 +139,11 @@
   display: none;
 }
 
+/* Modern sets the name in two lines with a colored ampersand; here it is one line of plain text. */
+:root[data-style="metro"] .brand-name span {
+  all: unset;
+}
+
 /* Stations, on a narrow screen's strip too: a ring in the line's color, the page shown a white one with a halo. */
 :root[data-style="metro"] .nav-group .nav-tile {
   width: 16px;

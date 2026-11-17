@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
-import { Check, ChevronRight, CircleAlert, CircleCheck, Copy, KeyRound, LoaderCircle, Monitor, Moon, Plus, Sparkles, Sun, Trash2, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, CircleCheck, Copy, KeyRound, LoaderCircle, Monitor, Moon, Plus, Sun, Trash2, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
 import {
@@ -30,8 +30,19 @@ import { STYLES, useTheme, type StyleChoice, type ThemeChoice } from "./theme";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-/** The product name with its mark, linking to the dashboard. The styles (styles/) redraw the mark and add to the
- * name through ``brand-mark`` and ``brand-name``. */
+// The mark's cube, seen from a corner: the six corners around the nearest one, at (14, 14.4).
+const CUBE_CORNERS = [
+  [14, 6.4],
+  [20.9, 10.4],
+  [20.9, 18.4],
+  [14, 22.4],
+  [7.1, 18.4],
+  [7.1, 10.4],
+];
+
+/** The product name with its mark, linking to the dashboard. The mark is a cube drawn as a graph, for the data and
+ * the models (public/favicon.svg draws it too); the name is "AI & Data" over a small "Toolkit". The styles (styles/)
+ * redraw the mark and the name through ``brand-mark`` and ``brand-name``. */
 export function Brand({ className }: { className?: string }) {
   return (
     <a
@@ -42,12 +53,24 @@ export function Brand({ className }: { className?: string }) {
       href="/admin#/overview"
     >
       <span
-        className="brand-mark grid size-7 place-items-center rounded-lg bg-linear-135 from-brand-1 to-brand-2 text-white shadow-[0_4px_12px_-3px_var(--brand-1)] transition-transform duration-300 group-hover:-rotate-8 group-hover:scale-105"
+        className="brand-mark grid size-7 place-items-center rounded-lg bg-linear-135 from-brand-1 via-brand-2 via-60% to-brand-3 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.3),0_4px_12px_-3px_var(--brand-1)] transition-transform duration-300 group-hover:-rotate-8 group-hover:scale-105"
         aria-hidden="true"
       >
-        <Sparkles className="size-4" strokeWidth={2.2} />
+        <svg viewBox="0 0 28 28" className="size-full" fill="currentColor">
+          <path d="M14 6.4 20.9 10.4 14 14.4 7.1 10.4z" fillOpacity={0.22} />
+          <path d="M7.1 10.4 14 14.4V22.4L7.1 18.4z" fillOpacity={0.1} />
+          <path d="M14 6.4 20.9 10.4V18.4L14 22.4 7.1 18.4V10.4z" fill="none" stroke="currentColor" strokeOpacity={0.45} strokeWidth={1.2} strokeLinejoin="round" />
+          <path d="M14 14.4V22.4M14 14.4 20.9 10.4M14 14.4 7.1 10.4" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+          {CUBE_CORNERS.map(([x, y]) => (
+            <circle key={`${x},${y}`} cx={x} cy={y} r={1.4} />
+          ))}
+          <circle cx={14} cy={14.4} r={2.4} />
+        </svg>
       </span>
-      <span className="brand-name leading-tight max-md:hidden">AI &amp; Data Toolkit</span>
+      <span className="brand-name leading-tight max-md:hidden">
+        AI <span className="bg-linear-135 from-brand-1 to-brand-2 bg-clip-text text-transparent">&amp;</span> Data{" "}
+        <span className="block text-[0.6rem] font-semibold tracking-[0.2em] text-muted-foreground uppercase">Toolkit</span>
+      </span>
     </a>
   );
 }

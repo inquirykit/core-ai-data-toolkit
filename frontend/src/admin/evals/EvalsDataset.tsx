@@ -2,7 +2,7 @@
 // JSON Lines, or saved from traces) and its runs, with the forms that start
 // a run and pick two runs to compare.
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, GitCompare, LoaderCircle, Play, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -20,13 +20,14 @@ import { useTaskLabels } from "../../shared/categories";
 import { downloadResponse } from "../../shared/browser";
 import { CodeEditor } from "../../shared/code-editor";
 import { errorText, poll } from "../../shared/query";
+import { isActive, POLL_ACTIVE_MS, taskStatus } from "../../shared/tasks";
+import { Pager, useCursorPages } from "../layout";
 import { ConfirmButton, Field, Notice, Pane, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
 import type { Status } from "../../shared/types";
-import { fmtAgo, fmtInt, plural, statusOf } from "../../shared/format";
+import { fmtAgo, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Dataset, Example, Priority, Run } from "../../shared/types";
 import {
-  RUN_STATUS,
   compareHref,
   evalsHref,
   inputPreview,
@@ -41,6 +42,9 @@ import { LabelTab } from "./EvalsLabel";
 import { TrainDialog } from "./EvalsTrain";
 import { PRIORITY_OPTIONS } from "../../shared/tasks";
 
+// Examples a page of the examples tab shows.
+const EXAMPLES_PAGE = 100;
+
 export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onChange(): Promise<unknown> }) {
   const client = useApi();
   const { dataset } = props;
@@ -51,19 +55,30 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onC
     queryKey: ["evals", "dataset", dataset.id],
     queryFn: ({ signal }) => client.get("/admin/datasets/{dataset_id}", { params: { path: { dataset_id: dataset.id } }, signal }),
     // (A judging that failed stays in the activity with its error; nothing more will happen to it.)
-    ...poll((d?: { run_list: Run[] }) => (d?.run_list.some((r) => r.status === "queued" || r.status === "running" || (r.activity && !r.activity.error)) ? 3000 : 0)),
+    ...poll((d?: { run_list: Run[] }) => (d?.run_list.some((r) => isActive(r) || (r.activity && !r.activity.error)) ? POLL_ACTIVE_MS : 0)),
   });
-  // The examples change only by what is done here (or by traces saved to the dataset): loaded once, not with each poll.
-  const loadedExamples = client.useQuery(
-    "get",
-    "/admin/datasets/{dataset_id}/examples",
-    { params: { path: { dataset_id: dataset.id }, query: { limit: 1000 } } },
-    { select: (d) => d.examples },
-  );
+  // The examples change only by what is done here (or by traces saved to the dataset): a page loaded once, not with
+  // each poll.
+  const pages = useCursorPages(dataset.id);
+  const loadedExamples = client.useQuery("get", "/admin/datasets/{dataset_id}/examples", {
+    params: { path: { dataset_id: dataset.id }, query: { limit: EXAMPLES_PAGE, cursor: pages.cursor } },
+  });
   const { data, refetch: reload } = query;
   const error = errorText(query.error) || errorText(loadedExamples.error);
   const detail = data ?? null;
-  const examples = loadedExamples.data ?? null;
+  const examples = loadedExamples.data?.examples ?? null;
+  const pager = (
+    <Pager
+      start={pages.index * EXAMPLES_PAGE}
+      shown={examples?.length ?? 0}
+      count={detail?.examples ?? dataset.examples ?? null}
+      hasPrevious={pages.hasPrevious}
+      hasNext={!!loadedExamples.data?.next}
+      loading={loadedExamples.isFetching}
+      onPrevious={pages.previous}
+      onNext={() => pages.next(loadedExamples.data?.next ?? undefined)}
+    />
+  );
   useEffect(() => {
     if (error) toast.error("Could not load the dataset", { description: error });
   }, [error]);
@@ -122,7 +137,7 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onC
           </TabsList>
         </div>
         <TabsContent value="examples">
-          <ExamplesTab dataset={dataset} examples={examples} onChange={examplesChanged} />
+          <ExamplesTab dataset={dataset} examples={examples} pager={pager} onChange={examplesChanged} />
         </TabsContent>
         <TabsContent value="label">
           <LabelTab dataset={dataset} runs={detail?.run_list ?? []} onChange={props.onChange} />
@@ -135,7 +150,7 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo; onC
   );
 }
 
-function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; onChange(): Promise<unknown> }) {
+function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; pager: ReactNode; onChange(): Promise<unknown> }) {
   const client = useApi();
   const { dataset, examples } = props;
   const [input, setInput] = useState('{"text": ""}');
@@ -261,6 +276,7 @@ function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; onCh
           empty="No examples yet: add some below, or save traces to this dataset"
         />
       </div>
+      <div className="border-t px-4 py-2">{props.pager}</div>
       <div className="grid gap-5 border-t p-4 lg:grid-cols-2">
         <form className="grid gap-3" onSubmit={add.run}>
           <h3 className="text-sm font-semibold">Add an example</h3>
@@ -456,7 +472,7 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
 function RunStatus({ run }: { run: Run }) {
   const a = run.activity;
   const busy = a?.kind === "running" || a?.kind === "judging";
-  const status: Status = { label: runProgress(run), color: a?.error ? "var(--critical)" : statusOf(RUN_STATUS, run.status).color };
+  const status: Status = { label: runProgress(run), color: a?.error ? "var(--critical)" : taskStatus(run.status).color };
   return (
     <div className="min-w-32">
       {busy ? (

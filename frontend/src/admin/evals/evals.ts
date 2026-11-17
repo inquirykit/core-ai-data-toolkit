@@ -4,9 +4,9 @@
 // evals.test.ts.
 
 import { parseHash } from "../../shared/browser";
-import type { Status } from "../../shared/types";
 import { parseJsonObject } from "../../shared/json";
-import type { MetricSummary, Run, RunStatus } from "../../shared/types";
+import { taskStatus } from "../../shared/tasks";
+import type { MetricSummary, Run } from "../../shared/types";
 
 // ------------------------------------------------------------------ hashes
 export interface EvalsLocation {
@@ -128,14 +128,6 @@ export function metricLabel(metric: string, runs: Pick<Run, "id" | "name">[] = [
   return metric.replace(/_/g, " ");
 }
 
-export const RUN_STATUS: Record<RunStatus, Status> = {
-  queued: { label: "Queued", color: "var(--axis)" },
-  running: { label: "Running", color: "var(--series-1)" },
-  succeeded: { label: "Done", color: "var(--good)" },
-  failed: { label: "Failed", color: "var(--critical)" },
-  cancelled: { label: "Cancelled", color: "var(--warning)" },
-};
-
 /** What a run is doing now, for its row: "Running 3/10", "Judging 2/10", "Queued", or its status. */
 export function runProgress(run: Run): string {
   const a = run.activity;
@@ -143,7 +135,7 @@ export function runProgress(run: Run): string {
   if (a?.kind === "judging") return `Judging ${a.done ?? 0}/${a.total ?? 0}`;
   if (a?.kind === "running") return `Running ${a.done ?? 0}/${a.total ?? 0}`;
   if (a?.kind === "queued") return "Queued";
-  return RUN_STATUS[run.status]?.label ?? run.status;
+  return taskStatus(run.status).label;
 }
 
 // ------------------------------------------------------------------- forms

@@ -73,7 +73,7 @@ describe("scores", () => {
 
   it("describes what a run is doing", () => {
     const run = { status: "succeeded", activity: null } as unknown as Run;
-    expect(runProgress(run)).toBe("Done");
+    expect(runProgress(run)).toBe("Succeeded");
     expect(runProgress({ ...run, status: "running", activity: { kind: "running", done: 3, total: 10 } })).toBe("Running 3/10");
     expect(runProgress({ ...run, activity: { kind: "judging", done: 2, total: 10 } })).toBe("Judging 2/10");
     expect(runProgress({ ...run, activity: { kind: "judging", error: "boom" } })).toBe("Judging failed: boom");

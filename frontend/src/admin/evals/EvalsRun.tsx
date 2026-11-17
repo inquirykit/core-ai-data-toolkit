@@ -17,12 +17,12 @@ import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { errorText, poll } from "../../shared/query";
+import { isActive, POLL_ACTIVE_MS, taskStatus } from "../../shared/tasks";
 import { ConfirmButton, EmptyCard, Field, Pane, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
-import { fmtInt, fmtMs, statusOf } from "../../shared/format";
+import { fmtInt, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Dataset, MetricsInfo, Run, RunDetail, RunItem } from "../../shared/types";
 import {
-  RUN_STATUS,
   TONE_CLASS,
   evalsHref,
   fmtMean,
@@ -54,7 +54,7 @@ export function RunView(props: { dataset: Dataset; runId: string; onChange(): Pr
       ]);
       return { run, siblings: s.runs };
     },
-    ...poll((d?: { run: RunDetail }) => (d && (d.run.status === "queued" || d.run.status === "running" || (d.run.activity && !d.run.activity.error)) ? 2000 : 0)),
+    ...poll((d?: { run: RunDetail }) => (d && (isActive(d.run) || (d.run.activity && !d.run.activity.error)) ? POLL_ACTIVE_MS : 0)),
   });
   const { data, refetch: reload } = query;
   const error = errorText(query.error);
@@ -88,7 +88,7 @@ export function RunView(props: { dataset: Dataset; runId: string; onChange(): Pr
   if (error) return <EmptyCard icon={FlaskConical} title="Could not load the run" body={error} />;
   if (!run) return <DetailSkeleton />;
   const metricNames = Object.keys(run.summary).sort();
-  const status = statusOf(RUN_STATUS, run.status);
+  const status = taskStatus(run.status);
   return (
     <Card className="gap-0 overflow-hidden py-0">
       <CardHeader className="border-b py-4">

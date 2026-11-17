@@ -124,7 +124,7 @@ def _from_environment(cls: type) -> type:
 class Config:
     ENV_FILE = ENV_FILE
     # Everything the service keeps, in one folder laid out as LAYOUT says: the database, the buckets' files, the jobs'
-    # folders and inputs, what /admin saves (enrichers, model servers, keys) and the evidence captures with their key.
+    # folders and inputs, what /admin saves (model servers, keys) and the evidence captures with their key.
     DATA_DIR = setting(folder, "data")
     # Send /admin to the setup wizard while no API key is configured.
     SETUP_WIZARD = setting(flag, True)

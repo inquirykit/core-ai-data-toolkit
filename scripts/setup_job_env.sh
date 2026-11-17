@@ -9,7 +9,9 @@
 # PYTHON picks its Python version (default 3.13; uv downloads it if missing),
 # UV the uv to use (default: the one on PATH). UV_TORCH_BACKEND picks torch's
 # build: the setup-env job sets it on Linux from JOB_DEVICE (cpu, or auto: the
-# CUDA build that fits the driver); unset, it is PyPI's. The environment is
+# CUDA build that fits the driver); run by hand on Linux without it, cpu, as
+# JOB_DEVICE's default asks, so the service takes the environment as current.
+# Elsewhere it is unset (macOS has one build). The environment is
 # ready once its .ready file, a copy of the requirements it was installed from
 # with that backend, is written: last, so a first install that stopped halfway
 # is not taken for one. An update that fails keeps the .ready of the install
@@ -26,8 +28,11 @@ envs_dir="${JOB_ENVS_DIR:-$root/envs}"
 target="$envs_dir/$name"
 python="${PYTHON:-3.13}"
 uv="${UV:-uv}"
+if [ -z "${UV_TORCH_BACKEND+set}" ] && [ "$(uname -s)" = Linux ]; then
+    UV_TORCH_BACKEND=cpu
+fi
 backend="${UV_TORCH_BACKEND:-}"
-[ -n "$backend" ] || unset UV_TORCH_BACKEND  # set but empty, uv refuses to install
+if [ -n "$backend" ]; then export UV_TORCH_BACKEND; else unset UV_TORCH_BACKEND; fi  # set but empty, uv refuses
 
 [ -f "$requirements" ] || { echo "No $requirements" >&2; exit 1; }
 command -v "$uv" >/dev/null 2>&1 || { echo "uv is needed: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }

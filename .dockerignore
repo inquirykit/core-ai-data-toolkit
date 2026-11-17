@@ -30,7 +30,7 @@ model_servers.toml
 **/*.tsbuildinfo
 api/static/
 
-# Job environments are built in the image (--build-arg JOB_ENVS); job files and inputs stay out
+# Job environments are installed from /admin into their own volume, not built in the image; job files and inputs stay out
 envs/
 data/jobs/
 data/datasets/

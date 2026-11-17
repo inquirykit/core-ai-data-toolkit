@@ -2,7 +2,7 @@
 Enrichers: look a value up in outside services (see enrichers/spec.py).
 
     EnricherSpec   what an enricher is: one HTTP call with inputs and outputs
-    EnricherStore  the built-in, saved and Python enrichers
+    EnricherStore  the built-in and saved enrichers
     EnrichService  runs them, with a cache, rate limits and a public-address check
 """
 

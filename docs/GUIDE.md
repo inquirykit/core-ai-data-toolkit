@@ -55,8 +55,7 @@ docker run -d -p 8000:8000 --name core-ai-data-toolkit \
   core-ai-data-toolkit
 ```
 
-`./podman-run.sh {build|run|stop|restart|logs|clean|shell}` does the same for
-Podman.
+`podman build` and `podman run` take the same arguments.
 
 ### Local
 
@@ -115,34 +114,6 @@ Useful environment variables (see `env.example`): `DEFAULT_DEVICE` (auto/cpu/cud
 `MAX_MODELS` and `MAX_MEMORY_GB` (see [Model memory](#model-memory)), `RELOAD` and
 `DEBUG` (development only), `MAX_GENERATION_LENGTH`, and `IMAGE_DIR`, the only
 directory `/vision-language` will read images from.
-
-### Podman without compose
-
-`podman compose` reads the same `docker-compose.yml` (`make up COMPOSE="podman compose"`).
-The `podman-run.sh` script runs the container without compose:
-
-```bash
-# Build the container image
-./podman-run.sh build
-
-# Run the container
-./podman-run.sh run
-
-# Stop the container
-./podman-run.sh stop
-
-# Restart the container
-./podman-run.sh restart
-
-# View logs
-./podman-run.sh logs
-
-# Open shell in container
-./podman-run.sh shell
-
-# Clean up (remove container and image)
-./podman-run.sh clean
-```
 
 ## Using the API
 

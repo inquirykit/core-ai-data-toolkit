@@ -52,7 +52,7 @@ ai_toolkit/
 ├── tests/                    # pytest with fake models (no downloads or torch), and the guard tests (AGENTS.md, Checks)
 ├── data/                     # Default data folders, not committed: the database, jobs, datasets, images, evidence, the buckets' files
 ├── envs/                     # Job environments, not committed, e.g. envs/autogluon
-└── env.example, model_servers.example.toml, pyproject.toml, uv.lock, requirements*.txt, Makefile, Dockerfile, docker-compose.yml, docker-compose.cuda.yml, podman-run.sh
+└── env.example, model_servers.example.toml, pyproject.toml, uv.lock, requirements*.txt, Makefile, Dockerfile, docker-compose.yml, docker-compose.cuda.yml
 ```
 
 ## Tasks

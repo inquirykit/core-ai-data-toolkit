@@ -6,6 +6,8 @@ services:
     build:
       args:
         TORCH: cuda
+    environment:
+      - JOB_DEVICE=${JOB_DEVICE:-auto}   # jobs (fine-tuning, AutoGluon) on the GPU too, unless set
     deploy:
       resources:
         reservations:

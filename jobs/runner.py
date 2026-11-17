@@ -25,7 +25,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from core import procs
 from core.errors import Conflict, NotFound, Refused
@@ -65,8 +65,11 @@ class JobRunner:
         max_running: int = 1,
         num_cpus: int = 0,
         device: str = "cpu",
+        unload: Optional[Callable[[str, str], Awaitable[Any]]] = None,
     ):
         self.tasks = tasks
+        # Unloads a model (its ID and task; NotFound when it is not loaded): a job deleted takes the model it trained.
+        self.unload = unload
         # The service's one Scheduler (api/app.py), which the schedule routes reach through the runner.
         self.scheduler = scheduler
         self.jobs_dir = Path(jobs_dir)
@@ -200,12 +203,20 @@ class JobRunner:
         return await self.tasks.cancel(id)
 
     async def delete(self, id: str) -> Dict[str, Any]:
-        """Remove a finished job and its files; returns its row. Conflict while it is queued or running."""
+        """Remove a finished job and its files; returns its row. Conflict while it is queued or running. A model it
+        trained goes too, and is unloaded if it was loaded: after its files, so a request arriving in between finds
+        nothing to load again."""
         row = await self.get(id)
         if row["status"] not in FINISHED:
             raise Conflict("Cancel the job before deleting it")
         await asyncio.to_thread(shutil.rmtree, self.workdir(id), ignore_errors=True)
         await self.tasks.delete(id)
+        result = row.get("result")
+        if self.unload is not None and isinstance(result, dict) and result.get("model_id") and result.get("task"):
+            try:
+                await self.unload(result["model_id"], result["task"])
+            except NotFound:
+                pass  # not loaded
         return row
 
     async def _keep_last(self, row: Dict[str, Any]) -> None:

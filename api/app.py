@@ -286,6 +286,7 @@ def create_app() -> FastAPI:
         max_running=Config.MAX_RUNNING_JOBS,
         num_cpus=Config.JOB_NUM_CPUS,
         device=Config.JOB_DEVICE,
+        unload=model_manager.unload_model,
     )
 
     enricher_store = EnricherStore(database)

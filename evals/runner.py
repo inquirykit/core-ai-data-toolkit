@@ -51,6 +51,14 @@ from .store import EXAMPLE_PAGE, EvalStore
 logger = logging.getLogger(__name__)
 
 
+def _by_item(scores: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """Scores grouped by the item they score."""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for s in scores:
+        out.setdefault(s["item_id"], []).append(s)
+    return out
+
+
 def _as_of(run: Dict[str, Any], task: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """The run with ``task``'s status, times and error. One with no task (the service stopped between making it and
     queueing it) is cancelled: it can be resumed."""
@@ -81,6 +89,51 @@ class RunExecutor:
     async def run(self, run_id: str) -> Dict[str, Any]:
         """The run, with its newest task's status, times and error."""
         return (await self.with_status([await self.store.run(run_id)]))[0]
+
+    async def create(self, dataset_id: str, model_id: str, task: Optional[str], params: Dict[str, Any], name: str,
+                     webhook_url: Optional[str], priority: str = "normal") -> Dict[str, Any]:
+        """A new run of the dataset by the model, queued: it starts when the runs before it have finished."""
+        run = await self.store.create_run(dataset_id, model_id, task, params, name, webhook_url)
+        await self.submit(run["id"], priority)
+        return await self.run(run["id"])
+
+    async def delete_dataset(self, dataset_id: str) -> None:
+        """The dataset with its examples, runs and scores; a run of it under way, or being judged, is stopped first."""
+        for run in await self.store.runs(dataset_id):
+            await self.delete(run["id"])
+        await self.store.delete_dataset(dataset_id)
+
+    async def detail(self, run_id: str) -> Dict[str, Any]:
+        """The run, what it is doing now, its items (with each example's input and reference) and their scores, a
+        summary per metric, and for a run whose outputs are labels the classification report."""
+        run = await self.run(run_id)
+        items, scores = await self.store.items(run_id), await self.store.scores(run_id)
+        by_item = _by_item(scores)
+        return {**run, "activity": (await self.activity([run])).get(run_id),
+                "items": [{**i, "scores": by_item.get(i["id"], [])} for i in items],
+                "summary": scoring.summarize_scores(scores), "classification": scoring.classification_report(items)}
+
+    async def compare(self, run_a: str, run_b: str) -> Dict[str, Any]:
+        """Two runs of one dataset side by side, example by example, with each run's summary and classification
+        report; Refused for runs of different datasets."""
+        a, b = await self.run(run_a), await self.run(run_b)
+        if a["dataset_id"] != b["dataset_id"]:
+            raise Refused("The runs must be of the same dataset")
+        items_a, items_b = await self.store.items(run_a), await self.store.items(run_b)
+        scores_a, scores_b = await self.store.scores(run_a), await self.store.scores(run_b)
+        sa, sb = _by_item(scores_a), _by_item(scores_b)
+
+        def side(item: Dict[str, Any], scores: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
+            return {**{k: item.get(k) for k in ("id", "output", "status", "error", "duration_ms")},
+                    "scores": scores.get(item["id"], [])}
+
+        other = {i["example_id"]: i for i in items_b}
+        rows = [{"example_id": ia["example_id"], "input": ia["input"], "reference": ia["reference"],
+                 "a": side(ia, sa), "b": None if (ib := other.get(ia["example_id"])) is None else side(ib, sb)}
+                for ia in items_a]
+        return {"a": {**a, "summary": scoring.summarize_scores(scores_a), "classification": scoring.classification_report(items_a)},
+                "b": {**b, "summary": scoring.summarize_scores(scores_b), "classification": scoring.classification_report(items_b)},
+                "rows": rows}
 
     async def score(self, run_id: str, metrics: List[str]) -> Dict[str, Dict[str, Any]]:
         """Score the run's items with ``metrics``, which need no model, replacing their earlier scores; the summary
@@ -289,7 +342,17 @@ class RunExecutor:
     # ----------------------------------------------------------------- judge
     async def judge(self, run_id: str, judge: Judge, against: Optional[str] = None, concurrency: int = 4,
                     priority: str = "normal") -> None:
-        """Queue judging ``run_id``: by rubric, or against another run when ``against`` is set."""
+        """Queue judging ``run_id``, a finished run: by rubric, or against another finished run of its dataset when
+        ``against`` is set."""
+        run = await self.run(run_id)
+        if run["status"] != "succeeded":
+            raise Refused("Only a finished run can be judged")
+        if against:
+            other = await self.run(against)
+            if other["dataset_id"] != run["dataset_id"]:
+                raise Refused("The runs must be of the same dataset")
+            if other["status"] != "succeeded":
+                raise Refused("The other run has not finished")
         task = await self.tasks.find("judge", run_id)
         if task is not None and task["status"] not in FINISHED:
             raise Refused("This run is being judged already")

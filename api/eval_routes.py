@@ -16,7 +16,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from core.config import Config
-from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge, classification_report, summarize_scores
+from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
 from core.errors import NotFound, Refused
 from db.tables import decode_cursor, encode_cursor
 from . import deps
@@ -99,11 +99,9 @@ async def update_dataset(store: deps.Evals, dataset_id: str, body: UpdateDataset
 
 
 @router.delete("/datasets/{dataset_id}", **responses.answering(responses.Deleted))
-async def delete_dataset(store: deps.Evals, runs: deps.Runs, dataset_id: str):
+async def delete_dataset(runs: deps.Runs, dataset_id: str):
     """The dataset with its examples, runs and scores; a run of it under way, or being judged, is stopped first."""
-    for run in await store.runs(dataset_id):
-        await runs.delete(run["id"])
-    await store.delete_dataset(dataset_id)
+    await runs.delete_dataset(dataset_id)
     return {"deleted": dataset_id}
 
 
@@ -260,37 +258,18 @@ def _allowed_run(body: CreateRun) -> CreateRun:
 
 
 @router.post("/runs", **responses.answering(responses.Run))
-async def create_run(body: Annotated[CreateRun, Depends(_allowed_run)], store: deps.Evals, runs: deps.Runs):
+async def create_run(body: Annotated[CreateRun, Depends(_allowed_run)], runs: deps.Runs):
     """Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age)."""
-    run = await store.create_run(body.dataset_id, body.model_id, body.task, body.params, body.name, body.webhook_url)
-    await runs.submit(run["id"], body.priority)
-    return await runs.run(run["id"])
-
-
-def _by_item(scores: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
-    """Scores grouped by the item they score."""
-    out: Dict[str, List[Dict[str, Any]]] = {}
-    for s in scores:
-        out.setdefault(s["item_id"], []).append(s)
-    return out
+    return await runs.create(body.dataset_id, body.model_id, body.task, body.params, body.name, body.webhook_url,
+                             body.priority)
 
 
 @router.get("/runs/{run_id}", **responses.answering(responses.RunDetail))
-async def get_run(store: deps.Evals, runs: deps.Runs, run_id: str):
+async def get_run(runs: deps.Runs, run_id: str):
     """The run, its items (with each example's input and reference), their scores, a summary per metric, and for a
     run whose outputs are labels the classification report (accuracy, per-label precision, recall and F1, the
     confusion matrix) over the items with a reference."""
-    run = await runs.run(run_id)
-    items = await store.items(run_id)
-    scores = await store.scores(run_id)
-    by_item = _by_item(scores)
-    return {
-        **run,
-        "activity": (await runs.activity([run])).get(run_id),
-        "items": [{**i, "scores": by_item.get(i["id"], [])} for i in items],
-        "summary": summarize_scores(scores),
-        "classification": classification_report(items),
-    }
+    return await runs.detail(run_id)
 
 
 @router.delete("/runs/{run_id}", **responses.answering(responses.Deleted))
@@ -321,48 +300,19 @@ async def score_run(runs: deps.Runs, run_id: str, body: ScoreRequest):
 
 
 @router.post("/runs/{run_id}/judge", status_code=202, **responses.answering(responses.JudgeStarted))
-async def judge_run(store: deps.Evals, runs: deps.Runs, run_id: str, body: JudgeRequest):
+async def judge_run(runs: deps.Runs, run_id: str, body: JudgeRequest):
     """Queue the LLM judge on the run (two judges at once); GET /admin/runs/{id} shows its progress and then its scores."""
     model = body.model or Config.JUDGE_MODEL
     if not model:
         raise Refused("Name the judge model, or set JUDGE_MODEL")
     deps.check_model_allowed(model)
-    run = await runs.run(run_id)
-    if run["status"] != "succeeded":
-        raise Refused("Only a finished run can be judged")
-    if body.against:
-        other = await runs.run(body.against)
-        if other["dataset_id"] != run["dataset_id"]:
-            raise Refused("The runs must be of the same dataset")
-        if other["status"] != "succeeded":
-            raise Refused("The other run has not finished")
     await runs.judge(run_id, Judge(model=model, rubric=body.rubric), body.against, body.concurrency, body.priority)
     return {"started": run_id, "against": body.against, "judge": model}
 
 
 @router.get("/runs/compare/{run_a}/{run_b}", **responses.answering(responses.Comparison))
-async def compare_runs(store: deps.Evals, runs: deps.Runs, run_a: str, run_b: str):
+async def compare_runs(runs: deps.Runs, run_a: str, run_b: str):
     """The two runs' outputs and scores side by side, example by example, with each run's summary and
     classification report."""
-    a, b = await runs.run(run_a), await runs.run(run_b)
-    if a["dataset_id"] != b["dataset_id"]:
-        raise Refused("The runs must be of the same dataset")
-    items_a, items_b = await store.items(run_a), await store.items(run_b)
-    scores_a, scores_b = await store.scores(run_a), await store.scores(run_b)
+    return await runs.compare(run_a, run_b)
 
-    sa, sb = _by_item(scores_a), _by_item(scores_b)
-
-    def side(item: Dict[str, Any], scores: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
-        return {**{k: item.get(k) for k in ("id", "output", "status", "error", "duration_ms")}, "scores": scores.get(item["id"], [])}
-
-    other = {i["example_id"]: i for i in items_b}
-    rows = []
-    for ia in items_a:
-        ib = other.get(ia["example_id"])
-        rows.append({
-            "example_id": ia["example_id"], "input": ia["input"], "reference": ia["reference"],
-            "a": side(ia, sa), "b": None if ib is None else side(ib, sb),
-        })
-    return {"a": {**a, "summary": summarize_scores(scores_a), "classification": classification_report(items_a)},
-            "b": {**b, "summary": summarize_scores(scores_b), "classification": classification_report(items_b)},
-            "rows": rows}

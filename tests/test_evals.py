@@ -631,6 +631,11 @@ def test_a_resumed_run_skips_the_examples_it_answered(own_db):
 
 
 
+async def finished_run(self, run_id):
+    """A run that finished, as RunExecutor.run would find it: only such a run is judged."""
+    return {"id": run_id, "dataset_id": "d", "status": "succeeded", "done": 3, "total": 3}
+
+
 def test_a_judge_queued_before_a_restart_runs_after_it(own_db, monkeypatch):
     """A judge is a model ID, asked through this service's own /v1: its task holds all it needs and nothing is kept in
     memory, so one queued when the service stopped runs when it is back; one that fails says why in the run's
@@ -645,6 +650,7 @@ def test_a_judge_queued_before_a_restart_runs_after_it(own_db, monkeypatch):
         return "RuntimeError: the judge's server is down"
 
     monkeypatch.setattr(RunExecutor, "_judge", judging)
+    monkeypatch.setattr(RunExecutor, "run", finished_run)
 
     def executor(tasks):
         runner = RunExecutor(store=None, manager=None, tasks=tasks)
@@ -675,6 +681,7 @@ def test_cancelling_a_judge_stops_its_scoring(own_db, monkeypatch):
         await asyncio.sleep(30)
 
     monkeypatch.setattr(RunExecutor, "_judge", judging)
+    monkeypatch.setattr(RunExecutor, "run", finished_run)
 
     async def scenario():
         tasks = task_runner(own_db)

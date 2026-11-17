@@ -25,7 +25,6 @@ from jobs import registry
 from jobs.runner import JobRunner
 from tasks.runner import FINISHED, Retries, public
 from tasks.schedule import ScheduleSpec
-from core.errors import NotFound
 from . import deps
 from . import responses
 
@@ -196,16 +195,9 @@ async def cancel_job(runner: ExistingJob, id: str = JobId):
 
 
 @router.delete("/{id}", **responses.answering(responses.Deleted))
-async def delete_job(runner: ExistingJob, manager: deps.Manager, id: str = JobId):
+async def delete_job(runner: ExistingJob, id: str = JobId):
     """Delete a finished job and its files. A model it trained goes too, and is unloaded if it was loaded."""
-    row = await runner.delete(id)
-    # After its files: a request arriving in between finds nothing to load again.
-    result = row.get("result") or {}
-    if isinstance(result, dict) and result.get("model_id") and result.get("task"):
-        try:
-            await manager.unload_model(result["model_id"], result["task"])
-        except NotFound:
-            pass  # not loaded
+    await runner.delete(id)
     return {"deleted": id}
 
 

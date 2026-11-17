@@ -11,13 +11,10 @@ The model is saved to model/ and served afterwards as model ID
 service's own process, batched and cached like any Hub classifier.
 """
 
-import csv
-import json
 import random
 import shutil
 import time
 from collections import Counter, defaultdict
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import Field
@@ -69,14 +66,12 @@ class ClassifierResult(JobResult):
 
 
 def read_rows(path: str, text_column: str, label_column: str) -> List[Tuple[str, str]]:
-    """The (text, label) pairs of a CSV file, or else JSON Lines; rows without both are skipped."""
-    with open(path, encoding="utf-8", newline="") as f:
-        if Path(path).suffix.lower() == ".csv":
-            records: List[Any] = list(csv.DictReader(f))
-        else:
-            records = [json.loads(line) for line in f if line.strip()]
+    """The (text, label) pairs of a CSV, TSV, JSON Lines or JSON file, read as the page's summary of it reads it
+    (core/csvfiles.py); rows without both are skipped."""
+    from core.csvfiles import records
+
     pairs = []
-    for record in records:
+    for record in records(path):
         if not isinstance(record, dict):
             continue
         text, label = record.get(text_column), record.get(label_column)

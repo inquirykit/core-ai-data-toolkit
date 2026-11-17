@@ -266,6 +266,24 @@ def test_a_data_files_summary_gives_its_columns_and_first_rows(client):
     assert summary["rows"] == 50 and len(summary["head"]) == 20
 
 
+def test_training_reads_a_file_with_the_columns_its_summary_shows(client):
+    """The text classifier's examples are the summary's rows: a spreadsheet's ";" file and a TSV split alike."""
+    from jobs.train.text_classifier import read_rows
+
+    files = {"semicolons.csv": "text;label\ngreat;pos\nawful;neg\nfine, thanks;pos\n",
+             "tabs.tsv": "text\tlabel\ngreat\tpos\nawful\tneg\nfine, thanks\tpos\n",
+             "lines.jsonl": "".join(json.dumps({"text": t, "label": l}) + "\n"
+                                    for t, l in (("great", "pos"), ("awful", "neg"), ("fine, thanks", "pos")))}
+    for name, text in files.items():
+        assert client.post("/jobs/data", files={"file": (name, text.encode())}).status_code == 201
+        summary = client.get(f"/jobs/data/{name}/summary").json()
+        assert [c["name"] for c in summary["columns"]] == ["text", "label"], name
+        pairs = read_rows(str(Config.JOB_DATA_DIR / name), "text", "label")
+        assert pairs == [(row["text"], row["label"]) for row in summary["head"]], name
+    with pytest.raises(ValueError, match="CSV, TSV, JSON Lines or JSON"):
+        read_rows(str(Config.JOB_DATA_DIR / "summary.parquet"), "text", "label")
+
+
 def test_a_summary_reads_only_tables_inside_the_datasets_folder(client):
     (Config.JOB_DATA_DIR / "broken.parquet").write_bytes(b"not a parquet file")
     assert client.post("/jobs/data", files={"file": ("photo.png", b"png")}).status_code == 201

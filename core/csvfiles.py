@@ -1,15 +1,17 @@
 """
 How a CSV file is written: its delimiter and its decimal mark, guessed from its first lines.
 
-A data file's summary (jobs/data.py, read by DuckDB) and the AutoGluon jobs (jobs/autogluon/_common.py, read by
-pandas, in another environment) read a file by this one guess, so the columns the page shows are the columns training
-finds. A spreadsheet saved in many locales writes ";" between fields and "," in numbers ("1,5"); left to its own
+A data file's summary (jobs/data.py, read by DuckDB), the AutoGluon jobs (jobs/autogluon/_common.py, read by
+pandas, in another environment) and the jobs that read a file without pandas (``records``: the text classifier's
+training) read a file by this one guess, so the columns the page shows are the columns training finds. A spreadsheet saved in many locales writes ";" between fields and "," in numbers ("1,5"); left to its own
 sniffer, DuckDB would split such a file on the commas. The standard library only, so any environment can import it.
 """
 
 import csv
+import json
+import os
 import re
-from typing import Tuple
+from typing import Any, Dict, List, Tuple
 
 HEAD_CHARS = 64 * 1024
 DELIMITERS = ",;\t|"
@@ -33,3 +35,22 @@ def dialect(path: str, default: str = ",") -> Tuple[str, str]:
     commas = sum(1 for field in fields if _COMMA_DECIMAL.fullmatch(field))
     dots = sum(1 for field in fields if _DOT_DECIMAL.fullmatch(field))
     return delimiter, "," if commas > dots else "."
+
+
+def records(path: str) -> List[Dict[str, Any]]:
+    """The rows of a CSV, TSV or text file (split by ``dialect``, as the page's summary splits it), of JSON Lines or of
+    a JSON array, each a dict of its fields: for a job that reads a data file without pandas. ValueError for a file of
+    another kind (Parquet)."""
+    suffix = os.path.splitext(path)[1].lower()
+    if suffix in (".csv", ".tsv", ".txt"):
+        delimiter, _ = dialect(path, "\t" if suffix == ".tsv" else ",")
+        with open(path, encoding="utf-8", newline="") as f:
+            return list(csv.DictReader(f, delimiter=delimiter))
+    if suffix in (".jsonl", ".ndjson"):
+        with open(path, encoding="utf-8") as f:
+            return [json.loads(line) for line in f if line.strip()]
+    if suffix == ".json":
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else [data]
+    raise ValueError(f"{os.path.basename(path)}: give a CSV, TSV, JSON Lines or JSON file")

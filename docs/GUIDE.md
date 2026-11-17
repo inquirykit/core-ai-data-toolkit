@@ -1935,6 +1935,12 @@ when one is set.
 - Verify model IDs are correct
 - Check available disk space
 
+### Models run on the CPU beside an NVIDIA GPU
+- On Linux the default install is torch's CPU build; startup then warns, and `DEFAULT_DEVICE=cuda` fails with
+  "Torch not compiled with CUDA enabled"
+- Install the CUDA build: `TORCH=cuda make up` for the container, `export UV_NO_GROUP=cpu` then `make install`
+  for a local install, or `pip install -r requirements.cuda.txt` (see [Setup details](#setup-details))
+
 ### Performance Issues
 - Monitor GPU memory usage
 - Consider using CPU-only mode for smaller models

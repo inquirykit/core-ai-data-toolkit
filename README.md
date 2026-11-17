@@ -76,7 +76,9 @@ LM Studio, vLLM) and let the toolkit forward to it.
 - Python 3.11+ with [uv](https://docs.astral.sh/uv/) (or pip), and Node 22.12+
   to build the browser pages. Or just Docker or Podman.
 - macOS (Apple Silicon GPUs through MPS) or Linux (CPU, or NVIDIA GPUs through
-  CUDA). A container on macOS runs models on the CPU only.
+  CUDA, which is an install option: see the
+  [guide](docs/GUIDE.md#setup-details)). A container on macOS runs models on the
+  CPU only.
 
 ## Quick start
 

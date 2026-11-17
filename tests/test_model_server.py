@@ -738,3 +738,19 @@ def test_a_server_ends_with_a_service_killed_without_stopping_it():
         return False
 
     until(ended, 8, "the server's process group to end")
+
+
+def test_the_watchdog_ends_as_its_command_did():
+    """The service reads how a server ended from the watchdog: its command's exit code, or the signal that killed it
+    (SIGKILL of an out-of-memory kill among them, which takes no handler)."""
+    import os
+    import signal
+
+    from models.servers.processes import WATCHDOG
+
+    def ended(*command):
+        return subprocess.run([sys.executable, str(WATCHDOG), str(os.getpid()), *command]).returncode
+
+    assert ended("sh", "-c", "exit 3") == 3
+    assert ended("sh", "-c", "kill -TERM $$") == -signal.SIGTERM
+    assert ended("sh", "-c", "kill -KILL $$") == -signal.SIGKILL

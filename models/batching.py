@@ -162,8 +162,8 @@ class Batcher:
 
     @property
     def waiting(self) -> int:
-        """Requests waiting for a batch."""
-        return sum(len(waiting) for waiting in self._pending.values())
+        """Requests waiting for a batch (not those whose caller stopped waiting, which the next batch leaves out)."""
+        return sum(1 for waiting in self._pending.values() for w in waiting if not w.future.done())
 
     @property
     def asking(self) -> bool:
@@ -172,7 +172,7 @@ class Batcher:
 
     def waiting_at(self, priority: int) -> int:
         """Requests waiting that go before one of ``priority`` joining now: those as urgent or more."""
-        return sum(len(waiting) for p, waiting in self._pending.items() if p >= priority)
+        return sum(1 for p, waiting in self._pending.items() if p >= priority for w in waiting if not w.future.done())
 
     def items_at(self, priority: int = LOW) -> int:
         """The items of the requests waiting that go before one of ``priority`` joining now (not those whose caller
@@ -257,8 +257,8 @@ class Batcher:
             pass
 
     def _most_urgent(self) -> int:
-        """The highest priority among the requests waiting."""
-        return max((priority for priority, queue in self._pending.items() if queue), default=LOW)
+        """The highest priority among the requests waiting (not those whose caller stopped waiting)."""
+        return max((p for p, queue in self._pending.items() if any(not w.future.done() for w in queue)), default=LOW)
 
     def _take(self) -> List[Waiting]:
         """Requests of up to ``max_size`` items in all (a larger one alone), the most urgent first and each priority's

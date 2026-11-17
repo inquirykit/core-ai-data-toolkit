@@ -8,6 +8,7 @@ server's command, which gets no PYTHONPATH of ours.
     python core/watchdog.py <parent pid> <command> [args...]   the command, in this process group, watched
 """
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -46,7 +47,8 @@ def main(argv: List[str]) -> int:
         print(f"{argv[0]} not found", file=sys.stderr)
         return 127
     if code < 0:  # ended by a signal: end by it too, so the service sees what ended the command
-        signal.signal(-code, signal.SIG_DFL)
+        with contextlib.suppress(OSError, ValueError):  # SIGKILL takes no handler, and needs none reset
+            signal.signal(-code, signal.SIG_DFL)
         os.kill(os.getpid(), -code)
     return code
 

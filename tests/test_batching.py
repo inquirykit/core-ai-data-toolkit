@@ -175,6 +175,34 @@ def test_a_batch_is_counted_in_items_so_a_bulk_request_does_not_carry_an_urgent_
     asyncio.run(scenario())
 
 
+def test_the_request_that_started_the_worker_leaving_stops_only_its_own_wait():
+    """The worker starts from one request but is none's: that request's client leaving while its batch runs ends its
+    wait alone, and the requests behind it are still answered."""
+    from models.events import ClientLeft
+
+    async def scenario():
+        SlowBatchingModel.batch_size = 1
+        mgr = make_manager()
+        left = asyncio.Event()
+
+        async def ask(text, leaves=None):
+            request_context.set(RequestContext(priority=HIGH, left=leaves))
+            return (await mgr.run_inference("m", "slow", text))["result"]
+
+        try:
+            first = asyncio.create_task(ask("first", left))
+            await until_async(lambda: SlowBatchingModel.seen, what="the first batch to start")
+            rest = [asyncio.create_task(ask(text)) for text in ("second", "third")]
+            left.set()  # its client goes while its batch runs
+            with pytest.raises(ClientLeft):
+                await first
+            assert await asyncio.gather(*rest) == ["second!", "third!"]
+        finally:
+            del SlowBatchingModel.batch_size
+
+    asyncio.run(scenario())
+
+
 def test_models_without_predict_batch_and_the_batch_route_are_untouched():
     async def scenario():
         with registered(FakeModel, task="plain", fallback=True):

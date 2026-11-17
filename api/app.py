@@ -93,7 +93,9 @@ async def _hearing_the_client_leave(app: ASGIApp, scope: Scope, receive: Receive
                                     left: asyncio.Event) -> None:
     """Run ``app`` on the request and, once its body is read, hear for the client leaving: ``left`` is set then, which
     stops the request if it still waits for a slot or a batch (models/events.py's unless_left). Nothing is cancelled:
-    a load or an answer under way goes on to its end, and a stream hears it through ``receive`` as before."""
+    a load or an answer under way goes on to its end, and a stream hears it through ``receive`` as before. So a
+    departed client's request still waits for its model's room and load (which another request may need), and one
+    to a model server with a free slot is forwarded whole; only its wait for the model's turn is given up."""
     watcher: Optional["asyncio.Task[None]"] = None
 
     async def watch() -> None:

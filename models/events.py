@@ -48,7 +48,8 @@ request_context: contextvars.ContextVar[Optional[RequestContext]] = contextvars.
 
 
 class ClientLeft(Exception):
-    """The request's client left while it waited for the model: nothing was asked of the model for it."""
+    """The request's client left while it waited for the model: it gave up its place (a batch already running when it
+    left may have answered it, unread)."""
 
 
 def check_left() -> None:

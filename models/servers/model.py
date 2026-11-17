@@ -245,13 +245,13 @@ class ServerModel(BaseModel):
         # An entry's hub model is never another entry (see _probe_hub), so neither are its prompts.
         return {} if cls in (None, ServerModel) else cls.prompts(backend.hub, backend.revision)
 
-    async def _seen_ending(self, within: float = 1.0) -> None:
+    async def _seen_ending(self, within: float = 0.2) -> None:
         """A request to the command's server broke off: give its process a moment to be seen ending (behind its
         watchdog, a few ms after the command), so the cache drops it now rather than at the next request."""
         process = getattr(self, "process", None)
         if process is not None and process.returncode is None:
             try:
-                await asyncio.wait_for(asyncio.shield(process.wait()), within)
+                await asyncio.wait_for(process.wait(), within)
             except asyncio.TimeoutError:
                 pass  # still running: a server that broke off one request
 

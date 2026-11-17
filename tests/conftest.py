@@ -76,9 +76,19 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def no_database_calls_on_the_loop():
-    ON_THE_LOOP.clear()
+    """The test fails on one made while it ran; one made outside any test is left for pytest_sessionfinish."""
+    before = len(ON_THE_LOOP)
     yield
-    assert not ON_THE_LOOP, f"A database call on the event loop: make it @on_pool (db/engine.py)\n{ON_THE_LOOP[0]}"
+    during = ON_THE_LOOP[before:]
+    del ON_THE_LOOP[before:]
+    assert not during, f"A database call on the event loop: make it @on_pool (db/engine.py)\n{during[0]}"
+
+
+def pytest_sessionfinish(session):
+    """A database call on the event loop outside any test (a module's client starting or stopping) fails the run."""
+    if ON_THE_LOOP:
+        print(f"\nA database call on the event loop outside a test: make it @on_pool (db/engine.py)\n{ON_THE_LOOP[0]}")
+        session.exitstatus = 1
 
 
 @pytest.fixture

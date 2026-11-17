@@ -1,5 +1,6 @@
 """
-Webhooks: a POST to each configured URL when a job or an eval run finishes.
+Webhooks: a POST to each configured URL when a task of a kind that names an event (``Kind.event``: a job, an eval
+run, a workflow run) finishes.
 
 The body is ``{"event", "time", "data"}`` as JSON, ``time`` being when the
 event happened; ``X-Toolkit-Event`` names the event. Each delivery carries the
@@ -38,7 +39,6 @@ from .store import FAILED
 
 logger = logging.getLogger(__name__)
 
-EVENTS = ("job.finished", "run.finished", "test")
 # The kind of task a delivery is.
 KIND = "webhook"
 # Times a delivery is tried again, and the wait before the first retry, doubling up to the task runner's limit of an
@@ -67,9 +67,12 @@ class Webhooks:
         self.tasks = tasks
         tasks.add(Kind(KIND, run=self._attempt, stop=self._let_finish, concurrency=CONCURRENCY,
                        finished=self._finished, on_interrupt="resume", keep_s=KEEP_DAYS * 86400))
+        # The events of the kinds that name one go out here when their tasks end.
+        tasks.announce = self.send
 
     def describe(self) -> Dict[str, Any]:
-        return {"urls": list(self.urls), "secret_set": self.secret is not None, "events": list(EVENTS)}
+        events = [kind.event for kind in self.tasks.kinds.values() if kind.event]
+        return {"urls": list(self.urls), "secret_set": self.secret is not None, "events": [*events, "test"]}
 
     def body(self, event: str, data: Any) -> bytes:
         return json.dumps({"event": event, "time": time.time(), "data": data}, default=str).encode()

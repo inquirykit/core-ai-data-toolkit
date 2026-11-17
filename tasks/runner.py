@@ -134,7 +134,10 @@ class Kind:
     too. ``concurrency`` is how many run at once.
     ``finished(task)`` hears of each task that ended, as stored, one failed
     because the service stopped under it too; not of one queued again (to
-    resume, or for a retry).
+    resume, or for a retry). A kind with an ``event`` has each such task
+    POSTed to the webhooks (tasks/webhooks.py): WEBHOOK_URLS and the task's
+    own ``webhook_url``, telling ``about(task)`` (the task itself without
+    one); a task whose subject is gone by then (NotFound) tells nobody.
 
     ``on_interrupt`` is what a task the service stopped under becomes:
     "fail", or "resume" for a kind that can go on where it stopped: what its
@@ -157,6 +160,8 @@ class Kind:
     stop: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None
     concurrency: int = 1
     finished: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None
+    event: Optional[str] = None
+    about: Optional[Callable[[Dict[str, Any]], Awaitable[Any]]] = None
     on_interrupt: str = "fail"
     keep_s: Optional[float] = None
     one_per_ref: bool = False
@@ -178,6 +183,9 @@ class TaskRunner:
         # Whether a model is loaded now (the model cache); tasks on loaded models go first.
         self.loaded = loaded or (lambda model_id: False)
         self.kinds: Dict[str, Kind] = {}
+        # Where a kind's event goes when one of its tasks ends: the webhooks' send(event, data, extra_urls), which
+        # tasks/webhooks.py sets; None sends nothing.
+        self.announce: Optional[Callable[[str, Any, List[Optional[str]]], Awaitable[Any]]] = None
         # Task id -> what runs it.
         self._running: Dict[str, Running] = {}
         # Held while a task of a one_per_ref kind is looked for and queued, so two submits at once queue one.
@@ -544,9 +552,18 @@ class TaskRunner:
     async def _finished(self, id: str) -> None:
         row = await self.store.get(id)
         kind = self.kinds.get(row["kind"]) if row is not None else None
-        if kind is None or kind.finished is None:
+        if kind is None:
             return
-        try:
-            await kind.finished(row)
-        except Exception:
-            logger.exception("Telling %s that task %s ended failed", kind.name, id)
+        if kind.finished is not None:
+            try:
+                await kind.finished(row)
+            except Exception:
+                logger.exception("Telling %s that task %s ended failed", kind.name, id)
+        if kind.event is not None and self.announce is not None:
+            try:
+                about = await kind.about(row) if kind.about is not None else public(row)
+                await self.announce(kind.event, about, [row.get("webhook_url")])
+            except NotFound:
+                pass  # what it tells of is gone (a run deleted as it ended)
+            except Exception:
+                logger.exception("Sending %s for task %s failed", kind.event, id)

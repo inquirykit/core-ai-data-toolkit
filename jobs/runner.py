@@ -30,9 +30,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from core import procs
 from core.errors import Conflict, NotFound, Refused
 from core import PROJECT_ROOT
-from tasks.runner import FINISHED, Kind, TaskFailed, TaskRunner, public, retry_policy
+from tasks.runner import FINISHED, Kind, TaskFailed, TaskRunner, retry_policy
 from tasks.schedule import Schedulable, Scheduler
-from tasks.webhooks import Webhooks
 
 from . import registry
 from .base import DATA_DIR_ENV
@@ -58,7 +57,6 @@ class JobRunner:
     def __init__(
         self,
         tasks: TaskRunner,
-        webhooks: Webhooks,
         scheduler: Scheduler,
         jobs_dir: Path,
         envs_dir: Path,
@@ -69,8 +67,6 @@ class JobRunner:
         device: str = "cpu",
     ):
         self.tasks = tasks
-        # The service's one Webhooks: api/app.py makes and closes it, and eval runs post through it too.
-        self.webhooks = webhooks
         # The service's one Scheduler (api/app.py), which the schedule routes reach through the runner.
         self.scheduler = scheduler
         self.jobs_dir = Path(jobs_dir)
@@ -86,7 +82,7 @@ class JobRunner:
         self.num_cpus = num_cpus or max(1, (os.cpu_count() or 2) - 1)
         self.device = device
         self._processes: Dict[str, asyncio.subprocess.Process] = {}
-        tasks.add(Kind("job", run=self._run, stop=self._stop, concurrency=self.max_running, finished=self._notify))
+        tasks.add(Kind("job", run=self._run, stop=self._stop, concurrency=self.max_running, event="job.finished"))
         scheduler.add(Schedulable("job", check=self._check_scheduled, submit=self.submit))
 
     @staticmethod
@@ -278,10 +274,6 @@ class JobRunner:
         process = self._processes.get(row["id"])
         if process is not None:
             await procs.stop(process, STOP_GRACE)
-
-    async def _notify(self, row: Dict[str, Any]) -> None:
-        """POST the finished job to the webhooks: WEBHOOK_URLS and the job's own URL."""
-        await self.webhooks.send("job.finished", public(row), extra_urls=[row.get("webhook_url")])
 
     async def _read_channel(self, id: str, stream: asyncio.StreamReader, outcome: Dict[str, Any], log) -> None:
         last_write = 0.0

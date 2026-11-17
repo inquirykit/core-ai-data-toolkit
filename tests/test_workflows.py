@@ -171,6 +171,22 @@ def test_a_run_goes_a_page_at_a_time_writes_by_id_and_failed_rows_take_their_way
     assert "workflow" in {r["source"] for r in client.get("/admin/requests?limit=20").json()["requests"]}
 
 
+def test_a_run_that_ends_is_posted_to_the_webhooks(client, tickets, monkeypatch):
+    sent = []
+
+    async def send(event, data, extra_urls=()):
+        sent.append((event, data["id"], data["status"]))
+
+    monkeypatch.setattr(client.app.state.tasks, "announce", send)
+    workflow = client.post("/workflows", json=spec([read(), write("K", "posted")], [edge("A", "K")])).json()
+    run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    assert finished(client, run["id"])["status"] == "succeeded"
+    until(lambda: sent, what="the run's event")
+    assert sent == [("workflow.finished", run["id"], "succeeded")]
+    assert "workflow.finished" in client.get("/queue/webhooks").json()["events"]
+    client.delete(f"/workflows/{workflow['id']}")
+
+
 def test_a_row_a_node_cannot_do_with_no_error_edge_fails_the_run_at_its_last_page(client, tickets):
     body = spec([read(), CLASSIFY, write("K", "tagged2")], [edge("A", "B"), edge("B", "K")], page_size=1)
     workflow = client.post("/workflows", json=body).json()

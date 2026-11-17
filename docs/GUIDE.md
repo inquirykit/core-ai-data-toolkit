@@ -341,10 +341,11 @@ pauses it) and run at once with `POST /jobs/schedules/{id}/run`. The dashboard's
 progress and logs, and tests webhooks (`POST /queue/webhooks/test` sends a test
 event to a receiver and reports its answer).
 
-Webhooks: every finished job (`job.finished`) and eval run (`run.finished`)
-is POSTed as `{"event", "time", "data"}` to the URLs in `WEBHOOK_URLS` and to
-the `webhook_url` the job, schedule or run names itself (`POST /jobs`,
-`POST /jobs/schedules` and `POST /admin/runs` take one). `X-Toolkit-Event`
+Webhooks: every finished job (`job.finished`), eval run (`run.finished`) and
+workflow run (`workflow.finished`) is POSTed as `{"event", "time", "data"}` to
+the URLs in `WEBHOOK_URLS` and to the `webhook_url` the job, schedule or run
+names itself (`POST /jobs`, `POST /jobs/schedules` and `POST /admin/runs` take
+one). `X-Toolkit-Event`
 names the event. Each message carries the [Standard Webhooks](https://www.standardwebhooks.com)
 headers: `webhook-id` (the same across its retries, so a receiver can drop a
 duplicate), `webhook-timestamp` (when that attempt was sent, so each retry is

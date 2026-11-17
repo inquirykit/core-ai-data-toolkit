@@ -43,7 +43,6 @@ from models import ModelManager
 from models.events import RequestContext, request_context
 from core.priorities import NORMAL, PRIORITIES
 from tasks.runner import FAILED, FINISHED, QUEUED, RUNNING, Kind, TaskCancelled, TaskFailed, TaskRunner
-from tasks.webhooks import Webhooks
 
 from . import scoring
 from .scoring import Judge
@@ -64,15 +63,14 @@ RUN_PAGE = 32
 
 
 class RunExecutor:
-    def __init__(self, store: EvalStore, manager: ModelManager, tasks: TaskRunner, webhooks: Optional[Webhooks] = None):
+    def __init__(self, store: EvalStore, manager: ModelManager, tasks: TaskRunner):
         self.store = store
         self.manager = manager
         self.tasks = tasks
         # A cancel stops a page's requests, or the scoring, under way (their work goes through TaskRunner.stoppable).
-        tasks.add(Kind("run", run=self._run, finished=self._finished, on_interrupt="resume"))
+        # The webhooks hear of a run that ended as it ended (run.finished), at its own webhook_url too.
+        tasks.add(Kind("run", run=self._run, event="run.finished", about=self._as_ended, on_interrupt="resume"))
         tasks.add(Kind("judge", run=self._judge_task, concurrency=2))
-        # POSTed to when a run finishes (tasks/webhooks.py), with the run's own webhook_url.
-        self.webhooks = webhooks
         # Held while a resume looks at the run's task and queues another, so resumes at once queue one.
         self._resuming = asyncio.Lock()
         # Makes the HTTP client that reaches this service's own /v1 in-process, which the judge is asked through
@@ -111,7 +109,8 @@ class RunExecutor:
     async def submit(self, run_id: str, priority: str = "normal") -> None:
         """Queue a run: a new task of it, which goes on from what it answered."""
         run = await self.store.run(run_id)
-        await self.tasks.submit("run", ref=run_id, priority=priority, model_id=run.get("model_id"))
+        await self.tasks.submit("run", ref=run_id, priority=priority, model_id=run.get("model_id"),
+                                webhook_url=run.get("webhook_url"))
 
     async def resume(self, run_id: str) -> Dict[str, Any]:
         """Queue a failed or cancelled run again, at its priority; Refused otherwise. One resume at a time looks at
@@ -180,15 +179,9 @@ class RunExecutor:
                 logger.exception("Run %s failed", run_id)
             raise TaskFailed(error[:500]) from e
 
-    async def _finished(self, task: Dict[str, Any]) -> None:
-        """A run's task ended: the webhooks are told of the run as it ended, and its own URL too."""
-        if self.webhooks is None:
-            return
-        try:
-            run = _as_of(await self.store.run(task["ref"]), task)
-        except Exception:
-            return  # deleted
-        await self.webhooks.send("run.finished", run, extra_urls=[run.get("webhook_url")])
+    async def _as_ended(self, task: Dict[str, Any]) -> Dict[str, Any]:
+        """The run a task of it ended as: what its run.finished tells (NotFound: deleted)."""
+        return _as_of(await self.store.run(task["ref"]), task)
 
     async def _execute(self, task: Dict[str, Any]) -> None:
         """Run the task's run over its dataset; TaskCancelled when a cancel stopped it."""

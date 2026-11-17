@@ -272,12 +272,12 @@ def create_app() -> FastAPI:
     # saving a remote asks for the copies of the buckets that name it.
     buckets.copies = copies
     remotes.copies = copies
-    # Finished jobs and runs are POSTed to WEBHOOK_URLS, each delivery a task, so a restart does not lose it.
+    # The tasks of the kinds that name an event (a finished job, eval run, workflow run) are POSTed to WEBHOOK_URLS,
+    # each delivery a task, so a restart does not lose it.
     webhooks = Webhooks(Config.WEBHOOK_URLS, Config.WEBHOOK_SECRET, tasks=tasks)
-    runs = RunExecutor(evals, model_manager, tasks, webhooks)
+    runs = RunExecutor(evals, model_manager, tasks)
     jobs = JobRunner(
         tasks,
-        webhooks,
         scheduler,
         jobs_dir=Config.JOBS_DIR,
         envs_dir=Config.JOB_ENVS_DIR,

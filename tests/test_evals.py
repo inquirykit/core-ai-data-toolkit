@@ -563,7 +563,8 @@ def test_a_run_cancelled_while_queued_is_reported_once(own_db):
         hooks = Hooks()
         store = Store()
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=None, tasks=tasks, webhooks=hooks)
+        runner = RunExecutor(store, manager=None, tasks=tasks)
+        tasks.announce = hooks.send  # as tasks/webhooks.py sets it
         store.rows["r1"] = {"id": "r1"}  # as POST /admin/runs creates it
         await runner.submit("r1")  # the task runner is not started, so it stays queued
         await runner.cancel("r1")

@@ -84,9 +84,10 @@ class WorkflowRunner:
         self.enrich = enrich
         # A finished run is kept WORKFLOW_RUN_DAYS, then goes in the task runner's prune; 0: until its workflow is
         # deleted.
-        # A cancel stops the page under way (its work goes through TaskRunner.stoppable).
-        tasks.add(Kind(KIND, run=self._run, concurrency=CONCURRENCY, on_interrupt="resume",
-                       one_per_ref=True, keep_s=keep_days * 86400 if keep_days > 0 else None))
+        # A cancel stops the page under way (its work goes through TaskRunner.stoppable). WEBHOOK_URLS hear of a run
+        # that ended (workflow.finished).
+        tasks.add(Kind(KIND, run=self._run, concurrency=CONCURRENCY, on_interrupt="resume", event="workflow.finished",
+                       about=self._as_ended, one_per_ref=True, keep_s=keep_days * 86400 if keep_days > 0 else None))
         scheduler.add(Schedulable(KIND, check=lambda name, params: (name, {}), submit=self._scheduled))
 
     # ------------------------------------------------------------- checks
@@ -209,6 +210,10 @@ class WorkflowRunner:
         await self.run(run_id)
         await self.tasks.cancel(run_id)
         return await self.run(run_id)
+
+    async def _as_ended(self, task: Dict[str, Any]) -> Dict[str, Any]:
+        """What a run's workflow.finished tells: the run, as GET /workflows/runs/{id} shows it."""
+        return self._run_of(task)
 
     @staticmethod
     def _run_of(task: Dict[str, Any]) -> Dict[str, Any]:

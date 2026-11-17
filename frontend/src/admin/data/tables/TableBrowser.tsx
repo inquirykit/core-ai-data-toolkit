@@ -38,7 +38,6 @@ import {
 } from "../data";
 import { type NearestQuery } from "./vectors";
 import { BucketFiles } from "../buckets/DataBucket";
-import { GraphNodes } from "../graph/DataGraphRows";
 import { NearestRows, NearestSearch } from "./DataNearest";
 import { PinToggle, type Pins } from "../DataPins";
 import { useRefCells } from "../DataRefs";
@@ -196,12 +195,18 @@ export function TableBrowser(props: {
             readOnly={readOnly}
             onChange={refresh}
           />
-        ) : searching ? (
-          <TableRows workspace={workspace} table={table} fields={fields} tables={tables} search={search} readOnly={readOnly} onChange={refresh} {...located} />
-        ) : graph ? (
-          <GraphNodes workspace={workspace} table={table} fields={fields} tables={tables} readOnly={readOnly} onChange={refresh} {...located} />
         ) : (
-          <TableRows workspace={workspace} table={table} fields={fields} tables={tables} readOnly={readOnly} onChange={refresh} {...located} />
+          <TableRows
+            workspace={workspace}
+            table={table}
+            fields={fields}
+            tables={tables}
+            search={searching ? search : undefined}
+            graph={graph}
+            readOnly={readOnly}
+            onChange={refresh}
+            {...located}
+          />
         )}
       </CardContent>
     </Card>
@@ -209,8 +214,8 @@ export function TableBrowser(props: {
 }
 
 /**
- * A plain table's rows, or any table's that a search finds (the best match first unless sorted), filtered by
- * field = value and sorted by the server (GET /db/{ws}/{table}).
+ * A table's rows, or those a search finds (the best match first unless sorted), filtered by field = value and sorted
+ * by the server (GET /db/{ws}/{table}); a condition of any other kind is the SQL query's.
  */
 function TableRows(props: {
   workspace: string;
@@ -219,6 +224,8 @@ function TableRows(props: {
   /** The workspace's tables, which the table's refs name */
   tables: TableInfo[];
   search?: string;
+  /** A graph table: a row's editor lists its relationships */
+  graph: boolean;
   readOnly: boolean;
   /** The row to open in its editor, as a link opens it */
   row?: string;
@@ -363,6 +370,7 @@ function TableRows(props: {
         table={table}
         tables={props.tables}
         row={editing}
+        graph={props.graph}
         readOnly={props.readOnly}
         vector={vectorField(props.fields)}
         columns={[...new Set([...columns, ...props.fields.map((f) => f.name)])]}

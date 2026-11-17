@@ -1,29 +1,15 @@
-// A graph table's rows (TableBrowser.tsx) and a relationship's
-// links, its edges (DataEdgeType.tsx), filtered by an SQL condition. The page and its count
-// are SQL queries (edges.ts writes them) run through POST /db/{ws}/_query. A
-// node opens in RowEditor; an edge's ends link to the Graph query, drawn there
-// with their neighbors.
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+// A relationship's links, its edges (DataEdgeType.tsx), filtered by an SQL
+// condition: there is no list route of edges, so the page and its count are SQL
+// queries (edges.ts writes them) run through POST /db/{ws}/_query. An edge's
+// ends link to the Graph query, drawn there with their neighbors.
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useApi } from "../../../shared/api";
 import { errorText } from "../../../shared/query";
 import { Notice, Segmented } from "../../../shared/components";
-import { columnsOf, nextSort, type FieldInfo, type Row, type Sort, type TableInfo, vectorField } from "../data";
-import {
-  edgeColumns,
-  edgeOf,
-  edgesFrom,
-  edgesQuery,
-  holdingSql,
-  rowOf,
-  rowsFrom,
-  rowsQuery,
-  type SqlPage,
-} from "./edges";
-import { useRefCells } from "../DataRefs";
-import { RowEditor } from "../DataRowEditor";
+import { nextSort, type Sort } from "../data";
+import { edgeColumns, edgeOf, edgesFrom, edgesQuery, type SqlPage } from "./edges";
 import { EdgeEnd, RowsGrid } from "../DataRows";
 import { PAGE_SIZES, Pager } from "../../layout";
 
@@ -73,101 +59,6 @@ function usePaging(start = "") {
 }
 
 type Paging = ReturnType<typeof usePaging>;
-
-export function GraphNodes(props: {
-  workspace: string;
-  table: string;
-  fields: FieldInfo[];
-  /** The workspace's tables, which the table's refs name */
-  tables: TableInfo[];
-  readOnly: boolean;
-  /** The row to open in its editor, as a link opens it */
-  row?: string;
-  /** The field and value the rows start filtered by, as a link to the rows naming a row filters them */
-  filter?: [string, string];
-  /** The editor closed */
-  onRowClosed(): void;
-  /** A node was saved or deleted */
-  onChange(): void;
-}) {
-  const { workspace, table } = props;
-  const paging = usePaging(props.filter ? holdingSql(props.fields, ...props.filter) : "");
-  const { page } = paging;
-  const vector = vectorField(props.fields);
-  // A row's vector is hundreds of numbers: the page leaves it out, though the editor reads the row whole.
-  const declaredNames = useMemo(() => props.fields.map((f) => f.name), [props.fields]);
-  const queries = useMemo(() => rowsQuery(table, page, declaredNames, vector?.name), [table, page, declaredNames, vector?.name]);
-  const result = useSqlPage(workspace, ["db", "rows", workspace, table], queries, page.limit);
-  const rows = useMemo(() => result.data?.rows.map((r) => rowOf(r) as Row) ?? null, [result.data]);
-  // Nor is it a column, should a page loaded before the field was known hold it.
-  const columns = useMemo(() => columnsOf(rows ?? []).filter((c) => c !== vector?.name), [rows, vector?.name]);
-  const declared = useMemo(() => new Map(props.fields.map((f) => [f.name, f])), [props.fields]);
-  const refs = useRefCells(workspace, table, props.tables, rows);
-  const [editing, setEditing] = useState<Row | "new" | null>(null);
-  useEffect(() => {
-    if (props.row) setEditing({ id: props.row });
-  }, [props.row]);
-  const close = () => {
-    setEditing(null);
-    props.onRowClosed();
-  };
-
-  return (
-    <>
-      <Toolbar paging={paging}>
-        {!props.readOnly && (
-          <Button type="button" size="sm" onClick={() => setEditing("new")}>
-            <Plus aria-hidden="true" />
-            New row
-          </Button>
-        )}
-      </Toolbar>
-      <SqlFilter
-        start={rowsFrom(table)}
-        applied={page.where}
-        onApply={paging.filter}
-        placeholder="age > 30 AND name LIKE 'A%'"
-        hint={
-          <>
-            Declared fields are columns: <Code>name = 'Ann'</Code>, <Code>age &gt;= 30</Code>, <Code>list_contains(tags, 'vip')</Code>,{" "}
-            <Code>email IS NULL</Code>; the others are in <Code>_rest</Code>: <Code>_rest-&gt;&gt;'kind' = 'lead'</Code>. Joined by AND, OR, NOT; text
-            goes in single quotes.
-          </>
-        }
-      />
-      <QueryError error={result.error} />
-      <RowsGrid
-        columns={[...columns, ...refs.columns]}
-        heads={refs.heads}
-        rows={rows}
-        rowKey={(row) => row.id}
-        sort={page.sort}
-        onSort={paging.sortBy}
-        declared={declared}
-        onRow={setEditing}
-        cell={refs.cell}
-        loading={result.isFetching}
-        empty={page.where ? "No rows match this condition" : "No rows yet"}
-      />
-      <PagerOf paging={paging} shown={rows?.length ?? 0} result={result} />
-      <RowEditor
-        workspace={workspace}
-        table={table}
-        tables={props.tables}
-        row={editing}
-        graph
-        readOnly={props.readOnly}
-        vector={vector}
-        columns={[...new Set([...columns, ...props.fields.map((f) => f.name)])]}
-        onClose={close}
-        onSaved={() => {
-          close();
-          props.onChange();
-        }}
-      />
-    </>
-  );
-}
 
 export function EdgeRows(props: { workspace: string; type: string }) {
   const { workspace, type } = props;

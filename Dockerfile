@@ -17,9 +17,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy requirements first for better caching
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Copy requirements first for better caching. TORCH picks torch's build: cpu (the
+# default, requirements.txt) or cuda for an NVIDIA GPU (requirements.cuda.txt, about
+# 3 GB more of NVIDIA's libraries): docker build --build-arg TORCH=cuda, or TORCH=cuda make up
+ARG TORCH=cpu
+COPY requirements.txt requirements.cuda.txt ./
+RUN case "$TORCH" in \
+      cpu) requirements=requirements.txt ;; \
+      cuda) requirements=requirements.cuda.txt ;; \
+      *) echo "TORCH is cpu or cuda, not $TORCH" >&2; exit 1 ;; \
+    esac \
+    && pip install --no-cache-dir -r "$requirements"
 
 # Job environments (jobs/README.md), each its own Python with its own packages,
 # are installed from /admin (the setup-env job) into /opt/envs, a volume of its

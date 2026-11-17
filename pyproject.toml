@@ -1,8 +1,8 @@
-# The service's dependencies. `uv sync` installs them (with the dev group) into
-# .venv from uv.lock; `make lock` refreshes the lock and requirements.txt, the
-# pip-installable export the Dockerfile uses. requirements-autogluon.txt stays
-# separate: it is the AutoGluon job environment (jobs/README.md), whose versions
-# conflict with these.
+# The service's dependencies. `uv sync` installs them (with the dev and cpu groups) into
+# .venv from uv.lock; `make lock` refreshes the lock and its pip-installable exports the
+# Dockerfile uses: requirements.txt (torch for the CPU) and requirements.cuda.txt (for an
+# NVIDIA GPU). requirements-autogluon.txt stays separate: it is the AutoGluon job
+# environment (jobs/README.md), whose versions conflict with these.
 [project]
 name = "ai-toolkit"
 version = "0.5alpha28"
@@ -59,10 +59,27 @@ dev = [
     "ruff>=0.17.2",
     "schemathesis>=4.32.4",
 ]
+# Which torch. cpu, a default group, takes Linux's from PyTorch's CPU index, about 0.2 GB where PyPI's
+# build brings about 3 GB of NVIDIA's CUDA libraries; macOS gets PyPI's either way. A Linux host with an
+# NVIDIA GPU leaves cpu out (UV_NO_GROUP=cpu, or --no-group cpu) and gets PyPI's CUDA build. The cuda
+# group is there so that uv locks both builds: two groups that conflict are resolved apart.
+cpu = ["torch>=2.0.0", "torchvision"]
+cuda = ["torch>=2.0.0", "torchvision"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'", group = "cpu" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'", group = "cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.uv]
 # An application, not an installable package: uv sync installs only the dependencies.
 package = false
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { group = "cuda" }]]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

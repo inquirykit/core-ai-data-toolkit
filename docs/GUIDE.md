@@ -36,9 +36,11 @@ make down                            # stop; model weights and data stay in name
 Model weights live in one named volume and everything else the service keeps
 in another, `data` (its `DATA_DIR`: the wizard's settings, request history,
 `/db` tables, the buckets' files, jobs and evidence captures with their
-signing key), so they survive `down`/`up` and image rebuilds. On an
-NVIDIA host, uncomment the `deploy:` block in `docker-compose.yml` (it needs the
-NVIDIA Container Toolkit). A third volume, `envs`, holds the job environments
+signing key), so they survive `down`/`up` and image rebuilds. The image's
+torch is the CPU build, which saves about 3 GB. On an NVIDIA host, uncomment the
+`deploy:` block in `docker-compose.yml` (it needs the NVIDIA Container Toolkit)
+and build the CUDA one: `TORCH=cuda make up`, or `docker build --build-arg
+TORCH=cuda`. A third volume, `envs`, holds the job environments
 (AutoGluon's, several GB) that the Set up button installs from `/admin`.
 
 Without compose, mount the weights and the data so they persist:
@@ -66,8 +68,13 @@ make test       # unit tests, Python and frontend (no model downloads, no torch 
 make lint       # ruff (unused imports and variables, undefined names), pyright on api/app.py, and the frontend's tsc
 ```
 
+On Linux, uv installs torch's CPU build. With an NVIDIA GPU, leave out the
+`cpu` group for PyPI's CUDA build: `export UV_NO_GROUP=cpu` before `make
+install`, and keep it set, since `uv run` syncs again.
+
 Without make or uv: `pip install -r requirements.txt` (the pinned export of
-`uv.lock`), `(cd frontend && npm ci && npm run build)`, `python main.py`.
+`uv.lock`; `requirements.cuda.txt` for an NVIDIA GPU), `(cd frontend && npm ci
+&& npm run build)`, `python main.py`.
 The API works without the page build; the pages then explain how to build them.
 
 Optional extras:
@@ -75,7 +82,7 @@ Optional extras:
 ```bash
 uv sync --extra vega                 # vegaml, for POST /v1/decisions
 scripts/setup_job_env.sh autogluon   # the AutoGluon jobs' own environment (Python 3.13)
-make lock                            # after editing pyproject.toml: refresh uv.lock and requirements.txt
+make lock                            # after editing pyproject.toml: refresh uv.lock and the requirements files
 ```
 
 ### Frontend

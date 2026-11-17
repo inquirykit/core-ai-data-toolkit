@@ -209,7 +209,7 @@ uv run --frozen pytest -m 'not schemathesis' -q   # quicker; --frozen keeps uv.l
 cd frontend && npm run gen:api             # after any API change: frontend/openapi.json and api-schema.d.ts
 cd frontend && npm run build               # the pages the service serves (api/static/)
 cd frontend && npm run test:e2e            # build them, then open every page, section and tab in a browser
-make lock                                  # after editing pyproject.toml: uv.lock and requirements.txt
+make lock                                  # after editing pyproject.toml: uv.lock, requirements.txt and .cuda.txt
 ```
 
 `tests/conftest.py` gives each run throwaway directories and database, and clears the keys and the allow-list, so
@@ -247,7 +247,7 @@ These tests guard the structure. When one fails, fix the code, not the test:
 ## Working here
 
 - Generated files are never edited by hand: `frontend/openapi.json`, `frontend/src/shared/api-schema.d.ts`,
-  `api/static/`, `requirements.txt`, `uv.lock`.
+  `api/static/`, `requirements.txt`, `requirements.cuda.txt`, `uv.lock`.
 - Keep the docs true in the same change, each fact in one place. A setting is documented in `env.example`, a route
   by its docstring (what `/docs` shows), a module by its docstring, a folder by its line in `STRUCTURE.md`'s map, a
   router by its row in `STRUCTURE.md`'s API table. `docs/GUIDE.md` shows how to use a feature with worked examples;

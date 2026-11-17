@@ -26,9 +26,11 @@ lint:  ## Unused imports and variables, undefined names (ruff); the wiring's typ
 	uvx pyright==1.1.414 --pythonpath "$$(uv run python -c 'import sys; print(sys.executable)')" api/app.py
 	cd frontend && npm run typecheck
 
-lock:  ## After editing pyproject.toml: refresh uv.lock and the requirements.txt the image installs
+lock:  ## After editing pyproject.toml: refresh uv.lock and the requirements files the image installs (CPU, CUDA)
 	uv lock
-	uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
+	uv export --no-dev --no-hashes --no-emit-project --emit-index-url -o requirements.txt
+	# No index URLs here: given PyTorch's CPU index, pip would take its torch X+cpu for torch==X.
+	uv export --no-dev --no-group cpu --no-hashes --no-emit-project -o requirements.cuda.txt
 
 up:  ## Build the image and start the container
 	$(COMPOSE) up --build -d

@@ -96,7 +96,8 @@ make logs                          # follow the log
 make down                          # stop; weights and settings stay in named volumes
 ```
 
-On an NVIDIA host, uncomment the `deploy:` block in `docker-compose.yml` first.
+The image's torch runs on the CPU. On an NVIDIA host, uncomment the `deploy:`
+block in `docker-compose.yml` and build with `TORCH=cuda make up`.
 More setup options are in the [guide](docs/GUIDE.md#setup-details).
 
 On first start the log shows a link to the setup wizard
@@ -108,8 +109,8 @@ picks the models clients may use, and writes them to `.env`. Then open:
 - `http://localhost:8000/docs`: the interactive API reference
 
 `make` alone lists every command. Without make or uv:
-`pip install -r requirements.txt`, `(cd frontend && npm ci && npm run build)`,
-`python main.py`.
+`pip install -r requirements.txt` (`requirements.cuda.txt` for an NVIDIA GPU),
+`(cd frontend && npm ci && npm run build)`, `python main.py`.
 
 ## First requests
 

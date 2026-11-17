@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
-import { Check, ChevronRight, CircleAlert, CircleCheck, Copy, KeyRound, LoaderCircle, Monitor, Moon, Plus, Sun, Trash2, X, type LucideIcon } from "lucide-react";
+import { ChartNetwork, Check, ChevronRight, CircleAlert, CircleCheck, Copy, KeyRound, LoaderCircle, Monitor, Moon, Plus, Sun, Trash2, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
 import {
@@ -30,30 +30,9 @@ import { STYLES, useTheme, type StyleChoice, type ThemeChoice } from "./theme";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-// The mark's network: two inputs, three in the middle, one output. A node is [x, y, radius, when the signal reaches
-// it in seconds]; an edge is [from, to], and its signal leaves when its first node is reached.
-const NET_NODES = [
-  [4, 8.5, 2.6, 0],
-  [4, 19.5, 2.6, 0],
-  [14, 4, 2.3, 1],
-  [14, 14, 2.9, 1],
-  [14, 24, 2.3, 1],
-  [24.2, 14, 3.3, 2],
-] as const;
-const NET_EDGES = [
-  [0, 2],
-  [0, 3],
-  [1, 3],
-  [1, 4],
-  [2, 5],
-  [3, 5],
-  [4, 5],
-] as const;
-const netLine = ([from, to]: (typeof NET_EDGES)[number]) => `M${NET_NODES[from][0]} ${NET_NODES[from][1]}L${NET_NODES[to][0]} ${NET_NODES[to][1]}`;
-
-/** The product name with its mark, linking to the dashboard. The mark is a small network a signal runs through every
- * few seconds (``brand-signal`` and ``brand-node`` in globals.css; public/favicon.svg draws it still). The styles
- * (styles/) redraw the mark and the name through ``brand-mark`` and ``brand-name``. */
+/** The product name with its mark, linking to the dashboard. The mark is lucide's ChartNetwork in the brand's gradient,
+ * still (public/favicon.svg draws it too). The styles (styles/) redraw the mark and the name through ``brand-mark``
+ * and ``brand-name``. */
 export function Brand({ className }: { className?: string }) {
   return (
     <a
@@ -63,33 +42,15 @@ export function Brand({ className }: { className?: string }) {
       )}
       href="/admin#/overview"
     >
-      <span className="brand-mark grid size-7 place-items-center transition-transform duration-300 group-hover:scale-110" aria-hidden="true">
-        <svg viewBox="0 0 28 28" className="size-full overflow-visible">
+      <span className="brand-mark grid size-7 place-items-center" aria-hidden="true">
+        <ChartNetwork className="size-full" color="url(#brand-gradient)">
           <defs>
-            <linearGradient id="brand-gradient" gradientUnits="userSpaceOnUse" x1="2" y1="0" x2="26" y2="0">
+            <linearGradient id="brand-gradient" gradientUnits="userSpaceOnUse" x1="2" y1="0" x2="22" y2="0">
               <stop offset="0" style={{ stopColor: "var(--brand-1)" }} />
               <stop offset="1" style={{ stopColor: "var(--brand-2)" }} />
             </linearGradient>
           </defs>
-          <g fill="none" stroke="url(#brand-gradient)" strokeLinecap="round">
-            <path d={NET_EDGES.map(netLine).join("")} strokeWidth={1.6} strokeOpacity={0.35} />
-            {NET_EDGES.map((edge) => (
-              <path
-                key={edge.join()}
-                className="brand-signal"
-                d={netLine(edge)}
-                pathLength={1}
-                strokeWidth={2.2}
-                style={{ animationDelay: `${NET_NODES[edge[0]][3]}s` }}
-              />
-            ))}
-          </g>
-          <g fill="url(#brand-gradient)">
-            {NET_NODES.map(([x, y, r, reached]) => (
-              <circle key={`${x},${y}`} className="brand-node" cx={x} cy={y} r={r} style={{ animationDelay: `${reached}s` }} />
-            ))}
-          </g>
-        </svg>
+        </ChartNetwork>
       </span>
       <span className="brand-name leading-tight max-md:hidden">
         AI <span className="font-light text-muted-foreground">&amp;</span> Data <span className="font-normal text-muted-foreground">Toolkit</span>

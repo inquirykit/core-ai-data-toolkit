@@ -146,6 +146,35 @@ def test_the_next_batch_takes_the_most_urgent_requests_first():
     asyncio.run(scenario())
 
 
+def test_a_batch_is_counted_in_items_so_a_bulk_request_does_not_carry_an_urgent_one():
+    """An embedding request of many texts is that many items of a pass: two bulk ones fill batches of their own, and
+    the urgent one-text request waiting with them goes alone, not in one long batch with both."""
+
+    class Words(SlowBatchingModel):
+        def items_in(self, request):
+            return len(request.split())
+
+    async def scenario():
+        mgr = make_manager()
+
+        async def ask(text, priority):
+            request_context.set(RequestContext(priority=priority))
+            return (await mgr.run_inference("m", "words", text))["result"]
+
+        with registered(Words, task="words", fallback=True):
+            Words.batch_size = 4
+            first = asyncio.create_task(ask("first", HIGH))
+            await until_async(lambda: SlowBatchingModel.seen, what="the first batch to start")
+            rest = [asyncio.create_task(ask(text, priority))
+                    for text, priority in (("a b c d", LOW), ("e f g h", LOW), ("urgent", HIGH))]
+            await asyncio.gather(first, *rest)
+            entry = next(iter(mgr.cache.entries.values()))
+            assert entry.batcher.items_at() == 0
+        assert SlowBatchingModel.seen == [["first"], ["urgent"], ["a b c d"], ["e f g h"]]
+
+    asyncio.run(scenario())
+
+
 def test_models_without_predict_batch_and_the_batch_route_are_untouched():
     async def scenario():
         with registered(FakeModel, task="plain", fallback=True):

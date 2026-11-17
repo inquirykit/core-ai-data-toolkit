@@ -62,9 +62,10 @@ def zero_shot_result(labels: List[str], rows: Sequence[Tuple[float, float]], mul
 class ZeroShotModel(BaseModel):
     """Any Transformers NLI sequence classifier"""
 
-    # Requests the Batcher gathers into one predict_batch() (models/batching.py); then, inside it, (text, label)
-    # pairs per forward pass, and characters per pass once each is padded.
+    # (text, label) pairs the Batcher gathers into one predict_batch() (models/batching.py), from however many
+    # requests; then, inside it, pairs per forward pass, and characters per pass once each is padded.
     batch_size = 32
+    items_field = "labels"
     pass_size = 32
     batch_chars = 64_000
 

@@ -42,9 +42,10 @@ from models.contracts import RerankInput, RerankOutput
 class RerankModel(BaseModel):
     """Any model sentence-transformers' CrossEncoder loads"""
 
-    # Requests the Batcher gathers into one predict_batch() (models/batching.py); inside it, (query, document) pairs
-    # per forward pass, and characters per pass once padded.
+    # Documents the Batcher gathers into one predict_batch() (models/batching.py), from however many requests; inside
+    # it, (query, document) pairs per forward pass, and characters per pass once padded.
     batch_size = 16
+    items_field = "documents"
     pass_size = 16
     batch_chars = 64_000
     load_settings = ("revision", "max_length")

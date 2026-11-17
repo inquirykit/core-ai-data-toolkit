@@ -358,6 +358,18 @@ class BaseModel(ABC):
         """Optional: answer ``requests`` together, one result each, in order (see ``run_batch()``)."""
         raise NotImplementedError
 
+    # The field of the task's input whose entries a forward pass counts one by one (an embedding's "texts"), for a
+    # model that takes several in one request; None: a request is one.
+    items_field: Optional[str] = None
+
+    def items_in(self, request: Any) -> int:
+        """How many items ``request`` holds, as a forward pass counts them: what the batcher fills a batch by
+        (models/batching.py), so a bulk request does not count as one."""
+        if self.items_field is None:
+            return 1
+        value = request.get(self.items_field) if isinstance(request, dict) else getattr(request, self.items_field, None)
+        return len(value) if isinstance(value, list) else 1
+
     @property
     def batches(self) -> bool:
         """Whether single requests arriving together should share one predict_batch() call (models/batching.py):

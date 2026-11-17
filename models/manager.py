@@ -188,23 +188,32 @@ class ModelManager:
         # The trace of this request (GET /admin/traces/{id}), when tracing is on.
         return {"result": results[0], **info, "trace_id": trace_ids[0]}
 
+    def _bulk(self, model_id: str, task: str) -> int:
+        """How many texts each request of a bulk embed carries: a batch for a model that batches, so a request someone
+        waits on is at most one batch behind it; else as many as the task takes (a model server's, one HTTP call
+        each)."""
+        entry = self.cache.entries.get(self._create_model_key(model_id, task))
+        return entry.batcher.max_size if entry is not None and entry.batcher is not None else Config.MAX_EMBEDDING_INPUTS
+
     async def embed(self, model_id: str, texts: List[str]) -> Tuple[List[List[float]], int]:
-        """The texts' vectors by ``model_id`` (the embedding task), in requests of as many texts as the task takes
-        (MAX_EMBEDDING_INPUTS), and the tokens they took: what a /db vector field with a model embeds with (api/app.py
-        hands this to the table store)."""
+        """The texts' vectors by ``model_id`` (the embedding task), in requests of a batch of texts each (``_bulk``),
+        and the tokens they took: what a /db vector field with a model embeds with (api/app.py hands this to the table
+        store)."""
         vectors: List[List[float]] = []
-        tokens = 0
-        for start in range(0, len(texts), Config.MAX_EMBEDDING_INPUTS):
-            output = await self.run_inference(model_id, EMBEDDING, {"texts": texts[start:start + Config.MAX_EMBEDDING_INPUTS]})
+        tokens = start = 0
+        while start < len(texts):
+            size = self._bulk(model_id, EMBEDDING)
+            output = await self.run_inference(model_id, EMBEDDING, {"texts": texts[start:start + size]})
             vectors.extend(output["result"].embeddings)
             tokens += output["result"].tokens
+            start += size
         return vectors, tokens
 
     async def rerank(self, model_id: str, query: str, documents: List[str]) -> Tuple[List[float], int]:
         """Each document's relevance to ``query`` by the rerank model ``model_id``, in the documents' order, in requests
         of as many documents as the task takes (MAX_EMBEDDING_INPUTS; a reranker's scores are comparable across
         requests), and the tokens they took: what a /db search with a reranker reads its candidates with (api/app.py
-        hands this to the table store)."""
+        hands this to the table store). A search someone waits on, so not cut into batches as a bulk embed is."""
         scores: List[float] = []
         tokens = 0
         for start in range(0, len(documents), Config.MAX_EMBEDDING_INPUTS):

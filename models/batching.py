@@ -7,7 +7,11 @@ classifier's forward pass over 32 texts costs about a ninth per text of 32
 passes over one. So when a model can answer several requests in one call
 (``predict_batch``), its single requests wait in one queue, and one worker
 answers them: it takes the model's slot, then takes everything waiting (up
-to ``max_size``) as one ``run_batch()``. Requests that arrive while the
+to ``max_size`` items) as one ``run_batch()``. An item is what a forward
+pass counts: a request's text, or each of its texts for a model that takes
+several (an embedding's, a reranker's documents: ``BaseModel.items_in``), so
+a bulk request of 256 texts is a batch of its own, and a request someone
+waits on is never more than that batch behind. Requests that arrive while the
 model is busy go out together in the next batch, so batches grow with the
 load. Before taking the slot the worker waits for company only while the
 oldest request is younger than ``wait_s`` (``BATCH_WAIT_MS``) and the batch
@@ -124,6 +128,7 @@ class Waiting(NamedTuple):
     future: "asyncio.Future[Any]"
     arrived: float  # time.monotonic()
     priority: int
+    items: int  # what a forward pass counts of it (BaseModel.items_in)
 
 
 class Batcher:
@@ -163,21 +168,26 @@ class Batcher:
         """Requests waiting that go before one of ``priority`` joining now: those as urgent or more."""
         return sum(len(waiting) for p, waiting in self._pending.items() if p >= priority)
 
+    def items_at(self, priority: int = LOW) -> int:
+        """The items of the requests waiting that go before one of ``priority`` joining now."""
+        return sum(w.items for p, waiting in self._pending.items() if p >= priority for w in waiting)
+
     def expected_wait_s(self, priority: int = LOW) -> Optional[float]:
-        """How long a request of ``priority`` joining now would wait: the batches ahead of it (of the requests as
-        urgent or more), at the average batch time."""
+        """How long a request of ``priority`` joining now would wait: the batches ahead of it (of the items of the
+        requests as urgent or more), at the average batch time."""
         if self.avg_ms is None:
             return None
-        return (self.waiting_at(priority) // self.max_size + 1) * self.avg_ms / 1000
+        return (self.items_at(priority) // self.max_size + 1) * self.avg_ms / 1000
 
     async def run(self, request: Any, priority: int = HIGH) -> Any:
         """The result of ``request``, answered in the next batch the model runs that has room for it after the
         more urgent requests."""
         future: "asyncio.Future[Any]" = asyncio.get_running_loop().create_future()
-        self._pending.setdefault(priority, deque()).append(Waiting(request, future, time.monotonic(), priority))
+        items = max(1, self.model.items_in(request))
+        self._pending.setdefault(priority, deque()).append(Waiting(request, future, time.monotonic(), priority, items))
         if self._asking is not None:
             self._asking.hurry(priority)
-        if self.waiting >= self.max_size:
+        if self.items_at() >= self.max_size:
             self._full.set()
         if self._worker is None or self._worker.done():
             self._worker = asyncio.create_task(self._work())
@@ -223,7 +233,7 @@ class Batcher:
 
     async def _linger(self) -> None:
         """Wait for company until the oldest request has waited ``wait_s``, or a full batch is waiting."""
-        if self.waiting >= self.max_size:
+        if self.items_at() >= self.max_size:
             return
         oldest = min(queue[0].arrived for queue in self._pending.values() if queue)
         left = oldest + self.wait_s - time.monotonic()
@@ -240,15 +250,22 @@ class Batcher:
         return max((priority for priority, queue in self._pending.items() if queue), default=LOW)
 
     def _take(self) -> List[Waiting]:
-        """Up to ``max_size`` requests, the most urgent first and each priority's oldest first, leaving out those
-        whose caller stopped waiting."""
+        """Requests of up to ``max_size`` items in all (a larger one alone), the most urgent first and each priority's
+        oldest first, leaving out those whose caller stopped waiting. The first that does not fit ends the batch, so
+        none goes before it."""
         batch: List[Waiting] = []
+        items = 0
         for priority in sorted(self._pending, reverse=True):
             queue = self._pending[priority]
-            while queue and len(batch) < self.max_size:
+            while queue:
+                if queue[0].future.done():
+                    queue.popleft()
+                    continue
+                if batch and items + queue[0].items > self.max_size:
+                    return batch
                 waiting = queue.popleft()
-                if not waiting.future.done():
-                    batch.append(waiting)
+                batch.append(waiting)
+                items += waiting.items
         return batch
 
     async def _one_by_one(self, batch: List[Waiting], error: Exception) -> None:

@@ -121,7 +121,7 @@ class Entry:
         if self.batcher is not None:
             if not self.slots.full:
                 return 0.0
-            passes = self.slots.ahead(LOW) + self.batcher.waiting // self.batcher.max_size + 1
+            passes = self.slots.ahead(LOW) + self.batcher.items_at() // self.batcher.max_size + 1
             return passes * self.avg_ms / self.max_concurrency
         return (self.queued + 1) * self.avg_ms / self.max_concurrency if self.inflight >= self.max_concurrency else 0.0
 

@@ -53,9 +53,11 @@ def st_config(model_id: str, name: str, revision: Optional[str] = None) -> Optio
 class EmbeddingModel(BaseModel):
     """Any model sentence-transformers' SentenceTransformer loads"""
 
-    # Requests the Batcher gathers into one predict_batch() (models/batching.py), so a search's one text shares a
-    # forward pass with the others arriving then; inside it, texts per pass, and characters per pass once padded.
+    # Texts the Batcher gathers into one predict_batch() (models/batching.py), from however many requests, so a
+    # search's one text shares a forward pass with the others arriving then; inside it, texts per pass, and
+    # characters per pass once padded.
     batch_size = 32
+    items_field = "texts"
     pass_size = 32
     batch_chars = 64_000
     load_settings = ("revision", "max_length")

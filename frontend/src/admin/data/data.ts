@@ -63,6 +63,10 @@ export function fieldAsSent(f: FieldInfo, saved: boolean): FieldInfo {
 }
 /** The most numbers a vector holds (db/schema.py's MAX_DIMENSIONS; tests/test_vocabularies.py ties the two). */
 export const MAX_DIMENSIONS = 4096;
+/** A workspace's, table's or view's name, as db/schema.py's NAME and MAX_NAME take it: for a name input's attributes. */
+export const NAME_PATTERN = "[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*";
+export const MAX_NAME = 48;
+export const NAME_INPUT = { pattern: NAME_PATTERN, maxLength: MAX_NAME, title: "Letters, digits and single underscores, starting with a letter" };
 
 /** The table's vector field, if it has one (one at most). */
 export const vectorField = (fields: FieldInfo[]): FieldInfo | undefined => fields.find((f) => f.type === "vector");

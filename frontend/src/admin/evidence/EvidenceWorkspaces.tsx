@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi, type Schemas } from "../../shared/api";
 import { Notice, SelectInput, SubmitButton } from "../../shared/components";
+import { NAME_INPUT } from "../data/data";
 import { evidenceHash } from "./evidence";
 
 /** A workspace as GET /db lists it: the Data section's. */
@@ -66,9 +67,7 @@ export function WorkspaceCard(props: { workspaces: Workspace[] | null; active: s
               autoFocus
               aria-label="Workspace name"
               placeholder="Name"
-              pattern="[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*"
-              title="Letters, digits and single underscores, starting with a letter"
-              maxLength={48}
+              {...NAME_INPUT}
               required
               autoComplete="off"
               className="font-mono text-xs"

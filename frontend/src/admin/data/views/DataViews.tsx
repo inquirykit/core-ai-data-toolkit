@@ -24,7 +24,7 @@ import { fmtAgo, fmtInt, fmtTime, plural } from "../../../shared/format";
 import { errorText } from "../../../shared/query";
 import { SchemaForm, type SchemaFormHandle } from "../../../shared/schema-form";
 import { DetailSkeleton } from "../../layout";
-import { dataHash, NEW_ENTRY, type Workspace } from "../data";
+import { dataHash, NAME_INPUT, NEW_ENTRY, type Workspace } from "../data";
 import { ResultView } from "./ViewDisplay";
 import {
   describeView,
@@ -364,8 +364,7 @@ function ViewEditor(props: {
               aria-label="View name"
               className="h-8 font-mono text-sm"
               placeholder="sales_by_region"
-              pattern="[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*"
-              maxLength={48}
+              {...NAME_INPUT}
               readOnly={Boolean(saved)}
               value={draft.name}
               onChange={(e) => set({ name: e.target.value })}

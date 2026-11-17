@@ -17,7 +17,7 @@ import { useApi } from "../../shared/api";
 import { CodeBlock, ConfirmButton, CopyButton, Notice, Segmented, SubmitButton } from "../../shared/components";
 import { fmtAgo, fmtBytes, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NEW_ENTRY, vectorField, type TableInfo, type Workspace } from "./data";
+import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NAME_INPUT, NEW_ENTRY, vectorField, type TableInfo, type Workspace } from "./data";
 import { joinLabel } from "./graph/edges";
 import { useEdgeTypes } from "./graph/DataEdgeType";
 import { PinToggle, type Pins } from "./DataPins";
@@ -523,9 +523,7 @@ function NewForm(props: { workspace: string; graphTables: number; onCreated(): v
         <Input
           aria-label={`Name of the new ${text.label.toLowerCase()}`}
           placeholder={sample?.table ?? text.placeholder}
-          pattern="[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*"
-          title="Letters, digits and single underscores, starting with a letter"
-          maxLength={48}
+          {...NAME_INPUT}
           required
           autoComplete="off"
           className="w-56"

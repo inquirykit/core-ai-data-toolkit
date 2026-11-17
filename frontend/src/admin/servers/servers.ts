@@ -232,19 +232,12 @@ export const formKey = (form: EntryForm): string => JSON.stringify(form);
 
 const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const URL_RE = /^https?:\/\/[^\s/]+/;
-const REVISION_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 
-function numberProblem(value: string, what: string, min: number, max: number, integer = false): string | null {
-  if (!value.trim()) return null;
-  const n = Number(value);
-  if (!Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) {
-    return `${what} is ${integer ? "a whole number" : "a number"} from ${min} to ${max}`;
-  }
-  return null;
-}
-
-/** What stops the form being saved; empty when nothing does. ``providers``: the names that exist. */
+/**
+ * What stops the form being saved that only the page can tell (a command's quoting, the extra JSON, a provider that
+ * exists, a part left empty); empty when nothing does. ``providers``: the names that exist. What the Backend schema
+ * holds (numbers' bounds, the revision, the health path, the URL, on_evict) the server's answer says.
+ */
 export function validateEntry(form: EntryForm, providers: string[]): string[] {
   const errors: string[] = [];
   if (!MODEL_ID_RE.test(form.model_id.trim())) errors.push("The model ID is letters, digits and ._:/@+-, up to 200");
@@ -253,9 +246,8 @@ export function validateEntry(form: EntryForm, providers: string[]): string[] {
     const at = `Backend ${i + 1}`;
     if (b.kind === "provider" && !b.provider) errors.push(`${at}: pick a provider`);
     if (b.kind === "provider" && b.provider && !providers.includes(b.provider)) errors.push(`${at}: there is no provider named ${b.provider}`);
-    if (b.kind === "url" && !URL_RE.test(b.url.trim())) errors.push(`${at}: the URL starts with http:// or https:// and a host`);
+    if (b.kind === "url" && !b.url.trim()) errors.push(`${at}: give the URL`);
     if (b.kind === "hub" && !b.hub.trim()) errors.push(`${at}: give the Hub model ID`);
-    if (b.kind === "hub" && b.revision.trim() && !REVISION_RE.test(b.revision.trim())) errors.push(`${at}: the revision is a branch, tag or commit`);
     if (b.kind === "cmd") {
       try {
         if (!shellSplit(b.cmd).length) errors.push(`${at}: give the command`);
@@ -263,18 +255,6 @@ export function validateEntry(form: EntryForm, providers: string[]): string[] {
         errors.push(`${at}: ${(e as Error).message}`);
       }
     }
-    for (const problem of [
-      numberProblem(b.memory_gb, "Memory", 0, 4096),
-      numberProblem(b.max_concurrency, "Concurrency", 1, 1024, true),
-      numberProblem(b.startup_timeout, "The startup timeout", 1, 86400),
-      numberProblem(b.request_timeout, "The request timeout", 1, 86400),
-      b.kind === "hub" ? numberProblem(b.max_length, "Max length", 1, 1048576, true) : null,
-    ]) {
-      if (problem) errors.push(`${at}: ${problem}`);
-    }
-    if (b.health_path.trim() && !b.health_path.trim().startsWith("/")) errors.push(`${at}: the health path starts with /`);
-    if (b.on_evict === "sleep" && b.kind !== "cmd") errors.push(`${at}: sleep on evict is for commands (vLLM)`);
-    if (b.on_evict === "unload" && (b.kind === "cmd" || b.kind === "hub")) errors.push(`${at}: unload on evict is for providers and URLs (Ollama)`);
     if (b.kind === "cmd") {
       for (const row of b.env) if (!ENV_RE.test(row.key.trim())) errors.push(`${at}: ${row.key.trim() || "a variable"} is not a valid variable name`);
     }

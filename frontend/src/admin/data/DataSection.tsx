@@ -24,6 +24,7 @@ import {
   type TreeEntry,
   type Workspace,
   type WorkspaceEntry,
+  NAME_INPUT,
 } from "./data";
 import { DashboardPage } from "./views/DataDashboard";
 import { EdgeTypeBrowser } from "./graph/DataEdgeType";
@@ -192,9 +193,7 @@ function WorkspacesCard(props: {
               <Input
                 aria-label="New workspace"
                 placeholder="New workspace"
-                pattern="[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*"
-                title="Letters, digits and single underscores, starting with a letter"
-                maxLength={48}
+                {...NAME_INPUT}
                 required
                 autoComplete="off"
                 className="h-8"

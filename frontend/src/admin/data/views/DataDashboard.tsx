@@ -19,7 +19,7 @@ import { CodeEditor } from "../../../shared/code-editor";
 import { ConfirmButton, EmptyState, Field, Notice, SelectInput, SubmitButton } from "../../../shared/components";
 import { errorText, poll } from "../../../shared/query";
 import { DetailSkeleton } from "../../layout";
-import { dataHash, NEW_ENTRY, type Workspace } from "../data";
+import { dataHash, NAME_INPUT, NEW_ENTRY, type Workspace } from "../data";
 import { invalidateViews, ParamsForm, RanAt, useWorkspaceViews } from "./DataViews";
 import { ResultView } from "./ViewDisplay";
 import {
@@ -241,8 +241,7 @@ function DashboardEditor(props: {
               aria-label="Dashboard name"
               className="h-8 font-mono text-sm"
               placeholder="sales"
-              pattern="[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*"
-              maxLength={48}
+              {...NAME_INPUT}
               readOnly={Boolean(saved)}
               value={draft.name}
               onChange={(e) => set({ name: e.target.value })}

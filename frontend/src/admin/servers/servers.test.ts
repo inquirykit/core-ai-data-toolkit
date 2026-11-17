@@ -86,15 +86,12 @@ describe("the entry form", () => {
     const form = entryForm(entry, "bad id");
     form.backends[0].provider = "nope";
     form.backends[1].cmd = "a 'b";
-    form.backends[1].max_concurrency = "0.5";
+    form.backends[1].max_concurrency = "0.5"; // the schema's to refuse: the server says so
     form.backends[2].extra = "[1]";
-    form.backends[2].on_evict = "sleep";
     expect(validateEntry(form, ["ollama"])).toEqual([
       "The model ID is letters, digits and ._:/@+-, up to 200",
       "Backend 1: there is no provider named nope",
       "Backend 2: The command has an unclosed '",
-      "Backend 2: Concurrency is a whole number from 1 to 1024",
-      "Backend 3: sleep on evict is for commands (vLLM)",
       "Backend 3: Extra fields are a JSON object",
     ]);
     expect(validateEntry({ ...emptyEntry(), model_id: "m", backends: [] }, [])).toEqual(["Add at least one backend"]);
@@ -107,12 +104,8 @@ describe("the entry form", () => {
     expect(entryFromForm(form)).toEqual(hub);
     // Another kind drops them.
     expect(backendFromForm({ ...form.backends[0], kind: "url", url: "http://gpu:8000" })).toEqual({ url: "http://gpu:8000" });
-    form.backends[0].revision = "-main";
-    form.backends[0].max_length = "0";
-    expect(validateEntry(form, [])).toEqual([
-      "Backend 1: the revision is a branch, tag or commit",
-      "Backend 1: Max length is a whole number from 1 to 1048576",
-    ]);
+    form.backends[0].hub = " ";
+    expect(validateEntry(form, [])).toEqual(["Backend 1: give the Hub model ID"]);
   });
 });
 

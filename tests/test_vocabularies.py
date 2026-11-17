@@ -4,6 +4,7 @@ schema does not carry. Where the API's schema does carry a list, it is built fro
 ``Literal`` is the domain's), and the pages key theirs by the schema's types, so tsc fails instead.
 """
 
+import json
 import re
 from pathlib import Path
 from typing import get_args
@@ -35,3 +36,9 @@ def test_the_pages_know_which_types_an_index_covers():
 
 def test_the_pages_know_how_long_a_vector_may_be():
     assert int(_constant("MAX_DIMENSIONS")) == schema.MAX_DIMENSIONS
+
+
+def test_the_pages_name_a_workspace_table_or_view_as_db_does():
+    pattern = json.loads(_constant("NAME_PATTERN"))  # a TS string in JSON's own quoting
+    assert "^" + pattern.replace("(", "(?:") + "$" == schema.NAME.pattern
+    assert int(_constant("MAX_NAME")) == schema.MAX_NAME

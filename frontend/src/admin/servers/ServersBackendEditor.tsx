@@ -148,12 +148,12 @@ export function BackendEditor(props: {
             )}
             {form.kind !== "hub" && (
               <Field label="Request timeout" hint={provider ? `Seconds; empty: ${provider.request_timeout}` : "Seconds; empty: 600"}>
-                <Input type="number" min={1} step={1} className="font-mono text-[13px]" value={form.request_timeout} onChange={(e) => props.onChange({ request_timeout: e.target.value })} />
+                <Input type="number" min={0} step="any" className="font-mono text-[13px]" value={form.request_timeout} onChange={(e) => props.onChange({ request_timeout: e.target.value })} />
               </Field>
             )}
             {form.kind === "cmd" && (
               <Field label="Startup timeout" hint="Seconds; empty: 600">
-                <Input type="number" min={1} step={1} className="font-mono text-[13px]" value={form.startup_timeout} onChange={(e) => props.onChange({ startup_timeout: e.target.value })} />
+                <Input type="number" min={0} step="any" className="font-mono text-[13px]" value={form.startup_timeout} onChange={(e) => props.onChange({ startup_timeout: e.target.value })} />
               </Field>
             )}
             {form.kind !== "hub" && (

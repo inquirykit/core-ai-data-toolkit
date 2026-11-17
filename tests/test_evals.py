@@ -76,6 +76,10 @@ def test_compact_cuts_long_strings_and_keeps_only_media_hashes():
     assert doc["raw"]["$media"] == {"kind": "bytes", "bytes": 10, "sha256": compact(b"\x00" * 10)["$media"]["sha256"]}
     assert len(doc["items"]) == 257 and doc["items"][-1] == "… 44 more items"
     assert doc["n"] == 1.5
+    # A vector is kept as how many numbers it had; a few numbers, or ids, are kept as they are.
+    embedded = compact({"embeddings": [[0.1] * 767 + [1]] * 3, "box": [0.5, 1.5], "ids": list(range(40))})
+    assert embedded["embeddings"] == [{"$numbers": 768}] * 3 and embedded["box"] == [0.5, 1.5]
+    assert embedded["ids"] == list(range(40)) and compacted(embedded)
     # Only a data URL is media: a long run of letters is text (a DNA sequence, a token), kept up to the budget.
     assert compact("ACGT" * 200, 5000) == "ACGT" * 200
     assert compact("word " * 200, 5000) == "word " * 200

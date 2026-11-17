@@ -2,7 +2,8 @@
 What the service keeps of a request's input and output (its trace, an eval run's item), made safe to store.
 
 ``compact`` cuts long strings to TRACE_MAX_CHARS, replaces media (bytes and
-data URLs) with their size and hash, and caps long lists; each string is
+data URLs) with their size and hash and a vector with how many numbers it
+had, and caps long lists; each string is
 bounded, not the trace as a whole. ``compacted`` tells whether a value was
 changed so, since a dataset example made from it would not be what the
 client sent. ``text_of`` flattens a value to the words in it, for the
@@ -19,6 +20,9 @@ DATA_URL = re.compile(r"^data:([\w.+/-]+);base64,", re.I)
 # A data URL shorter than this is kept as it is.
 MEDIA_MIN_CHARS = 512
 MAX_LIST_ITEMS = 256
+# A list of more floats than this (an embedding) is kept as how many there were: its numbers are no use to read, and a
+# request of 256 vectors kept even at MAX_LIST_ITEMS numbers each is over a megabyte of trace.
+MAX_NUMBERS = 32
 # Levels of objects and lists kept (a client's JSON is rarely deeper than a handful), and what stands for the rest.
 MAX_DEPTH = 64
 DEEPER = "… nested deeper"
@@ -43,6 +47,11 @@ def storable(text: str) -> str:
     return text.encode("utf-8", "replace").decode("utf-8")
 
 
+def _vector(items: List[Any]) -> bool:
+    """Whether ``items`` are a vector's numbers: floats (a JSON 0 or 1 among them parses as an int), not ids."""
+    return any(type(v) is float for v in items) and all(type(v) in (int, float) for v in items)
+
+
 def compact(value: Any, max_chars: int = 8000, _depth: int = 0) -> Any:
     """``value`` as JSON-ready data no bigger than a trace should be, and storable: what is nested past MAX_DEPTH is
     left out, saying so."""
@@ -64,6 +73,8 @@ def compact(value: Any, max_chars: int = 8000, _depth: int = 0) -> Any:
         return {storable(str(k)): compact(v, max_chars, _depth + 1) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         items = list(value)
+        if len(items) > MAX_NUMBERS and _vector(items):
+            return {"$numbers": len(items)}
         out = [compact(v, max_chars, _depth + 1) for v in items[:MAX_LIST_ITEMS]]
         if len(items) > MAX_LIST_ITEMS:
             out.append(f"… {len(items) - MAX_LIST_ITEMS} more items")
@@ -74,12 +85,12 @@ def compact(value: Any, max_chars: int = 8000, _depth: int = 0) -> Any:
 
 
 def compacted(value: Any) -> bool:
-    """Whether ``compact`` cut a string, capped a list, left out what was nested deeper or replaced media anywhere in
-    ``value``."""
+    """Whether ``compact`` cut a string, capped a list, left out what was nested deeper or replaced media or a vector
+    anywhere in ``value``."""
     if isinstance(value, str):
         return bool(CUT.search(value)) or value == DEEPER
     if isinstance(value, dict):
-        return "$media" in value or any(compacted(v) for v in value.values())
+        return "$media" in value or "$numbers" in value or any(compacted(v) for v in value.values())
     if isinstance(value, list):
         return bool(value and isinstance(value[-1], str) and MORE_ITEMS.match(value[-1])) or any(compacted(v) for v in value)
     return False

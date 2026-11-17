@@ -1,6 +1,6 @@
 /* The metro style (theme.ts): the menu is a map of transit lines. Each group is a numbered line in its color
    (--nav-<group>, which the menu hands each group and entry as --hue), its entries stations on it, the page shown a
-   white station marked "you are here"; dotted walks join the lines, Settings and Sign out sit in the depot, and the
+   white station marked "you are here"; dotted walks join the lines, Settings sits in the depot, and the
    server's health is a departure board, dark in both themes. The mark is two lines meeting at an interchange.
    The variables first, then the rules they cannot reach. Unlayered, so a rule here wins over the Tailwind classes it
    redraws; its selectors start at :root, so they also win over globals.css's own. */
@@ -323,18 +323,13 @@
     display: none;
   }
 
-  /* The depot: the board, a "D" heading, Settings and Sign out side by side, then the theme. */
+  /* The depot: the board, a "D" heading, then Settings. */
   :root[data-style="metro"] .menu-bottom {
-    grid-template-columns: 1fr 1fr;
     border-top-width: 0;
-  }
-  :root[data-style="metro"] .menu-bottom > * {
-    grid-column: 1 / -1;
   }
   :root[data-style="metro"] .menu-bottom::before {
     content: "Depot";
     order: 1;
-    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     min-height: 22px;
@@ -349,19 +344,6 @@
   }
   :root[data-style="metro"] .menu-system {
     order: 2;
-    grid-column: 1;
-  }
-  :root[data-style="metro"] .menu-system:not(:has(~ .sign-out)) {
-    grid-column: 1 / -1;
-  }
-  :root[data-style="metro"] .sign-out {
-    order: 2;
-    grid-column: 2;
-    height: 2.5rem;
-    color: var(--destructive);
-  }
-  :root[data-style="metro"] .menu-looks {
-    order: 3;
   }
   :root[data-style="metro"] .menu-system > a {
     height: 2.5rem;

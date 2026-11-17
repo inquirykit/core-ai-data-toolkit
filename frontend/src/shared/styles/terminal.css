@@ -1,6 +1,6 @@
 /* The terminal style (theme.ts): monospace, phosphor green on black, or dark green on paper in light; flat, with no
    shadows, glass or drift. The menu is a directory listing: a prompt, ./group headings over a tree of entries, the
-   page shown a solid bar, Settings and Sign out as commands. The variables first, then the rules they cannot reach.
+   page shown a solid bar, Settings a command. The variables first, then the rules they cannot reach.
    Unlayered, so a rule here wins over the Tailwind classes it redraws; its selectors start at :root, so they also
    win over globals.css's own. */
 
@@ -136,8 +136,10 @@
   animation: none;
 }
 
-/* The mark is a prompt, and the name ends in a blinking block cursor. */
+/* The mark is a prompt, and the name ends in a blinking block cursor. Both are narrower than modern's, the name at
+   the menu's size, so Sign out fits beside them. */
 :root[data-style="terminal"] .brand-mark {
+  width: auto;
   background: none;
   color: var(--primary);
   rotate: none;
@@ -152,6 +154,7 @@
   font-weight: 700;
 }
 :root[data-style="terminal"] .brand-name {
+  font-size: 0.875rem;
   text-transform: lowercase;
   white-space: nowrap;
 }
@@ -169,19 +172,6 @@
   50% {
     opacity: 0;
   }
-}
-
-/* Sign out is a command, in red. */
-:root[data-style="terminal"] .sign-out {
-  text-transform: lowercase;
-}
-:root[data-style="terminal"] .sign-out svg {
-  display: none;
-}
-:root[data-style="terminal"] .sign-out::before {
-  content: "$";
-  color: var(--destructive);
-  font-weight: 700;
 }
 
 /* A progress bar is a row of bars over a row of dots, like one drawn in characters. The mask cuts whatever the bar is

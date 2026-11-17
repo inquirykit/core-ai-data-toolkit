@@ -107,7 +107,7 @@ export function ThemeToggle() {
   );
 }
 
-/** The style the pages are drawn in (theme.ts): each in light and dark, so it sits beside the ThemeToggle. */
+/** The style the pages are drawn in (theme.ts): each in light and dark, so it sits beside the ThemeToggle (Settings). */
 export function StylePicker() {
   const { style, setStyle } = useTheme();
   return (

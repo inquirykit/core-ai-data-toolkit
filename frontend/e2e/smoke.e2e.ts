@@ -81,10 +81,11 @@ test("every /admin section in the menu, and in its sections' tabs, opens", async
   expect(seen.problems).toEqual([]);
 });
 
-// The styles are read from the menu's picker, so a new one is tried too. The reload is the test of the pages' <head>,
-// which sets the style before the first paint.
-test("every style is picked in the menu, and kept when the page is opened again", async ({ page }) => {
+// The styles are read from the picker in Settings, so a new one is tried too. The reload is the test of the pages'
+// <head>, which sets the style before the first paint.
+test("every style is picked in Settings, and kept when the page is opened again", async ({ page }) => {
   await signIn(page);
+  await page.goto("/admin#/settings");
   const seen = watch(page);
   const picker = page.getByRole("combobox", { name: "Style" });
   await picker.click();

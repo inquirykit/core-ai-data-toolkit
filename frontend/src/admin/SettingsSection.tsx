@@ -1,8 +1,10 @@
 // /admin#/settings: the warnings about exposing the service (on the Overview
-// too), and the configuration and the process, folded on the Overview.
+// too), how the pages look, and the configuration and the process, folded on
+// the Overview.
 import { TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { CollapsibleCard, Facts } from "../shared/components";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CollapsibleCard, Facts, StylePicker, ThemeToggle } from "../shared/components";
 import { fmtDuration, fmtGB } from "../shared/format";
 import type { AdminConfig, Stats } from "../shared/types";
 
@@ -10,8 +12,30 @@ export function SettingsSection({ config, stats }: { config: AdminConfig; stats:
   return (
     <>
       <Warnings warnings={config.warnings} />
+      <Appearance />
       <ConfigAndProcess config={config} stats={stats} open />
     </>
+  );
+}
+
+/** Light or dark, and the style: kept by the browser (theme.ts), not the service, so they are not among its settings. */
+function Appearance() {
+  return (
+    <Card className="gap-4">
+      <CardHeader>
+        <CardTitle>Appearance</CardTitle>
+        <CardDescription>Kept in this browser</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Facts
+          className="items-center"
+          rows={[
+            ["Theme", <ThemeToggle />],
+            ["Style", <StylePicker />],
+          ]}
+        />
+      </CardContent>
+    </Card>
   );
 }
 

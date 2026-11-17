@@ -3,8 +3,9 @@ import { motion } from "motion/react";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { Brand, StylePicker, ThemeToggle } from "./components";
+import { Brand } from "./components";
 import { menuEntry, NAV, NAV_GROUPS, navItem, tabsOf, type NavItem, type NavKey } from "./nav";
 
 // A section that is another's tab has no entry of its own.
@@ -106,7 +107,7 @@ export function Shell(props: {
   active: NavKey;
   /** On the right of the page header */
   actions?: ReactNode;
-  /** Given while a key is stored: Sign out, at the bottom of the menu */
+  /** Given while a key is stored: Sign out, beside the product's name (at the end of a narrow screen's strip) */
   onSignOut?: () => void;
   /** Beside the menu's items */
   badges?: MenuBadges;
@@ -138,7 +139,28 @@ export function Shell(props: {
       </div>
 
       <aside className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-glass-edge bg-glass p-2 backdrop-blur-xl backdrop-saturate-150 md:sticky md:top-2 md:m-2 md:mr-0 md:h-[calc(100svh-1rem)] md:w-60 md:flex-col md:items-stretch md:gap-1 md:overflow-x-visible md:rounded-2xl md:border-0 md:p-3 md:shadow-[inset_0_0_0_1px_var(--glass-edge),0_10px_30px_-12px_var(--glass-shadow)]">
-        <Brand className="md:mb-3" />
+        {/* On a narrow screen the brand starts the strip and Sign out ends it, past Settings, away from the menu's
+            first entries. */}
+        <div className="flex items-center gap-1 max-md:contents md:mb-3">
+          <Brand className="min-w-0" />
+          {props.onSignOut && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Sign out"
+                  className="shrink-0 text-muted-foreground max-md:order-last md:ml-auto"
+                  onClick={props.onSignOut}
+                >
+                  <LogOut aria-hidden="true" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Sign out</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
         {/* On a short screen the groups scroll, and Settings stays at the bottom. */}
         <nav aria-label="Main" className="menu-groups flex gap-1 md:-mx-1 md:grid md:min-h-0 md:flex-1 md:content-start md:gap-3 md:overflow-y-auto md:px-1">
           {GROUPS.map((group) => (
@@ -161,16 +183,6 @@ export function Shell(props: {
           <nav aria-label="System" style={{ "--hue": "var(--nav-system)" } as CSSProperties} className="menu-system flex md:grid">
             {BOTTOM.map(link)}
           </nav>
-          <div className="menu-looks flex items-center gap-2">
-            <ThemeToggle />
-            <StylePicker />
-          </div>
-          {props.onSignOut && (
-            <Button type="button" variant="outline" size="sm" className="sign-out md:w-full" onClick={props.onSignOut}>
-              <LogOut aria-hidden="true" />
-              Sign out
-            </Button>
-          )}
         </div>
       </aside>
 

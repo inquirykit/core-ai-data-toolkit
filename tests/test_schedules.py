@@ -209,6 +209,27 @@ def test_a_schedule_whose_submit_fails_does_not_hold_up_the_others(own_db):
     asyncio.run(go())
 
 
+def test_a_schedule_keeps_its_last_jobs_and_deletes_the_older_with_their_files(client):
+    runner = client.app.state.jobs
+    sched = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "kept", "steps": 1},
+                                                 "interval_s": 600, "keep_last": 2}).json()
+    assert sched["keep_last"] == 2
+    made = []
+    for _ in range(4):
+        client.portal.call(runner.tasks.store.mark_schedule_run, sched["id"], 0, None, time.time() - 1)
+        [job] = client.portal.call(runner.scheduler.tick)
+        wait(client, job["id"])
+        made.append(job["id"])
+    until(lambda: client.get(f"/jobs/{made[1]}").status_code == 404, what="the older jobs to go")
+    assert [j for j in made if client.get(f"/jobs/{j}").status_code == 200] == made[2:]
+    assert not runner.workdir(made[0]).exists() and runner.workdir(made[3]).exists()
+    # Unless it says, a schedule keeps its last hundred.
+    plain = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "x"}, "interval_s": 600}).json()
+    assert plain["keep_last"] == schedule.KEEP_LAST == 100
+    for s in (sched, plain):
+        client.delete(f"/jobs/schedules/{s['id']}")
+
+
 def test_interval_schedules_keep_their_pace(client):
     runner = client.app.state.jobs
     sched = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "pace", "steps": 1}, "interval_s": 600}).json()

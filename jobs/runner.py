@@ -82,7 +82,8 @@ class JobRunner:
         self.num_cpus = num_cpus or max(1, (os.cpu_count() or 2) - 1)
         self.device = device
         self._processes: Dict[str, asyncio.subprocess.Process] = {}
-        tasks.add(Kind("job", run=self._run, stop=self._stop, concurrency=self.max_running, event="job.finished"))
+        tasks.add(Kind("job", run=self._run, stop=self._stop, concurrency=self.max_running, event="job.finished",
+                       finished=self._keep_last))
         scheduler.add(Schedulable("job", check=self._check_scheduled, submit=self.submit))
 
     @staticmethod
@@ -206,6 +207,21 @@ class JobRunner:
         await asyncio.to_thread(shutil.rmtree, self.workdir(id), ignore_errors=True)
         await self.tasks.delete(id)
         return row
+
+    async def _keep_last(self, row: Dict[str, Any]) -> None:
+        """A scheduled job ended: its schedule's older ended jobs past its ``keep_last`` go, with their files; one that
+        trained a model stays, as the model is served from its folder."""
+        if not row.get("schedule_id"):
+            return
+        try:
+            keep = (await self.scheduler.get(row["schedule_id"])).get("keep_last")
+        except NotFound:
+            return  # the schedule is gone: its jobs stay until deleted
+        if not keep:
+            return
+        for old in await self.tasks.ended_for_schedule(row["schedule_id"], keep):
+            if not (isinstance(old.get("result"), dict) and old["result"].get("model_id")):
+                await self.delete(old["id"])
 
     # ------------------------------------------------------------ execution
     async def _run(self, row: Dict[str, Any]) -> Any:

@@ -151,6 +151,10 @@ def following(cron: Optional[str], interval_s: Optional[float], due: float, now:
     return due + (math.floor((now - due) / interval_s) + 1) * interval_s
 
 
+# How many of the tasks a schedule made that ended it keeps, unless it says: an hourly job would leave 8,760 a year.
+KEEP_LAST = 100
+
+
 class ScheduleSpec(Retries):
     """A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), on a
     cron expression or every ``interval_s`` seconds, and the priority, webhook, retries and timeout of what it submits.
@@ -167,6 +171,10 @@ class ScheduleSpec(Retries):
     enabled: bool = True
     webhook_url: Optional[str] = Field(None, max_length=2000, description="POSTed to when what it submits finishes")
     priority: Priority = Field("normal", description="The priority of what it submits")
+    keep_last: Optional[int] = Field(KEEP_LAST, ge=1, le=100_000,
+                                     description="The latest of the tasks it made that ended are kept, the older ones "
+                                                 "deleted (a job with its files, but one that trained a model); null "
+                                                 "keeps every one")
 
 
 @dataclass(frozen=True)

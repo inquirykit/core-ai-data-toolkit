@@ -7404,6 +7404,12 @@ export interface components {
              * @description What it runs: a job's name, for a job
              */
             job: string;
+            /**
+             * Keep Last
+             * @description The latest of the tasks it made that ended are kept, the older ones deleted (a job with its files, but one that trained a model); null keeps every one
+             * @default 100
+             */
+            keep_last: number | null;
             /** Kind */
             kind: string;
             /** Last Run */
@@ -7483,6 +7489,12 @@ export interface components {
              * @description What it runs: a job's name, for a job
              */
             job: string;
+            /**
+             * Keep Last
+             * @description The latest of the tasks it made that ended are kept, the older ones deleted (a job with its files, but one that trained a model); null keeps every one
+             * @default 100
+             */
+            keep_last?: number | null;
             /**
              * Name
              * @description Shown in the dashboard; what it runs when empty

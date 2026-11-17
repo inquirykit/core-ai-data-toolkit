@@ -59,6 +59,7 @@ const schedule = (over: Partial<Schedule> = {}): Schedule => ({
   enabled: true,
   webhook_url: null,
   priority: "normal",
+  keep_last: 100,
   retries: 0,
   retry_delay_s: 30,
   timeout_s: null,
@@ -120,6 +121,7 @@ describe("the schedule form", () => {
       enabled: true,
       webhook_url: "https://x.test/hook",
       priority: "normal",
+      keep_last: 100,
       retries: 0,
       retry_delay_s: 30,
       timeout_s: null,
@@ -157,6 +159,7 @@ describe("the schedule form", () => {
       enabled: false,
       webhook_url: null,
       priority: "normal",
+      keep_last: 100,
       retries: 0,
       retry_delay_s: 30,
       timeout_s: null,
@@ -179,6 +182,11 @@ describe("retries and timeout", () => {
     expect(validateRetryForm({ retries: "x", retry_delay_s: "", timeout_min: "-1" })).toHaveLength(3);
     expect(validateRetryForm({ retries: "1.5", retry_delay_s: "30", timeout_min: "" })).toEqual(["Retries takes a whole number"]);
     expect(validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", retries: "" })).toEqual(["Retries takes a whole number"]);
+    expect(validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", keep_last: "0" })).toEqual([
+      "Keep takes a whole number of jobs, at least 1, or nothing",
+    ]);
+    expect(scheduleBody({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", keep_last: " " }).keep_last).toBeNull();
+    expect(formFromSchedule(schedule({ keep_last: null })).keep_last).toBe("");
   });
 
   it("are shown on a job's row once it has any", () => {

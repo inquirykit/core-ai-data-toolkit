@@ -127,6 +127,8 @@ export interface ScheduleForm extends RetryForm {
   webhook_url: string;
   priority: Priority;
   enabled: boolean;
+  /** How many of its finished jobs it keeps; empty keeps every one */
+  keep_last: string;
 }
 
 export const EMPTY_SCHEDULE_FORM: ScheduleForm = {
@@ -140,6 +142,7 @@ export const EMPTY_SCHEDULE_FORM: ScheduleForm = {
   webhook_url: "",
   priority: "normal",
   enabled: true,
+  keep_last: "100",
   ...EMPTY_RETRY_FORM,
 };
 
@@ -157,6 +160,7 @@ export function formFromSchedule(s: Schedule): ScheduleForm {
     webhook_url: s.webhook_url ?? "",
     priority: s.priority,
     enabled: s.enabled,
+    keep_last: s.keep_last == null ? "" : String(s.keep_last),
     ...retryFormOf(s),
   };
 }
@@ -171,6 +175,7 @@ export function validateScheduleForm(form: ScheduleForm): string[] {
     if (!form.cron.trim()) errors.push("Give a cron expression");
   } else if (intervalSeconds(form.every, form.unit) === null) errors.push("Every takes a whole number of minutes, hours or days, at least 1");
   if (form.webhook_url.trim() && !/^https?:\/\//.test(form.webhook_url.trim())) errors.push("The webhook URL starts with https:// or http://");
+  if (form.keep_last.trim() && !/^[1-9]\d*$/.test(form.keep_last.trim())) errors.push("Keep takes a whole number of jobs, at least 1, or nothing");
   errors.push(...validateRetryForm(form));
   return errors;
 }
@@ -186,14 +191,15 @@ export function scheduleBody(form: ScheduleForm): ScheduleBody {
     enabled: form.enabled,
     webhook_url: form.webhook_url.trim() || null,
     priority: form.priority,
+    keep_last: form.keep_last.trim() ? Number(form.keep_last.trim()) : null,
     ...retryBody(form),
   };
 }
 
 /** The body that keeps a schedule as it is but for ``enabled``: what the Switch sends. */
 export function toggledBody(s: Schedule, enabled: boolean): ScheduleBody {
-  const { name, job, params, cron, interval_s, webhook_url, priority, retries, retry_delay_s, timeout_s } = s;
-  return { name, job, params, cron, interval_s, enabled, webhook_url, priority, retries, retry_delay_s, timeout_s };
+  const { name, job, params, cron, interval_s, webhook_url, priority, keep_last, retries, retry_delay_s, timeout_s } = s;
+  return { name, job, params, cron, interval_s, enabled, webhook_url, priority, keep_last, retries, retry_delay_s, timeout_s };
 }
 
 // --------------------------------------------------------------- webhooks

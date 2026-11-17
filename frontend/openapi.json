@@ -10484,6 +10484,21 @@
             "title": "Job",
             "type": "string"
           },
+          "keep_last": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 100,
+            "description": "The latest of the tasks it made that ended are kept, the older ones deleted (a job with its files, but one that trained a model); null keeps every one",
+            "title": "Keep Last"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -10614,6 +10629,7 @@
           "enabled",
           "webhook_url",
           "priority",
+          "keep_last",
           "id",
           "kind",
           "created",
@@ -10667,6 +10683,21 @@
             "minLength": 1,
             "title": "Job",
             "type": "string"
+          },
+          "keep_last": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 100,
+            "description": "The latest of the tasks it made that ended are kept, the older ones deleted (a job with its files, but one that trained a model); null keeps every one",
+            "title": "Keep Last"
           },
           "name": {
             "default": "",

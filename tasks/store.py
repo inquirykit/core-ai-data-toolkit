@@ -56,6 +56,7 @@ TABLES: Dict[str, TableSchema] = {
         "created:number", "updated:number", "next_run:number+", "last_run:number",
         "last_task_id:string",
         "retries:integer", "retry_delay_s:number", "timeout_s:number",  # given to the tasks it submits
+        "keep_last:integer",     # the latest of its ended tasks kept (its kind deletes the older ones); null: every one
     ),
 }
 TASK = table_type(WORKSPACE, "tasks")
@@ -121,6 +122,13 @@ class TaskStore(DocumentStore):
         """The schedule's tasks still queued or running."""
         rows = self._select(f"SELECT * FROM {TASK} WHERE schedule_id = $s AND status = ANY($active)",
                             {"s": schedule_id, "active": [QUEUED, RUNNING]})
+        return [_task(r) for r in rows]
+
+    @on_pool
+    def ended_for_schedule(self, schedule_id: str, keep: int) -> List[Dict[str, Any]]:
+        """The schedule's tasks that ended but its ``keep`` latest, newest first."""
+        rows = self._select(f"SELECT * FROM {TASK} WHERE schedule_id = $s AND status = ANY($ended) "
+                            f"ORDER BY _seq DESC OFFSET {int(keep)}", {"s": schedule_id, "ended": list(FINISHED)})
         return [_task(r) for r in rows]
 
     # ------------------------------------------------------------ schedules

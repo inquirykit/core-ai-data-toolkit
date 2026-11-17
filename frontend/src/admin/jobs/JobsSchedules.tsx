@@ -298,6 +298,15 @@ function ScheduleDialog(props: {
               onChange={(e) => set({ webhook_url: e.target.value })}
             />
           </Field>
+          <Field label="Keep the last" hint="Finished jobs it made that are kept; older ones are deleted with their files, but one that trained a model. Empty keeps every one">
+            <Input
+              inputMode="numeric"
+              className="w-28"
+              placeholder="every one"
+              value={form.keep_last}
+              onChange={(e) => set({ keep_last: e.target.value })}
+            />
+          </Field>
           <Label className="flex items-start gap-3 font-normal">
             <Switch checked={form.enabled} onCheckedChange={(v) => set({ enabled: v })} />
             <span className="grid gap-1">

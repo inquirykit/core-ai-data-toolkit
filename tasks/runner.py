@@ -252,6 +252,10 @@ class TaskRunner:
         """The newest task of ``kind`` working on each of ``refs`` that has one: ref -> task."""
         return await self.store.latest_of(kind, refs)
 
+    async def ended_for_schedule(self, schedule_id: str, keep: int) -> List[Dict[str, Any]]:
+        """The tasks a schedule submitted that ended, but its ``keep`` latest: what its ``keep_last`` lets go."""
+        return await self.store.ended_for_schedule(schedule_id, keep)
+
     async def list(self, limit: int = 50, *, kind: Optional[str] = None, status: Optional[str] = None,
                    statuses: Sequence[str] = (), ref: Optional[str] = None) -> List[Dict[str, Any]]:
         """The newest ``limit`` tasks, every kind or one, of ``status`` (or any of ``statuses``) and ``ref``."""

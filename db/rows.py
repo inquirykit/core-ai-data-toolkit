@@ -32,7 +32,7 @@ import re
 import threading
 import time
 from contextlib import ExitStack, contextmanager
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 import duckdb
 
@@ -603,6 +603,8 @@ class Rows:
                           owner):
             gated = {t for t in {*puts, *deletes, *ends} if t in self._tables(workspace)}
             with self._writing(workspace, list(gated)) as db:
+                # A drop it waited for may have taken one of them meanwhile: that one deletes nothing.
+                deleting = {t: ids for t, ids in deletes.items() if ids and t in gated and self._has(workspace, t)}
                 self._fits(workspace, puts, checked, merge)
                 for table, rows in puts.items():
                     if merge:
@@ -611,15 +613,14 @@ class Rows:
                     self._put(db, workspace, table, rows)
                 # Edges after the rows they may join, and before the rows they may hang on go.
                 if checked_edges or edge_refs:
-                    self._apply_edges(db, workspace, checked_edges, edge_refs)
-                for table, ids in deletes.items():
-                    if ids and table in gated:
-                        self._delete_ids(db, workspace, table, ids)
+                    self._apply_edges(db, workspace, checked_edges, edge_refs, gated)
+                for table, ids in deleting.items():
+                    self._delete_ids(db, workspace, table, ids)
                 self._settle_refs(db, workspace, {table: [row["id"] for row in rows] for table, rows in puts.items()},
-                                  {table: ids for table, ids in deletes.items() if table in gated})
+                                  deleting)
 
     def _apply_edges(self, db: Conn, workspace: str, puts: List[Tuple[EdgeRef, Dict[str, Any]]],
-                     deletes: List[EdgeRef]) -> None:
+                     deletes: List[EdgeRef], gated: Set[str]) -> None:
         """Store and delete edges within a transaction: GraphStore's (graph.py); a plain table store has none."""
         raise TableError("Edges need the graph store")
 

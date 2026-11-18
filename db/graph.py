@@ -24,7 +24,7 @@ table method, plus the edge, graph and query ones here.
 
 import json
 import threading
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import duckdb
 
@@ -41,9 +41,10 @@ from .tables import TableStore
 class GraphStore(TableStore):
     """A TableStore whose graph tables' rows can be linked by edges."""
 
-    def _vertex(self, workspace: str, table: str, row_id: str, db: Conn, what: str) -> None:
-        """TableError unless ``table/row_id`` is a row of a graph table."""
-        if not self._has(workspace, table):
+    def _vertex(self, workspace: str, table: str, row_id: str, db: Conn, what: str, gated: Set[str]) -> None:
+        """TableError unless ``table/row_id`` is a row of a graph table, one of the ``gated`` the write holds: a table
+        made after they were chosen is one a drop would not wait for."""
+        if table not in gated or not self._has(workspace, table):
             raise TableError(f"No table {table!r} in {workspace!r} ({what})")
         if not self._schema(workspace, table).graph:
             raise TableError(f"{table!r} is not a graph table, so its rows cannot be linked ({what})")
@@ -56,10 +57,10 @@ class GraphStore(TableStore):
 
     _IS = "type = $type AND from_table = $ft AND from_id = $fi AND to_table = $tt AND to_id = $ti"
 
-    def _put_edge(self, db: Conn, workspace: str, ref: EdgeRef, props: Dict[str, Any]) -> bool:
+    def _put_edge(self, db: Conn, workspace: str, ref: EdgeRef, props: Dict[str, Any], gated: Set[str]) -> bool:
         """Store the edge, replacing the properties of the one already joining the pair. True when new."""
-        self._vertex(workspace, ref.from_table, ref.from_id, db, "the edge's from")
-        self._vertex(workspace, ref.to_table, ref.to_id, db, "the edge's to")
+        self._vertex(workspace, ref.from_table, ref.from_id, db, "the edge's from", gated)
+        self._vertex(workspace, ref.to_table, ref.to_id, db, "the edge's to", gated)
         params = {**self._ref_params(ref), "props": json.dumps(props)}
         if db.execute(f"UPDATE {edges_of(workspace)} SET props = $props::JSON WHERE {self._IS}", params):
             return False
@@ -68,9 +69,9 @@ class GraphStore(TableStore):
         return True
 
     def _apply_edges(self, db: Conn, workspace: str, puts: List[Tuple[EdgeRef, Dict[str, Any]]],
-                     deletes: List[EdgeRef]) -> None:
+                     deletes: List[EdgeRef], gated: Set[str]) -> None:
         for ref, props in puts:
-            self._put_edge(db, workspace, ref, props)
+            self._put_edge(db, workspace, ref, props, gated)
         for ref in deletes:
             self._delete_edge(db, workspace, ref)
 
@@ -88,9 +89,10 @@ class GraphStore(TableStore):
         # The gates of the tables its ends are in, so a drop of one waits for it, and it for the drop; one that is not
         # there gets none (the edge is refused), so names made up leave no gate behind.
         ends = {t for ref, _ in checked for t in (ref.from_table, ref.to_table)}
-        with self._making(workspace, [], [ref.type for ref, _ in checked], owner), \
-                self._writing(workspace, [t for t in ends if t in self._tables(workspace)]) as db:
-            return [self._put_edge(db, workspace, ref, props) for ref, props in checked]
+        with self._making(workspace, [], [ref.type for ref, _ in checked], owner):
+            gated = {t for t in ends if t in self._tables(workspace)}
+            with self._writing(workspace, list(gated)) as db:
+                return [self._put_edge(db, workspace, ref, props, gated) for ref, props in checked]
 
     @on_pool
     @retried

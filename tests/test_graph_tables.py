@@ -397,3 +397,73 @@ def test_dropping_a_table_deletes_its_edges_a_batch_at_a_time(client, monkeypatc
     assert client.delete("/db/dropping/loose").status_code == 204
     assert [t["name"] for t in client.get("/db/dropping").json()["tables"]] == ["companies"]
     assert client.delete("/db/dropping").status_code == 204
+
+
+# The gates a write holds against a drop of its tables (db/ddl.py), raced on threads.
+@pytest.fixture
+def store(own_db):
+    from db.graph import GraphStore
+
+    s = GraphStore(own_db)
+    s._create_workspace("w")
+    return s
+
+
+def _paused(method, inside, go):
+    def run(*args, **kwargs):
+        inside.set()
+        go.wait(5)
+        return method(*args, **kwargs)
+    return run
+
+
+def test_a_delete_that_waited_for_its_table_s_drop_deletes_nothing(store, monkeypatch):
+    import threading
+
+    store._upsert("w", "t", {"id": "a"})
+    inside, go, out = threading.Event(), threading.Event(), []
+
+    def delete():
+        try:
+            store._transaction("w", deletes={"t": ["a"]})
+            out.append("ok")
+        except Exception as e:
+            out.append(repr(e))
+
+    monkeypatch.setattr(store, "_drop_fulltext_index", _paused(store._drop_fulltext_index, inside, go))
+    dropping = threading.Thread(target=store._drop_table, args=("w", "t"))
+    dropping.start()
+    assert inside.wait(5)  # the drop holds t's gate
+    writer = threading.Thread(target=delete)
+    writer.start()
+    writer.join(0.3)
+    assert writer.is_alive(), "the delete waits for the drop"
+    go.set()
+    dropping.join(5)
+    writer.join(5)
+    assert out == ["ok"]
+
+
+@pytest.mark.parametrize("how", ["put_edges", "transaction"])
+def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, monkeypatch, own_db, how):
+    # The edge's write holds no gate of that table, so a drop of it would not wait: the edge is refused, as one to a
+    # table that is not there.
+    from db.tables import TableError
+
+    store._upsert("w", "s", {"id": "1"})
+    writing, made = store._writing, []
+
+    def late(workspace, tables=()):
+        if not made:  # another write makes t meanwhile, once (it writes through here too)
+            made.append(True)
+            store._upsert("w", "t", {"id": "a"})
+        return writing(workspace, tables)
+
+    monkeypatch.setattr(store, "_writing", late)
+    e = edge("knows", "s/1", "t/a")
+    with pytest.raises(TableError, match="No table 't'"):
+        if how == "put_edges":
+            store.put_edges.__wrapped__(store, "w", [e])
+        else:
+            store._transaction("w", edges=[e])
+    assert own_db.open().rows("SELECT * FROM w._edges") == []

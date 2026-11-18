@@ -50,7 +50,7 @@ TABLES: Dict[str, TableSchema] = {
     "scores": schema_of("run_id:string+", "item_id:string+", "example_id:string+", "metric:string", "value:number",
                       "label:string", "rationale:string", "judge:string", "against:string", "created:number"),
 }
-# Examples are read this many at a time (runs, exports, comparisons).
+# Examples are read this many at a time (runs, exports).
 EXAMPLE_PAGE = 500
 
 
@@ -381,22 +381,26 @@ class EvalStore(DocumentStore):
         """The examples the run has an item for (a resumed run skips them)."""
         return {r["example_id"] for r in self._select(f"SELECT example_id FROM {ITEM} WHERE run_id = $r", {"r": run_id})}
 
+    def _items(self, run_id: str, limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
+        """The run's items with their example's input and reference, in the examples' order (``limit`` of them from
+        ``offset``): one join, which reads the run's examples only. NotFound for no such run. Blocking."""
+        self._get_run(run_id)
+        page = "" if limit is None else f" LIMIT {int(limit)} OFFSET {int(offset)}"
+        rows = self._select(
+            f"SELECT i.* EXCLUDE (text), e.input, e.reference, e.task, e.source_output, e.source_model_id "
+            f"FROM {ITEM} AS i JOIN {EXAMPLE} AS e ON e.id = i.example_id WHERE i.run_id = $r "
+            f"ORDER BY e.created, e.id{page}", {"r": run_id})
+        return [{**decoded(r), "input": r["input"], "reference": _loads(r["reference"]), "task": r["task"],
+                 "source_output": r["source_output"], "source_model_id": r["source_model_id"]} for r in rows]
+
+    items = on_pool(_items)
+
     @on_pool
-    def items(self, run_id: str) -> List[Dict[str, Any]]:
-        """The run's items with their example's input and reference, in the examples' order."""
-        run = self._get_run(run_id)
-        examples = {e["id"]: e for e in self._all_examples(run["dataset_id"])}
-        items = [decoded(r) for r in self._select(f"SELECT * FROM {ITEM} WHERE run_id = $r", {"r": run_id})]
-        by_example = {i["example_id"]: i for i in items}
-        rows = []
-        for example_id, e in examples.items():
-            item = by_example.get(example_id)
-            if item is None:
-                continue
-            item.pop("text", None)
-            rows.append({**item, "input": e["input"], "reference": e["reference"], "task": e["task"],
-                         "source_output": e.get("source_output"), "source_model_id": e.get("source_model_id")})
-        return rows
+    def item_page(self, run_id: str, limit: int, cursor: Optional[str]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        """A page of the run's items (``_items``) after the page whose ``next`` is ``cursor``, and this page's next."""
+        offset = decode_cursor(cursor) if cursor else 0
+        rows = self._items(run_id, limit + 1, offset)
+        return rows[:limit], encode_cursor(offset + limit) if len(rows) > limit else None
 
     # ---------------------------------------------------------------- scores
     @on_pool
@@ -415,5 +419,33 @@ class EvalStore(DocumentStore):
         self._commit(db, work)
 
     @on_pool
-    def scores(self, run_id: str) -> List[Dict[str, Any]]:
-        return [decoded(r) for r in self._select(f"SELECT * FROM {SCORE} WHERE run_id = $r", {"r": run_id})]
+    def scores(self, run_id: str, item_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        """The run's scores (of these items only, with ``item_ids``)."""
+        if item_ids is not None and not item_ids:
+            return []
+        where = Where().add("run_id", "=", run_id).among("item_id", item_ids)
+        return [decoded(r) for r in self._select(f"SELECT * FROM {SCORE}{where}", where.params)]
+
+    @on_pool
+    def score_counts(self, run_id: str) -> List[Dict[str, Any]]:
+        """Per metric, the first scored first: its scores (``count``), those with a value (``scored``) and their
+        ``total``, and of the pairwise ones the wins, ties and losses (scoring.summarize)."""
+        pairwise = "against IS NOT NULL AND against <> '' AND label ="
+        return self._select(
+            f"SELECT metric, count(*) AS count, count(value) AS scored, coalesce(sum(value), 0) AS total, "
+            f"count(*) FILTER ({pairwise} 'win') AS wins, count(*) FILTER ({pairwise} 'tie') AS ties, "
+            f"count(*) FILTER ({pairwise} 'loss') AS losses "
+            f"FROM {SCORE} WHERE run_id = $r GROUP BY metric ORDER BY min(_seq)", {"r": run_id})
+
+    @on_pool
+    def label_pairs(self, run_id: str) -> List[Tuple[str, str, int]]:
+        """The labels the run answered against its examples' references, as (reference, label, how many), the first
+        seen first: what scoring.classification_report counts. Only items that answered a label, of examples with a
+        reference."""
+        rows = self._select(
+            f"SELECT e.reference AS reference, json_extract_string(i.output, '$.label') AS label, count(*) AS n "
+            f"FROM {ITEM} AS i JOIN {EXAMPLE} AS e ON e.id = i.example_id "
+            f"WHERE i.run_id = $r AND i.status = 'ok' AND e.reference IS NOT NULL "
+            f"AND json_type(i.output, '$.label') = 'VARCHAR' "
+            f"GROUP BY e.reference, label ORDER BY min(e.created), min(e.id)", {"r": run_id})
+        return [(reference_text(_loads(r["reference"])), r["label"], r["n"]) for r in rows]

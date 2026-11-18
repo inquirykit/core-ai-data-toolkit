@@ -264,12 +264,20 @@ async def create_run(body: Annotated[CreateRun, Depends(_allowed_run)], runs: de
                              body.priority)
 
 
-@router.get("/runs/{run_id}", **responses.answering(responses.RunDetail))
+@router.get("/runs/{run_id}", **responses.answering(responses.RunSummary))
 async def get_run(runs: deps.Runs, run_id: str):
-    """The run, its items (with each example's input and reference), their scores, a summary per metric, and for a
-    run whose outputs are labels the classification report (accuracy, per-label precision, recall and F1, the
-    confusion matrix) over the items with a reference."""
+    """The run, what it is doing now, a summary per metric of its scores, and for a run whose outputs are labels the
+    classification report (accuracy, per-label precision, recall and F1, the confusion matrix) over the items with a
+    reference. Its items are GET /admin/runs/{id}/items."""
     return await runs.detail(run_id)
+
+
+@router.get("/runs/{run_id}/items", **responses.answering(responses.RunItems))
+async def run_items(runs: deps.Runs, run_id: str, limit: int = Query(100, ge=1, le=500), cursor: deps.Cursor = None):
+    """The run's items, in the examples' order, a page at a time: each output with its example's input and reference
+    and its scores."""
+    items, after = await runs.items(run_id, limit, cursor)
+    return responses.page("items", items, after)
 
 
 @router.delete("/runs/{run_id}", **responses.answering(responses.Deleted))
@@ -301,7 +309,8 @@ async def score_run(runs: deps.Runs, run_id: str, body: ScoreRequest):
 
 @router.post("/runs/{run_id}/judge", status_code=202, **responses.answering(responses.JudgeStarted))
 async def judge_run(runs: deps.Runs, run_id: str, body: JudgeRequest):
-    """Queue the LLM judge on the run (two judges at once); GET /admin/runs/{id} shows its progress and then its scores."""
+    """Queue the LLM judge on the run (two judges at once); GET /admin/runs/{id} shows its progress and then its
+    summary, GET /admin/runs/{id}/items each item's score."""
     model = body.model or Config.JUDGE_MODEL
     if not model:
         raise Refused("Name the judge model, or set JUDGE_MODEL")

@@ -1,6 +1,6 @@
-// A run in the Evals section: its items with their outputs and scores, a
-// summary per metric (MetricChip, also on EvalsCompare.tsx), and the dialogs
-// that score the outputs with metrics or start the LLM judge.
+// A run in the Evals section: a summary per metric (MetricChip, also on
+// EvalsCompare.tsx), its items with their outputs and scores a page at a time,
+// and the dialogs that score the outputs with metrics or start the LLM judge.
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -16,12 +16,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { errorText, poll } from "../../shared/query";
+import { errorText, poll, useReloadOn } from "../../shared/query";
 import { isActive, POLL_ACTIVE_MS, taskStatus } from "../../shared/tasks";
 import { ConfirmButton, EmptyCard, Field, Pane, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtInt, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Dataset, MetricsInfo, Run, RunDetail, RunItem } from "../../shared/types";
+import type { Dataset, MetricsInfo, Run, RunItem, RunSummary } from "../../shared/types";
 import {
   DATASET,
   DATASETS,
@@ -38,31 +38,42 @@ import {
   scoreTone,
 } from "./evals";
 import { MODEL_IDS_LIST } from "../catalog";
-import { DetailSkeleton } from "../layout";
+import { DetailSkeleton, Pager, useCursorPages } from "../layout";
 import { ClassificationReportView } from "./EvalsReport";
+
+const ITEMS_PAGE = 100;
 
 export function RunView(props: { dataset: Dataset; runId: string }) {
   const client = useApi();
   const { dataset, runId } = props;
   const [open, setOpen] = useState<string | null>(null);
 
-  // Polled while the run is queued, running or being judged.
+  // The run with its summary, polled while it is queued, running or being judged: the database counts it, so it
+  // costs the same however many examples the dataset has.
   const query = useQuery({
-    queryKey: [...RUN, runId, dataset.id],
-    queryFn: async ({ signal }) => {
-      const [run, s] = await Promise.all([
-        client.get("/admin/runs/{run_id}", { params: { path: { run_id: runId } }, signal }),
-        // The dataset's runs to judge against, as many as one page takes.
-        client.get("/admin/runs", { params: { query: { dataset_id: dataset.id, limit: 500 } }, signal }),
-      ]);
-      return { run, siblings: s.runs };
-    },
-    ...poll((d?: { run: RunDetail }) => (d && (isActive(d.run) || (d.run.activity && !d.run.activity.error)) ? POLL_ACTIVE_MS : 0)),
+    queryKey: [...RUN, runId],
+    queryFn: ({ signal }) => client.get("/admin/runs/{run_id}", { params: { path: { run_id: runId } }, signal }),
+    ...poll((run?: RunSummary) => (run && (isActive(run) || (run.activity && !run.activity.error)) ? POLL_ACTIVE_MS : 0)),
   });
-  const { data } = query;
-  const error = errorText(query.error);
-  const run = data?.run ?? null;
-  const siblings = data?.siblings ?? [];
+  const run = query.data ?? null;
+  const live = !!run && (isActive(run) || (!!run.activity && !run.activity.error));
+  // A page of its items, polled with it (outputs arrive, scores replace each other), and read once more as it ends.
+  const pages = useCursorPages(runId);
+  const itemsQuery = useQuery({
+    queryKey: [...RUN, runId, "items", pages.cursor],
+    queryFn: ({ signal }) =>
+      client.get("/admin/runs/{run_id}/items", { params: { path: { run_id: runId }, query: { limit: ITEMS_PAGE, cursor: pages.cursor } }, signal }),
+    ...poll(live ? POLL_ACTIVE_MS : 0),
+  });
+  useReloadOn(live, itemsQuery.refetch);
+  // The dataset's runs to judge against, as many as one page takes: they change when this page acts, not as it runs.
+  const siblingsQuery = useQuery({
+    queryKey: [...RUN, "siblings", dataset.id],
+    queryFn: ({ signal }) => client.get("/admin/runs", { params: { query: { dataset_id: dataset.id, limit: 500 } }, signal }),
+  });
+  const error = errorText(query.error) || errorText(itemsQuery.error);
+  const items = itemsQuery.data?.items ?? [];
+  const siblings = siblingsQuery.data?.runs ?? [];
   const { data: metrics } = client.useQuery("get", "/admin/evals/metrics");
 
   const cancel = useAction(
@@ -164,8 +175,8 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
 
       <div className="max-h-[70svh] overflow-y-auto">
         <DataGrid
-          columns={itemColumns(run.summary, siblings)}
-          rows={run.items}
+          columns={itemColumns(run.summary, siblings, pages.index * ITEMS_PAGE)}
+          rows={items}
           rowKey={(item) => item.id}
           rowProps={() => ({ className: "align-top" })}
           onRow={(item) => setOpen(open === item.id ? null : item.id)}
@@ -173,6 +184,20 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
           empty={run.status === "queued" ? "Waiting for earlier runs to finish" : "No outputs yet"}
         />
       </div>
+      {(pages.hasPrevious || itemsQuery.data?.next) && (
+        <div className="border-t px-6 py-2">
+          <Pager
+            start={pages.index * ITEMS_PAGE}
+            shown={items.length}
+            count={run.done}
+            hasPrevious={pages.hasPrevious}
+            hasNext={!!itemsQuery.data?.next}
+            loading={itemsQuery.isFetching}
+            onPrevious={pages.previous}
+            onNext={() => pages.next(itemsQuery.data?.next ?? undefined)}
+          />
+        </div>
+      )}
       <CardFooter className="border-t py-3 text-xs text-muted-foreground">
         Click a row for the full input, output and the judge's reasoning. Scores replace earlier ones of the same metric; an output the judge could not grade shows why, and judging again asks for it afresh.
       </CardFooter>
@@ -180,7 +205,7 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
   );
 }
 
-export function MetricChip({ metric, summary, runs }: { metric: string; summary: RunDetail["summary"][string]; runs: Run[] }) {
+export function MetricChip({ metric, summary, runs }: { metric: string; summary: RunSummary["summary"][string]; runs: Run[] }) {
   const tone = scoreTone(summary.mean, summary.lower_is_better ?? false);
   return (
     <div className="rounded-md border px-2.5 py-1.5 text-sm">
@@ -198,11 +223,12 @@ export function MetricChip({ metric, summary, runs }: { metric: string; summary:
 /** An item's score of ``metric``: the newest, when there are several. */
 const scoreOf = (item: RunItem, metric: string) => item.scores.filter((s) => s.metric === metric).pop();
 
-/** The items' columns: the fixed ones, then one per metric scored (named after the other run, for a pairwise one). */
-function itemColumns(summary: RunDetail["summary"], runs: Run[]): GridColumn<RunItem>[] {
+/** The items' columns: the fixed ones, then one per metric scored (named after the other run, for a pairwise one);
+ * ``start``: the number of the page's first item, less one. */
+function itemColumns(summary: RunSummary["summary"], runs: Run[], start: number): GridColumn<RunItem>[] {
   const metrics = Object.keys(summary).sort();
   return [
-    { key: "n", label: "#", headClassName: "w-8", className: "text-muted-foreground tabular-nums", render: (_, i) => i + 1 },
+    { key: "n", label: "#", headClassName: "w-8", className: "text-muted-foreground tabular-nums", render: (_, i) => start + i + 1 },
     {
       key: "input",
       label: "Input",
@@ -287,7 +313,7 @@ function ItemDetail({ item }: { item: RunItem }) {
 
 type MetricName = MetricsInfo["metrics"][number]["name"];
 
-function ScoreDialog(props: { run: RunDetail; metrics: MetricsInfo }) {
+function ScoreDialog(props: { run: RunSummary; metrics: MetricsInfo }) {
   const client = useApi();
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<MetricName[]>(["exact_match", "contains"]);
@@ -323,7 +349,7 @@ function ScoreDialog(props: { run: RunDetail; metrics: MetricsInfo }) {
         </div>
         <DialogFooter>
           <SubmitButton type="button" onClick={score.run} busy={score.busy} disabled={!chosen.length}>
-            Score {fmtInt(props.run.items.length)} outputs
+            Score {fmtInt(props.run.done)} outputs
           </SubmitButton>
         </DialogFooter>
       </DialogContent>
@@ -331,7 +357,7 @@ function ScoreDialog(props: { run: RunDetail; metrics: MetricsInfo }) {
   );
 }
 
-function JudgeDialog(props: { run: RunDetail; metrics: MetricsInfo; others: Run[] }) {
+function JudgeDialog(props: { run: RunSummary; metrics: MetricsInfo; others: Run[] }) {
   const client = useApi();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"rubric" | "pairwise">("rubric");

@@ -576,9 +576,9 @@ export interface paths {
         };
         /**
          * Get Run
-         * @description The run, its items (with each example's input and reference), their scores, a summary per metric, and for a
-         *     run whose outputs are labels the classification report (accuracy, per-label precision, recall and F1, the
-         *     confusion matrix) over the items with a reference.
+         * @description The run, what it is doing now, a summary per metric of its scores, and for a run whose outputs are labels the
+         *     classification report (accuracy, per-label precision, recall and F1, the confusion matrix) over the items with a
+         *     reference. Its items are GET /admin/runs/{id}/items.
          */
         get: operations["get_run_admin_runs__run_id__get"];
         put?: never;
@@ -613,6 +613,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/runs/{run_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Items
+         * @description The run's items, in the examples' order, a page at a time: each output with its example's input and reference
+         *     and its scores.
+         */
+        get: operations["run_items_admin_runs__run_id__items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/runs/{run_id}/judge": {
         parameters: {
             query?: never;
@@ -624,7 +645,8 @@ export interface paths {
         put?: never;
         /**
          * Judge Run
-         * @description Queue the LLM judge on the run (two judges at once); GET /admin/runs/{id} shows its progress and then its scores.
+         * @description Queue the LLM judge on the run (two judges at once); GET /admin/runs/{id} shows its progress and then its
+         *     summary, GET /admin/runs/{id}/items each item's score.
          */
         post: operations["judge_run_admin_runs__run_id__judge_post"];
         delete?: never;
@@ -7165,50 +7187,6 @@ export interface components {
             /** Total */
             total?: number | null;
         };
-        /** RunDetail */
-        RunDetail: {
-            activity?: components["schemas"]["RunActivity"] | null;
-            classification?: components["schemas"]["ClassificationReport"] | null;
-            /** Created */
-            created: number;
-            /** Dataset Id */
-            dataset_id: string;
-            /** Done */
-            done: number;
-            /** Error */
-            error: string | null;
-            /** Failed */
-            failed: number;
-            /** Finished */
-            finished: number | null;
-            /** Id */
-            id: string;
-            /** Items */
-            items: components["schemas"]["RunItem"][];
-            /** Model Id */
-            model_id: string;
-            /** Name */
-            name: string;
-            /** Params */
-            params: {
-                [key: string]: unknown;
-            };
-            /** Started */
-            started: number | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-            /** Summary */
-            summary: {
-                [key: string]: components["schemas"]["MetricSummary"];
-            };
-            /** Task */
-            task: string | null;
-            /** Total */
-            total: number;
-        };
         /** RunItem */
         RunItem: {
             /** Cold */
@@ -7247,6 +7225,13 @@ export interface components {
             status: string;
             /** Task */
             task: string | null;
+        };
+        /** RunItems */
+        RunItems: {
+            /** Items */
+            items: components["schemas"]["RunItem"][];
+            /** Next */
+            next?: string | null;
         };
         /** RunSummary */
         RunSummary: {
@@ -11430,7 +11415,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunDetail"];
+                    "application/json": components["schemas"]["RunSummary"];
                 };
             };
             /** @description The body or a parameter does not fit */
@@ -11511,6 +11496,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    run_items_admin_runs__run_id__items_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description The previous page's next */
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunItems"];
                 };
             };
             /** @description The body or a parameter does not fit */

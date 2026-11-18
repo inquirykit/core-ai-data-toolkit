@@ -7,10 +7,10 @@
 import { cn } from "@/lib/utils";
 import { fmtInt } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { RunDetail } from "../../shared/types";
+import type { RunSummary } from "../../shared/types";
 import { TONE_CLASS, fmtShare, scoreTone } from "./evals";
 
-export type ClassificationReport = NonNullable<RunDetail["classification"]>;
+export type ClassificationReport = NonNullable<RunSummary["classification"]>;
 type LabelRow = ClassificationReport["labels"][number];
 
 /** One figure of a report, toned as a score is. */

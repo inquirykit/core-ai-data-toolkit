@@ -24,7 +24,6 @@ SMALL = {
 # Lists that grow with use and are answered whole (or cut at a cap without a ``next``): to page, then take off here.
 NOT_PAGED_YET = {
     "/admin/datasets/{dataset_id}",  # its run_list: every run of the dataset
-    "/admin/runs/{run_id}",  # its items: one per example
     "/admin/runs/compare/{run_a}/{run_b}",  # one row per example
     "/evidence/cases/{case_id}/captures",
     "/jobs/data", "/jobs/{id}/files",  # cut at 2,000 files

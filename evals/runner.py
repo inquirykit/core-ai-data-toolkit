@@ -104,14 +104,22 @@ class RunExecutor:
         await self.store.delete_dataset(dataset_id)
 
     async def detail(self, run_id: str) -> Dict[str, Any]:
-        """The run, what it is doing now, its items (with each example's input and reference) and their scores, a
-        summary per metric, and for a run whose outputs are labels the classification report."""
+        """The run, what it is doing now, a summary per metric, and for a run whose outputs are labels the
+        classification report: each counted by the database, so reading it costs the same at any size. Its items
+        come a page at a time (``items``)."""
         run = await self.run(run_id)
-        items, scores = await self.store.items(run_id), await self.store.scores(run_id)
-        by_item = _by_item(scores)
-        return {**run, "activity": (await self.activity([run])).get(run_id),
-                "items": [{**i, "scores": by_item.get(i["id"], [])} for i in items],
-                "summary": scoring.summarize_scores(scores), "classification": scoring.classification_report(items)}
+        return {**run, "activity": (await self.activity([run])).get(run_id), **await self._report(run_id)}
+
+    async def _report(self, run_id: str) -> Dict[str, Any]:
+        return {"summary": scoring.summarize(await self.store.score_counts(run_id)),
+                "classification": scoring.classification_report(await self.store.label_pairs(run_id))}
+
+    async def items(self, run_id: str, limit: int, cursor: Optional[str]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        """A page of the run's items, in the examples' order, each with its example's input and reference and its
+        scores; and the next page's cursor."""
+        page, after = await self.store.item_page(run_id, limit, cursor)
+        by_item = _by_item(await self.store.scores(run_id, [i["id"] for i in page]))
+        return [{**i, "scores": by_item.get(i["id"], [])} for i in page], after
 
     async def compare(self, run_a: str, run_b: str) -> Dict[str, Any]:
         """Two runs of one dataset side by side, example by example, with each run's summary and classification
@@ -131,9 +139,7 @@ class RunExecutor:
         rows = [{"example_id": ia["example_id"], "input": ia["input"], "reference": ia["reference"],
                  "a": side(ia, sa), "b": None if (ib := other.get(ia["example_id"])) is None else side(ib, sb)}
                 for ia in items_a]
-        return {"a": {**a, "summary": scoring.summarize_scores(scores_a), "classification": scoring.classification_report(items_a)},
-                "b": {**b, "summary": scoring.summarize_scores(scores_b), "classification": scoring.classification_report(items_b)},
-                "rows": rows}
+        return {"a": {**a, **await self._report(run_a)}, "b": {**b, **await self._report(run_b)}, "rows": rows}
 
     async def score(self, run_id: str, metrics: List[str]) -> Dict[str, Dict[str, Any]]:
         """Score the run's items with ``metrics``, which need no model, replacing their earlier scores; the summary
@@ -142,7 +148,7 @@ class RunExecutor:
         for metric in metrics:
             rows = await asyncio.to_thread(scoring.score_metric, items, scoring.METRICS[metric][1])
             await self.store.replace_scores(run_id, metric, rows)
-        return scoring.summarize_scores(await self.store.scores(run_id))
+        return scoring.summarize(await self.store.score_counts(run_id))
 
     async def runs(self, dataset_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Every run (of one dataset), newest first, each with its newest task's status, times and error."""

@@ -16,7 +16,7 @@ from core.config import Config  # noqa: E402
 from evals import scoring  # noqa: E402
 from models.capture import compact, compacted, input_text, output_text, text_of  # noqa: E402
 from evals.scoring import METRICS, score_metric  # noqa: E402
-from evals.scoring import classification_report, summarize_scores  # noqa: E402
+from evals.store import EvalStore  # noqa: E402
 from models.families.generic.transformers_model import TransformersModel  # noqa: E402
 from models.manager import ModelManager  # noqa: E402
 from tests.fakes import FakeModel, registered, swapped  # noqa: E402
@@ -115,13 +115,47 @@ def test_metrics_score_items_and_summaries_count_them():
     failed = [r for r in score("exact_match") if r["item_id"] == "i3"][0]
     assert failed["rationale"] == "This model failed on this example" and failed["example_id"] == "e3"
     assert "bleu" not in METRICS
-    summary = summarize_scores([
-        {"metric": "exact_match", "value": 1.0}, {"metric": "exact_match", "value": 0.0}, {"metric": "exact_match", "value": None},
-        {"metric": "judge_vs_b", "value": 1.0, "label": "win", "against": "b"}, {"metric": "judge_vs_b", "value": 0.5, "label": "tie", "against": "b"},
-    ])
+
+
+@pytest.fixture
+def evals_store(own_db):
+    from db.graph import GraphStore
+
+    return EvalStore(own_db, GraphStore(own_db))
+
+
+def _run_with(store, examples, items):
+    """A run of a dataset of ``examples`` (each its input text and reference) with an item per ``items`` (each the
+    example's index, its output and status): the run's id and its items' ids."""
+    dataset = asyncio.run(store.create_dataset("d"))
+    asyncio.run(store.add_examples(dataset["id"], [{"input": {"text": t}, "reference": r} for t, r in examples]))
+    stored = asyncio.run(store.examples(dataset["id"], limit=100))
+    run = asyncio.run(store.create_run(dataset["id"], "m", None, {}))
+    asyncio.run(store.add_items(run["id"], [{"example_id": stored[i]["id"], "output": output, "status": status,
+                                             "duration_ms": 1.0, "cold": False} for i, output, status in items]))
+    return run["id"], [i["id"] for i in asyncio.run(store.items(run["id"]))]
+
+
+def test_a_runs_summary_is_counted_per_metric(evals_store):
+    run_id, ids = _run_with(evals_store, [("a", "x"), ("b", "y"), ("c", "z")],
+                            [(0, {"text": "x"}, "ok"), (1, {"text": "q"}, "ok"), (2, None, "error")])
+
+    def scores(metric, values, **extra):
+        return [{"item_id": i, "example_id": "e", "value": v, **extra} for i, v in zip(ids, values)]
+
+    asyncio.run(evals_store.replace_scores(run_id, "exact_match", scores("exact_match", [1.0, 0.0, None])))
+    asyncio.run(evals_store.replace_scores(run_id, "judge_vs_b", [
+        {"item_id": ids[0], "example_id": "e", "value": 1.0, "label": "win", "against": "b"},
+        {"item_id": ids[1], "example_id": "e", "value": 0.5, "label": "tie", "against": "b"}]))
+    asyncio.run(evals_store.replace_scores(run_id, "wer", scores("wer", [0.25])))
+    summary = scoring.summarize(asyncio.run(evals_store.score_counts(run_id)))
+    assert list(summary) == ["exact_match", "judge_vs_b", "wer"]
     assert summary["exact_match"] == {"count": 3, "scored": 2, "mean": 0.5}
     assert summary["judge_vs_b"] == {"count": 2, "scored": 2, "mean": 0.75, "wins": 1, "ties": 1, "losses": 0}
-    assert summarize_scores([{"metric": "wer", "value": 0.25}])["wer"] == {"count": 1, "scored": 1, "mean": 0.25, "lower_is_better": True}
+    assert summary["wer"] == {"count": 1, "scored": 1, "mean": 0.25, "lower_is_better": True}
+    # A page of items holds their scores only.
+    assert {s["item_id"] for s in asyncio.run(evals_store.scores(run_id, ids[:1]))} == {ids[0]}
+    assert asyncio.run(evals_store.scores(run_id, [])) == []
 
 
 def test_word_error_rate_counts_the_words_to_change_per_reference_word():
@@ -181,15 +215,16 @@ def test_ranking_metrics_read_the_relevant_documents_from_the_reference():
     assert score("ndcg_at_10", {**ranked([0], [0]), "output": {"text": "not a ranking"}}) is None
 
 
-def test_classification_report_counts_labels_against_references():
-    def item(predicted, reference, status="ok"):
-        return {"status": status, "output": {"label": predicted, "confidence": 0.9}, "reference": reference}
-
-    report = classification_report([
-        item("POSITIVE", "positive"), item("POSITIVE", "positive"), item("NEGATIVE", "positive"),
-        item("NEGATIVE", {"label": "negative"}), item("POSITIVE", "negative"),
-        item("NEGATIVE", None), item("POSITIVE", "positive", status="error"),
+def test_classification_report_counts_labels_against_references(evals_store):
+    examples = [("1", "positive"), ("2", "positive"), ("3", "positive"), ("4", {"label": "negative"}),
+                ("5", "negative"), ("6", None), ("7", "positive"), ("8", "positive")]
+    label = lambda predicted: {"label": predicted, "confidence": 0.9}  # noqa: E731
+    run_id, _ = _run_with(evals_store, examples, [
+        (0, label("POSITIVE"), "ok"), (1, label("POSITIVE"), "ok"), (2, label("NEGATIVE"), "ok"),
+        (3, label("NEGATIVE"), "ok"), (4, label("POSITIVE"), "ok"), (5, label("NEGATIVE"), "ok"),
+        (6, label("POSITIVE"), "error"), (7, {"text": "free text"}, "ok"),
     ])
+    report = scoring.classification_report(asyncio.run(evals_store.label_pairs(run_id)))
     assert report["count"] == 5 and report["accuracy"] == 0.6
     # Labels match ignoring case, shown as first seen (the reference's spelling here).
     assert [label["label"] for label in report["labels"]] == ["negative", "positive"]
@@ -199,7 +234,7 @@ def test_classification_report_counts_labels_against_references():
     assert report["macro_f1"] == pytest.approx((2 / 3 + 0.5) / 2)
     # A row per reference label, a column per predicted one.
     assert report["confusion"] == [[1, 1], [1, 2]]
-    assert classification_report([{"status": "ok", "output": {"text": "free text"}, "reference": "x"}]) is None
+    assert scoring.classification_report([]) is None
 
 
 # ------------------------------------- traces (the request log's, monitoring/: datasets copy them)
@@ -348,9 +383,14 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     # Its requests are the eval's in the request log.
     flush(client)
     assert "eval" in {r["source"] for r in client.get("/admin/requests?model=wordy:big").json()["requests"]}
-    outputs = {i["input"]["text"]: i["output"]["text"] for i in run_a["items"]}
+    items = client.get(f"/admin/runs/{run_a['id']}/items").json()["items"]
+    outputs = {i["input"]["text"]: i["output"]["text"] for i in items}
     assert outputs == {"one": "echo: one", "two": "echo: two", "three": "echo: three"}
-    assert run_a["items"][0]["reference"] == "echo: one" and run_a["items"][0]["duration_ms"] >= 0
+    assert items[0]["reference"] == "echo: one" and items[0]["duration_ms"] >= 0
+    # A page at a time, in the examples' order.
+    first = client.get(f"/admin/runs/{run_a['id']}/items?limit=2").json()
+    rest = client.get(f"/admin/runs/{run_a['id']}/items?limit=2&cursor={first['next']}").json()
+    assert [i["id"] for i in first["items"] + rest["items"]] == [i["id"] for i in items] and "next" not in rest
     # The runner's own requests are counted, and leave no traces.
     flush(client)
     assert traced() == before and len(client.get("/admin/requests?model=wordy").json()["requests"]) >= 3
@@ -373,8 +413,9 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     judged = until(lambda: (lambda s: s if "judge" in s else None)(client.get(f"/admin/runs/{run_a['id']}").json()["summary"]))
     assert judged["judge"] == {"count": 3, "scored": 2, "mean": 0.75}
     detail = client.get(f"/admin/runs/{run_a['id']}").json()
-    assert detail["activity"] is None
-    scores = {i["input"]["text"]: s for i in detail["items"] for s in i["scores"] if s["metric"] == "judge"}
+    assert detail["activity"] is None and "items" not in detail
+    items = client.get(f"/admin/runs/{run_a['id']}/items").json()["items"]
+    scores = {i["input"]["text"]: s for i in items for s in i["scores"] if s["metric"] == "judge"}
     assert scores["one"]["label"] == "pass" and scores["one"]["rationale"] == "fine" and scores["one"]["judge"] == "judge:v1"
     assert scores["three"]["value"] is None and scores["three"]["rationale"].startswith("The judge failed: RuntimeError")
     # With the judge back, judging again replaces the scores.

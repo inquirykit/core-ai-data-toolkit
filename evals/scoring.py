@@ -176,30 +176,16 @@ def score_metric(items: List[Dict[str, Any]], metric: Metric) -> List[Dict[str, 
 LOWER_IS_BETTER = {"wer"}
 
 
-def summarize_scores(scores: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    """Per metric: how many items were scored, the mean value, and for pairwise judgments the wins, ties and losses;
-    ``lower_is_better`` for a metric where less is better."""
+def summarize(counts: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Per metric, from its counts (EvalStore.score_counts): how many items were scored, the mean value, and for
+    pairwise judgments the wins, ties and losses; ``lower_is_better`` for a metric where less is better."""
     summary: Dict[str, Dict[str, Any]] = {}
-    for s in scores:
-        m = summary.setdefault(s["metric"], {"count": 0, "scored": 0, "mean": None, "_sum": 0.0, "wins": 0, "ties": 0, "losses": 0})
-        m["count"] += 1
-        if s.get("value") is not None:
-            m["scored"] += 1
-            m["_sum"] += s["value"]
-        if s.get("against"):
-            label = s.get("label")
-            if label == "win":
-                m["wins"] += 1
-            elif label == "tie":
-                m["ties"] += 1
-            elif label == "loss":
-                m["losses"] += 1
-    for metric, m in summary.items():
-        m["mean"] = m.pop("_sum") / m["scored"] if m["scored"] else None
-        if not m["wins"] and not m["ties"] and not m["losses"]:
-            for k in ("wins", "ties", "losses"):
-                m.pop(k)
-        if metric in LOWER_IS_BETTER:
+    for c in counts:
+        m = summary[c["metric"]] = {"count": c["count"], "scored": c["scored"],
+                                    "mean": c["total"] / c["scored"] if c["scored"] else None}
+        if c["wins"] or c["ties"] or c["losses"]:
+            m.update(wins=c["wins"], ties=c["ties"], losses=c["losses"])
+        if c["metric"] in LOWER_IS_BETTER:
             m["lower_is_better"] = True
     return summary
 
@@ -208,29 +194,22 @@ def summarize_scores(scores: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 MAX_CONFUSION_LABELS = 50
 
 
-def classification_report(items: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """For a run whose outputs are labels (text or zero-shot classification), over its items with a reference:
-    accuracy, each label's precision, recall, F1 and support (its references), their mean F1 (macro), and the
-    confusion matrix (a row per reference label, a column per predicted one, in ``labels``' order). Labels match
-    ignoring case and spacing, each shown as a reference spells it (else as predicted). None when no item has both a
-    label and a reference."""
-    raw: List[Tuple[str, str]] = []
-    for item in items:
-        output, reference = item.get("output"), reference_text(item.get("reference"))
-        if item.get("status") == "ok" and isinstance(output, dict) and isinstance(output.get("label"), str) \
-                and reference is not None:
-            raw.append((reference, output["label"]))
-    if not raw:
+def classification_report(pairs: Sequence[Tuple[str, str, int]]) -> Optional[Dict[str, Any]]:
+    """For a run whose outputs are labels (text or zero-shot classification), from its labels against the references,
+    as (reference, label, how many) (EvalStore.label_pairs): accuracy, each label's precision, recall, F1 and support
+    (its references), their mean F1 (macro), and the confusion matrix (a row per reference label, a column per
+    predicted one, in ``labels``' order). Labels match ignoring case and spacing, each shown as a reference spells it
+    (else as predicted). None when no item has both a label and a reference."""
+    if not pairs:
         return None
     shown: Dict[str, str] = {}
-    for spelling in [r for r, _ in raw] + [p for _, p in raw]:
+    for spelling in [r for r, _, _ in pairs] + [p for _, p, _ in pairs]:
         shown.setdefault(_norm(spelling), spelling.strip())
-    pairs = [(_norm(r), _norm(p)) for r, p in raw]
     keys = sorted(shown, key=lambda k: shown[k])
     at = {k: i for i, k in enumerate(keys)}
     matrix = [[0] * len(keys) for _ in keys]
-    for actual, predicted in pairs:
-        matrix[at[actual]][at[predicted]] += 1
+    for actual, predicted, n in pairs:
+        matrix[at[_norm(actual)]][at[_norm(predicted)]] += n
     labels = []
     for i, key in enumerate(keys):
         hits, predicted, support = matrix[i][i], sum(row[i] for row in matrix), sum(matrix[i])
@@ -238,9 +217,10 @@ def classification_report(items: List[Dict[str, Any]]) -> Optional[Dict[str, Any
         recall = hits / support if support else 0.0
         f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
         labels.append({"label": shown[key], "precision": precision, "recall": recall, "f1": f1, "support": support})
+    count = sum(n for _, _, n in pairs)
     return {
-        "count": len(pairs),
-        "accuracy": sum(matrix[i][i] for i in range(len(keys))) / len(pairs),
+        "count": count,
+        "accuracy": sum(matrix[i][i] for i in range(len(keys))) / count,
         "macro_f1": sum(label["f1"] for label in labels) / len(labels),
         "labels": labels,
         "confusion": matrix if len(keys) <= MAX_CONFUSION_LABELS else None,

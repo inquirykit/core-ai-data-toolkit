@@ -9883,156 +9883,6 @@
         "title": "RunActivity",
         "type": "object"
       },
-      "RunDetail": {
-        "properties": {
-          "activity": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunActivity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "classification": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ClassificationReport"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "created": {
-            "title": "Created",
-            "type": "number"
-          },
-          "dataset_id": {
-            "title": "Dataset Id",
-            "type": "string"
-          },
-          "done": {
-            "title": "Done",
-            "type": "integer"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "failed": {
-            "title": "Failed",
-            "type": "integer"
-          },
-          "finished": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/RunItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "model_id": {
-            "title": "Model Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "params": {
-            "additionalProperties": true,
-            "title": "Params",
-            "type": "object"
-          },
-          "started": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started"
-          },
-          "status": {
-            "enum": [
-              "queued",
-              "running",
-              "succeeded",
-              "failed",
-              "cancelled"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "summary": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/MetricSummary"
-            },
-            "title": "Summary",
-            "type": "object"
-          },
-          "task": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Task"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "dataset_id",
-          "name",
-          "model_id",
-          "task",
-          "params",
-          "status",
-          "created",
-          "started",
-          "finished",
-          "total",
-          "done",
-          "failed",
-          "error",
-          "items",
-          "summary"
-        ],
-        "title": "RunDetail",
-        "type": "object"
-      },
       "RunItem": {
         "properties": {
           "cold": {
@@ -10154,6 +10004,33 @@
           "scores"
         ],
         "title": "RunItem",
+        "type": "object"
+      },
+      "RunItems": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RunItems",
         "type": "object"
       },
       "RunSummary": {
@@ -19476,7 +19353,7 @@
         ]
       },
       "get": {
-        "description": "The run, its items (with each example's input and reference), their scores, a summary per metric, and for a\nrun whose outputs are labels the classification report (accuracy, per-label precision, recall and F1, the\nconfusion matrix) over the items with a reference.",
+        "description": "The run, what it is doing now, a summary per metric of its scores, and for a run whose outputs are labels the\nclassification report (accuracy, per-label precision, recall and F1, the confusion matrix) over the items with a\nreference. Its items are GET /admin/runs/{id}/items.",
         "operationId": "get_run_admin_runs__run_id__get",
         "parameters": [
           {
@@ -19494,7 +19371,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunDetail"
+                  "$ref": "#/components/schemas/RunSummary"
                 }
               }
             },
@@ -19596,9 +19473,100 @@
         ]
       }
     },
+    "/admin/runs/{run_id}/items": {
+      "get": {
+        "description": "The run's items, in the examples' order, a page at a time: each output with its example's input and reference\nand its scores.",
+        "operationId": "run_items_admin_runs__run_id__items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The previous page's next",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's next",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunItems"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Run Items",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
     "/admin/runs/{run_id}/judge": {
       "post": {
-        "description": "Queue the LLM judge on the run (two judges at once); GET /admin/runs/{id} shows its progress and then its scores.",
+        "description": "Queue the LLM judge on the run (two judges at once); GET /admin/runs/{id} shows its progress and then its\nsummary, GET /admin/runs/{id}/items each item's score.",
         "operationId": "judge_run_admin_runs__run_id__judge_post",
         "parameters": [
           {

@@ -44,7 +44,8 @@ export const DATASETS = ["get", "/admin/datasets"] as const;
 export const DATASET = ["evals", "dataset"] as const;
 /** A page of a dataset's examples. */
 export const EXAMPLES = ["get", "/admin/datasets/{dataset_id}/examples"] as const;
-/** A run's load, with the dataset's other runs; then the run's ID and the dataset's. */
+/** A run's loads: then the run's ID (its summary; "items" and a page's cursor for its items), or "siblings" and the
+ * dataset's ID for the dataset's other runs. */
 export const RUN = ["evals", "run"] as const;
 
 // ---------------------------------------------------------------- previews

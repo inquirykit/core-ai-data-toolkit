@@ -152,10 +152,9 @@ class ClassificationReport(Out):
     confusion: Optional[List[List[int]]]
 
 
-class RunDetail(Run):
+class RunItems(Out):
     items: List[RunItem]
-    summary: Dict[str, MetricSummary]
-    classification: Optional[ClassificationReport] = None
+    next: Optional[str] = None
 
 
 class RunSummary(Run):

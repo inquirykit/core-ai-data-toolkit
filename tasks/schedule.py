@@ -12,7 +12,8 @@ can be scheduled without importing the others.
 Cron is the classic five fields, minute hour day-of-month month day-of-week,
 each ``*``, a number, a range ``a-b``, a list ``a,b`` or a step ``*/n`` /
 ``a-b/n``, read in the server's local time. As in cron, when both day fields
-are restricted a day matches either. A schedule never overlaps itself: a run
+are restricted a day matches either. When the clock goes back, a time it
+shows twice runs once. A schedule never overlaps itself: a run
 that comes due while the previous task from the schedule is still queued or
 running is skipped.
 """
@@ -104,7 +105,8 @@ def next_run(expression: str, after: float) -> float:
                 for hour in sorted(hours):
                     for minute in sorted(minutes):
                         candidate = day.replace(hour=hour, minute=minute)
-                        if candidate >= start:
+                        # The timestamp too: in the hour the clock goes back, the first 01:15 is after the second 01:10.
+                        if candidate >= start and candidate.timestamp() > after:
                             return candidate.timestamp()
         day += timedelta(days=1)
     raise ValueError("the expression never matches")

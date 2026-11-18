@@ -49,6 +49,24 @@ def test_next_run_follows_cron_in_local_time():
     assert schedule.describe("0 3 * * *") == "cron 0 3 * * *" and schedule.describe(interval_s=7200) == "every 2h"
 
 
+@pytest.fixture
+def new_york(monkeypatch):
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset is Unix only")
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_next_run_when_the_clock_goes_back(new_york):
+    # On 2026-11-01 New York's 01:00-02:00 comes twice.
+    first, second = (datetime(2026, 11, 1, 1, 10, fold=fold).timestamp() for fold in (0, 1))
+    assert schedule.next_run("*/15 * * * *", first) == datetime(2026, 11, 1, 1, 15).timestamp()
+    assert schedule.next_run("*/15 * * * *", second) == datetime(2026, 11, 1, 2, 0).timestamp()
+
+
 # -------------------------------------------------------------------- routes
 @pytest.fixture
 def client():

@@ -11,6 +11,7 @@ backends that failed to start are kept here too (ServerModel skips one for a
 while), and forgotten when their entry changes.
 """
 
+import contextlib
 import logging
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -115,8 +116,6 @@ async def reload(cache: Any) -> List[str]:
     for model_id in changed:
         await processes.stop_sleeping(model_id)
         for key in [k for k, e in list(cache.entries.items()) if e.info.model_id == model_id]:
-            try:
+            with contextlib.suppress(KeyError):  # unloaded meanwhile
                 await cache.remove_model(key, detail="reconfigured")
-            except KeyError:
-                pass  # unloaded meanwhile
     return changed

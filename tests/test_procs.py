@@ -1,6 +1,7 @@
 """procs: process groups stopped gracefully, and killed at exit with the children they leave."""
 
 import asyncio
+import contextlib
 import os
 import sys
 import time
@@ -38,11 +39,9 @@ def _alive(pid: int) -> bool:
 def _gone(pid: int, timeout: float = 5.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        try:
+        with contextlib.suppress(ChildProcessError):
             # Reap it if it is our child; a zombie still answers kill(pid, 0).
             os.waitpid(pid, os.WNOHANG)
-        except ChildProcessError:
-            pass
         if not _alive(pid):
             return True
         time.sleep(0.05)

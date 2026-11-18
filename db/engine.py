@@ -39,7 +39,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 import duckdb
@@ -160,10 +160,8 @@ class Conn:
 
     def _rollback(self) -> None:
         # A transaction a failed statement aborted, or one DuckDB ended itself: either way it is over afterwards.
-        try:
+        with suppress(duckdb.Error):
             self.cursor.execute("ROLLBACK")
-        except duckdb.Error:
-            pass
 
 
 class Database:

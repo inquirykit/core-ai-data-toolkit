@@ -46,7 +46,7 @@ import re
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Annotated, Any, BinaryIO, Dict, Iterator, List, Optional, Tuple
 
@@ -414,14 +414,10 @@ def key_of(workspace: str, bucket: str, file_id: str = "") -> str:
 def _tidy(op: Any, path: str) -> None:
     """Delete ``path`` at the remote, ignoring a failure: tidying up after a probe, or a file's write that did not
     end."""
-    try:
+    with suppress(Exception):
         op.delete(path)
-    except Exception:
-        pass
 
 
 def _tidy_close(reader: Any) -> None:
-    try:
+    with suppress(Exception):
         reader.close()
-    except Exception:
-        pass

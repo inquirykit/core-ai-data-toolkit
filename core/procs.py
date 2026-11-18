@@ -9,6 +9,7 @@ however it exits.
 
 import asyncio
 import atexit
+import contextlib
 import os
 import signal
 from pathlib import Path
@@ -21,10 +22,8 @@ _tracked: Set[asyncio.subprocess.Process] = set()
 
 
 def signal_group(pid: int, sig: int) -> None:
-    try:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, sig)
-    except (ProcessLookupError, PermissionError):
-        pass
 
 
 def env_python(envs_dir: Path, name: str) -> Optional[Path]:

@@ -33,6 +33,7 @@ from the remote when it was copied there (``locate``).
 """
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import os
@@ -178,10 +179,8 @@ class BucketFiles:
             except Exception:
                 logger.exception("Could not remove the files of the bucket %s/%s, dropped: remove its folder in "
                                  "DATA_DIR/files by hand", workspace, bucket)
-        try:
+        with contextlib.suppress(OSError):  # not there, or still holding another bucket's files
             os.rmdir(self._inside(self.root / workspace))
-        except OSError:
-            pass  # not there, or still holding another bucket's files
 
     # ----------------------------------------------------------------- files
     async def upload(self, workspace: str, bucket: str, name: str, content_type: Optional[str],

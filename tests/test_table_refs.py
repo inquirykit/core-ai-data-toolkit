@@ -1,5 +1,7 @@
 """Ref fields: tables of a workspace joined by their rows' ids (db/refs.py)."""
 
+import contextlib
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -218,16 +220,12 @@ def test_a_delete_and_a_write_naming_its_row_never_both_commit(own_db):
         store._insert("w", "customers", {"id": f"c{i}"})
 
     def order(i):
-        try:
+        with contextlib.suppress(TableError):
             store._insert("w", "orders", {"id": f"o{i}", "customer": f"c{i}"})
-        except TableError:
-            pass
 
     def delete(i):
-        try:
+        with contextlib.suppress(Conflict):
             store._transaction("w", deletes={"customers": [f"c{i}"]})
-        except Conflict:
-            pass
 
     with ThreadPoolExecutor(8) as pool:
         for i in range(20):

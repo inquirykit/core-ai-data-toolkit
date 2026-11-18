@@ -37,6 +37,7 @@ nodes read as the admin, tables a client key may not among them.
 This never reads the settings: api/app.py passes what it needs.
 """
 
+import contextlib
 import copy
 import logging
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -132,10 +133,8 @@ class WorkflowRunner:
         ends, then that one, which a cancel waits for."""
         current = await self.store.get(id)
         if current.get("schedule_id"):
-            try:
+            with contextlib.suppress(NotFound):
                 await self.scheduler.delete(current["schedule_id"])
-            except NotFound:
-                pass
         for status in ("queued", "running"):
             for task in await self.tasks.list(10, kind=KIND, ref=id, status=status):
                 await self.tasks.cancel(task["id"])
@@ -152,10 +151,8 @@ class WorkflowRunner:
         """Keep the workflow's schedule as its trigger says: made, changed or deleted."""
         if spec.trigger is None:
             if schedule_id:
-                try:
+                with contextlib.suppress(NotFound):
                     await self.scheduler.delete(schedule_id)
-                except NotFound:
-                    pass
                 await self.store.set_schedule(id, None)
             return
         # Its runs go by WORKFLOW_RUN_DAYS (keep_s), not by keep_last, which is a job schedule's.

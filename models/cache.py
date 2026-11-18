@@ -36,7 +36,7 @@ import logging
 import math
 import time
 from collections import OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -369,10 +369,8 @@ class ModelCache:
                         f"No room for another model ({reason}) and every loaded model is busy", self._retry_after(since)
                     )
                 async with self._changed:
-                    try:
+                    with suppress(asyncio.TimeoutError):
                         await asyncio.wait_for(self._changed.wait(), min(deadline - now, self._next_change(since, now)))
-                    except asyncio.TimeoutError:
-                        pass
         finally:
             await self._leave(me, drained)
 
@@ -522,10 +520,8 @@ class ModelCache:
 
     async def clear_cache(self) -> None:
         for key in list(self.entries):
-            try:
+            with suppress(KeyError):  # evicted or unloaded meanwhile
                 await self.remove_model(key, detail="clear")
-            except KeyError:
-                pass  # evicted or unloaded meanwhile
         logger.info("Cleared model cache")
 
     async def unload_idle(self, idle_seconds: float) -> None:

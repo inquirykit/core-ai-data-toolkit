@@ -38,6 +38,7 @@ priority).
 """
 
 import asyncio
+import contextlib
 import contextvars
 import heapq
 import itertools
@@ -251,10 +252,8 @@ class Batcher:
         if left <= 0:
             return
         self._full.clear()
-        try:
+        with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(self._full.wait(), left)
-        except asyncio.TimeoutError:
-            pass
 
     def _most_urgent(self) -> int:
         """The highest priority among the requests waiting (not those whose caller stopped waiting)."""

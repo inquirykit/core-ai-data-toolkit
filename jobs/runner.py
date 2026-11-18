@@ -16,6 +16,7 @@ scheduled: the runner declares them to the Scheduler (tasks/schedule.py).
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -213,10 +214,8 @@ class JobRunner:
         await self.tasks.delete(id)
         result = row.get("result")
         if self.unload is not None and isinstance(result, dict) and result.get("model_id") and result.get("task"):
-            try:
+            with contextlib.suppress(NotFound):  # not loaded
                 await self.unload(result["model_id"], result["task"])
-            except NotFound:
-                pass  # not loaded
         return row
 
     async def _keep_last(self, row: Dict[str, Any]) -> None:
@@ -232,10 +231,8 @@ class JobRunner:
             return
         for old in await self.tasks.ended_for_schedule(row["schedule_id"], keep):
             if not (isinstance(old.get("result"), dict) and old["result"].get("model_id")):
-                try:
+                with contextlib.suppress(NotFound):  # another of its jobs, ending at the same time, deleted it
                     await self.delete(old["id"])
-                except NotFound:
-                    pass  # another of its jobs, ending at the same time, deleted it
 
     # ------------------------------------------------------------ execution
     async def _run(self, row: Dict[str, Any]) -> Any:

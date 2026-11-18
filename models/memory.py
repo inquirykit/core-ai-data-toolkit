@@ -7,6 +7,7 @@ when there is no estimate, what loading actually took. Free memory is the
 safety net for what the budget cannot see, such as other processes.
 """
 
+import contextlib
 import ctypes
 import json
 import logging
@@ -190,10 +191,8 @@ def trim_heap() -> None:
     """Hand freed heap memory back to the OS (glibc keeps it otherwise, so RSS only grows)."""
     if not sys.platform.startswith("linux"):
         return
-    try:
+    with contextlib.suppress(OSError, AttributeError):
         ctypes.CDLL("libc.so.6").malloc_trim(0)
-    except (OSError, AttributeError):
-        pass
 
 
 def describe(device: str) -> Dict[str, Any]:

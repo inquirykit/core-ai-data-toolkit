@@ -5,6 +5,7 @@ package's docstring); probe() for the /admin page.
 """
 
 import asyncio
+import contextlib
 import logging
 import shutil
 import time
@@ -250,10 +251,8 @@ class ServerModel(BaseModel):
         watchdog, a few ms after the command), so the cache drops it now rather than at the next request."""
         process = getattr(self, "process", None)
         if process is not None and process.returncode is None:
-            try:
+            with contextlib.suppress(asyncio.TimeoutError):  # still running: a server that broke off one request
                 await asyncio.wait_for(process.wait(), within)
-            except asyncio.TimeoutError:
-                pass  # still running: a server that broke off one request
 
     @property
     def alive(self) -> bool:

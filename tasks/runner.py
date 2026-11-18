@@ -47,6 +47,7 @@ it.
 """
 
 import asyncio
+import contextlib
 import logging
 import math
 import time
@@ -398,10 +399,8 @@ class TaskRunner:
         assert self._wake is not None
         due_in: Optional[float] = None
         while True:
-            try:
+            with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), due_in)
-            except asyncio.TimeoutError:
-                pass
             self._wake.clear()
             due_in = None
             try:

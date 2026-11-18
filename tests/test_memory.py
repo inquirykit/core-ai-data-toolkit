@@ -29,3 +29,20 @@ def test_local_weights_of_a_model_directory(tmp_path):
     (tmp_path / "tokenizer.json").write_bytes(b"x" * 50)
     assert memory.local_weights(str(tmp_path)) == 300
     assert memory.local_weights("org/not-a-dir") == 0
+
+
+def test_torch_still_being_imported_is_not_looked_at(monkeypatch):
+    """While a model loading beside another imports torch in its thread, the module is half made (no cuda yet): the
+    memory figures and the dashboard's GPUs go without it, rather than fail."""
+    import importlib.machinery
+    import sys
+    import types
+
+    from monitoring import system
+
+    half = types.ModuleType("torch")
+    half.__spec__ = importlib.machinery.ModuleSpec("torch", None)
+    half.__spec__._initializing = True
+    monkeypatch.setitem(sys.modules, "torch", half)
+    assert memory._torch() is None
+    assert system._gpus() == []

@@ -420,6 +420,33 @@ test("a workflow opens on its canvas and its dry run labels the edges", async ({
   expect(seen.problems).toEqual([]);
 });
 
+// An eval run made through the API, of a model that cannot load here (the Hub is offline), opened on its page: its
+// summary, its items a page at a time and the dataset's other runs load without an error.
+test("an eval run opens on its page", async ({ page, request }) => {
+  const headers = { "X-API-Key": ADMIN_KEY };
+  const madeDataset = await request.post("/admin/datasets", { headers, data: { name: "Smoke evals" } });
+  expect(madeDataset.ok(), await madeDataset.text()).toBe(true);
+  const dataset = (await madeDataset.json()) as { id: string };
+  const examples = [{ input: { text: "great" }, reference: "positive" }, { input: { text: "awful" }, reference: "negative" }];
+  await request.post(`/admin/datasets/${dataset.id}/examples`, { headers, data: { examples } });
+  const madeRun = await request.post("/admin/runs", {
+    headers,
+    data: { dataset_id: dataset.id, model_id: "smoke/no-such-model", task: "text-classification" },
+  });
+  expect(madeRun.ok(), await madeRun.text()).toBe(true);
+  const run = (await madeRun.json()) as { id: string };
+
+  await signIn(page);
+  const seen = watch(page);
+  await opens(seen, "the run's page", async () => {
+    await page.goto(`/admin#/evals/${dataset.id}/runs/${run.id}`);
+    await expect(page.getByRole("link", { name: "Smoke evals" })).toBeVisible();
+    await expect(page.getByText("smoke/no-such-model", { exact: true })).toBeVisible();
+    await settle(page);
+  });
+  expect(seen.problems).toEqual([]);
+});
+
 test("every playground tab opens", async ({ page }) => {
   await signIn(page);
   const seen = watch(page);

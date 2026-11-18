@@ -34,8 +34,10 @@ _DTYPE_BYTES = {
 
 
 def _torch():
-    """torch if a model already imported it; never import it just to measure."""
-    return sys.modules.get("torch")
+    """torch if a model already imported it; never import it just to measure. Not while a thread is still importing it
+    (a model loading beside this one): the module half made has no ``cuda`` or ``mps`` yet."""
+    torch = sys.modules.get("torch")
+    return None if torch is None or getattr(torch.__spec__, "_initializing", False) else torch
 
 
 # ---------------------------------------------------------------- estimates

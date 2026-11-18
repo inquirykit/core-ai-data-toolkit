@@ -23,9 +23,10 @@ GB = 1024 ** 3
 
 def _gpus() -> List[Dict[str, Any]]:
     # Only look if a model already imported torch; importing it here would
-    # cost seconds and memory just to report that nothing is loaded.
+    # cost seconds and memory just to report that nothing is loaded. Not while
+    # a thread is still importing it (a model loading): half made, it has no cuda.
     torch = sys.modules.get("torch")
-    if torch is None or not torch.cuda.is_available():
+    if torch is None or getattr(torch.__spec__, "_initializing", False) or not torch.cuda.is_available():
         return []
     gpus = []
     for index in range(torch.cuda.device_count()):

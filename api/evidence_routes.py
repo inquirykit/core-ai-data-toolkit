@@ -3,21 +3,6 @@
 captures (see evidence/), kept by workspace: the /db workspaces, each holding
 its ledger in kept tables (evidence_cases, evidence_captures...).
 
-    GET  /evidence/cases                         the workspace's cases ("inbox" always exists)
-    POST /evidence/cases                         {name}: a new case
-    GET  /evidence/cases/{id}/captures           the case's captures, newest first
-    POST /evidence/captures                      multipart: "metadata" JSON and one "file" per artifact
-    GET  /evidence/captures/{id}                 the signed record, its hash, signature and time stamp
-    GET  /evidence/captures/{id}/artifacts/{name}  one captured file
-    GET  /evidence/search?q=&case=&tag=&since=&until=  captures across the cases, by their words, tag and time
-    GET  /evidence/cases/{id}/annotations        tags and notes of the case's captures that have any
-    PUT  /evidence/captures/{id}/annotations     {tags?, notes?}: replace the capture's tags, notes or both
-    GET  /evidence/cases/{id}/todos              the case's to-do list
-    PUT  /evidence/cases/{id}/todos              {todos}: replace it
-    GET  /evidence/verify                        re-check the workspace's whole ledger
-    GET  /evidence/public-key                    the signing key's public half, PEM
-    POST /evidence/timestamp-pending             try again for records without a time stamp, all workspaces (admin)
-
 The routes about cases and captures act in one workspace: ``?workspace=``
 its /db name (POST /db makes one), the default one when left out (as the
 browser extension does). A capture is found only in its own workspace. A

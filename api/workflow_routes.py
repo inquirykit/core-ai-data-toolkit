@@ -3,20 +3,6 @@
 their runs (see workflows/). The admin's, but for an invoke, which is the
 client's: a workflow runs models and enrichers and writes tables as the
 admin, and an invoke writes nothing.
-
-    GET    /workflows?limit=&cursor=        {workflows, next}: by name
-    POST   /workflows  spec                  201: made, checked
-    GET    /workflows/nodes                  {nodes}: the node types, each with its settings' JSON Schema
-    POST   /workflows/dry-run  {spec, limit} the first rows through a spec, nothing written
-    GET    /workflows/runs/{run}             a run: its status and counts
-    POST   /workflows/runs/{run}/cancel      cancel it
-    GET    /workflows/{id}                   its spec
-    PUT    /workflows/{id}  spec             replace it, checked; its trigger's schedule follows
-    DELETE /workflows/{id}                   204, its schedule and runs too
-    POST   /workflows/{id}/run  {priority}   202: a run queued (the one waiting, if one is)
-    GET    /workflows/{id}/runs?limit=&before=   {runs}: newest first
-    POST   /workflows/{id}/reset             runs with only_new read the whole table again
-    POST   /workflows/{id}/invoke  {rows}    the rows through it at once, nothing written: each with its results
 """
 
 from typing import Any, Dict, List

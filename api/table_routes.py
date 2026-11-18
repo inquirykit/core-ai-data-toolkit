@@ -43,38 +43,6 @@ rows, read here as any table's with the client key, are written only by its
 file routes (api/file_routes.py), which keep each row's bytes: every row
 write here is refused (403), and so is a schema put (400). Dropping it, or
 its workspace, deletes its files.
-
-    GET    /db?all=                               {workspaces}: their tables, row counts and sizes on disk
-    POST   /db                     {name, label}  create a workspace (admin)
-    GET    /db/{ws}                               its tables, row counts and sizes on disk
-    POST   /db/{ws}                {name, fields, strict, graph, bucket}  create a table, or a bucket (admin)
-    PATCH  /db/{ws}                {label}        change its label; null clears it (admin)
-    DELETE /db/{ws}                               drop it with every table (admin; never default)
-    POST   /db/{ws}/_transaction   {puts, deletes, edges, delete_edges}  all applied, or none
-    POST   /db/{ws}/_query         {query, params, limit}  {rows}: one read-only SELECT (admin)
-    GET    /db/{ws}/_graph?_table=&_type=&_limit=&_edge_limit=  {nodes, edges, tables, outside, more}: rows and the edges among them, to draw
-    GET    /db/{ws}/_edges                        its edge types with their counts and the tables they join
-    POST   /db/{ws}/_edges         {name}         create an empty edge type (admin)
-    PUT    /db/{ws}/_edges         {edges}        204: store the edges (all or none)
-    POST   /db/{ws}/_edges/_delete {edges}        204: delete the edges named by type, from and to
-    DELETE /db/{ws}/_edges/{type}                 drop the edge type with its edges (admin)
-    GET    /db/{ws}/{table}/{id}/_edges?_type=&_direction=&_limit=&_cursor=      {edges, next}
-    GET    /db/{ws}/{table}/{id}/_neighbors?_type=&_direction=&_limit=&_cursor=  {neighbors, next}
-    GET    /db/{ws}/{table}/{id}/_traverse?_type=&_direction=&_depth=&_limit=    {rows}
-    GET    /db/{ws}/{table}?f=v&_sort=-f&_limit=&_cursor=&_expand=   {rows, next}
-    GET    /db/{ws}/{table}/_count?f=v            {count}
-    POST   /db/{ws}/{table}        row            201 + row (409 if the id exists)
-    DELETE /db/{ws}/{table}                       drop the table (admin)
-    GET    /db/{ws}/{table}/_schema?_sample=500   {fields, strict, observed}
-    PUT    /db/{ws}/{table}/_schema   {fields, strict}  replace it, after checking the rows (admin)
-    POST   /db/{ws}/{table}/_bulk-get   {ids}     {rows}
-    PUT    /db/{ws}/{table}/_bulk       {rows}    204 (upsert, atomic)
-    POST   /db/{ws}/{table}/_bulk-delete {ids}    204 (atomic)
-    POST   /db/{ws}/{table}/_search {vector | text, k, filters, q}  {results: [{row, distance}], tokens}
-    GET    /db/{ws}/{table}/{id}?_expand=         row or 404
-    PUT    /db/{ws}/{table}/{id}   row            201 created / 200 replaced, + row
-    PATCH  /db/{ws}/{table}/{id}   merge patch    200 + row, or 404
-    DELETE /db/{ws}/{table}/{id}                  204
 """
 
 import os

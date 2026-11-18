@@ -1,15 +1,6 @@
 """
 /enrich and /enrichers: look a value up in outside services (see enrichers/).
 
-    POST /enrich                    {value, type?, enrichers?, refresh?}  every enricher for the value's type
-    GET  /enrichers                 the enrichers, with whether each can run
-    GET  /enrichers/{name}
-    PUT  /enrichers/{name}          create or replace one (admin)
-    DELETE /enrichers/{name}        remove it, or a built-in's saved changes (admin)
-    PUT  /enrichers/{name}/secret   {value}: save its API key, encrypted (admin)
-    POST /enrichers/{name}/test     {value, type?}: run it now, without the cache (admin)
-    DELETE /enrichers/cache         forget cached results (admin)
-
 Looking up needs the client key; changing enrichers and their keys the admin
 key. The dashboard's Enrichers section is a client of these routes.
 """

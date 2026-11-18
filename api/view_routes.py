@@ -14,17 +14,6 @@ row cap (VIEW_MAX_ROWS, or less: ``truncated``), and its answer is kept for
 the view's ``refresh_s`` per set of parameters. These routes come before the
 file and table routes, which would take ``_views`` for a table's name (a
 table's name starts with a letter, so none is ``_views``).
-
-    GET    /db/{ws}/_views?_limit=&_cursor=       {views, next}: their specs (admin)
-    POST   /db/{ws}/_views/_try  {spec, params}   run a spec not saved yet, never kept (admin)
-    GET    /db/{ws}/_views/{name}                 its spec (admin)
-    PUT    /db/{ws}/_views/{name}  spec           create or replace it, checked (admin)
-    DELETE /db/{ws}/_views/{name}                 204; 409 while a dashboard shows it (admin)
-    POST   /db/{ws}/_views/{name}  {params}       {rows, columns, truncated, ran_at, cached}: run it
-    GET    /db/{ws}/_dashboards?_limit=&_cursor=  {dashboards, next} (admin)
-    GET    /db/{ws}/_dashboards/{name}            its spec (admin)
-    PUT    /db/{ws}/_dashboards/{name}  spec      create or replace it; 400 unless its views are there (admin)
-    DELETE /db/{ws}/_dashboards/{name}            204 (admin)
 """
 
 from typing import Any, Dict, Optional

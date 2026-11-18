@@ -20,12 +20,6 @@ after each upload and delete (buckets/copies.py), a file deleted here is
 deleted there, and a download whose bytes are missing from disk reads them
 back from it. These routes come before /db's own, whose PUT and GET of
 ``/db/{ws}/{table}/{id}`` would take ``_remote`` for a row's id.
-
-    POST   /db/{ws}/{bucket}/_files?name=   bytes  201 + the file's row
-    GET    /db/{ws}/{bucket}/_files/{id}            its bytes (206 for a Range)
-    DELETE /db/{ws}/{bucket}/_files/{id}            204: its row, then its bytes
-    GET    /db/{ws}/{bucket}/_remote                {remote, count, copied, waiting, task} (admin)
-    PUT    /db/{ws}/{bucket}/_remote   {remote}     name its remote, or none; the same one: copy now (admin)
 """
 
 from typing import AsyncIterator, Optional

@@ -2,11 +2,6 @@
 /admin/keys: the client keys (access/keys.py), one for each server or machine that calls the service. A client key
 opens the client routes, never the admin's, which stay with ADMIN_API_KEY; its grants (access/grants.py) narrow what it
 reaches there. All of it needs the admin key; the API keys section of /admin is a client of these routes.
-
-    GET   /admin/keys?state=&limit=&cursor=            {keys, next, clients_need_a_key}: newest first, never a token
-    POST  /admin/keys  {name, expires_in_days, grants}  the new key with its token, the only time it is shown
-    PATCH /admin/keys/{id}  {grants}                    the key, with these grants from its next request on
-    POST  /admin/keys/{id}/revoke                       the key, revoked from its next request on
 """
 
 from typing import Annotated, Optional

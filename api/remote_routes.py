@@ -10,12 +10,6 @@ remote is used, never stored or shown, and kept from the service's child
 processes. An option in ``options`` whose name looks like a secret's is
 refused (400). All of it needs the admin key; the Remotes section of /admin is
 a client of these routes.
-
-    GET    /remotes                   {remotes}: each spec, the buckets naming it, the variables not set
-    GET    /remotes/{name}
-    PUT    /remotes/{name}  spec      create or replace it; 409 to move one a bucket names; its buckets' copies asked
-    DELETE /remotes/{name}            204; 409 while a bucket names it
-    POST   /remotes/{name}/test       write, read, list and delete a probe object; 503 with the remote's error
 """
 
 from fastapi import APIRouter, Response

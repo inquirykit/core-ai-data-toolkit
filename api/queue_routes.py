@@ -2,11 +2,6 @@
 /queue: every kind of background work on the one task queue (tasks/runner.py), in one list: jobs, eval runs and
 judging, webhook deliveries, bucket copies and workflow runs, each a task of its kind.
 
-    GET  /queue?kind=&status=&ref=&limit=&cursor=   {tasks, next}: newest first
-    POST /queue/{id}/cancel                         cancel a queued task, or stop a running one
-    GET  /queue/webhooks                            the webhook URLs and their latest deliveries
-    POST /queue/webhooks/test                       send a test event to a URL
-
 A kind's own routes say more of its tasks (a job's log and files, a run's scores, a workflow run's counts); here they
 are the one record (Task). All of it needs the admin key.
 """

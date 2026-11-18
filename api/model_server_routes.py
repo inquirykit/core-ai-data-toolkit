@@ -1,15 +1,6 @@
 """
 /admin/model-servers: the model servers, their providers and backends, edited from /admin.
 
-    GET    /admin/model-servers                      what is in effect, where each entry comes from, problems
-    PUT    /admin/model-servers/providers/{name}     create or replace a provider
-    DELETE /admin/model-servers/providers/{name}     remove the saved one (the file's comes back)
-    PUT    /admin/model-servers/providers/{name}/key {value}: save its API key, encrypted; empty removes it
-    PUT    /admin/model-servers/models/{model_id}    create or replace a model's entry
-    DELETE /admin/model-servers/models/{model_id}    remove the saved one (the file's comes back)
-    POST   /admin/model-servers/probe                {model_id, entry?}: the backend a load would use now, and why
-                                                     not the ones before it
-
 All need the admin key. Changes go to the saved file in DATA_DIR, never to
 MODEL_SERVERS_FILE, and take effect at once: a model whose entry changed is
 unloaded once its requests finish and loads from the new entry on its next

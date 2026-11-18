@@ -177,7 +177,7 @@ class EnricherSpec(NoExtra):
             try:
                 jmespath.compile(expression)
             except jmespath.exceptions.JMESPathError as e:
-                raise ValueError(f"output {name}: bad JMESPath expression: {e}")
+                raise ValueError(f"output {name}: bad JMESPath expression: {e}") from None
         return outputs
 
     @model_validator(mode="after")

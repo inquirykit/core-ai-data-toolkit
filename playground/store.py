@@ -73,7 +73,7 @@ class PlaygroundStore(DocumentStore):
         try:
             return await self._t.get(self.workspace, table, _check_id(row_id))
         except NotFound:
-            raise NotFound(f"No saved {table[:-1]} {row_id!r}")
+            raise NotFound(f"No saved {table[:-1]} {row_id!r}") from None
 
     async def create(self, table: str, fields: Dict[str, Any]) -> Dict[str, Any]:
         now = time.time()

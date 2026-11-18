@@ -115,7 +115,7 @@ def _parse_jsonl(text: str) -> List[Dict[str, Any]]:
         try:
             row = json.loads(line)
         except ValueError as e:
-            raise Refused(f"Line {n} is not JSON: {e}")
+            raise Refused(f"Line {n} is not JSON: {e}") from None
         if not isinstance(row, dict) or not isinstance(row.get("input"), dict):
             raise Refused(f"Line {n} needs an object with an \"input\" object")
         examples.append(Example(input=row["input"], reference=row.get("reference"), task=row.get("task"),

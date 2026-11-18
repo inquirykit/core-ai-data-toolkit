@@ -100,7 +100,7 @@ def _save(write) -> None:
     try:
         write()
     except OSError as e:
-        raise ServiceError(f"Could not write the saved model servers file: {e.strerror or e}", status=500)
+        raise ServiceError(f"Could not write the saved model servers file: {e.strerror or e}", status=500) from e
 
 
 @router.get("", **responses.answering(responses.ModelServers))

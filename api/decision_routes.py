@@ -81,7 +81,7 @@ def _image_base64(part: Dict[str, Any]) -> str:
     except ServiceError:
         raise  # MediaTooLarge: 413
     except ValueError as e:
-        raise Refused(str(e))
+        raise Refused(str(e)) from None
 
 
 def split_state(state: Any) -> Tuple[Any, Optional[str]]:

@@ -24,7 +24,7 @@ async def write_settings(values: dict) -> None:
         await asyncio.to_thread(envfile.update, Config.ENV_FILE, values)
     except OSError as e:
         logger.exception("Could not write %s", Config.ENV_FILE)
-        raise ServiceError(f"Could not write {Config.ENV_FILE}: {e.strerror or type(e).__name__}", status=500)
+        raise ServiceError(f"Could not write {Config.ENV_FILE}: {e.strerror or type(e).__name__}", status=500) from e
 
 
 class SecretRequest(BaseModel):

@@ -306,7 +306,7 @@ class EnrichService:
         try:
             infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80))
         except OSError as e:
-            raise ValueError(f"{host} does not resolve: {e}")
+            raise ValueError(f"{host} does not resolve: {e}") from None
         for info in infos:
             address = ipaddress.ip_address(info[4][0])
             if not address.is_global:

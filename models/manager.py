@@ -262,7 +262,8 @@ class ModelManager:
         has one, sharing a slot and a forward pass with others arriving now.
         """
         # Before anything is recorded: a model outside the allow-list is no request of this model's, nor is a task it
-        # does not serve (UnsupportedModel, a 400), so the names a client makes up leave no count behind (/metrics).
+        # does not serve (UnsupportedModel, a 400), so a task a client makes up leaves no count behind (/metrics). A
+        # made-up model ID of a task a family serves still does with ALLOWED_MODELS empty, which the settings warn of.
         self.check_allowed(model_id)
         model_key = self._create_model_key(model_id, task)
         if model_key not in self.cache.entries:

@@ -105,8 +105,8 @@ class RunExecutor:
 
     async def detail(self, run_id: str) -> Dict[str, Any]:
         """The run, what it is doing now, a summary per metric, and for a run whose outputs are labels the
-        classification report: each counted by the database, so reading it costs the same at any size. Its items
-        come a page at a time (``items``)."""
+        classification report: each counted by the database, so no item is read into Python however many there
+        are. Its items come a page at a time (``items``)."""
         run = await self.run(run_id)
         return {**run, "activity": (await self.activity([run])).get(run_id), **await self._report(run_id)}
 

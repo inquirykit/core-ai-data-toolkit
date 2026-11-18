@@ -48,8 +48,8 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
   const { dataset, runId } = props;
   const [open, setOpen] = useState<string | null>(null);
 
-  // The run with its summary, polled while it is queued, running or being judged: the database counts it, so it
-  // costs the same however many examples the dataset has.
+  // The run with its summary, polled while it is queued, running or being judged: the database counts it, so no item
+  // is sent or read for it however many the run has.
   const query = useQuery({
     queryKey: [...RUN, runId],
     queryFn: ({ signal }) => client.get("/admin/runs/{run_id}", { params: { path: { run_id: runId } }, signal }),

@@ -440,7 +440,7 @@ test("an eval run opens on its page", async ({ page, request }) => {
   const seen = watch(page);
   await opens(seen, "the run's page", async () => {
     await page.goto(`/admin#/evals/${dataset.id}/runs/${run.id}`);
-    await expect(page.getByRole("link", { name: "Smoke evals" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Smoke evals", exact: true })).toBeVisible();
     await expect(page.getByText("smoke/no-such-model", { exact: true })).toBeVisible();
     await settle(page);
   });

@@ -23,7 +23,8 @@ import json
 import logging
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import Any
+from collections.abc import Iterator, Sequence
 
 import duckdb
 
@@ -60,7 +61,7 @@ def converted(value: str, kind: str) -> str:
 class Ddl:
     """TableStore's tables, edge types, schemas and indexes (a mixin: tables.py builds the store)."""
 
-    def _ensure(self, workspace: str, tables: Sequence[str], graph: Optional[bool] = None) -> None:
+    def _ensure(self, workspace: str, tables: Sequence[str], graph: bool | None = None) -> None:
         """Make the tables missing among ``tables``, as graph tables (whose rows edges can join) if ``graph``.
         Unsaid, a table is a graph table unless the service keeps the workspace (its stores say what they make)."""
         if graph is None:
@@ -119,15 +120,15 @@ class Ddl:
 
     @contextmanager
     def _making(self, workspace: str, tables: Sequence[str], edge_types: Sequence[str],
-                owner: Optional[str] = None) -> Iterator[None]:
+                owner: str | None = None) -> Iterator[None]:
         """Make the missing tables and edge types a write needs, before its transaction; if the write fails, drop
         the ones made here again, unless another writer has filled them since. ``owner`` is the write's, which has
         been checked."""
         # What is there already needs no lock (see _schemas).
         tables = [t for t in dict.fromkeys(tables) if check_name("table", t) not in self._tables(workspace)]
         edge_types = [t for t in dict.fromkeys(edge_types) if check_name("edge type", t) not in self._edges_of(workspace)]
-        made_tables: List[str] = []
-        made_types: List[str] = []
+        made_tables: list[str] = []
+        made_types: list[str] = []
         try:
             if tables or edge_types:
                 with self._schema_lock:
@@ -163,7 +164,7 @@ class Ddl:
                                {"n": workspace, "t": edge_type})
             known.add(edge_type)
 
-    def _drop_table(self, workspace: str, table: str, *, owner: Optional[str] = None, if_empty: bool = False,
+    def _drop_table(self, workspace: str, table: str, *, owner: str | None = None, if_empty: bool = False,
                     whole_workspace: bool = False) -> bool:
         """Delete the table with its rows and their edges; True when it was a bucket, whose files ``drop_table``
         then removes. It holds the table's gate alone, as a schema change does: a write under way would otherwise
@@ -191,12 +192,12 @@ class Ddl:
             self._fulltext_seq.pop((workspace, table), None)
             return bucket
 
-    async def drop_table(self, workspace: str, table: str, *, owner: Optional[str] = None) -> None:
+    async def drop_table(self, workspace: str, table: str, *, owner: str | None = None) -> None:
         """Delete the table with its rows: a bucket with its files."""
         if await self._run(functools.partial(self._drop_table, workspace, table, owner=owner)):
             await self._files_dropped(workspace, [table])
 
-    def _drop_edge_type(self, workspace: str, edge_type: str, *, owner: Optional[str] = None) -> None:
+    def _drop_edge_type(self, workspace: str, edge_type: str, *, owner: str | None = None) -> None:
         """Delete the edge type with every edge of it."""
         self._check_owner(workspace, [edge_type], owner, rows=False)
         with self._schema_lock:
@@ -211,7 +212,7 @@ class Ddl:
     drop_edge_type = on_pool(_drop_edge_type)
 
     def _create_table(self, workspace: str, table: str, schema: TableSchema = EMPTY, *,
-                      owner: Optional[str] = None) -> Dict[str, Any]:
+                      owner: str | None = None) -> dict[str, Any]:
         """Make an empty table with this schema; Conflict if it exists. A bucket (``schema.bucket``) needs ``files``
         to keep its bytes (Unavailable without), and a folder for them that no other bucket shares and no files
         fill yet (Conflict)."""
@@ -245,11 +246,11 @@ class Ddl:
         self.files.check_new(workspace, table)
 
     async def create_table(self, workspace: str, table: str, schema: TableSchema = EMPTY, *,
-                           owner: Optional[str] = None) -> Dict[str, Any]:
+                           owner: str | None = None) -> dict[str, Any]:
         schema = await self._probed(workspace, table, schema, owner)
         return await self._run(functools.partial(self._create_table, workspace, table, schema, owner=owner))
 
-    def _scan(self, workspace: str, table: str) -> Iterator[Dict[str, Any]]:
+    def _scan(self, workspace: str, table: str) -> Iterator[dict[str, Any]]:
         """Every row, whole, in pages along the id."""
         after = ""
         while True:
@@ -344,7 +345,7 @@ class Ddl:
             if f.indexed and not f.list and f.type in INDEXABLE:
                 db.execute(f"CREATE {'UNIQUE ' if f.unique else ''}INDEX {quote(f'{table}.{name}')} ON {t} ({quote(name)})")
 
-    def _set_schema(self, workspace: str, table: str, new: TableSchema, *, owner: Optional[str] = None) -> TableSchema:
+    def _set_schema(self, workspace: str, table: str, new: TableSchema, *, owner: str | None = None) -> TableSchema:
         """Replace the table's schema (making the table if needed), after checking the rows there fit it.
         ``graph`` only counts when this makes the table; an existing table keeps its kind. A vector field's
         options never change: it is removed (its vectors with it) and added again. A bucket's schema never changes
@@ -399,13 +400,13 @@ class Ddl:
             return new
 
     async def set_schema(self, workspace: str, table: str, new: TableSchema, *,
-                         owner: Optional[str] = None) -> TableSchema:
+                         owner: str | None = None) -> TableSchema:
         new = await self._probed(workspace, table, new, owner)
         # It checks every row against the new schema (``_check_rows``): a long call.
         return await self._run(functools.partial(self._set_schema, workspace, table, new, owner=owner), long=True)
 
     @on_pool
-    def schema(self, workspace: str, table: str, sample: int = 500) -> Dict[str, Any]:
+    def schema(self, workspace: str, table: str, sample: int = 500) -> dict[str, Any]:
         """The declared schema, and the fields the newest ``sample`` rows hold."""
         rows = []
         if self._has(workspace, table):

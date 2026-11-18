@@ -28,7 +28,8 @@ import math
 import os
 import re
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import Any, Literal
+from collections.abc import Awaitable, Callable, Sequence
 
 import httpx
 from pydantic import BaseModel, Field
@@ -56,7 +57,7 @@ SCORE, LABEL = "score", "label"
 
 
 # --------------------------------------------------------------- metrics
-def _failed(item: Dict[str, Any]) -> bool:
+def _failed(item: dict[str, Any]) -> bool:
     return item.get("status") != "ok" or item.get("output") is None
 
 
@@ -66,20 +67,20 @@ def _norm(text: str) -> str:
 
 # A metric's score for one item, from its output as text, its reference as text (None without one) and the item
 # itself (a ranking reads the output and the reference as they are); None where it does not apply.
-Metric = Callable[[str, Optional[str], Dict[str, Any]], Optional[float]]
+Metric = Callable[[str, str | None, dict[str, Any]], float | None]
 
 
-def exact_match(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
+def exact_match(output: str, reference: str | None, item: dict[str, Any]) -> float | None:
     """1 when the output equals the reference, ignoring case and spacing."""
     return None if reference is None else float(_norm(output) == _norm(reference))
 
 
-def contains(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
+def contains(output: str, reference: str | None, item: dict[str, Any]) -> float | None:
     """1 when the output contains the reference, ignoring case and spacing."""
     return None if reference is None else float(_norm(reference) in _norm(output))
 
 
-def json_valid(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
+def json_valid(output: str, reference: str | None, item: dict[str, Any]) -> float | None:
     """1 when the output parses as JSON (code fences allowed)."""
     try:
         json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", output.strip()))
@@ -88,7 +89,7 @@ def json_valid(output: str, reference: Optional[str], item: Dict[str, Any]) -> O
         return 0.0
 
 
-def _words(text: str) -> List[str]:
+def _words(text: str) -> list[str]:
     """The words of ``text``, lowercased, without punctuation: what a word error rate counts."""
     return re.findall(r"\w+(?:['’]\w+)*", text.casefold())
 
@@ -103,14 +104,14 @@ def edit_distance(a: Sequence[Any], b: Sequence[Any]) -> int:
     return row[-1]
 
 
-def word_error_rate(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
+def word_error_rate(output: str, reference: str | None, item: dict[str, Any]) -> float | None:
     """The words to insert, delete or change to turn the output into the reference, per word of the reference,
     ignoring case and punctuation: 0 is a perfect transcript, and it can pass 1."""
     words = _words(reference or "")
     return edit_distance(words, _words(output)) / len(words) if words else None
 
 
-def _ranking(item: Dict[str, Any]) -> Optional[Tuple[List[Any], set]]:
+def _ranking(item: dict[str, Any]) -> tuple[list[Any], set] | None:
     """The documents a rerank output put first (their indexes, best first) and the relevant ones the reference names
     (a list of indexes, or {"relevant": [...]}); None for an output that is no ranking or a reference that names none."""
     result, relevant = item.get("output"), item.get("reference")
@@ -123,7 +124,7 @@ def _ranking(item: Dict[str, Any]) -> Optional[Tuple[List[Any], set]]:
     return [r.get("index") for r in results if isinstance(r, dict)], relevant
 
 
-def reciprocal_rank(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
+def reciprocal_rank(output: str, reference: str | None, item: dict[str, Any]) -> float | None:
     """1 over the rank of the first relevant document: 1 when it comes first, 0 when none is ranked."""
     ranking = _ranking(item)
     if ranking is None:
@@ -132,7 +133,7 @@ def reciprocal_rank(output: str, reference: Optional[str], item: Dict[str, Any])
     return next((1 / rank for rank, index in enumerate(order, 1) if index in relevant), 0.0)
 
 
-def ndcg_at_10(output: str, reference: Optional[str], item: Dict[str, Any]) -> Optional[float]:
+def ndcg_at_10(output: str, reference: str | None, item: dict[str, Any]) -> float | None:
     """nDCG@10: the relevant documents among the first ten, the higher the more, against the best order possible."""
     ranking = _ranking(item)
     if ranking is None:
@@ -143,7 +144,7 @@ def ndcg_at_10(output: str, reference: Optional[str], item: Dict[str, Any]) -> O
     return gain / best
 
 
-METRICS: Dict[str, Tuple[str, Metric]] = {
+METRICS: dict[str, tuple[str, Metric]] = {
     "exact_match": ("The output equals the reference, ignoring case and spacing", exact_match),
     "contains": ("The output contains the reference", contains),
     "json_valid": ("The output parses as JSON", json_valid),
@@ -154,12 +155,12 @@ METRICS: Dict[str, Tuple[str, Metric]] = {
 }
 
 
-def score_metric(items: List[Dict[str, Any]], metric: Metric) -> List[Dict[str, Any]]:
+def score_metric(items: list[dict[str, Any]], metric: Metric) -> list[dict[str, Any]]:
     """One score row (item_id, example_id, value, label, rationale) per item, by a metric that needs no model.
     Plain work, and a word error rate over long transcripts takes seconds: its caller runs it off the event loop."""
     rows = []
     for item in items:
-        row: Dict[str, Any] = {"item_id": item["id"], "example_id": item["example_id"], "value": None, "label": None,
+        row: dict[str, Any] = {"item_id": item["id"], "example_id": item["example_id"], "value": None, "label": None,
                                "rationale": None}
         if _failed(item):
             row["rationale"] = "This model failed on this example"
@@ -176,10 +177,10 @@ def score_metric(items: List[Dict[str, Any]], metric: Metric) -> List[Dict[str, 
 LOWER_IS_BETTER = {"wer"}
 
 
-def summarize(counts: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+def summarize(counts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Per metric, from its counts (EvalStore.score_counts): how many items were scored, the mean value, and for
     pairwise judgments the wins, ties and losses; ``lower_is_better`` for a metric where less is better."""
-    summary: Dict[str, Dict[str, Any]] = {}
+    summary: dict[str, dict[str, Any]] = {}
     for c in counts:
         m = summary[c["metric"]] = {"count": c["count"], "scored": c["scored"],
                                     "mean": c["total"] / c["scored"] if c["scored"] else None}
@@ -194,7 +195,7 @@ def summarize(counts: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 MAX_CONFUSION_LABELS = 50
 
 
-def classification_report(pairs: Sequence[Tuple[str, str, int]]) -> Optional[Dict[str, Any]]:
+def classification_report(pairs: Sequence[tuple[str, str, int]]) -> dict[str, Any] | None:
     """For a run whose outputs are labels (text or zero-shot classification), from its labels against the references,
     as (reference, label, how many) (EvalStore.label_pairs): accuracy, each label's precision, recall, F1 and support
     (its references), their mean F1 (macro), and the confusion matrix (a row per reference label, a column per
@@ -202,7 +203,7 @@ def classification_report(pairs: Sequence[Tuple[str, str, int]]) -> Optional[Dic
     (else as predicted). None when no item has both a label and a reference."""
     if not pairs:
         return None
-    shown: Dict[str, str] = {}
+    shown: dict[str, str] = {}
     for spelling in [r for r, _, _ in pairs] + [p for _, p, _ in pairs]:
         shown.setdefault(_norm(spelling), spelling.strip())
     keys = sorted(shown, key=lambda k: shown[k])
@@ -270,7 +271,7 @@ class RubricJudge(Evaluator):
     judge: Judge
     model: Model
 
-    async def evaluate(self, ctx: EvaluatorContext) -> Dict[str, Any]:
+    async def evaluate(self, ctx: EvaluatorContext) -> dict[str, Any]:
         prompt = ctx.metadata["prompt"]
         if ctx.expected_output is None:
             graded = await judge_input_output(prompt, ctx.output, self.judge.rubric, self.model, SETTINGS)
@@ -278,7 +279,7 @@ class RubricJudge(Evaluator):
             graded = await judge_input_output_expected(prompt, ctx.output, ctx.expected_output, self.judge.rubric, self.model, SETTINGS)
         return {SCORE: EvaluationReason(value=_clamp(graded.score), reason=graded.reason), LABEL: "pass" if graded.pass_ else "fail"}
 
-    def build_serialization_arguments(self) -> Dict[str, Any]:
+    def build_serialization_arguments(self) -> dict[str, Any]:
         return {"judge": self.judge.name}
 
 
@@ -309,7 +310,7 @@ class PairJudge(Evaluator):
     judge: Judge
     model: Model
 
-    async def evaluate(self, ctx: EvaluatorContext) -> Dict[str, Any]:
+    async def evaluate(self, ctx: EvaluatorContext) -> dict[str, Any]:
         prompt, other = ctx.metadata["prompt"], ctx.metadata["other"]
         reference = f"\n<Reference>{ctx.expected_output}</Reference>" if ctx.expected_output is not None else ""
         first = await self._ask(prompt, reference, ctx.output, other)
@@ -324,22 +325,22 @@ class PairJudge(Evaluator):
         text = PAIR_PROMPT.format(rubric=self.judge.rubric, prompt=prompt, reference=reference, a=a, b=b)
         return (await _pair_agent.run(text, model=self.model, model_settings=SETTINGS)).output
 
-    def build_serialization_arguments(self) -> Dict[str, Any]:
+    def build_serialization_arguments(self) -> dict[str, Any]:
         return {"judge": self.judge.name}
 
 
 # ---------------------------------------------------------------- scoring
-async def score_items(items: List[Dict[str, Any]], evaluator: Evaluator, *, others: Optional[Dict[str, Dict[str, Any]]] = None,
-                      concurrency: Optional[int] = None, retry: Optional[RetryConfig] = None,
-                      progress: Optional[Callable[[int], Awaitable[None]]] = None) -> List[Dict[str, Any]]:
+async def score_items(items: list[dict[str, Any]], evaluator: Evaluator, *, others: dict[str, dict[str, Any]] | None = None,
+                      concurrency: int | None = None, retry: RetryConfig | None = None,
+                      progress: Callable[[int], Awaitable[None]] | None = None) -> list[dict[str, Any]]:
     """One score row (item_id, example_id, value, label, rationale) per item, by ``evaluator`` (the judge's).
 
     ``others`` (the other run's items by example id) makes it pairwise: an example the other run never answered is
     skipped, and one either model failed on is decided without asking. ``progress`` hears how many are scored so far.
     """
-    rows: List[Dict[str, Any]] = []
-    cases: List[Case] = []
-    outputs: Dict[str, str] = {}
+    rows: list[dict[str, Any]] = []
+    cases: list[Case] = []
+    outputs: dict[str, str] = {}
     by_id = {item["id"]: item for item in items}
     for item in items:
         row = {"item_id": item["id"], "example_id": item["example_id"], "value": None, "label": None, "rationale": None}

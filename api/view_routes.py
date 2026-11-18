@@ -16,7 +16,7 @@ file and table routes, which would take ``_views`` for a table's name (a
 table's name starts with a letter, so none is ``_views``).
 """
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 from fastapi import APIRouter, Query, Response
 from pydantic import Field
@@ -38,13 +38,13 @@ CURSOR = Query(None, alias="_cursor", description="The previous page's 'next'")
 
 
 class RunView(NoExtra):
-    params: Dict[str, Any] = Field(default_factory=dict, description="The view's parameters by name; one it does not "
+    params: dict[str, Any] = Field(default_factory=dict, description="The view's parameters by name; one it does not "
                                                                      "declare is refused, defaults fill the rest")
 
 
 class TryView(NoExtra):
     spec: ViewSpec
-    params: Dict[str, Any] = Field(default_factory=dict, description="Its parameters, as a run takes them")
+    params: dict[str, Any] = Field(default_factory=dict, description="Its parameters, as a run takes them")
 
 
 def _named(path: str, body: str) -> None:
@@ -54,7 +54,7 @@ def _named(path: str, body: str) -> None:
 
 # ------------------------------------------------------------------ views
 @admin_router.get("/{workspace}/_views", **responses.answering(responses.ViewList))
-async def list_views(views: deps.Views, workspace: str, limit: int = LIMIT, cursor: Optional[str] = CURSOR):
+async def list_views(views: deps.Views, workspace: str, limit: int = LIMIT, cursor: str | None = CURSOR):
     """A page of the workspace's views, by name: each its spec, with when it was made and changed. 404 for a
     workspace that is not there."""
     return responses.page("views", *await views.list_views(workspace, limit, decode_cursor(cursor) if cursor else 0))
@@ -105,7 +105,7 @@ async def run_view(views: deps.Views, workspace: str, name: str, body: RunView):
 
 # ------------------------------------------------------------- dashboards
 @admin_router.get("/{workspace}/_dashboards", **responses.answering(responses.DashboardList))
-async def list_dashboards(views: deps.Views, workspace: str, limit: int = LIMIT, cursor: Optional[str] = CURSOR):
+async def list_dashboards(views: deps.Views, workspace: str, limit: int = LIMIT, cursor: str | None = CURSOR):
     """A page of the workspace's dashboards, by name: each its spec, with when it was made and changed."""
     return responses.page("dashboards", *await views.list_dashboards(workspace, limit, decode_cursor(cursor) if cursor else 0))
 

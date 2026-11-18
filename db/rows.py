@@ -32,7 +32,8 @@ import re
 import threading
 import time
 from contextlib import ExitStack, contextmanager
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import Any
+from collections.abc import Iterable, Iterator, Sequence
 
 import duckdb
 
@@ -40,6 +41,7 @@ from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
 from .refs import expand_tree
 from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_name, check_row, Conflict, EMPTY, encode_cursor,
     filter_value, IGNORE, MAX_ANY_WORDS, merge_patch, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
+import builtins
 
 logger = logging.getLogger(__name__)
 
@@ -57,21 +59,21 @@ NO_ROWS = -1
 HELD = "tk_held"
 
 
-Filters = Sequence[Tuple[str, str]]  # (field, the value as the query string gives it)
+Filters = Sequence[tuple[str, str]]  # (field, the value as the query string gives it)
 
 
-Sort = Sequence[Tuple[str, bool]]  # (field, descending)
+Sort = Sequence[tuple[str, bool]]  # (field, descending)
 
 
-Row = Dict[str, Any]
+Row = dict[str, Any]
 
 
-def _ends(refs: Iterable[EdgeRef]) -> List[str]:
+def _ends(refs: Iterable[EdgeRef]) -> list[str]:
     """The names an edge write touches: each edge's type and the tables at its ends."""
     return [name for ref in refs for name in (ref.type, ref.from_table, ref.to_table)]
 
 
-def decoded(raw: Dict[str, Any], vector: Optional[str] = None) -> Row:
+def decoded(raw: dict[str, Any], vector: str | None = None) -> Row:
     """A row as the database gives it (its columns), as it was written: the fields with a value, ``_rest``'s among
     them (a declared field written as null is noted there, ``_encoded``), without ``_seq`` and a search's ``_score``.
     A column's NULL alone is no field."""
@@ -89,7 +91,7 @@ def _words(fields: Sequence[str]) -> str:
     return f"(' ' || regexp_replace(strip_accents(lower({text})), '{IGNORE}', ' ', 'g') || ' ')"
 
 
-def words_held(column: str, text: str) -> Tuple[str, Dict[str, Any]]:
+def words_held(column: str, text: str) -> tuple[str, dict[str, Any]]:
     """The condition that the text column ``column`` (SQL) holds every word of ``text``, as the full-text index splits
     words (schema.words_of), and its parameters: a scan, for text with no index (traces). One that holds nothing
     when the text has no word."""
@@ -144,7 +146,7 @@ class Rows:
                     raise TableError(f"The write breaks a rule of the table: {e}") from None
                 raise
 
-    def _fits(self, workspace: str, puts: Dict[str, List[Row]], checked: Dict[str, TableSchema],
+    def _fits(self, workspace: str, puts: dict[str, list[Row]], checked: dict[str, TableSchema],
               merge: bool = False) -> None:
         """Check the rows again where their table's schema is no longer the one they were checked against
         (``checked``), as it changed while the write waited at its gate: within ``_writing``, where it cannot
@@ -158,8 +160,8 @@ class Rows:
                     check_row(row, schema)
 
     # ------------------------------------------------------------ the rows' columns
-    def _read_rows(self, workspace: str, table: str, rest: str, params: Dict[str, Any], *, vector: bool = False,
-                   source: Optional[str] = None) -> List[Row]:
+    def _read_rows(self, workspace: str, table: str, rest: str, params: dict[str, Any], *, vector: bool = False,
+                   source: str | None = None) -> list[Row]:
         """The table's rows ``rest`` selects (its WHERE, ORDER BY, LIMIT), decoded; without the vector field, whose
         hundreds of numbers a row are read only with the row alone (``_get``), unless ``vector``. ``source`` is what
         they are read from, when not the table itself (a search's, which adds its score)."""
@@ -169,7 +171,7 @@ class Rows:
         rows = self._query(f"SELECT {columns} FROM {source or row_type(workspace, table)}{rest}", params)
         return [decoded(r, leave_out) for r in rows]
 
-    def _encoded(self, workspace: str, table: str, rows: Sequence[Row]) -> Tuple[str, List[str], Dict[str, Any]]:
+    def _encoded(self, workspace: str, table: str, rows: Sequence[Row]) -> tuple[str, list[str], dict[str, Any]]:
         """The rows as one INSERT takes them: ``INSERT INTO … SELECT`` each column's values as a list, unnested
         together, so a thousand rows are one statement, not a thousand; and the columns' names. The fields a row does
         not declare go into ``_rest``. Each row gets its ``_seq`` in the order given."""
@@ -202,7 +204,7 @@ class Rows:
         statement may not change a row twice), so it ends as one write after another would leave it. A unique value
         is checked once the whole statement is in, not row by row: rows handing values on among themselves (a takes
         b's, b a new one) are stored, where one write after another would have refused the first."""
-        last: Dict[str, Row] = {}
+        last: dict[str, Row] = {}
         for row in reversed(rows):
             last.setdefault(row["id"], row)
         if not last:
@@ -226,7 +228,7 @@ class Rows:
         """``write_rows`` of one row."""
         self._put(db, workspace, table, [row])
 
-    def _delete_ids(self, db: Conn, workspace: str, table: str, ids: List[str]) -> None:
+    def _delete_ids(self, db: Conn, workspace: str, table: str, ids: list[str]) -> None:
         """Delete these rows, and the edges at them."""
         if self._schema(workspace, table).graph:
             db.execute(f"DELETE FROM {edges_of(workspace)} WHERE (from_table = $t AND from_id = ANY($ids)) OR "
@@ -235,7 +237,7 @@ class Rows:
 
     # ---------------------------------------------------------------- filters
     @staticmethod
-    def _where(filters: Filters, schema: TableSchema) -> Tuple[List[str], Dict[str, Any]]:
+    def _where(filters: Filters, schema: TableSchema) -> tuple[list[str], dict[str, Any]]:
         """The filters as conditions and their parameters: on a declared field, equality as its type (a list
         holding the value); on another, its JSON value equal to the value's, or a list of them holding it."""
         terms, params = [], {}
@@ -266,7 +268,7 @@ class Rows:
         return terms, params
 
     @staticmethod
-    def _sort_keys(schema: TableSchema, name: str, desc: bool) -> List[str]:
+    def _sort_keys(schema: TableSchema, name: str, desc: bool) -> list[str]:
         """A field to sort by, as ORDER BY keys: its column; an undeclared one's numbers by their value, then its other
         values by their text."""
         check_field(name)
@@ -282,7 +284,7 @@ class Rows:
         with self._schema_lock:
             return self._rebuild_locks.setdefault((workspace, table), threading.Lock())
 
-    def _fresh_index(self, workspace: str, table: str) -> Optional[int]:
+    def _fresh_index(self, workspace: str, table: str) -> int | None:
         """The write the table's full-text index holds up to, rebuilt first when rows changed since and the last build
         was not just now (REBUILD_SPACING); None while it has no index."""
         key = (workspace, table)
@@ -298,7 +300,7 @@ class Rows:
                 return self._fulltext_seq.get(key)  # another search rebuilt it meanwhile
             return self._rebuild_index(workspace, table)
 
-    def _rebuild_index(self, workspace: str, table: str) -> Optional[int]:
+    def _rebuild_index(self, workspace: str, table: str) -> int | None:
         """Build the table's full-text index again over every row, and note the write it holds up to."""
         fields = self._schema(workspace, table).fulltext
         if not fields:
@@ -320,8 +322,8 @@ class Rows:
         self._fulltext_built[(workspace, table)] = (time.time(), time.monotonic() - start)
         return seq
 
-    def searching(self, workspace: str, table: str, found: Optional[Search] = None,
-                  rank: Optional[Search] = None) -> Tuple[str, List[str], Dict[str, Any]]:
+    def searching(self, workspace: str, table: str, found: Search | None = None,
+                  rank: Search | None = None) -> tuple[str, list[str], dict[str, Any]]:
         """What a search of the table's full-text fields reads from and the conditions a row must meet, with their
         parameters: the table with its rows' ``_score`` (BM25, higher better; NULL for a row the index does not hold
         as it is now, which comes first: ORDER BY _score DESC NULLS FIRST), for ``found`` (schema.search_query) and the
@@ -332,8 +334,8 @@ class Rows:
         if not fields:
             raise TableError(f"{table} has no full-text field to search: make a string field full-text in its schema")
         words = _words(fields)
-        terms: List[str] = []
-        params: Dict[str, Any] = {}
+        terms: list[str] = []
+        params: dict[str, Any] = {}
 
         def holds(word: str, name: str, start_only: bool = False) -> str:
             params[name] = word
@@ -391,8 +393,8 @@ class Rows:
                 f"LEFT JOIN {index}.{HELD} AS h ON h._seq = r._seq)"), terms, params
 
     # ------------------------------------------------------------------ reads
-    def _filtered(self, workspace: str, table: str, filters: Filters, search: Optional[str],
-                  rank: Optional[Search] = None) -> Tuple[Optional[str], str, Dict[str, Any]]:
+    def _filtered(self, workspace: str, table: str, filters: Filters, search: str | None,
+                  rank: Search | None = None) -> tuple[str | None, str, dict[str, Any]]:
         """What a list of rows reads from (None: the table) and its WHERE, with the parameters."""
         schema = self._schema(workspace, table)
         terms, params = self._where(filters, schema)
@@ -403,7 +405,7 @@ class Rows:
             terms, params = terms + words, {**params, **more}
         return source, (" WHERE " + " AND ".join(terms) if terms else ""), params
 
-    def _count(self, workspace: str, table: str, filters: Filters = (), search: Optional[str] = None) -> int:
+    def _count(self, workspace: str, table: str, filters: Filters = (), search: str | None = None) -> int:
         if not self._has(workspace, table):
             return 0
         source, where, params = self._filtered(workspace, table, filters, search)
@@ -411,8 +413,8 @@ class Rows:
         return rows[0]["n"] if rows else 0
 
     def _list(self, workspace: str, table: str, filters: Filters = (), sort: Sort = (), limit: int = 100,
-              offset: int = 0, search: Optional[str] = None,
-              expand: Optional[str] = None) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+              offset: int = 0, search: str | None = None,
+              expand: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
         """One page of rows the filters (and the search, the best match first unless sorted) select, each with what
         its ``expand`` paths reach (refs.py), and the cursor of the next page (None on the last)."""
         if not self._has(workspace, table):
@@ -437,24 +439,24 @@ class Rows:
         return page, (encode_cursor(offset + limit) if more else None)
 
     async def list(self, workspace: str, table: str, filters: Filters = (), sort: Sort = (), limit: int = 100,
-                   offset: int = 0, search: Optional[str] = None,
-                   expand: Optional[str] = None) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+                   offset: int = 0, search: str | None = None,
+                   expand: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
         """``_list``; one with a ``search`` is a long call (Database), since it may rebuild the table's index first."""
         return await self._run(functools.partial(self._list, workspace, table, filters, sort, limit, offset, search,
                                                  expand), long=search is not None)
 
-    async def count(self, workspace: str, table: str, filters: Filters = (), search: Optional[str] = None) -> int:
+    async def count(self, workspace: str, table: str, filters: Filters = (), search: str | None = None) -> int:
         """``_count``; one with a ``search`` is a long call, as ``list``'s is."""
         return await self._run(functools.partial(self._count, workspace, table, filters, search), long=search is not None)
 
-    def _get(self, workspace: str, table: str, row_id: str, db: Optional[Conn] = None) -> Optional[Dict[str, Any]]:
+    def _get(self, workspace: str, table: str, row_id: str, db: Conn | None = None) -> dict[str, Any] | None:
         """The row, whole: its vector too."""
         if not self._has(workspace, table):
             return None
         rows = self._query(f"SELECT * FROM {row_type(workspace, table)} WHERE id = $id", {"id": row_id}, db)
         return ordered(decoded(rows[0])) if rows else None
 
-    def _get_expanded(self, workspace: str, table: str, row_id: str, expand: Optional[str]) -> Dict[str, Any]:
+    def _get_expanded(self, workspace: str, table: str, row_id: str, expand: str | None) -> dict[str, Any]:
         plan = self._plan(workspace, table, expand_tree(expand)) if expand else []
         row = self._get(workspace, table, row_id)
         if row is None:
@@ -462,12 +464,12 @@ class Rows:
         self._expand_rows(workspace, [row], plan, [0])
         return row
 
-    async def get(self, workspace: str, table: str, row_id: str, expand: Optional[str] = None) -> Dict[str, Any]:
+    async def get(self, workspace: str, table: str, row_id: str, expand: str | None = None) -> dict[str, Any]:
         """The row, whole, with what its ``expand`` paths reach (refs.py)."""
         return await self._run(self._get_expanded, workspace, table, row_id, expand)
 
-    def _written_after(self, workspace: str, table: str, after: int, upto: Optional[int], limit: int
-                       ) -> Tuple[List[Dict[str, Any]], int]:
+    def _written_after(self, workspace: str, table: str, after: int, upto: int | None, limit: int
+                       ) -> tuple[builtins.list[dict[str, Any]], int]:
         """Up to ``limit`` rows (without their vector) last written after write number ``after`` and, with ``upto``,
         no later than it, oldest write first, and the number of the last one (``after`` when none). A reader that
         keeps the number reads every row once, and again only once it is written again (a workflow's run)."""
@@ -476,7 +478,7 @@ class Rows:
         field = self._schema(workspace, table).vector
         leave_out = field.name if field is not None else None
         columns = f"* EXCLUDE ({quote(leave_out)})" if leave_out else "*"
-        params: Dict[str, Any] = {"after": after, "limit": limit}
+        params: dict[str, Any] = {"after": after, "limit": limit}
         until = ""
         if upto is not None:
             until, params["upto"] = " AND _seq <= $upto", upto
@@ -499,7 +501,7 @@ class Rows:
 
     last_write = on_pool(_last_write)
 
-    def _bulk_get(self, workspace: str, table: str, ids: List[str]) -> List[Dict[str, Any]]:
+    def _bulk_get(self, workspace: str, table: str, ids: builtins.list[str]) -> builtins.list[dict[str, Any]]:
         """The rows with these ids, in the order asked, without their vector; missing ones are left out."""
         if not self._has(workspace, table) or not ids:
             return []
@@ -511,7 +513,7 @@ class Rows:
 
     # ----------------------------------------------------------------- writes
     @retried
-    def _insert(self, workspace: str, table: str, row: Dict[str, Any], *, owner: Optional[str] = None) -> Dict[str, Any]:
+    def _insert(self, workspace: str, table: str, row: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
         """Add a new row; Conflict if its id (or a unique field's value) is taken."""
         self._check_owner(workspace, [table], owner)
         schema = self._schema(workspace, table) if self._has(workspace, table) else EMPTY
@@ -526,13 +528,13 @@ class Rows:
             self._settle_refs(db, workspace, {table: [row["id"]]}, {})
         return ordered(row)
 
-    async def insert(self, workspace: str, table: str, row: Dict[str, Any], *,
-                     owner: Optional[str] = None) -> Dict[str, Any]:
+    async def insert(self, workspace: str, table: str, row: dict[str, Any], *,
+                     owner: str | None = None) -> dict[str, Any]:
         row = (await self._embedded(workspace, {table: [row]}, owner))[table][0]
         return await self._run(functools.partial(self._insert, workspace, table, row, owner=owner))
 
     @retried
-    def _upsert(self, workspace: str, table: str, row: Dict[str, Any], *, owner: Optional[str] = None) -> bool:
+    def _upsert(self, workspace: str, table: str, row: dict[str, Any], *, owner: str | None = None) -> bool:
         """Store ``row``, replacing any with its id. True when it was new."""
         self._check_owner(workspace, [table], owner)
         schema = self._schema(workspace, table) if self._has(workspace, table) else EMPTY
@@ -547,13 +549,13 @@ class Rows:
             self._settle_refs(db, workspace, {table: [row["id"]]}, {})
         return created
 
-    async def upsert(self, workspace: str, table: str, row: Dict[str, Any], *, owner: Optional[str] = None) -> bool:
+    async def upsert(self, workspace: str, table: str, row: dict[str, Any], *, owner: str | None = None) -> bool:
         row = (await self._embedded(workspace, {table: [row]}, owner))[table][0]
         return await self._run(functools.partial(self._upsert, workspace, table, row, owner=owner))
 
     @retried
-    def _patch(self, workspace: str, table: str, row_id: str, patch: Dict[str, Any], *,
-               owner: Optional[str] = None) -> Dict[str, Any]:
+    def _patch(self, workspace: str, table: str, row_id: str, patch: dict[str, Any], *,
+               owner: str | None = None) -> dict[str, Any]:
         """Merge ``patch`` into the row (RFC 7396) and return the result; NotFound if there is none."""
         self._check_owner(workspace, [table], owner)
         if "id" in patch and patch["id"] != row_id:
@@ -569,16 +571,16 @@ class Rows:
             self._settle_refs(db, workspace, {table: [row_id]}, {})
         return ordered(row)
 
-    async def patch(self, workspace: str, table: str, row_id: str, patch: Dict[str, Any], *,
-                    owner: Optional[str] = None) -> Dict[str, Any]:
+    async def patch(self, workspace: str, table: str, row_id: str, patch: dict[str, Any], *,
+                    owner: str | None = None) -> dict[str, Any]:
         """``_patch``; a patch that sets the text a vector field is embedded from gets that text's vector."""
         patch = (await self._embedded(workspace, {table: [patch]}, owner, patch=True))[table][0]
         return await self._run(functools.partial(self._patch, workspace, table, row_id, patch, owner=owner))
 
     @retried
-    def _transaction(self, workspace: str, puts: Optional[Dict[str, List[Dict[str, Any]]]] = None,
-                     deletes: Optional[Dict[str, List[str]]] = None, edges: Sequence[Dict[str, Any]] = (),
-                     delete_edges: Sequence[Dict[str, Any]] = (), *, owner: Optional[str] = None,
+    def _transaction(self, workspace: str, puts: dict[str, builtins.list[dict[str, Any]]] | None = None,
+                     deletes: dict[str, builtins.list[str]] | None = None, edges: Sequence[dict[str, Any]] = (),
+                     delete_edges: Sequence[dict[str, Any]] = (), *, owner: str | None = None,
                      merge: bool = False) -> None:
         """Upsert ``puts``, store ``edges``, delete ``delete_edges`` and then ``deletes`` (table -> rows or ids),
         all at once or none of it. With ``merge``, each row put is merged over the one of its id (``_merged``)."""
@@ -619,14 +621,14 @@ class Rows:
                 self._settle_refs(db, workspace, {table: [row["id"] for row in rows] for table, rows in puts.items()},
                                   deleting)
 
-    def _apply_edges(self, db: Conn, workspace: str, puts: List[Tuple[EdgeRef, Dict[str, Any]]],
-                     deletes: List[EdgeRef], gated: Set[str]) -> None:
+    def _apply_edges(self, db: Conn, workspace: str, puts: builtins.list[tuple[EdgeRef, dict[str, Any]]],
+                     deletes: builtins.list[EdgeRef], gated: set[str]) -> None:
         """Store and delete edges within a transaction: GraphStore's (graph.py); a plain table store has none."""
         raise TableError("Edges need the graph store")
 
-    async def transaction(self, workspace: str, puts: Optional[Dict[str, List[Dict[str, Any]]]] = None,
-                          deletes: Optional[Dict[str, List[str]]] = None, edges: Sequence[Dict[str, Any]] = (),
-                          delete_edges: Sequence[Dict[str, Any]] = (), *, owner: Optional[str] = None,
+    async def transaction(self, workspace: str, puts: dict[str, builtins.list[dict[str, Any]]] | None = None,
+                          deletes: dict[str, builtins.list[str]] | None = None, edges: Sequence[dict[str, Any]] = (),
+                          delete_edges: Sequence[dict[str, Any]] = (), *, owner: str | None = None,
                           merge: bool = False) -> None:
         """``_transaction``, the rows' vectors embedded first, all of them in one batch per model, once the owner of
         every table and edge type it touches is known to be ``owner``. A row to ``merge`` is embedded as a patch is:
@@ -638,21 +640,21 @@ class Rows:
         await self._run(functools.partial(self._transaction, workspace, puts, deletes, edges, delete_edges,
                                           owner=owner, merge=merge))
 
-    async def delete(self, workspace: str, table: str, ids: List[str], *, owner: Optional[str] = None) -> None:
+    async def delete(self, workspace: str, table: str, ids: builtins.list[str], *, owner: str | None = None) -> None:
         """Delete the rows with these ids; ids with no row are ignored."""
         await self.transaction(workspace, deletes={table: ids}, owner=owner)
 
-    async def bulk_put(self, workspace: str, table: str, rows: List[Dict[str, Any]], *,
-                       owner: Optional[str] = None) -> None:
+    async def bulk_put(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
+                       owner: str | None = None) -> None:
         await self.transaction(workspace, puts={table: rows}, owner=owner)
 
-    async def bulk_merge(self, workspace: str, table: str, rows: List[Dict[str, Any]], *,
-                         owner: Optional[str] = None) -> None:
+    async def bulk_merge(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
+                         owner: str | None = None) -> None:
         """Each row merged over the one of its id, or added where there is none: its fields set, the row's others
         kept, its vector among them (a workflow's Table write, which has the rows without their vectors)."""
         await self.transaction(workspace, puts={table: rows}, owner=owner, merge=True)
 
-    def _merged(self, workspace: str, table: str, rows: List[Row]) -> List[Row]:
+    def _merged(self, workspace: str, table: str, rows: builtins.list[Row]) -> builtins.list[Row]:
         """``rows`` each over the stored row of its id (a later one of the same id over the earlier), checked whole
         against the table's schema. Within the write's transaction, on its thread's cursor."""
         if not self._has(workspace, table):

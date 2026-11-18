@@ -1,6 +1,6 @@
 """/admin/model-servers: entries, providers and probes."""
 
-from typing import List, Literal, Optional
+from typing import Literal
 
 from pydantic import ConfigDict
 
@@ -20,11 +20,11 @@ class ProviderInfo(Provider):
     name: str
     origin: Origin
     # The models with a backend on it
-    used_by: List[str]
+    used_by: list[str]
     # Whether it has an API key; the key itself is never answered
     key_set: bool
     # The file's version, when a saved one replaces it
-    file_provider: Optional[Provider]
+    file_provider: Provider | None
 
 
 class ModelServerInfo(ModelEntry):
@@ -34,10 +34,10 @@ class ModelServerInfo(ModelEntry):
     model_id: str
     origin: Origin
     # The file's version, when a saved one replaces it
-    file_entry: Optional[ModelEntry]
+    file_entry: ModelEntry | None
     status: ModelStatus
     # The backend that answers now, when loaded, e.g. "ollama: qwen3.5:4b"
-    serving: Optional[str]
+    serving: str | None
 
 
 class ModelServerProblem(Out):
@@ -54,13 +54,13 @@ class ModelServers(Out):
     saved_file: str
     # MODEL_SERVERS_ALLOW_COMMANDS: /admin may add cmd and env
     commands_allowed: bool
-    tasks: List[str]
-    providers: List[ProviderInfo]
-    models: List[ModelServerInfo]
+    tasks: list[str]
+    providers: list[ProviderInfo]
+    models: list[ModelServerInfo]
     # Entries that could not be read, and backends on missing providers
-    problems: List[ModelServerProblem]
+    problems: list[ModelServerProblem]
     # What a change did, e.g. which models it unloaded
-    notes: List[str]
+    notes: list[str]
 
 
 class BackendProbe(Out):
@@ -77,5 +77,5 @@ class ModelServerProbe(Out):
 
     model_id: str
     # The backend a load would use now; None: none can serve the model
-    chosen: Optional[int]
-    backends: List[BackendProbe]
+    chosen: int | None
+    backends: list[BackendProbe]

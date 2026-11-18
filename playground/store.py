@@ -10,7 +10,7 @@ sent, plus its id and when it was made and last replaced.
 
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from core.errors import NotFound, Refused
 from db import Database, DocumentStore
@@ -31,7 +31,7 @@ def _check_id(value: str) -> str:
     return value
 
 
-def _summary(row: Dict[str, Any]) -> Dict[str, Any]:
+def _summary(row: dict[str, Any]) -> dict[str, Any]:
     """A saved conversation as the list shows it: its title and models, and how many turns the first column has."""
     columns = row.get("columns") or []
     first = columns[0]["log"] if columns else []
@@ -50,38 +50,38 @@ class PlaygroundStore(DocumentStore):
     def __init__(self, database: Database, tables: TableStore):
         super().__init__(database, tables)
 
-    async def _rows(self, table: str) -> List[Dict[str, Any]]:
+    async def _rows(self, table: str) -> list[dict[str, Any]]:
         try:
             rows, _ = await self._t.list(self.workspace, table, limit=MAX_SAVED)
         except NotFound:
             return []
         return rows
 
-    async def conversations(self) -> List[Dict[str, Any]]:
+    async def conversations(self) -> list[dict[str, Any]]:
         """Saved conversations, most recently updated first, summed up (``get`` one for its turns)."""
         rows = await self._rows(CONVERSATIONS)
         rows.sort(key=lambda r: r.get("updated") or 0, reverse=True)
         return [_summary(r) for r in rows]
 
-    async def presets(self) -> List[Dict[str, Any]]:
+    async def presets(self) -> list[dict[str, Any]]:
         """Saved prompt presets, by name."""
         rows = await self._rows(PRESETS)
         rows.sort(key=lambda r: (r.get("name") or "").lower())
         return rows
 
-    async def get(self, table: str, row_id: str) -> Dict[str, Any]:
+    async def get(self, table: str, row_id: str) -> dict[str, Any]:
         try:
             return await self._t.get(self.workspace, table, _check_id(row_id))
         except NotFound:
             raise NotFound(f"No saved {table[:-1]} {row_id!r}") from None
 
-    async def create(self, table: str, fields: Dict[str, Any]) -> Dict[str, Any]:
+    async def create(self, table: str, fields: dict[str, Any]) -> dict[str, Any]:
         now = time.time()
         row = {"id": uuid.uuid4().hex[:16], "created": now, "updated": now, **fields}
         await self._t.upsert(self.workspace, table, row, owner=self.OWNER)
         return row
 
-    async def replace(self, table: str, row_id: str, fields: Dict[str, Any]) -> Dict[str, Any]:
+    async def replace(self, table: str, row_id: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Replace a saved row's fields with ``fields``; 404 if it was deleted."""
         current = await self.get(table, row_id)
         row = {**current, **fields, "id": row_id, "updated": time.time()}
@@ -92,7 +92,7 @@ class PlaygroundStore(DocumentStore):
         await self._t.delete(self.workspace, table, [_check_id(row_id)], owner=self.OWNER)
 
 
-def example_from(conversation: Dict[str, Any], column: int, reference: Optional[str]) -> Dict[str, Any]:
+def example_from(conversation: dict[str, Any], column: int, reference: str | None) -> dict[str, Any]:
     """An eval example from one column: the chat up to its last reply as the input, that reply as the reference.
 
     The input holds the chat as ``messages`` and as the plain transcript

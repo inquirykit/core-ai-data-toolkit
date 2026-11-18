@@ -10,7 +10,6 @@ classifier. Deleting the job (DELETE /jobs/{id}) deletes the model.
 """
 
 from pathlib import Path
-from typing import List, Optional
 
 from models import ModelCard, register, trained
 
@@ -23,7 +22,7 @@ TASK = "text-classification"
 MODEL_DIR = "model"
 
 
-def model_dir(model_id: str) -> Optional[Path]:
+def model_dir(model_id: str) -> Path | None:
     """The folder of the classifier ``trained:<job id>`` names, or None if no job here trained one."""
     found = trained.find(model_id, MODEL_ID_PREFIX)
     return found.workdir / MODEL_DIR if found is not None and found.task == TASK else None
@@ -34,11 +33,11 @@ class TrainedClassifier(TransformersModel):
     """A text classifier fine-tuned by a job here, loaded from the job's folder."""
 
     @classmethod
-    def listed(cls, task: str) -> List[ModelCard]:
+    def listed(cls, task: str) -> list[ModelCard]:
         return [ModelCard(t.model_id, t.name) for t in trained.listed(MODEL_ID_PREFIX, task)]
 
     @classmethod
-    def weights_source(cls, model_id: str) -> Optional[str]:
+    def weights_source(cls, model_id: str) -> str | None:
         path = model_dir(model_id)
         return str(path) if path else None
 

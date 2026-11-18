@@ -488,7 +488,7 @@ def test_a_schedule_with_an_endless_timeout_or_interval_is_refused(client):
     than saved to fail at each run."""
     before = len(client.get("/jobs/schedules").json()["schedules"])
     for field in ("timeout_s", "interval_s"):
-        body = '{"job": "test-echo", "params": {"text": "x"}, "interval_s": 600, "%s": Infinity}' % field
+        body = f'{{"job": "test-echo", "params": {{"text": "x"}}, "interval_s": 600, "{field}": Infinity}}'
         r = client.post("/jobs/schedules", content=body.replace('"interval_s": 600, "interval_s"', '"interval_s"'),
                         headers={"Content-Type": "application/json"})
         assert r.status_code in (400, 422), (field, r.text)

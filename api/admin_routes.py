@@ -14,7 +14,7 @@ monitoring tables in the database, so they survive restarts.
 
 import logging
 import time
-from typing import Literal, Optional
+from typing import Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
@@ -62,7 +62,7 @@ async def stats(store: deps.Monitoring, manager: deps.Manager, window: responses
 async def timeline(
     store: deps.Monitoring,
     since: float = Query(..., description="Unix time the range starts at"),
-    until: Optional[float] = Query(None, description="Unix time the range ends at (now when left out)"),
+    until: float | None = Query(None, description="Unix time the range ends at (now when left out)"),
     buckets: int = Query(120, ge=1, le=MAX_BUCKETS),
 ):
     """Request metrics over any range: totals, per-model stats and a timeline of ``buckets`` points.
@@ -87,8 +87,8 @@ async def events(
     store: deps.Monitoring,
     after_id: int = Query(0, ge=0, le=deps.INT64_MAX),
     limit: int = Query(100, ge=1, le=500),
-    since: Optional[float] = Query(None, description="Only events at or after this Unix time"),
-    until: Optional[float] = Query(None, description="Only events at or before this Unix time"),
+    since: float | None = Query(None, description="Only events at or after this Unix time"),
+    until: float | None = Query(None, description="Only events at or before this Unix time"),
 ):
     """Model loads, failed loads, unloads and evictions, newest first."""
     if store is None:
@@ -101,12 +101,12 @@ async def audit_log(
     log: deps.Audit,
     limit: int = Query(100, ge=1, le=500),
     cursor: deps.Cursor = None,
-    method: Optional[Literal["POST", "PUT", "PATCH", "DELETE"]] = Query(None),
-    route: Optional[str] = Query(None, max_length=200, description="Part of the route or the path asked for"),
-    actor: Optional[responses.Actor] = Query(None, description="The key it carried"),
-    outcome: Optional[Literal["ok", "refused", "failed"]] = Query(None, description="2xx and 3xx, 4xx, or 5xx"),
-    since: Optional[float] = Query(None, description="Only entries at or after this Unix time"),
-    until: Optional[float] = Query(None, description="Only entries at or before this Unix time"),
+    method: Literal["POST", "PUT", "PATCH", "DELETE"] | None = Query(None),
+    route: str | None = Query(None, max_length=200, description="Part of the route or the path asked for"),
+    actor: responses.Actor | None = Query(None, description="The key it carried"),
+    outcome: Literal["ok", "refused", "failed"] | None = Query(None, description="2xx and 3xx, 4xx, or 5xx"),
+    since: float | None = Query(None, description="Only entries at or after this Unix time"),
+    until: float | None = Query(None, description="Only entries at or before this Unix time"),
 ):
     """The audit log, newest first, a page at a time: every change made through an admin's route or the setup wizard,
     and every delete, refused ones too (api/audit.py). It holds the method, route, path, key, address and status,
@@ -124,13 +124,13 @@ async def audit_log(
 async def recent_requests(
     store: deps.Monitoring,
     limit: int = Query(50, ge=1, le=500),
-    since: Optional[float] = Query(None, description="Only requests at or after this Unix time"),
-    until: Optional[float] = Query(None, description="Only requests at or before this Unix time"),
-    status: Optional[responses.RequestStatus] = Query(None),
-    model: Optional[str] = Query(None, max_length=200, description="Part of the model ID or task"),
-    tag: Optional[str] = Query(None, max_length=64, description="A tag it was given (X-Trace-Tag)"),
-    session: Optional[str] = Query(None, max_length=128, description="Its session (X-Session-Id)"),
-    q: Optional[str] = Query(None, max_length=200, description="Words its input or output holds (while its traces are kept)"),
+    since: float | None = Query(None, description="Only requests at or after this Unix time"),
+    until: float | None = Query(None, description="Only requests at or before this Unix time"),
+    status: responses.RequestStatus | None = Query(None),
+    model: str | None = Query(None, max_length=200, description="Part of the model ID or task"),
+    tag: str | None = Query(None, max_length=64, description="A tag it was given (X-Trace-Tag)"),
+    session: str | None = Query(None, max_length=128, description="Its session (X-Session-Id)"),
+    q: str | None = Query(None, max_length=200, description="Words its input or output holds (while its traces are kept)"),
 ):
     """The latest requests, newest first, each with the first words of its input and output while they are kept:
     GET /admin/traces/{trace_id} has them whole. ``capture`` says how long they are kept."""
@@ -156,7 +156,7 @@ async def logs(
     buffer: deps.Logs,
     after_id: int = Query(0, ge=0, le=deps.INT64_MAX),
     limit: int = Query(500, ge=1, le=2000),
-    level: Optional[Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]] = Query(None),
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] | None = Query(None),
 ):
     """This process's latest log lines, oldest first, from an in-memory buffer (see monitoring/logs.py)."""
     return {
@@ -175,8 +175,8 @@ async def config(client_keys: deps.ClientKeys):
 class LimitsRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
-    max_memory_gb: Optional[float] = Field(None, ge=0, le=4096, description="Budget for loaded models; 0: none")
-    max_models: Optional[int] = Field(None, ge=1, le=64)
+    max_memory_gb: float | None = Field(None, ge=0, le=4096, description="Budget for loaded models; 0: none")
+    max_models: int | None = Field(None, ge=1, le=64)
 
 
 @router.put("/limits", **responses.answering(responses.LimitsResult))

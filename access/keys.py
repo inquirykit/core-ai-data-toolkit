@@ -20,7 +20,7 @@ import secrets
 import threading
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Literal, Optional, Tuple, get_args
+from typing import Any, Literal, get_args
 
 from core.errors import NotFound
 from db import Database, DocumentStore, on_pool
@@ -28,7 +28,7 @@ from db import Database, DocumentStore, on_pool
 from .grants import Grants
 
 TABLE = "tk_client_keys"
-SCHEMA: Dict[str, Dict[str, Any]] = {
+SCHEMA: dict[str, dict[str, Any]] = {
     TABLE: {
         "props": {
             "id": "VARCHAR", "hash": "VARCHAR", "name": "VARCHAR",
@@ -56,12 +56,12 @@ class ClientKey:
     name: str
     seq: int
     created_at: float
-    expires_at: Optional[float] = None
-    revoked_at: Optional[float] = None
-    last_used_at: Optional[float] = None
+    expires_at: float | None = None
+    revoked_at: float | None = None
+    last_used_at: float | None = None
     grants: Grants = field(default_factory=Grants)
 
-    def state(self, now: Optional[float] = None) -> str:
+    def state(self, now: float | None = None) -> str:
         """live, expired or revoked (a revoked key that has expired since is still revoked)."""
         if self.revoked_at is not None:
             return "revoked"
@@ -69,11 +69,11 @@ class ClientKey:
             return "expired"
         return "live"
 
-    def row(self) -> Dict[str, Any]:
+    def row(self) -> dict[str, Any]:
         """The key as its table keeps it."""
         return {**asdict(self), "grants": self.grants.model_dump()}
 
-    def public(self) -> Dict[str, Any]:
+    def public(self) -> dict[str, Any]:
         """The key as the list shows it: everything but its hash and place in the order, and its state."""
         row = self.row()
         del row["hash"], row["seq"]
@@ -85,12 +85,12 @@ class ClientKeys(DocumentStore):
 
     def __init__(self, database: Database):
         super().__init__(database)
-        self._by_hash: Optional[Dict[str, ClientKey]] = None
+        self._by_hash: dict[str, ClientKey] | None = None
         self._lock = threading.Lock()
         # Last uses not yet written: key id -> time.
-        self._used: Dict[str, float] = {}
+        self._used: dict[str, float] = {}
 
-    def _load(self) -> Dict[str, ClientKey]:
+    def _load(self) -> dict[str, ClientKey]:
         with self._lock:
             if self._by_hash is None:
                 rows = self._select(f"SELECT * FROM {TABLE}")
@@ -101,14 +101,14 @@ class ClientKeys(DocumentStore):
     # Read at startup (api/app.py), so a request never waits on the database for it.
     load = on_pool(_load)
 
-    def _keys(self) -> Dict[str, ClientKey]:
+    def _keys(self) -> dict[str, ClientKey]:
         return self._by_hash if self._by_hash is not None else self._load()
 
     def made_any(self) -> bool:
         """Whether a key was ever made, live or not: from the first, the client routes need a key."""
         return bool(self._keys())
 
-    def find(self, token: str) -> Optional[ClientKey]:
+    def find(self, token: str) -> ClientKey | None:
         """The key ``token`` is, whatever its state; None for a token that is not one. A live one is noted as used."""
         if not token.startswith(PREFIX):
             return None
@@ -117,8 +117,8 @@ class ClientKeys(DocumentStore):
             key.last_used_at = self._used[key.id] = time.time()
         return key
 
-    def _make(self, name: str, expires_in_days: Optional[float] = None,
-              grants: Optional[Grants] = None) -> Tuple[ClientKey, str]:
+    def _make(self, name: str, expires_in_days: float | None = None,
+              grants: Grants | None = None) -> tuple[ClientKey, str]:
         """A new live key and its token, the only time the token is seen."""
         keys = self._keys()
         with self._lock:
@@ -167,7 +167,7 @@ class ClientKeys(DocumentStore):
 
     grant = on_pool(_grant)
 
-    def _listed(self, state: Optional[str] = None, before: Optional[int] = None) -> List[ClientKey]:
+    def _listed(self, state: str | None = None, before: int | None = None) -> list[ClientKey]:
         """Every key, or those in ``state``, newest first; with ``before``, those made before the one of that seq."""
         now = time.time()
         found = [k for k in self._keys().values()

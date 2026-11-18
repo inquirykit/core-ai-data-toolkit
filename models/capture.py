@@ -14,7 +14,7 @@ models/events.py's request_context.)
 import hashlib
 import json
 import re
-from typing import Any, Dict, List
+from typing import Any
 
 DATA_URL = re.compile(r"^data:([\w.+/-]+);base64,", re.I)
 # A data URL shorter than this is kept as it is.
@@ -33,11 +33,11 @@ MORE_ITEMS = re.compile(r"^… \d+ more items$")
 VECTOR_KEYS = {"embedding", "embeddings", "vector"}
 
 
-def _media(raw: bytes, kind: str) -> Dict[str, Any]:
+def _media(raw: bytes, kind: str) -> dict[str, Any]:
     return {"$media": {"kind": kind, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}}
 
 
-def as_map(value: Any) -> Dict[str, Any]:
+def as_map(value: Any) -> dict[str, Any]:
     """A JSON object column's value: an object, or another value under "value"."""
     return value if isinstance(value, dict) else {"value": value}
 
@@ -47,7 +47,7 @@ def storable(text: str) -> str:
     return text.encode("utf-8", "replace").decode("utf-8")
 
 
-def _vector(items: List[Any]) -> bool:
+def _vector(items: list[Any]) -> bool:
     """Whether ``items`` are a vector's numbers: floats (a JSON 0 or 1 among them parses as an int), not ids."""
     return any(type(v) is float for v in items) and all(type(v) in (int, float) for v in items)
 
@@ -98,7 +98,7 @@ def compacted(value: Any) -> bool:
 
 def text_of(value: Any, limit: int = 20000) -> str:
     """The words in ``value``: its strings, joined, without vectors or media."""
-    parts: List[str] = []
+    parts: list[str] = []
     size = 0
 
     def walk(v: Any) -> None:

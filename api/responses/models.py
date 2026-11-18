@@ -1,6 +1,6 @@
 """Setup, models and tasks: /tasks, /models/*, /v1/models, /playground/limits."""
 
-from typing import Dict, List, Literal, Optional, Union
+from typing import Literal
 
 from pydantic import ConfigDict, Field
 
@@ -16,7 +16,7 @@ class SetupStatus(Out):
 class SetupResult(Out):
     env_file: str
     restart_required: bool
-    notes: List[str]
+    notes: list[str]
 
 
 class SetupSkipped(Out):
@@ -29,7 +29,7 @@ class ModelMessage(Out):
 
 
 # GET /models/list: task -> model IDs
-Catalog = Dict[str, List[str]]
+Catalog = dict[str, list[str]]
 
 
 class TaskInfo(Out):
@@ -40,10 +40,10 @@ class TaskInfo(Out):
     group: str
     group_label: str
     # The task this one is the same job for, done by another kind of model (zero-shot for classification)
-    variant_of: Optional[str]
+    variant_of: str | None
     # The JSON Schemas of the task's input and result; null for a task without a contract
-    input: Optional[Json]
-    output: Optional[Json]
+    input: Json | None
+    output: Json | None
 
 
 class TaskLimits(Out):
@@ -57,7 +57,7 @@ class TaskLimits(Out):
 
 class Tasks(Out):
     """GET /tasks"""
-    tasks: Dict[str, TaskInfo]
+    tasks: dict[str, TaskInfo]
     limits: TaskLimits
 
 
@@ -74,22 +74,22 @@ class OpenAIModel(Out):
 class OpenAIModels(Out):
     """GET /v1/models"""
     object: Literal["list"]
-    data: List[OpenAIModel]
+    data: list[OpenAIModel]
 
 
 class OpenAIEmbedding(Out):
     object: Literal["embedding"]
     index: int
     # The vector, or with encoding_format "base64" its little-endian float32 numbers in base64
-    embedding: Union[List[float], str]
+    embedding: list[float] | str
 
 
 class OpenAIEmbeddings(Out):
     """POST /v1/embeddings"""
     object: Literal["list"]
-    data: List[OpenAIEmbedding]
+    data: list[OpenAIEmbedding]
     model: str
-    usage: Dict[str, int]
+    usage: dict[str, int]
     # processing_ms, cold_start and the backend that answered
     toolkit: Json
 
@@ -98,8 +98,8 @@ class ModelType(Out):
     # "class" is a Python keyword: the field is read from and written as "class".
     class_: str
     task: str
-    ids: List[str]
-    match: List[str]
+    ids: list[str]
+    match: list[str]
     fallback: bool
 
     model_config = ConfigDict(**OPEN, populate_by_name=True,
@@ -107,7 +107,7 @@ class ModelType(Out):
 
 
 class ModelTypes(Out):
-    model_types: List[ModelType]
+    model_types: list[ModelType]
 
 
 class Limits(Out):
@@ -122,12 +122,12 @@ class CatalogModel(Out):
 
     id: str
     description: str = Field("", description="One line from the model's card; empty without one")
-    tags: List[str] = Field(default_factory=list, description="Labels to filter by, from the card")
-    served_by: Optional[str] = Field(None, description="The class that serves it; null if none would")
-    kind: Optional[str] = Field(None, description='"in-process", or "server" for a model with its own server')
+    tags: list[str] = Field(default_factory=list, description="Labels to filter by, from the card")
+    served_by: str | None = Field(None, description="The class that serves it; null if none would")
+    kind: str | None = Field(None, description='"in-process", or "server" for a model with its own server')
     generic: bool = Field(False, description="Served by a generic class that takes any ID for the task")
     status: ModelStatus
-    on_disk_gb: Optional[float] = Field(None, description="Weights in the local Hub cache; null if not downloaded")
+    on_disk_gb: float | None = Field(None, description="Weights in the local Hub cache; null if not downloaded")
 
 
 class CatalogTask(Out):
@@ -138,12 +138,12 @@ class CatalogTask(Out):
     group: str = Field(..., description="Its entry in the tab's task switch: the task it is a variant of, else itself")
     group_label: str = Field(..., description="That entry's label")
     any_id: bool = Field(..., description="Whether IDs beyond the listed ones work (any Hub ID)")
-    patterns: List[str] = Field(..., description="ID patterns its classes claim, e.g. vega-*")
-    models: List[CatalogModel]
+    patterns: list[str] = Field(..., description="ID patterns its classes claim, e.g. vega-*")
+    models: list[CatalogModel]
 
 
 class ModelCatalog(Out):
-    tasks: List[CatalogTask] = Field(..., description="In the order the tasks were defined; tasks without a contract last")
+    tasks: list[CatalogTask] = Field(..., description="In the order the tasks were defined; tasks without a contract last")
 
 
 class LoadPlan(Out):
@@ -153,16 +153,16 @@ class LoadPlan(Out):
 
     model_id: str
     task: str
-    estimate_gb: Optional[float] = Field(None, description="Memory it would need; null when it cannot be told")
+    estimate_gb: float | None = Field(None, description="Memory it would need; null when it cannot be told")
     outcome: Literal["loaded", "fits", "evicts", "waits", "too_big"] = Field(
         ...,
         description="loaded: already is. fits: room as is. evicts: idle models unload first. "
         "waits: it waits for busy models. too_big: it does not fit even alone (loading is still tried).",
     )
-    evicts: List[str] = Field(..., description="Model keys that would be unloaded, least recently used first")
-    reason: Optional[Literal["max_models", "max_memory_gb", "free_memory"]] = None
+    evicts: list[str] = Field(..., description="Model keys that would be unloaded, least recently used first")
+    reason: Literal["max_models", "max_memory_gb", "free_memory"] | None = None
     memory_used_gb: float
     max_memory_gb: float
-    free_memory_gb: Optional[float]
+    free_memory_gb: float | None
     loaded_models: int
     max_models: int

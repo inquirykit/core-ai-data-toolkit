@@ -9,7 +9,7 @@ example. Every route needs the admin key.
 
 import json
 from collections import Counter
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import PlainTextResponse
@@ -36,7 +36,7 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 
 
 class UpdateDataset(NoExtra):
-    labels: List[Label] = Field(..., max_length=100, description="The choices a reference is picked from when labeling; "
+    labels: list[Label] = Field(..., max_length=100, description="The choices a reference is picked from when labeling; "
                                                                   "empty: typed")
 
 
@@ -46,16 +46,16 @@ class UpdateExample(NoExtra):
 
 
 class Example(NoExtra):
-    input: Dict[str, Any] = Field(..., description="The request input, as POST /inference takes it")
-    reference: Optional[Any] = Field(None, description="The expected answer: text, or the expected result")
-    task: Optional[str] = Field(None, max_length=64)
-    tags: List[str] = Field(default_factory=list, max_length=16)
+    input: dict[str, Any] = Field(..., description="The request input, as POST /inference takes it")
+    reference: Any | None = Field(None, description="The expected answer: text, or the expected result")
+    task: str | None = Field(None, max_length=64)
+    tags: list[str] = Field(default_factory=list, max_length=16)
 
 
 class AddExamples(NoExtra):
-    examples: List[Example] = Field(default_factory=list, max_length=5000)
-    trace_ids: List[str] = Field(default_factory=list, max_length=1000, description="Traces to copy in as examples")
-    jsonl: Optional[str] = Field(None, max_length=50_000_000, description="Examples as JSON Lines, as the export writes them")
+    examples: list[Example] = Field(default_factory=list, max_length=5000)
+    trace_ids: list[str] = Field(default_factory=list, max_length=1000, description="Traces to copy in as examples")
+    jsonl: str | None = Field(None, max_length=50_000_000, description="Examples as JSON Lines, as the export writes them")
 
 
 @router.get("/datasets", **responses.answering(responses.Datasets))
@@ -107,7 +107,7 @@ async def list_examples(store: deps.Evals, dataset_id: str, limit: int = Query(1
     return {**responses.page("examples", examples[:limit], after), "total": dataset["examples"]}
 
 
-def _parse_jsonl(text: str) -> List[Dict[str, Any]]:
+def _parse_jsonl(text: str) -> list[dict[str, Any]]:
     examples = []
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip():
@@ -148,7 +148,7 @@ async def update_example(store: deps.Evals, dataset_id: str, example_id: str, bo
 
 
 @router.get("/datasets/{dataset_id}/to-label", **responses.answering(responses.ExamplesToLabel))
-async def examples_to_label(store: deps.Evals, runs: deps.Runs, dataset_id: str, run_id: Optional[str] = None,
+async def examples_to_label(store: deps.Evals, runs: deps.Runs, dataset_id: str, run_id: str | None = None,
                             limit: int = Query(20, ge=1, le=200),
                             skip: int = Query(0, ge=0, description="How many the labeler passed over at the front")):
     """The examples without a reference, the least confident suggestion first: each with what run ``run_id``
@@ -196,21 +196,21 @@ class CreateRun(BaseModel):
 
     dataset_id: str = Field(..., min_length=1, max_length=64)
     model_id: str = Field(..., min_length=1, max_length=256)
-    task: Optional[str] = Field(None, max_length=64, description="Unset: each example's own task, else text-generation")
-    params: Dict[str, Any] = Field(default_factory=dict, description="Added to every example's input (temperature, max_length...)")
+    task: str | None = Field(None, max_length=64, description="Unset: each example's own task, else text-generation")
+    params: dict[str, Any] = Field(default_factory=dict, description="Added to every example's input (temperature, max_length...)")
     name: str = Field("", max_length=120)
-    webhook_url: Optional[str] = Field(None, max_length=2000, description="POSTed to when the run finishes, besides WEBHOOK_URLS")
+    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when the run finishes, besides WEBHOOK_URLS")
     priority: responses.Priority = Field(
         "normal", description="Queued runs start the most urgent first, then one whose model is loaded, then the oldest; "
                               "the run's requests carry it when models compete for room")
 
 
 class ScoreRequest(NoExtra):
-    metrics: List[responses.MetricName] = Field(..., min_length=1)
+    metrics: list[responses.MetricName] = Field(..., min_length=1)
 
 
 class JudgeRequest(NoExtra):
-    against: Optional[str] = Field(None, description="Another run of the same dataset to compare with, pair by pair; unset grades by rubric")
+    against: str | None = Field(None, description="Another run of the same dataset to compare with, pair by pair; unset grades by rubric")
     model: str = Field("", max_length=256, description="The judge model, as /v1 names it (a model server entry's for one on another server); unset: JUDGE_MODEL")
     rubric: str = Field(DEFAULT_RUBRIC, max_length=4000)
     concurrency: int = Field(4, ge=1, le=32, description="Items judged at once")
@@ -229,7 +229,7 @@ async def list_metrics(store: deps.Evals):
 
 
 @router.get("/runs", **responses.answering(responses.Runs))
-async def list_runs(runs: deps.Runs, dataset_id: Optional[str] = None, limit: int = Query(100, ge=1, le=500),
+async def list_runs(runs: deps.Runs, dataset_id: str | None = None, limit: int = Query(100, ge=1, le=500),
                     cursor: deps.Cursor = None):
     """The runs (of one dataset with ``dataset_id``), newest first, a page at a time, each with what it is doing
     now."""

@@ -15,10 +15,9 @@ import subprocess
 import sys
 import threading
 import time
-from typing import List, Optional
 
 
-def exit_with_parent(every: float = 2.0, parent: Optional[int] = None) -> None:
+def exit_with_parent(every: float = 2.0, parent: int | None = None) -> None:
     """End this process group if the process that started it, ``parent`` (this one's parent as it starts, unless
     given), goes away: this one's parent is then another. Given, a parent gone before this started is seen too."""
     parent = os.getppid() if parent is None else parent
@@ -34,7 +33,7 @@ def exit_with_parent(every: float = 2.0, parent: Optional[int] = None) -> None:
     threading.Thread(target=watch, daemon=True, name="exit-with-parent").start()
 
 
-def main(argv: List[str]) -> int:
+def main(argv: list[str]) -> int:
     """Run ``argv[1:]`` watched, the service being ``argv[0]``; its exit status. The service stops it by signalling
     the group, which the command hears: this waits for it to end, so the service's wait is the command's."""
     exit_with_parent(parent=int(argv[0]))

@@ -13,7 +13,6 @@ middleware in api/app.py calls it for every request.
 """
 
 import time
-from typing import FrozenSet, Optional
 
 from fastapi import Request
 
@@ -49,7 +48,7 @@ def audited(route, method: str) -> bool:
     return dependant is not None and deps.require_admin_key in _guards(dependant, set())
 
 
-def record(log: Optional[AuditLog], request: Request, status: int, started: float) -> None:
+def record(log: AuditLog | None, request: Request, status: int, started: float) -> None:
     """Put the answered request in the log when it is one it keeps (``audited``); ``started`` is its
     time.time() when it came in."""
     route = request.scope.get("route")
@@ -66,7 +65,7 @@ def record(log: Optional[AuditLog], request: Request, status: int, started: floa
     )
 
 
-def routes(app) -> FrozenSet[str]:
+def routes(app) -> frozenset[str]:
     """Every "METHOD route" of ``app`` the log keeps (the tests check the list)."""
     from fastapi.routing import iter_route_contexts
 

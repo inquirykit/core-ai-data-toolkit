@@ -16,7 +16,7 @@ service (a task's model, the workspaces) each node type checks itself, when
 the runner asks (runner.py).
 """
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 import jmespath
 from pydantic import Field, ValidationError
@@ -34,8 +34,8 @@ MAX_NODES = 50
 class Node(NoExtra):
     id: str = Field(..., pattern=NODE_ID, description="Unique in the workflow; the key its result goes under")
     type: Literal[tuple(NODE_TYPES)]  # type: ignore[valid-type]
-    settings: Dict[str, Any] = Field(default_factory=dict, description="As the node type's settings schema says")
-    ui: Optional[Dict[str, Any]] = Field(None, description="The editor's: where the node is drawn")
+    settings: dict[str, Any] = Field(default_factory=dict, description="As the node type's settings schema says")
+    ui: dict[str, Any] | None = Field(None, description="The editor's: where the node is drawn")
 
 
 class Edge(NoExtra):
@@ -45,8 +45,8 @@ class Edge(NoExtra):
 
 
 class Trigger(NoExtra):
-    cron: Optional[str] = Field(None, max_length=120, description="Five fields, server local time")
-    interval_s: Optional[float] = Field(None, allow_inf_nan=False, description="Seconds between runs, at least 60")
+    cron: str | None = Field(None, max_length=120, description="Five fields, server local time")
+    interval_s: float | None = Field(None, allow_inf_nan=False, description="Seconds between runs, at least 60")
 
 
 class WorkflowSpec(NoExtra):
@@ -54,10 +54,10 @@ class WorkflowSpec(NoExtra):
 
     name: str = Field(..., min_length=1, max_length=200)
     description: str = Field("", max_length=2000)
-    nodes: List[Node] = Field(..., min_length=1, max_length=MAX_NODES)
-    edges: List[Edge] = Field(default_factory=list)
+    nodes: list[Node] = Field(..., min_length=1, max_length=MAX_NODES)
+    edges: list[Edge] = Field(default_factory=list)
     page_size: int = Field(100, ge=1, le=1000, description="Rows read and taken through the graph at a time")
-    trigger: Optional[Trigger] = Field(None, description="Runs it on a cron expression or every interval_s seconds")
+    trigger: Trigger | None = Field(None, description="Runs it on a cron expression or every interval_s seconds")
     invokable: bool = Field(False, description="A client key may take rows through it at once (POST "
                                                "/workflows/{id}/invoke), reading what its nodes read as the admin")
 
@@ -67,19 +67,19 @@ class Graph:
 
     def __init__(self, spec: WorkflowSpec):
         self.spec = spec
-        self.nodes: Dict[str, Node] = {}
+        self.nodes: dict[str, Node] = {}
         for node in spec.nodes:
             if node.id in self.nodes:
                 raise Refused(f"Two nodes are called {node.id!r}")
             self.nodes[node.id] = node
-        self.settings: Dict[str, Settings] = {}
+        self.settings: dict[str, Settings] = {}
         for node in spec.nodes:
             try:
                 self.settings[node.id] = NODE_TYPES[node.type].settings.model_validate(node.settings)
             except ValidationError as e:
                 raise Refused(f"Node {node.id!r}: {_first_error(e)}") from e
-        self.into: Dict[str, List[Edge]] = {id: [] for id in self.nodes}
-        self.out_of: Dict[str, List[Edge]] = {id: [] for id in self.nodes}
+        self.into: dict[str, list[Edge]] = {id: [] for id in self.nodes}
+        self.out_of: dict[str, list[Edge]] = {id: [] for id in self.nodes}
         for edge in spec.edges:
             for end in (edge.source, edge.target):
                 if end not in self.nodes:
@@ -154,15 +154,15 @@ class Graph:
                 waiting.extend(e.source for e in self.into[source])
         return seen
 
-    def outputs(self, id: str) -> List[str]:
+    def outputs(self, id: str) -> list[str]:
         node = self.nodes[id]
         return NODE_TYPES[node.type].outputs(self.settings[node.id])
 
-    def _ordered(self) -> List[str]:
+    def _ordered(self) -> list[str]:
         """The nodes, each after every node with an edge into it (Kahn's); Refused for a cycle."""
         waiting = {id: len({e.source for e in edges}) for id, edges in self.into.items()}
         ready = [id for id, n in waiting.items() if n == 0]
-        order: List[str] = []
+        order: list[str] = []
         while ready:
             id = ready.pop(0)
             order.append(id)

@@ -15,7 +15,7 @@ there, a name a dashboard uses).
 
 import json
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import duckdb
 
@@ -27,7 +27,7 @@ class SpecStore(DocumentStore):
     """Specs by scope and name, in ``TABLE``; see the module docstring."""
 
     TABLE = ""
-    EXTRA: Dict[str, str] = {}
+    EXTRA: dict[str, str] = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -38,28 +38,28 @@ class SpecStore(DocumentStore):
                 "indexes": [("scope, name", True)],
             }}
 
-    def _spec(self, row: Dict[str, Any]) -> Dict[str, Any]:
+    def _spec(self, row: dict[str, Any]) -> dict[str, Any]:
         """A row as the store hands it out: the spec, with when it was made and changed and its extras."""
         return {**row["spec"], "created": row["created"], "updated": row["updated"],
                 **{column: row.get(column) for column in self.EXTRA}}
 
-    def _find(self, scope: str, name: str) -> Optional[Dict[str, Any]]:
+    def _find(self, scope: str, name: str) -> dict[str, Any] | None:
         row = self._one(f"SELECT * FROM {self.TABLE} WHERE scope = $s AND name = $n", {"s": scope, "n": name})
         return self._spec(row) if row else None
 
-    def _all(self, scope: str) -> List[Dict[str, Any]]:
+    def _all(self, scope: str) -> list[dict[str, Any]]:
         """Every spec of the scope, by the name it gives itself."""
         rows = self._select(f"SELECT * FROM {self.TABLE} WHERE scope = $s ORDER BY spec->>'name', name", {"s": scope})
         return [self._spec(r) for r in rows]
 
-    def _page(self, scope: str, limit: int, offset: int) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    def _page(self, scope: str, limit: int, offset: int) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the scope's specs by the name each gives itself, and the next page's cursor (None on the last)."""
         rows = self._select(f"SELECT * FROM {self.TABLE} WHERE scope = $s ORDER BY spec->>'name', name "
                             "LIMIT $l OFFSET $o", {"s": scope, "l": limit + 1, "o": offset})
         found = [self._spec(r) for r in rows[:limit]]
         return found, (encode_cursor(offset + limit) if len(rows) > limit else None)
 
-    def _save(self, scope: str, name: str, spec: Dict[str, Any], create: bool = True) -> Optional[Dict[str, Any]]:
+    def _save(self, scope: str, name: str, spec: dict[str, Any], create: bool = True) -> dict[str, Any] | None:
         """Create or replace the spec, keeping when it was made and its extras; the spec as stored. With ``create``
         False, only one that is there is replaced: None when it is not."""
         now = time.time()

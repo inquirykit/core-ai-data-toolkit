@@ -19,7 +19,8 @@ import sys
 import threading
 import traceback
 from pathlib import Path
-from typing import Any, Callable, TextIO
+from typing import Any, TextIO
+from collections.abc import Callable
 
 
 def open_channel() -> TextIO:

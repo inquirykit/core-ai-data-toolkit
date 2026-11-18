@@ -22,7 +22,7 @@ audit log are None while their retention is 0.
 """
 
 import secrets
-from typing import Annotated, Any, NamedTuple, Optional
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import Depends, Query, Request, Security
 from fastapi.security import APIKeyHeader, HTTPBearer
@@ -57,19 +57,19 @@ class Caller(NamedTuple):
     the 401's message for a key that opens nothing; ``grants`` a live client key's (access/grants.py), none for any
     other caller."""
     level: str
-    key: Optional[str] = None
+    key: str | None = None
     problem: str = "Invalid or missing API key"
     grants: Grants = Grants()
 
 
-def _supplied(authorization: Optional[str], x_api_key: Optional[str]) -> Optional[str]:
+def _supplied(authorization: str | None, x_api_key: str | None) -> str | None:
     """The key a request carries, as X-API-Key or a Bearer token."""
     if x_api_key is None and authorization and authorization.lower().startswith("bearer "):
         return authorization[len("bearer "):].strip()
     return x_api_key
 
 
-def _matches(supplied: str, key: Optional[str]) -> bool:
+def _matches(supplied: str, key: str | None) -> bool:
     return bool(key) and secrets.compare_digest(supplied.encode(), key.encode())
 
 
@@ -175,7 +175,7 @@ ADMIN = [Depends(require_admin_key)]
 # Where a page of a list starts: the previous page's ``next`` (db/schema.py, encode_cursor), the first page without.
 # Every list outside /db pages with ``limit`` and ``cursor``; /db's routes call them _limit and _cursor, since its other
 # parameters are a table's fields.
-Cursor = Annotated[Optional[str], Query(description="The previous page's next")]
+Cursor = Annotated[str | None, Query(description="The previous page's next")]
 
 # The largest integer the database takes (DuckDB's BIGINT): the bound of a query's integer, which past it would be a
 # 500.
@@ -229,7 +229,7 @@ Webhooks = Annotated[tasks.webhooks.Webhooks, _state("webhooks")]
 Metrics = Annotated[monitoring.metrics.Metrics, _state("metrics")]
 Logs = Annotated[LogBuffer, _state("logs")]
 # None while MONITORING_RETENTION_DAYS is 0: the routes then show the live state.
-Monitoring = Annotated[Optional[MonitoringStore], _state("monitoring")]
+Monitoring = Annotated[MonitoringStore | None, _state("monitoring")]
 # None while AUDIT_RETENTION_DAYS is 0.
-Audit = Annotated[Optional[AuditLog], _state("audit")]
+Audit = Annotated[AuditLog | None, _state("audit")]
 EvidenceTsa = Annotated[Tsa, _state("evidence_tsa")]

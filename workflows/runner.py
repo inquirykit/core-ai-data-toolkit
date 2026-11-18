@@ -40,7 +40,8 @@ This never reads the settings: api/app.py passes what it needs.
 import contextlib
 import copy
 import logging
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any
+from collections.abc import Awaitable, Callable
 
 from core.errors import Forbidden, NotFound, Refused, Unavailable
 from db.graph import GraphStore
@@ -54,6 +55,7 @@ from . import spec as specs
 from .nodes import NODE_TYPES, NodeFailed, Step
 from .spec import Graph, WorkflowSpec
 from .store import WorkflowStore
+import builtins
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +75,7 @@ class WorkflowRunner:
     run through ``manager``, and ``enrich`` is the enrichers' ``EnrichService.enrich``."""
 
     def __init__(self, store: WorkflowStore, tables: GraphStore, manager: ModelManager, tasks: TaskRunner,
-                 scheduler: Scheduler, enrich: Callable[..., Awaitable[Dict[str, Any]]], debug: bool = False,
+                 scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]], debug: bool = False,
                  keep_days: float = 0):
         self.store = store
         # DEBUG: an invoke's rows say the text of an error nobody expected, as the service's answers do.
@@ -103,19 +105,19 @@ class WorkflowRunner:
         return graph
 
     # ----------------------------------------------------------- workflows
-    async def list(self, limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    async def list(self, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
         return await self.store.list(limit, offset)
 
-    async def get(self, id: str) -> Dict[str, Any]:
+    async def get(self, id: str) -> dict[str, Any]:
         return await self.store.get(id)
 
-    async def create(self, spec: WorkflowSpec) -> Dict[str, Any]:
+    async def create(self, spec: WorkflowSpec) -> dict[str, Any]:
         await self.check(spec)
         row = await self.store.create(spec.model_dump(mode="json"))
         await self._schedule(row["id"], spec, None)
         return await self.store.get(row["id"])
 
-    async def update(self, id: str, spec: WorkflowSpec) -> Dict[str, Any]:
+    async def update(self, id: str, spec: WorkflowSpec) -> dict[str, Any]:
         """Replace the spec, checked. One that reads another table forgets how far runs read (``last_read``): a write
         number of the table read before, which says nothing of another's rows."""
         current = await self.store.get(id)
@@ -141,13 +143,13 @@ class WorkflowRunner:
         await self.tasks.delete_of(KIND, id)
         await self.store.delete(id)
 
-    async def reset(self, id: str) -> Dict[str, Any]:
+    async def reset(self, id: str) -> dict[str, Any]:
         """Forget what runs with ``only_new`` read: the next one reads the whole table again."""
         await self.store.get(id)
         await self.store.set_last_read(id, 0)
         return await self.store.get(id)
 
-    async def _schedule(self, id: str, spec: WorkflowSpec, schedule_id: Optional[str]) -> None:
+    async def _schedule(self, id: str, spec: WorkflowSpec, schedule_id: str | None) -> None:
         """Keep the workflow's schedule as its trigger says: made, changed or deleted."""
         if spec.trigger is None:
             if schedule_id:
@@ -170,7 +172,7 @@ class WorkflowRunner:
             await self.scheduler.delete(made["id"])
 
     # ---------------------------------------------------------------- runs
-    async def start(self, id: str, priority: str = "low", schedule_id: Optional[str] = None) -> Dict[str, Any]:
+    async def start(self, id: str, priority: str = "low", schedule_id: str | None = None) -> dict[str, Any]:
         """Queue a run of the workflow; the one queued already, if one is. A run takes the workflow as it is saved
         when it starts, and keeps that copy. Checked again first: a model may have left ALLOWED_MODELS since it was
         saved."""
@@ -183,13 +185,13 @@ class WorkflowRunner:
     async def _saved(self, id: str) -> WorkflowSpec:
         return _spec_of(await self.store.get(id))
 
-    async def _scheduled(self, name: str, params: Dict[str, Any], **fields: Any) -> Dict[str, Any]:
+    async def _scheduled(self, name: str, params: dict[str, Any], **fields: Any) -> dict[str, Any]:
         """A schedule's run (tasks/schedule.py): its task's row. A workflow gone, or one a check now refuses, raises,
         and the scheduler logs it and skips this time."""
         run = await self.start(name, priority=fields.get("priority") or "low", schedule_id=fields.get("schedule_id"))
         return await self.tasks.get(run["id"])
 
-    async def run(self, run_id: str) -> Dict[str, Any]:
+    async def run(self, run_id: str) -> dict[str, Any]:
         """A run: its task (status, when, error) with how far it got, and the spec it ran (none before it starts):
         what a row it wrote (its ``_run``) was made by, with each Task node's revisions in its counts."""
         task = await self.tasks.lookup(run_id)
@@ -197,24 +199,24 @@ class WorkflowRunner:
             raise NotFound(f"No run {run_id!r}")
         return {**self._run_of(task), "spec": (task["state"] or {}).get("spec")}
 
-    async def runs(self, id: str, limit: int = 20, cursor: Optional[str] = None
-                   ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    async def runs(self, id: str, limit: int = 20, cursor: str | None = None
+                   ) -> tuple[builtins.list[dict[str, Any]], str | None]:
         """A page of the workflow's runs, newest first, after the page whose ``next`` is ``cursor``; and its next."""
         await self.store.get(id)
         tasks, after = await self.tasks.page(limit, cursor, kind=KIND, ref=id)
         return [self._run_of(t) for t in tasks], after
 
-    async def cancel(self, run_id: str) -> Dict[str, Any]:
+    async def cancel(self, run_id: str) -> dict[str, Any]:
         await self.run(run_id)
         await self.tasks.cancel(run_id)
         return await self.run(run_id)
 
-    async def _as_ended(self, task: Dict[str, Any]) -> Dict[str, Any]:
+    async def _as_ended(self, task: dict[str, Any]) -> dict[str, Any]:
         """What a run's workflow.finished tells: the run, as GET /workflows/runs/{id} shows it."""
         return self._run_of(task)
 
     @staticmethod
-    def _run_of(task: Dict[str, Any]) -> Dict[str, Any]:
+    def _run_of(task: dict[str, Any]) -> dict[str, Any]:
         progress = task["state"] or {}
         return {"id": task["id"], "workflow_id": task["ref"], "status": task["status"], "priority": task["priority"],
                 "created": task["created"], "started": task["started"], "finished": task["finished"],
@@ -222,7 +224,7 @@ class WorkflowRunner:
                 "pages": progress.get("pages", 0), "edges": progress.get("edges", []),
                 "nodes": progress.get("nodes", {})}
 
-    async def _run(self, task: Dict[str, Any]) -> Dict[str, Any]:
+    async def _run(self, task: dict[str, Any]) -> dict[str, Any]:
         """A run's task: the source read a page at a time, each through the graph, the progress stored after each."""
         run_id, workflow_id = task["id"], task["ref"]
         request_context.set(RequestContext(skip=True, priority=PRIORITIES.get(task["priority"], LOW), source="workflow"))
@@ -259,7 +261,7 @@ class WorkflowRunner:
         return {"rows": state["rows"], "pages": state["pages"]}
 
     # ------------------------------------------------------------ dry run
-    async def dry_run(self, spec: WorkflowSpec, limit: int = 20) -> Dict[str, Any]:
+    async def dry_run(self, spec: WorkflowSpec, limit: int = 20) -> dict[str, Any]:
         """The first ``limit`` rows of the source through the spec, writing nothing: for each edge the rows along
         it, for each node its rows in and out, the rows it failed (with the first error) and a few rows as they
         left it. A row a node fails is shown, not a failure of the dry run."""
@@ -271,7 +273,7 @@ class WorkflowRunner:
         counts = await self._page(graph, _keyed(rows), write=False, samples=SAMPLES)
         return {"rows": len(rows), **counts}
 
-    async def invoke(self, id: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    async def invoke(self, id: str, rows: builtins.list[dict[str, Any]]) -> dict[str, Any]:
         """``rows`` through the saved workflow at once, in place of its table's, writing nothing: each row as it came
         out, in the order given (then any a SQL node made), with the result of every node it went through under the node's id (and ``_error``
         where one failed it), and the counts along each edge and through each node. Only a workflow the admin made
@@ -283,25 +285,25 @@ class WorkflowRunner:
         # Its own context before its check: its models are the admin's, not held to the calling key's.
         request_context.set(RequestContext(skip=True, priority=HIGH, source="workflow"))
         graph = await self.check(spec)
-        ended: Dict[Any, Dict[str, Any]] = {i: {} for i in range(len(rows))}
+        ended: dict[Any, dict[str, Any]] = {i: {} for i in range(len(rows))}
         counts = await self._page(graph, [{**row, "_row": i} for i, row in enumerate(rows)], write=False, ended=ended,
                                   client=True)
         out = [{k: v for k, v in row.items() if k != "_row"} for row in ended.values()]
         return {"rows": out, **counts}
 
     # --------------------------------------------------------------- a page
-    async def _page(self, graph: Graph, rows: List[Dict[str, Any]], *, write: bool, samples: int = 0,
-                    ended: Optional[Dict[Any, Dict[str, Any]]] = None, run: Optional[str] = None,
-                    client: bool = False) -> Dict[str, Any]:
+    async def _page(self, graph: Graph, rows: builtins.list[dict[str, Any]], *, write: bool, samples: int = 0,
+                    ended: dict[Any, dict[str, Any]] | None = None, run: str | None = None,
+                    client: bool = False) -> dict[str, Any]:
         """``rows`` (each with its key in ``_row``) through the graph: the rows along each edge, and each node's
         counts (and ``samples`` rows as they left it). Without ``write`` (a dry run, an invoke) nothing is written and
         the rows a node failed are shown instead of raising NodeFailed. ``ended`` gets each row by its key, every
         node's result it got gathered from all the ways it took. ``run`` is the run the page is of, which a Table write
         stamps on the rows it writes. ``client``: the rows go back to a client (``Step.told``)."""
-        inbox: Dict[str, List[Dict[str, Any]]] = {id: [] for id in graph.nodes}
+        inbox: dict[str, list[dict[str, Any]]] = {id: [] for id in graph.nodes}
         inbox[graph.source] = rows
-        nodes: Dict[str, Dict[str, Any]] = {}
-        edges: List[Dict[str, Any]] = []
+        nodes: dict[str, dict[str, Any]] = {}
+        edges: list[dict[str, Any]] = []
         for id in graph.order:
             items = inbox[id]
             outputs, more = await self._node(graph, id, items, write, run, client)
@@ -317,7 +319,7 @@ class WorkflowRunner:
             if samples:
                 stats["samples"] = copy.deepcopy([row for rows_out in outputs.values() for row in rows_out][:samples])
             nodes[id] = stats
-            taken: Dict[str, int] = {}
+            taken: dict[str, int] = {}
             for edge in graph.out_of[id]:
                 along = outputs.get(edge.output, [])
                 # The first edge of an output takes its rows; each further one a copy, so the ways do not share rows.
@@ -328,8 +330,8 @@ class WorkflowRunner:
                 edges.append({"source": edge.source, "output": edge.output, "target": edge.target, "rows": len(along)})
         return {"edges": edges, "nodes": nodes}
 
-    async def _node(self, graph: Graph, id: str, items: List[Dict[str, Any]], write: bool, run: Optional[str],
-                    client: bool = False) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, Any]]:
+    async def _node(self, graph: Graph, id: str, items: builtins.list[dict[str, Any]], write: bool, run: str | None,
+                    client: bool = False) -> tuple[dict[str, builtins.list[dict[str, Any]]], dict[str, Any]]:
         """What node ``id`` makes of ``items``: its rows by output, and the counts its type keeps (a Table write's rows
         written, or that a dry run would write; a Task's model revisions)."""
         step = Step(id, graph.settings[id], graph, self, write, run=run, client=client)
@@ -337,12 +339,12 @@ class WorkflowRunner:
         return outputs, step.stats
 
 
-def _spec_of(workflow: Dict[str, Any]) -> WorkflowSpec:
+def _spec_of(workflow: dict[str, Any]) -> WorkflowSpec:
     """A stored workflow's spec, without what the store adds (its id, when it was made...)."""
     return WorkflowSpec.model_validate({k: workflow[k] for k in WorkflowSpec.model_fields if k in workflow})
 
 
-def _source_of(spec: Dict[str, Any]) -> Tuple[Any, Any]:
+def _source_of(spec: dict[str, Any]) -> tuple[Any, Any]:
     """The workspace and table a spec (as saved) reads."""
     for node in spec.get("nodes", []):
         if NODE_TYPES[node["type"]].source:
@@ -350,12 +352,12 @@ def _source_of(spec: Dict[str, Any]) -> Tuple[Any, Any]:
     return None, None
 
 
-def _keyed(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _keyed(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A table's rows, each with its key (its id) in ``_row``, as ``_page`` takes them."""
     return [{**row, "_row": row["id"]} for row in rows]
 
 
-def _add_counts(state: Dict[str, Any], page: Dict[str, Any]) -> None:
+def _add_counts(state: dict[str, Any], page: dict[str, Any]) -> None:
     """Fold a page's counts into the run's."""
     along = {(e["source"], e["output"], e["target"]): e for e in state["edges"]}
     for edge in page["edges"]:

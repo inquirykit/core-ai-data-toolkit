@@ -16,7 +16,8 @@ import threading
 from abc import ABC, abstractmethod
 from importlib import metadata
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Optional, Tuple, List
+from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterable
 
 from core.background import to_its_end
 
@@ -91,8 +92,8 @@ def resolve_torch_dtype(requested: Any, device: str, half_on_mps: bool = False) 
 
 
 def answer_questions(
-    model: Any, tokenizer: Any, pairs: List[Tuple[str, str]], max_length: int = 512
-) -> List[Dict[str, Any]]:
+    model: Any, tokenizer: Any, pairs: list[tuple[str, str]], max_length: int = 512
+) -> list[dict[str, Any]]:
     """Extractive QA with a *ForQuestionAnswering model: every (question, context) pair in one forward pass.
 
     Runs the model directly rather than through ``pipeline("question-answering")``,
@@ -136,14 +137,14 @@ def answer_questions(
     return answers
 
 
-def length_batches(lengths: List[int], size: int, budget: int) -> List[List[int]]:
+def length_batches(lengths: list[int], size: int, budget: int) -> list[list[int]]:
     """Indices into ``lengths`` grouped into forward passes: similar lengths together, shortest first.
 
     A pass holds at most ``size`` items, and at most ``budget`` once every item
     is padded to the pass's longest, so one long text neither pads a pass of
     short ones nor makes a huge one; an item over the budget goes alone.
     """
-    batches: List[List[int]] = []
+    batches: list[list[int]] = []
     for i in sorted(range(len(lengths)), key=lambda i: lengths[i]):
         batch = batches[-1] if batches else None
         # Sorted, so lengths[i] is the longest in the pass once added.
@@ -162,14 +163,14 @@ def remote_code_allowed(model_id: str) -> bool:
     return Config.TRUST_REMOTE_CODE and model_id in Config.TRUST_REMOTE_CODE_MODELS
 
 
-def token_counts(features: Dict[str, Any], n: int) -> List[int]:
+def token_counts(features: dict[str, Any], n: int) -> list[int]:
     """Each of ``n`` inputs' tokens once truncated, from the attention mask of sentence-transformers' preprocess();
     0 each for a model without one (static embeddings)."""
     mask = features.get("attention_mask")
     return [int(c) for c in mask.sum(1).tolist()] if mask is not None else [0] * n
 
 
-def text_streaming(tokenizer: Any, on_text: Optional[Callable[[str], Any]]) -> Dict[str, Any]:
+def text_streaming(tokenizer: Any, on_text: Callable[[str], Any] | None) -> dict[str, Any]:
     """generate() arguments that hand ``on_text`` each new piece of text as it is
     produced, and stop generating once it returns False. Empty without ``on_text``.
 
@@ -195,7 +196,7 @@ def text_streaming(tokenizer: Any, on_text: Optional[Callable[[str], Any]]) -> D
     return {"streamer": streamer, "stopping_criteria": StoppingCriteriaList([StopWhenAsked()])}
 
 
-def with_stop_strings(generate_kwargs: Dict[str, Any], tokenizer: Any, stop: Optional[List[str]]) -> Dict[str, Any]:
+def with_stop_strings(generate_kwargs: dict[str, Any], tokenizer: Any, stop: list[str] | None) -> dict[str, Any]:
     """``generate_kwargs`` (text_streaming()'s, say) plus a criterion that stops at any of ``stop``.
 
     The text may still end with the stop string itself; the route cuts it.
@@ -256,11 +257,11 @@ class ModelInfo:
     model_id: str
     task: str
     device: str
-    max_memory: Optional[Dict] = None
+    max_memory: dict | None = None
     torch_dtype: str = "auto"
-    loaded_at: Optional[float] = None
-    last_used: Optional[float] = None
-    memory_usage: Optional[float] = None
+    loaded_at: float | None = None
+    last_used: float | None = None
+    memory_usage: float | None = None
 
 
 class NullMonitor:
@@ -270,8 +271,8 @@ class NullMonitor:
     the same method. Requests go to the manager's sinks instead (models/events.py).
     """
 
-    def record_event(self, kind: str, model_key: str, duration_ms: Optional[float] = None,
-                     detail: Optional[str] = None) -> None:
+    def record_event(self, kind: str, model_key: str, duration_ms: float | None = None,
+                     detail: str | None = None) -> None:
         pass
 
 
@@ -282,7 +283,7 @@ async def _call(fn: Callable, *args, **kwargs) -> Any:
     return await asyncio.to_thread(fn, *args, **kwargs)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _streams(predict: Callable) -> bool:
     """Whether ``predict`` takes ``on_text`` (by name or through **kwargs)."""
     params = inspect.signature(predict).parameters.values()
@@ -311,7 +312,7 @@ class BaseModel(ABC):
     """
 
     # Tasks this class is registered for; set by @register.
-    tasks: Tuple[str, ...] = ()
+    tasks: tuple[str, ...] = ()
     # Requests one loaded instance runs at once; more wait their turn.
     max_concurrency = 1
     # What /models/status shows: "in-process", or "server" for a model
@@ -319,10 +320,10 @@ class BaseModel(ABC):
     kind = "in-process"
     # Which of a model server's backends answers, e.g. "ollama: qwen3.5:4b"
     # (see models/servers/model.py); None for a model with only one way to run.
-    backend: Optional[str] = None
+    backend: str | None = None
     # The server elsewhere that answers it, by its provider's name or its URL's host, e.g. "ollama" or "gpu-box:8000";
     # None when it runs on this machine, in this process or in one of its own (a server this service started).
-    upstream: Optional[str] = None
+    upstream: str | None = None
     # Whether that server is another toolkit, which says in each reply which of its backends answered: ``backend``
     # then goes on to that one, "gpu-box: qwen3:8b → ollama: qwen3:8b".
     peer = False
@@ -332,17 +333,17 @@ class BaseModel(ABC):
     half_on_mps = False
     # The settings of a model server entry's in-process backend (revision, max_length; see
     # models/servers/entries.py) this class reads from self.options. An entry giving one it does not read is refused.
-    load_settings: Tuple[str, ...] = ()
+    load_settings: tuple[str, ...] = ()
     # The Hub commit its weights were loaded from, once loaded (``start``); None for a model that loads none from
     # the Hub cache (a local path, a model server's, one with no files).
-    revision: Optional[str] = None
+    revision: str | None = None
 
     def __init__(
         self,
         model_id: str,
-        task: Optional[str] = None,
+        task: str | None = None,
         device: str = "cpu",
-        options: Optional[Dict[str, Any]] = None,
+        options: dict[str, Any] | None = None,
     ):
         self.model_id = model_id
         self.task = task or (self.tasks[0] if self.tasks else "")
@@ -351,7 +352,7 @@ class BaseModel(ABC):
         # entry's in-process backend that runs this model.
         self.options = dict(options or {})
         self._loaded = False
-        self._before_load: Dict[str, Any] = {}
+        self._before_load: dict[str, Any] = {}
 
     # ------------------------------------------------- written by subclasses
     @abstractmethod
@@ -362,13 +363,13 @@ class BaseModel(ABC):
     def predict(self, request: Any) -> Any:
         """Answer one request: the task's input model in, its output model (or a dict) out."""
 
-    def predict_batch(self, requests: List[Any]) -> List[Any]:
+    def predict_batch(self, requests: list[Any]) -> list[Any]:
         """Optional: answer ``requests`` together, one result each, in order (see ``run_batch()``)."""
         raise NotImplementedError
 
     # The field of the task's input whose entries a forward pass counts one by one (an embedding's "texts"), for a
     # model that takes several in one request; None: a request is one.
-    items_field: Optional[str] = None
+    items_field: str | None = None
 
     def items_in(self, request: Any) -> int:
         """How many items ``request`` holds, as a forward pass counts them: what the batcher fills a batch by
@@ -401,7 +402,7 @@ class BaseModel(ABC):
         because Transformers loads weights from several threads and concurrent
         MPS use crashes the process (see _MPS_LOCK).
         """
-        kwargs: Dict[str, Any] = {"dtype": self.dtype, "trust_remote_code": trust_remote_code}
+        kwargs: dict[str, Any] = {"dtype": self.dtype, "trust_remote_code": trust_remote_code}
         if self.device == "cuda":
             kwargs["device_map"] = "auto"
             if self.options.get("max_memory"):
@@ -419,8 +420,8 @@ class BaseModel(ABC):
         The entry's max_length only shortens what the model reads: sentence-transformers caps the model's own
         length at its position embeddings, and a longer one would let a long text past them, an error on its batch
         rather than a cut."""
-        model_kwargs: Dict[str, Any] = {"dtype": self.dtype}
-        device: Optional[str] = self.device
+        model_kwargs: dict[str, Any] = {"dtype": self.dtype}
+        device: str | None = self.device
         if self.device == "cuda":
             model_kwargs["device_map"] = "auto"
             device = None  # accelerate places the weights
@@ -449,12 +450,12 @@ class BaseModel(ABC):
         return True
 
     @classmethod
-    def weights_source(cls, model_id: str) -> Optional[str]:
+    def weights_source(cls, model_id: str) -> str | None:
         """The Hub ID or local path this model loads its files from, or None if it loads none here."""
         return model_id
 
     @classmethod
-    def prompts(cls, model_id: str, revision: Optional[str] = None) -> Dict[str, str]:
+    def prompts(cls, model_id: str, revision: str | None = None) -> dict[str, str]:
         """The texts this model wants put before what it embeds, by name ("query", "document", ...): an embedding
         model's own (at ``revision`` of its Hub repo), which a /db vector field made without its prompts takes. Most
         models have none."""
@@ -472,7 +473,7 @@ class BaseModel(ABC):
         clients may use it whatever ALLOWED_MODELS says. Most classes serve IDs anyone can name: no."""
         return False
 
-    async def estimate_bytes(self) -> Optional[int]:
+    async def estimate_bytes(self) -> int | None:
         """Memory this model will need once loaded, asked before loading so the cache can make room.
 
         The default reads the safetensors headers of its ``weights_source``
@@ -482,7 +483,7 @@ class BaseModel(ABC):
         """
         from .memory import estimate_bytes
 
-        def element_size() -> Optional[int]:
+        def element_size() -> int | None:
             try:
                 return self.dtype.itemsize
             except Exception:
@@ -521,7 +522,7 @@ class BaseModel(ABC):
         await _call(load)
         self.revision = await asyncio.to_thread(self.find_revision)
 
-    def find_revision(self) -> Optional[str]:
+    def find_revision(self) -> str | None:
         """The Hub commit of the weights load() read (blocking, after it): its weights source's, at the revision its
         options ask for; None for a model that reads none from the Hub cache."""
         source = self.weights_source(self.model_id)
@@ -531,13 +532,13 @@ class BaseModel(ABC):
 
         return commit_of(source, self.options.get("revision"))
 
-    async def _undo(self, loading: "asyncio.Future[None]", before: Dict[str, Any]) -> None:
+    async def _undo(self, loading: "asyncio.Future[None]", before: dict[str, Any]) -> None:
         """Once ``loading`` has ended, however it ended, undo what it got done."""
         with contextlib.suppress(BaseException):
             await loading
         await self._teardown(before)
 
-    async def run(self, request: Any, on_text: Optional[Callable[[str], Any]] = None) -> Any:
+    async def run(self, request: Any, on_text: Callable[[str], Any] | None = None) -> Any:
         """Run predict() on ``request`` and return its result, checked against the task's contract.
 
         ``request`` must be the task's input model already (the manager
@@ -555,7 +556,7 @@ class BaseModel(ABC):
         result = await _call(self._on_device(self.predict), request, **kwargs)
         return contract.parse_output(result) if contract is not None else result
 
-    async def run_batch(self, requests: List[Any]) -> List[Any]:
+    async def run_batch(self, requests: list[Any]) -> list[Any]:
         """run() for several requests: one predict_batch() call if the class has one, else predict() on each in turn.
 
         The results come back in request order, each checked against the
@@ -582,7 +583,7 @@ class BaseModel(ABC):
         if self._loaded:
             await self._teardown(self._before_load)
 
-    async def _teardown(self, before: Dict[str, Any]) -> None:
+    async def _teardown(self, before: dict[str, Any]) -> None:
         try:
             await _call(self._on_device(self.unload))
         except Exception:

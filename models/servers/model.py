@@ -10,7 +10,8 @@ import logging
 import shutil
 import time
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from .. import memory
@@ -48,11 +49,11 @@ class Probe:
     # The server is another toolkit (its model list says so)
     peer: bool = False
 
-    def as_dict(self) -> Dict[str, Any]:
+    def as_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
-def _cooling(model_id: str, index: int) -> Optional[Tuple[float, str]]:
+def _cooling(model_id: str, index: int) -> tuple[float, str] | None:
     """(seconds since this backend failed to start, why) while it is still skipped; else None."""
     failed = _failed.get((model_id, index))
     if failed is None:
@@ -61,7 +62,7 @@ def _cooling(model_id: str, index: int) -> Optional[Tuple[float, str]]:
     return (ago, failed[1]) if ago < FAILED_COOLDOWN else None
 
 
-def _listed(response: Any) -> Optional[List[str]]:
+def _listed(response: Any) -> list[str] | None:
     """The model IDs of a /v1/models answer, or None when it is not a model list (a /health answer, say)."""
     try:
         data = response.json().get("data")
@@ -81,7 +82,7 @@ def _from_toolkit(response: Any) -> bool:
     return isinstance(data, list) and bool(data) and all(isinstance(m, dict) and m.get("owned_by") == "ai-toolkit" for m in data)
 
 
-def _lists(listed: List[str], name: str) -> bool:
+def _lists(listed: list[str], name: str) -> bool:
     # Ollama lists "qwen3:latest" for "qwen3".
     return name in listed or (":" not in name and f"{name}:latest" in listed)
 
@@ -171,7 +172,7 @@ async def _probe(spec: ServerSpec, index: int) -> Probe:
     return await _probe_url(backend, backend.upstream_model or spec.model_id, probe)
 
 
-async def probe(spec: ServerSpec) -> Tuple[List[Probe], Optional[int]]:
+async def probe(spec: ServerSpec) -> tuple[list[Probe], int | None]:
     """Every backend's probe, and the index of the one a load would use now (None: none can serve it)."""
     probes = list(await asyncio.gather(*(_probe(spec, i) for i in range(len(spec.backends)))))
     for state in ("ok", "unlisted"):
@@ -189,7 +190,7 @@ class Choice:
 
     index: int
     backend: Backend
-    inner: Optional[BaseModel] = None
+    inner: BaseModel | None = None
 
 
 class ServerModel(BaseModel):
@@ -201,12 +202,12 @@ class ServerModel(BaseModel):
     def operator_chose(cls, model_id: str) -> bool:
         return model_id in _specs
 
-    def __init__(self, model_id: str, task: Optional[str] = None, device: str = "cpu",
-                 options: Optional[Dict[str, Any]] = None):
+    def __init__(self, model_id: str, task: str | None = None, device: str = "cpu",
+                 options: dict[str, Any] | None = None):
         super().__init__(model_id, task, device, options)
         # The entry as it was when this instance was made: an edit in /admin reloads the model.
         self.spec: ServerSpec = _specs[model_id]
-        self.choice: Optional[Choice] = None
+        self.choice: Choice | None = None
         self._gone = False
 
     @property
@@ -229,14 +230,14 @@ class ServerModel(BaseModel):
         """The items a request holds, as the in-process model counts them (an embedding's texts); one for a server."""
         return self.choice.inner.items_in(request) if self.choice and self.choice.inner else 1
 
-    async def predict_batch(self, requests: List[Any]) -> List[Any]:
+    async def predict_batch(self, requests: list[Any]) -> list[Any]:
         """The in-process model's batch; a server's requests one by one, as before batching (POST /inference/batch)."""
         if self.choice.inner is not None:
             return await self.choice.inner.run_batch(requests)
         return [await self.predict(request) for request in requests]
 
     @classmethod
-    def prompts(cls, model_id: str, revision: Optional[str] = None) -> Dict[str, str]:
+    def prompts(cls, model_id: str, revision: str | None = None) -> dict[str, str]:
         """The prompts of the model the entry's first hub backend runs, at its revision; none without one."""
         from .. import registry
 
@@ -264,7 +265,7 @@ class ServerModel(BaseModel):
         return process is None or process.returncode is None
 
     @classmethod
-    def weights_source(cls, model_id: str) -> Optional[str]:
+    def weights_source(cls, model_id: str) -> str | None:
         """The weights of the first backend that loads files on this machine; None if all run elsewhere."""
         spec = _specs.get(model_id)
         for backend in spec.backends if spec else ():
@@ -274,7 +275,7 @@ class ServerModel(BaseModel):
                 return backend.hub
         return None
 
-    def find_revision(self) -> Optional[str]:
+    def find_revision(self) -> str | None:
         """The weights of the backend chosen, not of the entry's first local one: the in-process model's own commit
         (at the entry's revision), a command's model's in the Hub cache, none for a server elsewhere."""
         choice = self.choice
@@ -314,7 +315,7 @@ class ServerModel(BaseModel):
         self.upstream = None if backend.cmd or backend.hub else backend.provider or urlsplit(backend.url).netloc.rpartition("@")[2]
         return self.choice
 
-    async def estimate_bytes(self) -> Optional[int]:
+    async def estimate_bytes(self) -> int | None:
         choice = await self._chosen()
         backend = choice.backend
         if backend.memory_gb:
@@ -380,7 +381,7 @@ class ServerModel(BaseModel):
             await processes.stop(process)
 
     # -------------------------------------------------------------- predict
-    async def predict(self, request: Any, on_text: Optional[Callable[[str], Any]] = None) -> Any:
+    async def predict(self, request: Any, on_text: Callable[[str], Any] | None = None) -> Any:
         if self.choice.inner is not None:
             return await self.choice.inner.run(request, on_text)
         import httpx

@@ -6,7 +6,6 @@ A kind's own routes say more of its tasks (a job's log and files, a run's scores
 are the one record (Task). All of it needs the admin key.
 """
 
-from typing import List, Optional
 
 from fastapi import APIRouter, Query
 from pydantic import Field
@@ -23,9 +22,9 @@ router = APIRouter(prefix="/queue", tags=["queue"], dependencies=deps.ADMIN)
 @router.get("", **responses.answering(responses.Queue))
 async def list_tasks(
     tasks: deps.Tasks,
-    kind: Optional[str] = Query(None, max_length=32, description="Only tasks of this kind (job, run, workflow...)"),
-    status: Optional[List[responses.TaskStatus]] = Query(None),
-    ref: Optional[str] = Query(None, max_length=500, description="Only tasks working on this (a run's id, a bucket)"),
+    kind: str | None = Query(None, max_length=32, description="Only tasks of this kind (job, run, workflow...)"),
+    status: list[responses.TaskStatus] | None = Query(None),
+    ref: str | None = Query(None, max_length=500, description="Only tasks working on this (a run's id, a bucket)"),
     limit: int = Query(50, ge=1, le=500),
     cursor: deps.Cursor = None,
 ):

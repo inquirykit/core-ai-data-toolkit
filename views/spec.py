@@ -30,7 +30,7 @@ seconds (0: never; else at least MIN_REFRESH_S).
 import copy
 import json
 import re
-from typing import Annotated, Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Literal
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
@@ -59,13 +59,13 @@ MAX_Y = 8
 # A table's rows as a view's rows source asks for them at most (the list's own page).
 MAX_ROWS_LIMIT = 1000
 # What a run of a view with no params of its own takes.
-EMPTY_PARAMS: Dict[str, Any] = {"type": "object", "properties": {}}
+EMPTY_PARAMS: dict[str, Any] = {"type": "object", "properties": {}}
 
 Name = Annotated[str, Field(min_length=1, max_length=MAX_NAME, pattern=NAME.pattern)]
 ColumnName = Annotated[str, Field(min_length=1, max_length=200)]
 Text = Annotated[str, Field(min_length=1, max_length=200)]
 Description = Annotated[str, Field(min_length=1, max_length=2000)]
-FilterValue = Union[str, int, float, bool, None]
+FilterValue = str | int | float | bool | None
 # A search source's or a rows source's values written in the spec, bounded as a run takes them (SearchQuery,
 # RowsQuery), so one no run could take is refused when saved; a $param's value is checked when it runs.
 Nearest = Annotated[int, Field(ge=1, le=MAX_K)]
@@ -88,7 +88,7 @@ class SqlSource(NoExtra):
     kind: Literal["sql"]
     query: str = Field(..., min_length=1, max_length=MAX_SQL,
                        description="One SELECT in DuckDB's SQL; the params are $name, bound, never written in")
-    time_limit_ms: Optional[int] = Field(None, ge=1, description="Stopped past this many milliseconds: at most "
+    time_limit_ms: int | None = Field(None, ge=1, description="Stopped past this many milliseconds: at most "
                                                                   "VIEW_TIME_LIMIT_MS, which it is when left out")
 
 
@@ -98,20 +98,20 @@ class SearchSource(NoExtra):
     ``rerank`` model its score as ``_score``."""
     kind: Literal["search"]
     table: Name
-    vector: Optional[Union[Annotated[List[float], Field(min_length=1)], ParamRef]] = Field(
+    vector: Annotated[list[float], Field(min_length=1)] | ParamRef | None = Field(
         None, description="The vector to find the rows nearest to")
-    text: Optional[Union[Annotated[str, Field(min_length=1)], ParamRef]] = Field(
+    text: Annotated[str, Field(min_length=1)] | ParamRef | None = Field(
         None, description="A text the field's model embeds, in place of a vector")
-    k: Union[Nearest, ParamRef] = Field(10, description=f"How many rows, nearest first: 1 to {MAX_K}")
-    filters: Dict[str, Union[FilterValue, ParamRef]] = Field(
+    k: Nearest | ParamRef = Field(10, description=f"How many rows, nearest first: 1 to {MAX_K}")
+    filters: dict[str, FilterValue | ParamRef] = Field(
         default_factory=dict, max_length=64,
         description="field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is "
                     "that text, null a field with no value); one whose $param has no value is left out")
-    q: Optional[Union[Words, ParamRef]] = Field(None, description="Words the full-text fields hold, as the list's "
+    q: Words | ParamRef | None = Field(None, description="Words the full-text fields hold, as the list's "
                                                                   "_search")
     hybrid: bool = Field(False, description="Rank by the text's words too, as POST .../_search does; each row gets "
                                             "its fused score as _score")
-    rerank: Optional[str] = Field(None, min_length=1, max_length=256,
+    rerank: str | None = Field(None, min_length=1, max_length=256,
                                   description="A rerank model that reads the rows found, as POST .../_search does; "
                                               "each row gets its score as _score")
 
@@ -120,25 +120,25 @@ class RowsSource(NoExtra):
     """A table's rows, as GET /db/{ws}/{table} gives them: filtered, sorted, searched, the first ``limit``."""
     kind: Literal["rows"]
     table: Name
-    filters: Dict[str, Union[FilterValue, ParamRef]] = Field(
+    filters: dict[str, FilterValue | ParamRef] = Field(
         default_factory=dict, max_length=64,
         description="field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is "
                     "that text, null a field with no value); one whose $param has no value is left out")
-    sort: Optional[Union[Sort, ParamRef]] = Field(None, description="As the list's _sort: fields, comma-separated, "
+    sort: Sort | ParamRef | None = Field(None, description="As the list's _sort: fields, comma-separated, "
                                                                     "-field descending")
-    search: Optional[Union[Words, ParamRef]] = Field(None, description="Words the full-text fields hold, as _search")
-    limit: Optional[Union[RowsLimit, ParamRef]] = Field(None, description=f"Rows at most, 1 to {MAX_ROWS_LIMIT}; "
+    search: Words | ParamRef | None = Field(None, description="Words the full-text fields hold, as _search")
+    limit: RowsLimit | ParamRef | None = Field(None, description=f"Rows at most, 1 to {MAX_ROWS_LIMIT}; "
                                                                           "the view's row cap when left out")
 
 
-Source = Annotated[Union[SqlSource, SearchSource, RowsSource], Field(discriminator="kind")]
+Source = Annotated[SqlSource | SearchSource | RowsSource, Field(discriminator="kind")]
 
 
 # -------------------------------------------------------------- displays
 class TableDisplay(NoExtra):
     """The rows as a table."""
     type: Literal["table"]
-    columns: Optional[List[ColumnName]] = Field(None, max_length=64, description="The fields shown, in this order; "
+    columns: list[ColumnName] | None = Field(None, max_length=64, description="The fields shown, in this order; "
                                                                                  "all, as first seen, when left out")
 
 
@@ -146,16 +146,16 @@ class NumberDisplay(NoExtra):
     """One figure: a field of the first row, large, with what it is."""
     type: Literal["number"]
     field: ColumnName
-    label: Optional[Text] = None
-    unit: Optional[Annotated[str, Field(min_length=1, max_length=32)]] = None
+    label: Text | None = None
+    unit: Annotated[str, Field(min_length=1, max_length=32)] | None = None
 
 
 class LineDisplay(NoExtra):
     """A line per y field over x, or with ``series``, a line per value of that field (one y field then)."""
     type: Literal["line"]
     x: ColumnName
-    y: List[ColumnName] = Field(..., min_length=1, max_length=MAX_Y)
-    series: Optional[ColumnName] = None
+    y: list[ColumnName] = Field(..., min_length=1, max_length=MAX_Y)
+    series: ColumnName | None = None
 
     @model_validator(mode="after")
     def _one_y_with_series(self):
@@ -186,16 +186,16 @@ class GraphDisplay(NoExtra):
 class FilesDisplay(NoExtra):
     """A bucket's files (rows with id, name, size, content_type), each with its download; images as thumbnails."""
     type: Literal["files"]
-    bucket: Optional[Name] = Field(None, description="The bucket the rows are files of: a rows or search source's "
+    bucket: Name | None = Field(None, description="The bucket the rows are files of: a rows or search source's "
                                                      "table when left out")
 
 
-Display = Annotated[Union[TableDisplay, NumberDisplay, LineDisplay, BarDisplay, PieDisplay, GraphDisplay, FilesDisplay],
+Display = Annotated[TableDisplay | NumberDisplay | LineDisplay | BarDisplay | PieDisplay | GraphDisplay | FilesDisplay,
                     Field(discriminator="type")]
 
 
 # ---------------------------------------------------------------- params
-def check_params_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
+def check_params_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """``schema`` if it is a JSON Schema of an object whose properties are named as parameters are, no larger than
     MAX_SCHEMA_BYTES, referring to nothing outside itself; else a ValueError saying what is wrong."""
     try:
@@ -229,7 +229,7 @@ def check_params_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
     return schema
 
 
-def _refs(value: Any) -> List[str]:
+def _refs(value: Any) -> list[str]:
     """Every $ref in a schema."""
     if isinstance(value, dict):
         found = [value["$ref"]] if isinstance(value.get("$ref"), str) else []
@@ -243,7 +243,7 @@ def _refs(value: Any) -> List[str]:
 _NOWHERE = object()
 
 
-def _pointed(schema: Dict[str, Any], ref: str) -> Any:
+def _pointed(schema: dict[str, Any], ref: str) -> Any:
     """The part of the schema a $ref within it (#, #/$defs/x, a JSON pointer) points at; _NOWHERE for none."""
     node: Any = schema
     for part in [p for p in ref[1:].split("/") if p]:
@@ -257,12 +257,12 @@ def _pointed(schema: Dict[str, Any], ref: str) -> Any:
     return node
 
 
-def _resolves(schema: Dict[str, Any], ref: str) -> bool:
+def _resolves(schema: dict[str, Any], ref: str) -> bool:
     """Whether a $ref within the schema (#, #/$defs/x, a JSON pointer) points at a part of it."""
     return isinstance(_pointed(schema, ref), (dict, bool))
 
 
-def _default(schema: Dict[str, Any], prop: Any) -> Any:
+def _default(schema: dict[str, Any], prop: Any) -> Any:
     """A parameter's default: its own, or that of what its $ref points at (and so on), as the page's form reads it
     (its own beside a $ref wins); _NOWHERE for none."""
     followed = set()
@@ -277,12 +277,12 @@ def _default(schema: Dict[str, Any], prop: Any) -> Any:
     return _NOWHERE
 
 
-def declared(schema: Dict[str, Any]) -> List[str]:
+def declared(schema: dict[str, Any]) -> list[str]:
     """The parameters a params schema declares, in order."""
     return list((schema.get("properties") or {}).keys())
 
 
-def values(schema: Dict[str, Any], given: Dict[str, Any]) -> Dict[str, Any]:
+def values(schema: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
     """A run's parameter values, checked against the params ``schema`` with its defaults filled in: Refused for one
     the schema does not declare (whatever it says of additionalProperties), a required one missing, or a value that
     does not fit (naming the parameter)."""
@@ -315,7 +315,7 @@ def values(schema: Dict[str, Any], given: Dict[str, Any]) -> Dict[str, Any]:
 _ABSENT = object()
 
 
-def substitute(value: Any, params: Dict[str, Any]) -> Any:
+def substitute(value: Any, params: dict[str, Any]) -> Any:
     """``value`` (a source's JSON) with each ``{"$param": name}`` replaced by that parameter's value, as it is: the
     JSON walked, never text formatted. One whose parameter has no value is left out of the object or list holding
     it, so a filter on an optional parameter applies only when it is given."""
@@ -333,9 +333,9 @@ def substitute(value: Any, params: Dict[str, Any]) -> Any:
     return None if out is _ABSENT else out
 
 
-def param_refs(value: Any) -> List[str]:
+def param_refs(value: Any) -> list[str]:
     """The names of the ``$param``s in a source's JSON, in order, each once."""
-    found: List[str] = []
+    found: list[str] = []
 
     def walk(v: Any) -> None:
         if isinstance(v, dict):
@@ -357,21 +357,21 @@ class ViewSpec(NoExtra):
     """A view: a saved read over a workspace's data (``source``), its parameters (``params``, a JSON Schema) and
     how its rows are drawn (``display``). The admin writes it; a client key runs it."""
     name: Name = Field(..., description="Letters, digits and single underscores, starting with a letter")
-    label: Optional[Text] = Field(None, description="What it shows, in words")
-    description: Optional[Description] = None
+    label: Text | None = Field(None, description="What it shows, in words")
+    description: Description | None = None
     source: Source
-    params: Dict[str, Any] = Field(default_factory=lambda: dict(EMPTY_PARAMS),
+    params: dict[str, Any] = Field(default_factory=lambda: dict(EMPTY_PARAMS),
                                    description="A JSON Schema of an object: the parameters a run gives, with their "
                                                "types, defaults, enums and bounds")
     display: Display = Field(default_factory=lambda: TableDisplay(type="table"))
-    max_rows: Optional[int] = Field(None, ge=1, description="Rows at most: VIEW_MAX_ROWS, or fewer")
-    refresh_s: Optional[int] = Field(None, ge=MIN_REFRESH_S, le=MAX_REFRESH_S,
+    max_rows: int | None = Field(None, ge=1, description="Rows at most: VIEW_MAX_ROWS, or fewer")
+    refresh_s: int | None = Field(None, ge=MIN_REFRESH_S, le=MAX_REFRESH_S,
                                      description=f"Seconds an answer is kept for runs with the same parameters "
                                                  f"({REFRESH_S} when left out)")
 
     @field_validator("params")
     @classmethod
-    def _params(cls, schema: Dict[str, Any]) -> Dict[str, Any]:
+    def _params(cls, schema: dict[str, Any]) -> dict[str, Any]:
         return check_params_schema(schema)
 
     @model_validator(mode="after")
@@ -405,18 +405,18 @@ class DashboardSpec(NoExtra):
     every ``refresh_s`` seconds."""
     name: Name = Field(..., description="Letters, digits and single underscores, starting with a letter")
     title: Text
-    description: Optional[Description] = None
-    params: Dict[str, Any] = Field(default_factory=lambda: dict(EMPTY_PARAMS),
+    description: Description | None = None
+    params: dict[str, Any] = Field(default_factory=lambda: dict(EMPTY_PARAMS),
                                    description="A JSON Schema of an object, shared: each view takes the values of "
                                                "its own params' names")
     refresh_s: int = Field(0, ge=0, le=MAX_REFRESH_S,
                            description=f"Seconds between refreshes: 0 for none, else at least {MIN_REFRESH_S}")
-    items: List[DashboardItem] = Field(default_factory=list, max_length=MAX_ITEMS,
+    items: list[DashboardItem] = Field(default_factory=list, max_length=MAX_ITEMS,
                                        description="Its views, in order")
 
     @field_validator("params")
     @classmethod
-    def _params(cls, schema: Dict[str, Any]) -> Dict[str, Any]:
+    def _params(cls, schema: dict[str, Any]) -> dict[str, Any]:
         return check_params_schema(schema)
 
     @field_validator("refresh_s")
@@ -430,13 +430,13 @@ class DashboardSpec(NoExtra):
 # ---------------------------------------------------- resolved sources
 class SearchQuery(NoExtra):
     """A search source with its params in: what TableStore.search takes."""
-    vector: Optional[List[float]] = Field(None, min_length=1)
-    text: Optional[str] = Field(None, min_length=1)
+    vector: list[float] | None = Field(None, min_length=1)
+    text: str | None = Field(None, min_length=1)
     k: int = Field(10, ge=1, le=MAX_K)
-    filters: Dict[str, FilterValue] = Field(default_factory=dict)
-    q: Optional[str] = Field(None, min_length=1, max_length=MAX_SEARCH)
+    filters: dict[str, FilterValue] = Field(default_factory=dict)
+    q: str | None = Field(None, min_length=1, max_length=MAX_SEARCH)
     hybrid: bool = False
-    rerank: Optional[str] = Field(None, min_length=1, max_length=256)
+    rerank: str | None = Field(None, min_length=1, max_length=256)
 
     @model_validator(mode="after")
     def _one(self):
@@ -447,7 +447,7 @@ class SearchQuery(NoExtra):
 
 class RowsQuery(NoExtra):
     """A rows source with its params in: what TableStore.list takes."""
-    filters: Dict[str, FilterValue] = Field(default_factory=dict)
-    sort: Optional[str] = Field(None, max_length=1000)
-    search: Optional[str] = Field(None, min_length=1, max_length=MAX_SEARCH)
-    limit: Optional[int] = Field(None, ge=1, le=MAX_ROWS_LIMIT)
+    filters: dict[str, FilterValue] = Field(default_factory=dict)
+    sort: str | None = Field(None, max_length=1000)
+    search: str | None = Field(None, min_length=1, max_length=MAX_SEARCH)
+    limit: int | None = Field(None, ge=1, le=MAX_ROWS_LIMIT)

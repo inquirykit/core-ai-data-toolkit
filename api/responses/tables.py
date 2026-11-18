@@ -1,6 +1,6 @@
 """/db: workspaces, tables, schemas, rows, edges and graph views (a bucket's files: files.py)."""
 
-from typing import Dict, List, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,20 +29,20 @@ class FieldInfo(Out):
     # Its words are searchable with _search (a string field)
     fulltext: bool
     # A vector field's: how many numbers each vector holds
-    dimensions: Optional[int] = None
+    dimensions: int | None = None
     # A vector field's: how a search compares vectors
-    similarity: Optional[Literal[SIMILARITIES]] = None
+    similarity: Literal[SIMILARITIES] | None = None
     # A vector field's storage: NONE, its numbers as 4-byte floats
     # A vector field's embedding model, which embeds the text of ``from`` on every write that sets it
-    model: Optional[str] = None
+    model: str | None = None
     # "from" is a Python keyword: the field is read from and written as "from".
-    from_: Optional[str] = Field(None, alias="from", description="The string field a vector is embedded from")
+    from_: str | None = Field(None, alias="from", description="The string field a vector is embedded from")
     # A vector field with a model's: the text put before a search's text, and before each row's ("" for none)
-    query_prompt: Optional[str] = None
-    document_prompt: Optional[str] = None
+    query_prompt: str | None = None
+    document_prompt: str | None = None
     # A ref field's: the table of the workspace whose row ids it holds, and what deleting one of those rows does here
-    to: Optional[str] = None
-    on_delete: Optional[Literal[ON_DELETE]] = None
+    to: str | None = None
+    on_delete: Literal[ON_DELETE] | None = None
 
     model_config = ConfigDict(**OPEN, populate_by_name=True, protected_namespaces=())
 
@@ -55,10 +55,10 @@ class TableEntry(Out):
     # A bucket: a table of files, its fields fixed, its rows written by its file routes (.../_files)
     bucket: bool
     # The name of its vector field; null for none
-    vector: Optional[str]
+    vector: str | None
     # Null for a table of the workspace's; for a kept table (the evidence ledger's), what keeps it: read-only here,
     # and read with the admin key
-    kept: Optional[str]
+    kept: str | None
 
 
 class TableInfo(TableEntry):
@@ -68,7 +68,7 @@ class TableInfo(TableEntry):
     # of files, its rows only, as its files' bytes are kept in DATA_DIR/files
     size_bytes: int
     strict: bool
-    fields: List[FieldInfo]
+    fields: list[FieldInfo]
 
 
 class EdgeTypeEntry(Out):
@@ -85,46 +85,46 @@ class WorkspaceEntry(Out):
     of the service's own."""
     name: str
     # What it holds, in words; null when it has none
-    label: Optional[str]
-    tables: List[TableEntry]
-    edges: List[EdgeTypeEntry]
+    label: str | None
+    tables: list[TableEntry]
+    edges: list[EdgeTypeEntry]
     # Null for a workspace; for the service's own (the evals, the jobs), what keeps it: read-only here
-    managed: Optional[str]
+    managed: str | None
     # When it was made (Unix time)
-    created: Optional[float]
+    created: float | None
 
 
 class Workspace(WorkspaceEntry):
     """A workspace with its tables' and edge types' counts, sizes and schemas (GET /db/{workspace})."""
-    tables: List[TableInfo]  # type: ignore[assignment]
-    edges: List[EdgeTypeInfo]  # type: ignore[assignment]
+    tables: list[TableInfo]  # type: ignore[assignment]
+    edges: list[EdgeTypeInfo]  # type: ignore[assignment]
     # The sum of its tables' and edge types' sizes
     size_bytes: int
 
 
 class Workspaces(Out):
-    workspaces: List[WorkspaceEntry]
+    workspaces: list[WorkspaceEntry]
     # The next page's cursor; absent on the last
-    next: Optional[str] = None
+    next: str | None = None
 
 
 class ObservedField(Out):
     """A field the sampled rows hold: in how many, and with which types ("list<string>" for a list of strings)."""
     name: str
     present: int
-    types: Dict[str, int]
+    types: dict[str, int]
 
 
 class Observed(Out):
     sampled: int
-    fields: List[ObservedField]
+    fields: list[ObservedField]
 
 
 class SchemaInfo(Out):
     strict: bool
     graph: bool
     bucket: bool
-    fields: List[FieldInfo]
+    fields: list[FieldInfo]
     observed: Observed
 
 
@@ -133,13 +133,13 @@ class TableSchemaOut(Out):
     strict: bool
     graph: bool
     bucket: bool
-    fields: List[FieldInfo]
+    fields: list[FieldInfo]
 
 
 class RowsPage(Out):
-    rows: List[Row]
+    rows: list[Row]
     # The next page's cursor; absent on the last page
-    next: Optional[str] = None
+    next: str | None = None
 
 
 class RowCount(Out):
@@ -169,10 +169,10 @@ class GraphMore(Out):
 
 
 class GraphView(Out):
-    nodes: List[GraphNode]
-    edges: List[GraphEdge]
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
     # The graph tables the rows come from
-    tables: List[str]
+    tables: list[str]
     # Edges leading from a loaded row to one not loaded
     outside: int
     # Whether the node or edge limit cut the result
@@ -180,25 +180,25 @@ class GraphView(Out):
 
 
 class EdgesPage(Out):
-    edges: List[GraphEdge]
-    next: Optional[str] = None
+    edges: list[GraphEdge]
+    next: str | None = None
 
 
 class Neighbor(Out):
     table: str
     # Null when the row is gone
-    row: Optional[Row]
+    row: Row | None
     edge: GraphEdge
 
 
 class NeighborsPage(Out):
-    neighbors: List[Neighbor]
-    next: Optional[str] = None
+    neighbors: list[Neighbor]
+    next: str | None = None
 
 
 class RowList(Out):
     # Rows, a traversal's {table, depth, row}, or what a query selects: JSON objects, not always with an id
-    rows: List[Json]
+    rows: list[Json]
 
 
 class EdgeJoin(BaseModel):
@@ -213,11 +213,11 @@ class EdgeJoin(BaseModel):
 
 class EdgeTypeDetail(EdgeTypeInfo):
     # Most edges first
-    joins: List[EdgeJoin]
+    joins: list[EdgeJoin]
 
 
 class EdgeTypes(Out):
-    edges: List[EdgeTypeDetail]
+    edges: list[EdgeTypeDetail]
 
 
 class VectorHit(Out):
@@ -225,14 +225,14 @@ class VectorHit(Out):
     row: Row
     # How far it is from the vector searched for, by the field's similarity (lower is nearer): the route says how.
     # Absent for a row a hybrid search found by its words only
-    distance: Optional[float] = None
+    distance: float | None = None
     # A hybrid or reranked search's, higher is better: the reranker's score (0 to 1) when there is one, else the fused
     # rank score
-    score: Optional[float] = None
+    score: float | None = None
 
 
 class VectorSearch(Out):
     # Nearest first; best first for a hybrid search
-    results: List[VectorHit]
+    results: list[VectorHit]
     # The tokens the text took to embed, and to rerank with; absent when a vector was given
-    tokens: Optional[int] = None
+    tokens: int | None = None

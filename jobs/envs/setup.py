@@ -13,7 +13,6 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional
 
 from pydantic import Field, field_validator
 
@@ -28,7 +27,7 @@ def requirements(name: str) -> Path:
     return ROOT / f"requirements-{name}.txt"
 
 
-def torch_backend(device: str) -> Optional[str]:
+def torch_backend(device: str) -> str | None:
     """The torch uv installs into a job environment (its UV_TORCH_BACKEND), from JOB_DEVICE. On Linux, where PyPI's
     torch is the CUDA build with about 2.4 GB of NVIDIA's libraries: the CPU build while jobs keep off GPUs (cpu, the
     default), else ``auto``, the CUDA build that fits the host's driver (the CPU one when there is none). None

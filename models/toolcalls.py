@@ -15,7 +15,7 @@ produces no call, or JSON that does not match (``validate_json()`` says so).
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 # Qwen / Hermes: <tool_call>{...}</tool_call>. Granite: <|tool_call|>[{...}]
 # or <|tool_call|>{...}. Mistral: [TOOL_CALLS][{...}]. Llama 3 (and models
@@ -33,14 +33,14 @@ _XML_PARAMETER = re.compile(r"<parameter=([^>\s]+)>\n?(.*?)\n?</parameter>", re.
 _ARGUMENT_KEYS = ("arguments", "parameters", "args", "input")
 
 
-def tool_names(tools: Optional[List[Dict[str, Any]]]) -> List[str]:
+def tool_names(tools: list[dict[str, Any]] | None) -> list[str]:
     return [t["function"]["name"] for t in tools or ()]
 
 
 def instructions(
-    tools: Optional[List[Dict[str, Any]]],
-    tool_choice: Optional[str],
-    json_schema: Optional[Dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    tool_choice: str | None,
+    json_schema: dict[str, Any] | None,
     listed: bool = True,
 ) -> str:
     """The system-prompt text asking for tool calls or JSON; empty when neither was requested.
@@ -74,7 +74,7 @@ def instructions(
     return "\n\n".join(parts)
 
 
-def template_messages(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def template_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """``messages`` as chat templates take them: tool call arguments as objects, not JSON strings."""
     turns = []
     for m in messages:
@@ -94,7 +94,7 @@ def template_messages(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return turns
 
 
-def with_instructions(messages: List[Dict[str, Any]], text: str) -> List[Dict[str, Any]]:
+def with_instructions(messages: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
     """``messages`` with ``text`` added to the system turn (a new first turn if there is none)."""
     if not text:
         return messages
@@ -120,7 +120,7 @@ def _loads(text: str) -> Any:
         return value
 
 
-def _as_calls(value: Any, known: Optional[List[str]]) -> List[Tuple[str, Dict[str, Any]]]:
+def _as_calls(value: Any, known: list[str] | None) -> list[tuple[str, dict[str, Any]]]:
     """(name, arguments) pairs from a parsed call object or list of them; [] if it is not one."""
     items = value if isinstance(value, list) else [value]
     calls = []
@@ -142,13 +142,13 @@ def _as_calls(value: Any, known: Optional[List[str]]) -> List[Tuple[str, Dict[st
     return calls
 
 
-def _xml_calls(raw: str, known: Optional[List[str]]) -> List[Tuple[str, Dict[str, Any]]]:
+def _xml_calls(raw: str, known: list[str] | None) -> list[tuple[str, dict[str, Any]]]:
     """Calls in Qwen3-Coder's <function=name><parameter=key>value</parameter></function> form."""
     calls = []
     for name, body in _XML_FUNCTION.findall(raw):
         if known is not None and name not in known:
             return []
-        arguments: Dict[str, Any] = {}
+        arguments: dict[str, Any] = {}
         for key, value in _XML_PARAMETER.findall(body):
             try:
                 arguments[key] = json.loads(value)
@@ -159,15 +159,15 @@ def _xml_calls(raw: str, known: Optional[List[str]]) -> List[Tuple[str, Dict[str
 
 
 def parse_tool_calls(
-    text: str, tools: Optional[List[Dict[str, Any]]] = None
-) -> Tuple[str, List[Tuple[str, Dict[str, Any]]]]:
+    text: str, tools: list[dict[str, Any]] | None = None
+) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
     """(the text without its calls, the calls as (name, arguments)).
 
     With ``tools``, only calls to one of them count. Tagged calls are taken
     wherever they are; a bare JSON call must be the whole reply.
     """
     known = tool_names(tools) if tools else None
-    calls: List[Tuple[str, Dict[str, Any]]] = []
+    calls: list[tuple[str, dict[str, Any]]] = []
 
     def take(match: "re.Match[str]") -> str:
         raw = match.group("a") or match.group("b") or match.group("c")
@@ -191,7 +191,7 @@ def parse_tool_calls(
     return rest.strip(), calls
 
 
-def extract_json(text: str) -> Optional[str]:
+def extract_json(text: str) -> str | None:
     """The JSON value in a reply (the reply itself, a fenced block, or the first object or array in it), re-serialized."""
     candidates = [text]
     start = min((i for i in (text.find("{"), text.find("[")) if i >= 0), default=-1)
@@ -205,7 +205,7 @@ def extract_json(text: str) -> Optional[str]:
     return None
 
 
-def validate_json(value: str, schema: Optional[Dict[str, Any]]) -> Optional[str]:
+def validate_json(value: str, schema: dict[str, Any] | None) -> str | None:
     """Why ``value`` does not match ``schema``, or None if it does (or there is no schema)."""
     if not schema:
         return None

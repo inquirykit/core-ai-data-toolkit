@@ -633,11 +633,11 @@ def test_the_words_of_a_page_are_its_visible_text():
             "<p>Enter your <b>pass</b>word</p><script>var hidden = 1;</script><div>site.example.com</div></body></html>")
     assert html_text(html) == "Login page\nEnter your password\nsite.example.com"
     assert html_text("<head><title>x</title><body><p>unclosed head") == "unclosed head"
-    mhtml = ("From: <Saved by Blink>\r\nSubject: x\r\nMIME-Version: 1.0\r\n"
-             'Content-Type: multipart/related; type="text/html"; boundary="B"\r\n\r\n'
-             "--B\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
-             "<html><body><p>Caf=C3=A9 wire tr=\r\nansfer</p></body></html>\r\n"
-             "--B\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--B--\r\n").encode()
+    mhtml = (b"From: <Saved by Blink>\r\nSubject: x\r\nMIME-Version: 1.0\r\n"
+             b'Content-Type: multipart/related; type="text/html"; boundary="B"\r\n\r\n'
+             b"--B\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
+             b"<html><body><p>Caf=C3=A9 wire tr=\r\nansfer</p></body></html>\r\n"
+             b"--B\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--B--\r\n")
     assert mhtml_text(mhtml) == "Café wire transfer"
     text = capture_text([("shot.png", "image/png", PNG), ("dom.html", "text/html", html.encode()),
                          ("page.mhtml", "multipart/related", mhtml), ("notes.txt", "", b"  plain  words "), ("x.json", "", b"{}")])

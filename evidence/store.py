@@ -53,7 +53,7 @@ import base64
 import json
 import logging
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from core.errors import NotFound
 from db import SEQUENCE, Database, DocumentStore, Where, on_long_pool, on_pool
@@ -81,7 +81,7 @@ OWNER = "the evidence ledger: records change only through /evidence"
 # The start of the ledger's table names, kept for it in every workspace (TableStore.keep).
 KEPT = "evidence_"
 # Every workspace's ledger (each table has a unique string id besides; a capture's is its capture_id).
-TABLES: Dict[str, TableSchema] = {
+TABLES: dict[str, TableSchema] = {
     "evidence_cases": schema_of("name:string", "created_at:string"),
     "evidence_captures": schema_of(
         "seq:integer!", "capture_id:string!", "case_id:string+", "received_at:string", "record_json:string",
@@ -103,23 +103,23 @@ SEARCH_ORDER = {"relevance": "_score DESC NULLS FIRST, seq DESC", "newest": "seq
 CAPTURE_COLUMNS = "seq, capture_id, case_id, received_at, record_json, record_hash, signature, tsr, tsa_gen_time, tsa_error, url, title"
 
 
-def _page(client: Any) -> Dict[str, Any]:
+def _page(client: Any) -> dict[str, Any]:
     page = client.get("page") if isinstance(client, dict) else None
     return page if isinstance(page, dict) else {}
 
 
-def page_url(client: Any) -> Optional[str]:
+def page_url(client: Any) -> str | None:
     page = _page(client)
     url = page.get("documentUrl") or page.get("tabUrl")
     return url if isinstance(url, str) else None
 
 
-def page_title(client: Any) -> Optional[str]:
+def page_title(client: Any) -> str | None:
     title = _page(client).get("title")
     return title if isinstance(title, str) else None
 
 
-def notes_text(tags: List[str], notes: List[Dict[str, Any]]) -> Optional[str]:
+def notes_text(tags: list[str], notes: list[dict[str, Any]]) -> str | None:
     """A capture's notes and tags as the text its search row holds."""
     return "\n".join([*(n["text"] for n in notes), *tags]) or None
 
@@ -174,7 +174,7 @@ class Ledger(DocumentStore):
 
     opened = on_pool(_opened)
 
-    def _search_doc(self, row: Dict[str, Any], text: str, tags: List[str], notes: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _search_doc(self, row: dict[str, Any], text: str, tags: list[str], notes: list[dict[str, Any]]) -> dict[str, Any]:
         """The search row of a capture (its row in captures, or the doc about to be), its pages' text and annotations."""
         return {"id": row["capture_id"], "capture_id": row["capture_id"], "case_id": row["case_id"],
                 "received_at": row["received_at"], "seq": int(row["seq"]), "url": row.get("url"),
@@ -182,18 +182,18 @@ class Ledger(DocumentStore):
 
     # ------------------------------------------------------------------ cases
     @staticmethod
-    def _case(row: Dict[str, Any]) -> Dict[str, Any]:
+    def _case(row: dict[str, Any]) -> dict[str, Any]:
         return {"id": row["id"], "name": row["name"], "createdAt": row["created_at"]}
 
     @on_pool
-    def list_cases(self) -> List[Dict[str, Any]]:
+    def list_cases(self) -> list[dict[str, Any]]:
         if not self._opened():
             return [self._case({"id": DEFAULT_CASE_ID, "name": DEFAULT_CASE_NAME, "created_at": now_iso()})]
         sql = f"SELECT id, name, created_at FROM {self._cases} ORDER BY created_at, id"
         return [self._case(r) for r in self._select(sql)]
 
     @on_pool
-    def create_case(self, name: str) -> Dict[str, Any]:
+    def create_case(self, name: str) -> dict[str, Any]:
         db = self._db()
         self._make(db)
         doc = {"id": new_id(), "name": name, "created_at": now_iso()}
@@ -208,11 +208,11 @@ class Ledger(DocumentStore):
     case_exists = on_pool(_case_exists)
 
     # --------------------------------------------------------------- captures
-    def _head(self, db) -> Dict[str, Any]:
+    def _head(self, db) -> dict[str, Any]:
         rows = self._rows(db, f"SELECT seq, record_hash FROM {self._captures} ORDER BY seq DESC LIMIT 1")
         return rows[0] if rows else {"seq": 0, "record_hash": GENESIS_HASH}
 
-    def _append(self, case_id: str, client: Any, artifacts: List[VerifiedArtifact], enrichment: Dict[str, Any]) -> Dict[str, Any]:
+    def _append(self, case_id: str, client: Any, artifacts: list[VerifiedArtifact], enrichment: dict[str, Any]) -> dict[str, Any]:
         """Build, sign and store the next record in the workspace's chain; its files first, then the row (and its
         search row)."""
         # Outside the lock: a big snapshot's text takes a moment to read.
@@ -274,13 +274,13 @@ class Ledger(DocumentStore):
         ))
 
     @on_pool
-    def pending_timestamps(self) -> List[Dict[str, Any]]:
+    def pending_timestamps(self) -> list[dict[str, Any]]:
         if not self._opened():
             return []
         sql = f"SELECT capture_id, record_json, record_hash FROM {self._captures} WHERE tsr IS NULL ORDER BY seq"
         return self._select(sql)
 
-    def _get(self, capture_id: str) -> Optional[Dict[str, Any]]:
+    def _get(self, capture_id: str) -> dict[str, Any] | None:
         if not self._opened():
             return None
         return self._one(f"SELECT {CAPTURE_COLUMNS} FROM {self._captures} WHERE capture_id = $id", {"id": capture_id})
@@ -288,7 +288,7 @@ class Ledger(DocumentStore):
     get = on_pool(_get)
 
     @staticmethod
-    def summary(row: Dict[str, Any]) -> Dict[str, Any]:
+    def summary(row: dict[str, Any]) -> dict[str, Any]:
         """A capture as GET /evidence/cases/{id}/captures lists it."""
         return {
             "seq": int(row["seq"]), "captureId": row["capture_id"], "receivedAt": row["received_at"],
@@ -297,7 +297,7 @@ class Ledger(DocumentStore):
         }
 
     @on_pool
-    def list_by_case(self, case_id: str) -> List[Dict[str, Any]]:
+    def list_by_case(self, case_id: str) -> list[dict[str, Any]]:
         if not self._case_exists(case_id):
             raise NotFound("unknown case")
         if not self._made:
@@ -307,9 +307,9 @@ class Ledger(DocumentStore):
         return [self.summary(r) for r in self._select(sql, {"c": case_id})]
 
     # ----------------------------------------------------------------- search
-    def _find(self, q: Optional[str] = None, case_id: Optional[str] = None, tag: Optional[str] = None,
-              since: Optional[str] = None, until: Optional[str] = None, sort: Optional[str] = None,
-              limit: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
+    def _find(self, q: str | None = None, case_id: str | None = None, tag: str | None = None,
+              since: str | None = None, until: str | None = None, sort: str | None = None,
+              limit: int = 50, cursor: str | None = None) -> dict[str, Any]:
         """The workspace's captures, in every case unless ``case_id`` names one: those holding the words of ``q``
         (schema.search_query: in their pages' text, address, title, tags or notes), tagged ``tag``, received from
         ``since`` up to ``until`` (ISO 8601 prefixes, UTC: ``until`` 2026-10 takes all of October). The best match
@@ -357,14 +357,14 @@ class Ledger(DocumentStore):
 
     # ------------------------------------------------------------ annotations
     @staticmethod
-    def _annotation(row: Dict[str, Any]) -> Dict[str, Any]:
+    def _annotation(row: dict[str, Any]) -> dict[str, Any]:
         notes = [{"id": n["id"], "text": n["text"], "createdAt": n["created_at"], "updatedAt": n.get("updated_at")}
                  for n in row.get("notes") or []]
         return {"captureId": row["capture_id"], "tags": list(row.get("tags") or []), "notes": notes,
                 "updatedAt": row["updated_at"]}
 
     @on_pool
-    def annotations_by_case(self, case_id: str) -> List[Dict[str, Any]]:
+    def annotations_by_case(self, case_id: str) -> list[dict[str, Any]]:
         """The annotations of the case's captures that have any, oldest capture first."""
         if not self._case_exists(case_id):
             raise NotFound("unknown case")
@@ -378,7 +378,7 @@ class Ledger(DocumentStore):
         return [self._annotation(r) for r in rows]
 
     @on_pool
-    def get_annotation(self, capture_id: str) -> Optional[Dict[str, Any]]:
+    def get_annotation(self, capture_id: str) -> dict[str, Any] | None:
         if not self._opened():
             return None
         sql = f"SELECT capture_id, tags, notes, updated_at FROM {self._annotations} WHERE capture_id = $id"
@@ -386,7 +386,7 @@ class Ledger(DocumentStore):
         return self._annotation(rows[0]) if rows else None
 
     @on_pool
-    def annotate(self, capture_id: str, tags: Optional[List[str]], notes: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+    def annotate(self, capture_id: str, tags: list[str] | None, notes: list[dict[str, Any]] | None) -> dict[str, Any]:
         """Replace the capture's tags, its notes, or both (None keeps a list); 404 for an unknown capture.
 
         A note keeps its id and createdAt when ``notes`` names a known id; its updatedAt is set when its text
@@ -398,7 +398,7 @@ class Ledger(DocumentStore):
         if not found:
             raise NotFound("unknown capture")
 
-        def write() -> Dict[str, Any]:
+        def write() -> dict[str, Any]:
             # Read in the transaction: another change to the annotation meanwhile makes this run again (_commit) on
             # what that one wrote, so a call that changes only the tags never puts back notes it read before.
             rows = self._rows(db, f"SELECT tags, notes FROM {self._annotations} WHERE capture_id = $id",
@@ -431,14 +431,14 @@ class Ledger(DocumentStore):
 
     # ------------------------------------------------------------------ todos
     @staticmethod
-    def _todo_list(case_id: str, row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    def _todo_list(case_id: str, row: dict[str, Any] | None) -> dict[str, Any]:
         row = row or {}
         todos = [{"id": t["id"], "text": t["text"], "done": bool(t.get("done")), "createdAt": t["created_at"],
                   "updatedAt": t.get("updated_at"), "doneAt": t.get("done_at")} for t in row.get("items") or []]
         return {"caseId": case_id, "todos": todos, "updatedAt": row.get("updated_at")}
 
     @on_pool
-    def todos_of(self, case_id: str) -> Dict[str, Any]:
+    def todos_of(self, case_id: str) -> dict[str, Any]:
         """The case's to-do list, empty when it never had one; 404 for an unknown case."""
         if not self._case_exists(case_id):
             raise NotFound("unknown case")
@@ -448,7 +448,7 @@ class Ledger(DocumentStore):
                                                   {"c": case_id}))
 
     @on_pool
-    def set_todos(self, case_id: str, todos: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def set_todos(self, case_id: str, todos: list[dict[str, Any]]) -> dict[str, Any]:
         """Replace the case's to-do list with ``todos``, in their order; 404 for an unknown case.
 
         A todo keeps its id and createdAt when ``todos`` names a known id (once: a repeat is new); its updatedAt is
@@ -460,7 +460,7 @@ class Ledger(DocumentStore):
             raise NotFound("unknown case")
         self._make(db)
 
-        def write() -> Dict[str, Any]:
+        def write() -> dict[str, Any]:
             # Read in the transaction, as annotate does: a run again reads what a change meanwhile wrote.
             rows = self._rows(db, f"SELECT items FROM {self._todos} WHERE case_id = $c", {"c": case_id})
             known = {t["id"]: t for t in (rows[0].get("items") if rows else None) or []}
@@ -485,17 +485,17 @@ class Ledger(DocumentStore):
 
         return self._todo_list(case_id, self._commit(db, write))
 
-    def _all_records(self) -> List[Dict[str, Any]]:
+    def _all_records(self) -> list[dict[str, Any]]:
         if not self._opened():
             return []
         return self._select(f"SELECT {CAPTURE_COLUMNS} FROM {self._captures} ORDER BY seq")
 
     @staticmethod
-    def record_of(row: Dict[str, Any]) -> Any:
+    def record_of(row: dict[str, Any]) -> Any:
         return json.loads(row["record_json"])
 
     @staticmethod
-    def tsr_of(row: Dict[str, Any]) -> Optional[bytes]:
+    def tsr_of(row: dict[str, Any]) -> bytes | None:
         raw = row.get("tsr")
         return base64.b64decode(raw) if raw else None
 
@@ -512,7 +512,7 @@ class EvidenceStore(DocumentStore):
         self.files = files
         self.signer = signer
         self.version = version
-        self._ledgers: Dict[str, Ledger] = {}
+        self._ledgers: dict[str, Ledger] = {}
         self._ledgers_lock = threading.Lock()
 
     # --------------------------------------------------------------- plumbing
@@ -527,7 +527,7 @@ class EvidenceStore(DocumentStore):
             return ledger
 
     # ------------------------------------------------------------- workspaces
-    def _records(self) -> List[Dict[str, Any]]:
+    def _records(self) -> list[dict[str, Any]]:
         """The workspaces (not the service's own), the default one first, then by when they were made."""
         self._db()
         return sorted(self._t.records(), key=lambda r: (r["name"] != DEFAULT, r.get("created") or 0, r["name"]))
@@ -541,7 +541,7 @@ class EvidenceStore(DocumentStore):
 
     ledger = on_pool(_ledger)
 
-    def _all_ledgers(self) -> List[Ledger]:
+    def _all_ledgers(self) -> list[Ledger]:
         """The ledgers the workspaces hold (made on a first write)."""
         return [self._ledger_of(r["name"]) for r in self._records() if self._t.has_table(r["name"], "evidence_captures")]
 

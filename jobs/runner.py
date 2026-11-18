@@ -26,7 +26,8 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any
+from collections.abc import Awaitable, Callable
 
 from core import procs
 from core.errors import Conflict, NotFound, Refused
@@ -66,7 +67,7 @@ class JobRunner:
         max_running: int = 1,
         num_cpus: int = 0,
         device: str = "cpu",
-        unload: Optional[Callable[[str, str], Awaitable[Any]]] = None,
+        unload: Callable[[str, str], Awaitable[Any]] | None = None,
     ):
         self.tasks = tasks
         # Unloads a model (its ID and task; NotFound when it is not loaded): a job deleted takes the model it trained.
@@ -85,20 +86,20 @@ class JobRunner:
         # 0: every core but one, which stays with the service.
         self.num_cpus = num_cpus or max(1, (os.cpu_count() or 2) - 1)
         self.device = device
-        self._processes: Dict[str, asyncio.subprocess.Process] = {}
+        self._processes: dict[str, asyncio.subprocess.Process] = {}
         tasks.add(Kind("job", run=self._run, stop=self._stop, concurrency=self.max_running, event="job.finished",
                        finished=self._keep_last))
         scheduler.add(Schedulable("job", check=self._check_scheduled, submit=self.submit))
 
     @staticmethod
-    def _check_scheduled(name: str, params: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    def _check_scheduled(name: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         """A schedule's job and params, checked: UnknownJob (a Refused) for a name that is not a job, the params'
         ValidationError for params its schema rejects."""
         job = registry.get(name)
         return job.name, job.cls.Params.model_validate(params).model_dump(mode="json")
 
     # -------------------------------------------------------------- queries
-    def python_for(self, env: str) -> Optional[str]:
+    def python_for(self, env: str) -> str | None:
         """The interpreter of ``env``, or None if it has not been set up."""
         if env == "default":
             return sys.executable
@@ -122,7 +123,7 @@ class JobRunner:
         return self.jobs_dir / id
 
     # ------------------------------------------------------------ its folder
-    async def files(self, id: str) -> List[Dict[str, Any]]:
+    async def files(self, id: str) -> list[dict[str, Any]]:
         """The files in the job's folder: params, log, result and its outputs."""
         return await asyncio.to_thread(listing, self.workdir(id))
 
@@ -143,11 +144,11 @@ class JobRunner:
 
         return await asyncio.to_thread(read)
 
-    async def log_from(self, id: str, offset: int) -> Tuple[bytes, int]:
+    async def log_from(self, id: str, offset: int) -> tuple[bytes, int]:
         """The job's log from ``offset`` on, a MB at most, and where the next read starts."""
         path = self.workdir(id) / LOG_FILE
 
-        def read() -> Tuple[bytes, int]:
+        def read() -> tuple[bytes, int]:
             if not path.is_file():
                 return b"", offset
             with open(path, "rb") as f:
@@ -157,7 +158,7 @@ class JobRunner:
 
         return await asyncio.to_thread(read)
 
-    async def get(self, id: str) -> Dict[str, Any]:
+    async def get(self, id: str) -> dict[str, Any]:
         """The job ``id``; NotFound for no task, or a task of another kind."""
         row = await self.tasks.lookup(id)
         if row is None or row["kind"] != "job":
@@ -165,9 +166,9 @@ class JobRunner:
         return row
 
     # ------------------------------------------------------------- commands
-    async def submit(self, name: str, params: Any, schedule_id: Optional[str] = None,
-                     webhook_url: Optional[str] = None, priority: str = "normal", retries: int = 0,
-                     retry_delay_s: Optional[float] = None, timeout_s: Optional[float] = None) -> Dict[str, Any]:
+    async def submit(self, name: str, params: Any, schedule_id: str | None = None,
+                     webhook_url: str | None = None, priority: str = "normal", retries: int = 0,
+                     retry_delay_s: float | None = None, timeout_s: float | None = None) -> dict[str, Any]:
         """Check and queue a job. Refused for an unknown job, bad params, retries or timeout, or a missing
         environment. A job that fails is retried ``retries`` times, and one that runs past ``timeout_s`` fails
         (tasks/runner.py)."""
@@ -198,12 +199,12 @@ class JobRunner:
         logger.info("Queued job %s (%s, %s priority)", id, name, priority)
         return row
 
-    async def cancel(self, id: str) -> Dict[str, Any]:
+    async def cancel(self, id: str) -> dict[str, Any]:
         """Cancel a queued job, or stop a running one (its whole process group). A finished one is left as is."""
         await self.get(id)
         return await self.tasks.cancel(id)
 
-    async def delete(self, id: str) -> Dict[str, Any]:
+    async def delete(self, id: str) -> dict[str, Any]:
         """Remove a finished job and its files; returns its row. Conflict while it is queued or running. A model it
         trained goes too, and is unloaded if it was loaded: after its files, so a request arriving in between finds
         nothing to load again."""
@@ -218,7 +219,7 @@ class JobRunner:
                 await self.unload(result["model_id"], result["task"])
         return row
 
-    async def _keep_last(self, row: Dict[str, Any]) -> None:
+    async def _keep_last(self, row: dict[str, Any]) -> None:
         """A scheduled job ended: its schedule's older ended jobs past its ``keep_last`` go, with their files; one that
         trained a model stays, as the model is served from its folder."""
         if not row.get("schedule_id"):
@@ -235,7 +236,7 @@ class JobRunner:
                     await self.delete(old["id"])
 
     # ------------------------------------------------------------ execution
-    async def _run(self, row: Dict[str, Any]) -> Any:
+    async def _run(self, row: dict[str, Any]) -> Any:
         """The job's process, from start to exit: its result, or TaskFailed with what went wrong."""
         id = row["id"]
         try:
@@ -270,7 +271,7 @@ class JobRunner:
         if (await self.get(id))["cancel"]:  # cancelled as it started: it ends as cancelled
             await procs.stop(process, STOP_GRACE)
 
-        outcome: Dict[str, Any] = {}
+        outcome: dict[str, Any] = {}
         try:
             with open(workdir / LOG_FILE, "ab") as log:
                 if row["retried"]:  # the same log goes on: mark where this run starts
@@ -295,13 +296,13 @@ class JobRunner:
         # A cancel killed it: the task runner sees the cancel and marks it cancelled.
         raise TaskFailed(outcome.get("error") or _exit_reason(code))
 
-    async def _stop(self, row: Dict[str, Any]) -> None:
+    async def _stop(self, row: dict[str, Any]) -> None:
         """Stop a running job's process group; its run then ends and the job is marked cancelled."""
         process = self._processes.get(row["id"])
         if process is not None:
             await procs.stop(process, STOP_GRACE)
 
-    async def _read_channel(self, id: str, stream: asyncio.StreamReader, outcome: Dict[str, Any], log) -> None:
+    async def _read_channel(self, id: str, stream: asyncio.StreamReader, outcome: dict[str, Any], log) -> None:
         last_write = 0.0
         pending = None
         while True:
@@ -336,7 +337,7 @@ class JobRunner:
             log.flush()
 
 
-def _exit_reason(code: Optional[int]) -> str:
+def _exit_reason(code: int | None) -> str:
     if code is not None and code < 0:
         name = signal.Signals(-code).name
         hint = " (out of memory?)" if code == -signal.SIGKILL else ""

@@ -5,7 +5,7 @@ Looking up needs the client key; changing enrichers and their keys the admin
 key. The dashboard's Enrichers section is a client of these routes.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from fastapi import APIRouter, Response
 from pydantic import Field
@@ -27,14 +27,14 @@ MAX_VALUE_CHARS = 2048
 
 class EnrichRequest(NoExtra):
     value: str = Field(..., min_length=1, max_length=MAX_VALUE_CHARS, description="An IP, domain, URL, hash, email, CVE...")
-    type: Optional[EntityType] = Field(None, description="Its entity type; detected when left out")
-    enrichers: Optional[List[str]] = Field(None, max_length=100, description="Only these enrichers; all of the type's when left out")
+    type: EntityType | None = Field(None, description="Its entity type; detected when left out")
+    enrichers: list[str] | None = Field(None, max_length=100, description="Only these enrichers; all of the type's when left out")
     refresh: bool = Field(False, description="Ignore cached results")
 
 
 class TestRequest(NoExtra):
     value: str = Field(..., min_length=1, max_length=MAX_VALUE_CHARS)
-    type: Optional[EntityType] = None
+    type: EntityType | None = None
 
 
 async def _entry(service: EnrichService, name: str):
@@ -45,7 +45,7 @@ async def _entry(service: EnrichService, name: str):
 
 
 @router.post("/enrich", **responses.answering(responses.EnrichResponse))
-async def enrich(service: deps.Enrichers, body: EnrichRequest) -> Dict[str, Any]:
+async def enrich(service: deps.Enrichers, body: EnrichRequest) -> dict[str, Any]:
     """Run every enricher that takes the value's type and merge what they found."""
     if body.enrichers is not None:
         known = await service.store.all()
@@ -56,7 +56,7 @@ async def enrich(service: deps.Enrichers, body: EnrichRequest) -> Dict[str, Any]
 
 
 @router.get("/enrichers", **responses.answering(responses.EnricherList))
-async def list_enrichers(service: deps.Enrichers) -> Dict[str, Any]:
+async def list_enrichers(service: deps.Enrichers) -> dict[str, Any]:
     """Every enricher: its definition, where it came from, and whether it can run now."""
     return {
         "enrichers": [service.describe(e) for e in (await service.store.all()).values()],
@@ -66,19 +66,19 @@ async def list_enrichers(service: deps.Enrichers) -> Dict[str, Any]:
 
 
 @admin_router.delete("/enrichers/cache", status_code=204, response_class=Response)
-async def forget_cache(service: deps.Enrichers, enricher: Optional[str] = None):
+async def forget_cache(service: deps.Enrichers, enricher: str | None = None):
     """Drop cached results, all of them or one enricher's."""
     await service.cache.forget(enricher)
 
 
 @router.get("/enrichers/{name}", **responses.answering(responses.EnricherInfo))
-async def get_enricher(service: deps.Enrichers, name: str) -> Dict[str, Any]:
+async def get_enricher(service: deps.Enrichers, name: str) -> dict[str, Any]:
     """One enricher, as GET /enrichers lists it."""
     return service.describe(await _entry(service, name))
 
 
 @admin_router.put("/enrichers/{name}", **responses.answering(responses.EnricherInfo))
-async def put_enricher(service: deps.Enrichers, name: str, spec: EnricherSpec) -> Dict[str, Any]:
+async def put_enricher(service: deps.Enrichers, name: str, spec: EnricherSpec) -> dict[str, Any]:
     """Create or replace an enricher. A built-in's name keeps the built-in, changed. 400 for a ``secret`` that is one of
     the service's settings, a provider's key or a variable its child processes get."""
     if not NAME.match(name):
@@ -104,7 +104,7 @@ async def delete_enricher(service: deps.Enrichers, name: str):
 
 
 @admin_router.put("/enrichers/{name}/secret", **responses.answering(responses.SecretSaved))
-async def put_secret(service: deps.Enrichers, keys: deps.Keys, name: str, body: SecretRequest) -> Dict[str, Any]:
+async def put_secret(service: deps.Enrichers, keys: deps.Keys, name: str, body: SecretRequest) -> dict[str, Any]:
     """Save the enricher's API key, encrypted; it takes effect at once. 400 when the enricher names a setting of
     the service, a provider's key or a variable its child processes get, 503 without a master key
     (SECRETS_MASTER_KEY)."""
@@ -121,7 +121,7 @@ async def put_secret(service: deps.Enrichers, keys: deps.Keys, name: str, body: 
 
 @admin_router.post("/enrichers/{name}/test", **responses.answering(responses.EnricherTest))
 @audit.reads
-async def test_enricher(service: deps.Enrichers, name: str, body: TestRequest) -> Dict[str, Any]:
+async def test_enricher(service: deps.Enrichers, name: str, body: TestRequest) -> dict[str, Any]:
     """Run the enricher on a value now: no cache, even when disabled. Shows the request it sent, its key masked."""
     entry = await _entry(service, name)
     type_, value = service.resolve_value(body.value, body.type)

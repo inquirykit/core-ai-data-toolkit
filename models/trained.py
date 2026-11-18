@@ -19,7 +19,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from core.config import Config
 
@@ -34,8 +34,8 @@ class Trained:
     model_id: str
     task: str
     workdir: Path
-    result: Dict[str, Any] = field(default_factory=dict)
-    params: Dict[str, Any] = field(default_factory=dict)
+    result: dict[str, Any] = field(default_factory=dict)
+    params: dict[str, Any] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
@@ -47,14 +47,14 @@ class Trained:
         return f"Trained on {Path(source).name}" if isinstance(source, str) else ""
 
 
-_kept: Dict[str, Tuple[int, Optional[Trained]]] = {}
+_kept: dict[str, tuple[int, Trained | None]] = {}
 # The last look over the folders: when, at which JOBS_DIR and its modification time, and what it found.
 _SCAN_EVERY_S = 1.0
-_scanned: Tuple[float, str, int, List[Tuple[int, Trained]]] = (0.0, "", 0, [])
+_scanned: tuple[float, str, int, list[tuple[int, Trained]]] = (0.0, "", 0, [])
 _lock = threading.Lock()
 
 
-def _read(workdir: Path) -> Optional[Trained]:
+def _read(workdir: Path) -> Trained | None:
     try:
         result = json.loads((workdir / "result.json").read_text())
     except (OSError, ValueError):
@@ -68,7 +68,7 @@ def _read(workdir: Path) -> Optional[Trained]:
     return Trained(result["model_id"], result["task"], workdir, result, params if isinstance(params, dict) else {})
 
 
-def _at(workdir: Path, mtime_ns: int) -> Optional[Trained]:
+def _at(workdir: Path, mtime_ns: int) -> Trained | None:
     key = str(workdir)
     with _lock:
         kept = _kept.get(key)
@@ -81,7 +81,7 @@ def _at(workdir: Path, mtime_ns: int) -> Optional[Trained]:
     return found
 
 
-def find(model_id: str, prefix: str) -> Optional[Trained]:
+def find(model_id: str, prefix: str) -> Trained | None:
     """The model ``model_id`` names, ``prefix`` + a job ID, if that job trained it here; else None."""
     if not model_id.startswith(prefix) or not _JOB_ID.match(model_id[len(prefix):]):
         return None
@@ -94,12 +94,12 @@ def find(model_id: str, prefix: str) -> Optional[Trained]:
     return found if found is not None and found.model_id == model_id else None
 
 
-def listed(prefix: str, task: str) -> List[Trained]:
+def listed(prefix: str, task: str) -> list[Trained]:
     """The models jobs here trained for ``task`` whose IDs start with ``prefix``, the newest first."""
     return [t for _, t in _every() if t.task == task and t.model_id.startswith(prefix)]
 
 
-def _every() -> List[Tuple[int, Trained]]:
+def _every() -> list[tuple[int, Trained]]:
     """Every model jobs here trained, with its folder's modification time, the newest first."""
     global _scanned
     root = str(Config.JOBS_DIR)
@@ -117,7 +117,7 @@ def _every() -> List[Tuple[int, Trained]]:
     return found
 
 
-def _scan(root: str) -> List[Tuple[int, Trained]]:
+def _scan(root: str) -> list[tuple[int, Trained]]:
     folders = []
     try:
         with os.scandir(root) as entries:

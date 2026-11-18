@@ -5,7 +5,7 @@ client's: a workflow runs models and enrichers and writes tables as the
 admin, and an invoke writes nothing.
 """
 
-from typing import Any, Dict, List
+from typing import Any
 
 from fastapi import APIRouter, Path, Query, Response
 from pydantic import Field
@@ -34,7 +34,7 @@ class DryRun(NoExtra):
 
 
 class Invoke(NoExtra):
-    rows: List[Dict[str, Any]] = Field(..., min_length=1, max_length=INVOKE_ROWS,
+    rows: list[dict[str, Any]] = Field(..., min_length=1, max_length=INVOKE_ROWS,
                                        description="The rows, each a JSON object as a row of the workflow's table is")
 
 

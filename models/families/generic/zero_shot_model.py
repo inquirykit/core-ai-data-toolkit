@@ -9,14 +9,15 @@ waiting is one row of the shared forward passes. The IDs below are only what
 """
 
 import math
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 from models import BaseModel, ModelCard, register
 from models.base import fit_max_length, length_batches
 from models.contracts import TextClassificationOutput, ZeroShotClassificationInput
 
 
-def nli_classes(id2label: Dict[int, str]) -> Tuple[int, int]:
+def nli_classes(id2label: dict[int, str]) -> tuple[int, int]:
     """The entailment class, and the one it is weighed against: contradiction, or not-entailment in two-class
     models (in those, whatever the other class is called)."""
     names = {i: str(name).lower().replace("_", " ").replace("-", " ") for i, name in id2label.items()}
@@ -29,7 +30,7 @@ def nli_classes(id2label: Dict[int, str]) -> Tuple[int, int]:
     return entail, against
 
 
-def zero_shot_scores(rows: Sequence[Tuple[float, float]], multi_label: bool) -> List[float]:
+def zero_shot_scores(rows: Sequence[tuple[float, float]], multi_label: bool) -> list[float]:
     """Each label's probability from its (against, entailment) logits: shared among the labels (a softmax over their
     entailment logits), or with ``multi_label`` each label's own (its entailment against the other class)."""
     if multi_label:
@@ -40,7 +41,7 @@ def zero_shot_scores(rows: Sequence[Tuple[float, float]], multi_label: bool) -> 
     return [w / total for w in weights]
 
 
-def zero_shot_result(labels: List[str], rows: Sequence[Tuple[float, float]], multi_label: bool) -> TextClassificationOutput:
+def zero_shot_result(labels: list[str], rows: Sequence[tuple[float, float]], multi_label: bool) -> TextClassificationOutput:
     """The labels ranked by score. One label is scored on its own, since sharing would always give it 1."""
     scores = zero_shot_scores(rows, multi_label or len(labels) == 1)
     ranked = sorted(zip(labels, scores), key=lambda r: -r[1])
@@ -80,14 +81,14 @@ class ZeroShotModel(BaseModel):
     def predict(self, request: ZeroShotClassificationInput) -> TextClassificationOutput:
         return self.predict_batch([request])[0]
 
-    def predict_batch(self, requests: List[ZeroShotClassificationInput]) -> List[TextClassificationOutput]:
+    def predict_batch(self, requests: list[ZeroShotClassificationInput]) -> list[TextClassificationOutput]:
         """Score every request's labels, the pairs of all of them sharing forward passes of similar lengths."""
         import torch
 
         pairs = [(r, request.text, request.hypothesis.replace("{}", label))
                  for r, request in enumerate(requests) for label in request.labels]
         can_pad = self.tokenizer.pad_token is not None and getattr(self.model.config, "pad_token_id", None) is not None
-        rows: List[Any] = [None] * len(pairs)
+        rows: list[Any] = [None] * len(pairs)
         with torch.no_grad():
             for batch in length_batches([len(t) + len(h) for _, t, h in pairs], self.pass_size if can_pad else 1,
                                         self.batch_chars):

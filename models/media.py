@@ -7,13 +7,13 @@ it, only PCM WAV can be read, through the standard library.
 
 import io
 import wave
-from typing import TYPE_CHECKING, Tuple
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import numpy
 
 
-def decode_audio(data: bytes) -> Tuple["numpy.ndarray", int]:
+def decode_audio(data: bytes) -> tuple["numpy.ndarray", int]:
     """(mono float32 samples in [-1, 1], sample rate). ValueError if it cannot be read."""
     import numpy as np
 

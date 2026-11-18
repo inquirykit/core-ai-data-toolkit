@@ -4,7 +4,7 @@ opens the client routes, never the admin's, which stay with ADMIN_API_KEY; its g
 reaches there. All of it needs the admin key; the API keys section of /admin is a client of these routes.
 """
 
-from typing import Annotated, Optional
+from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field, StringConstraints
@@ -25,7 +25,7 @@ class NewKey(BaseModel):
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] = Field(
         ..., description="What the key is for: the machine that holds it")
-    expires_in_days: Optional[float] = Field(None, gt=0, le=36500, description="Unset: the key never expires")
+    expires_in_days: float | None = Field(None, gt=0, le=36500, description="Unset: the key never expires")
     grants: Grants = Field(default_factory=Grants, description="Unset: every table and model a client key reaches, "
                                                                "and no managing of models")
 
@@ -40,7 +40,7 @@ class KeyChange(BaseModel):
 async def list_keys(
     request: Request,
     keys: deps.ClientKeys,
-    state: Optional[responses.KeyState] = Query(None, description="Only the keys in this state"),
+    state: responses.KeyState | None = Query(None, description="Only the keys in this state"),
     limit: int = Query(100, ge=1, le=MAX_LIMIT),
     cursor: deps.Cursor = None,
 ):

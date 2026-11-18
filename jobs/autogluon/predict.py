@@ -11,7 +11,6 @@ model_id, so it is not listed as a model.
 """
 
 import json
-from typing import Optional
 
 from pydantic import Field
 
@@ -26,7 +25,7 @@ class PredictParams(JobParams):
     predictor: str = Field(..., pattern=r"^[0-9a-f]{8,32}$", description="The ID of the job that trained the predictor")
     data_file: DataFile = Field(..., description="Rows to predict, or the series' history to forecast from")
     probabilities: bool = Field(True, description="Classification: a probability column per class too")
-    known_covariates_file: Optional[DataFile] = Field(
+    known_covariates_file: DataFile | None = Field(
         None, description="A forecaster with known covariates: their values over the next steps",
     )
 

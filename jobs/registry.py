@@ -13,7 +13,7 @@ libraries, so they import those inside run() (see jobs/base.py).
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 from core.discovery import import_files
 from core.errors import Refused
@@ -35,11 +35,11 @@ class JobType:
     description: str
 
     @property
-    def target(self) -> List[str]:
+    def target(self) -> list[str]:
         """Module and class name, how the worker finds the class."""
         return [self.cls.__module__, self.cls.__qualname__]
 
-    def describe(self) -> Dict[str, Any]:
+    def describe(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "env": self.env,
@@ -49,7 +49,7 @@ class JobType:
         }
 
 
-_types: Dict[str, JobType] = {}
+_types: dict[str, JobType] = {}
 _discovered = False
 
 
@@ -88,6 +88,6 @@ def get(name: str) -> JobType:
         raise UnknownJob(f"Unknown job {name!r}. Known jobs: {', '.join(sorted(_types)) or 'none'}") from None
 
 
-def all_types() -> List[JobType]:
+def all_types() -> list[JobType]:
     discover()
     return [_types[name] for name in sorted(_types)]

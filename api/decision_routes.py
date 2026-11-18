@@ -14,7 +14,7 @@ and returns probabilities instead of text. Differences from Perplexity:
 """
 
 import json
-from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from typing import Any, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, model_validator
@@ -37,8 +37,8 @@ class DecisionQuestion(BaseModel):
     model_config = {"extra": "forbid"}
 
     type: Literal["noul", "choice", "score"]
-    instructions: Optional[str] = Field(None, max_length=Config.MAX_INPUT_CHARS)
-    criteria: Optional[Union[Dict[str, Optional[str]], List[str]]] = None
+    instructions: str | None = Field(None, max_length=Config.MAX_INPUT_CHARS)
+    criteria: dict[str, str | None] | list[str] | None = None
 
     @model_validator(mode="after")
     def check_criteria(self):
@@ -61,8 +61,8 @@ class DecisionRequest(BaseModel):
     model_config = {"extra": "forbid", "protected_namespaces": ()}
 
     model: str = Field(..., min_length=1, max_length=256)
-    state: Union[str, Dict[str, Any], List[Any]]
-    questions: Dict[str, DecisionQuestion] = Field(..., min_length=1, max_length=128)
+    state: str | dict[str, Any] | list[Any]
+    questions: dict[str, DecisionQuestion] = Field(..., min_length=1, max_length=128)
 
 
 def _is_content_parts(state: Any) -> bool:
@@ -73,7 +73,7 @@ def _is_content_parts(state: Any) -> bool:
     )
 
 
-def _image_base64(part: Dict[str, Any]) -> str:
+def _image_base64(part: dict[str, Any]) -> str:
     """The checked base64 of an image part; the decision input (models/contracts.py) decodes it."""
     url = (part.get("image_url") or {}).get("url") or ""
     try:
@@ -84,7 +84,7 @@ def _image_base64(part: Dict[str, Any]) -> str:
         raise Refused(str(e)) from None
 
 
-def split_state(state: Any) -> Tuple[Any, Optional[str]]:
+def split_state(state: Any) -> tuple[Any, str | None]:
     """Return (state for vegaml, base64 image or None), the image checked to decode."""
     if not _is_content_parts(state):
         return state, None
@@ -97,15 +97,15 @@ def split_state(state: Any) -> Tuple[Any, Optional[str]]:
     return None, _image_base64(images[0])
 
 
-def to_vega_questions(questions: Dict[str, DecisionQuestion]) -> Dict[str, Dict[str, Any]]:
+def to_vega_questions(questions: dict[str, DecisionQuestion]) -> dict[str, dict[str, Any]]:
     return {
         name: {"type": VEGA_TYPES[q.type], "instructions": q.instructions or "", "criteria": q.criteria}
         for name, q in questions.items()
     }
 
 
-def to_perplexity_answer(question: DecisionQuestion, answer: Dict[str, Any]) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"type": question.type}
+def to_perplexity_answer(question: DecisionQuestion, answer: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"type": question.type}
     if question.type == "noul":
         out["noul"] = answer["boolean"]
     elif question.type == "choice":

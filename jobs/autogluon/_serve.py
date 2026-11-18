@@ -15,7 +15,8 @@ import json
 import sys
 import traceback
 from pathlib import Path
-from typing import Any, Callable, Dict
+from typing import Any
+from collections.abc import Callable
 
 from core.watchdog import exit_with_parent
 from jobs.worker import emitter, open_channel
@@ -23,12 +24,12 @@ from jobs.worker import emitter, open_channel
 from ._common import PREDICTOR_DIR, forecast_table, records, series_frame
 
 
-def tabular(predictor: Any) -> Callable[[Dict[str, Any]], Dict[str, Any]]:
+def tabular(predictor: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
     import pandas as pd
 
-    def predict(request: Dict[str, Any]) -> Dict[str, Any]:
+    def predict(request: dict[str, Any]) -> dict[str, Any]:
         data = pd.DataFrame(request["rows"])
-        out: Dict[str, Any] = {"predictions": json.loads(predictor.predict(data).to_json(orient="values"))}
+        out: dict[str, Any] = {"predictions": json.loads(predictor.predict(data).to_json(orient="values"))}
         if request.get("probabilities") and predictor.class_labels is not None:
             proba = predictor.predict_proba(data)
             proba.columns = [str(c) for c in proba.columns]
@@ -38,13 +39,13 @@ def tabular(predictor: Any) -> Callable[[Dict[str, Any]], Dict[str, Any]]:
     return predict
 
 
-def timeseries(predictor: Any, params: Dict[str, Any]) -> Callable[[Dict[str, Any]], Dict[str, Any]]:
+def timeseries(predictor: Any, params: dict[str, Any]) -> Callable[[dict[str, Any]], dict[str, Any]]:
     import pandas as pd
 
     # Without an ID column it was trained on one series, and forecasts one.
     id_column, timestamp_column = params.get("id_column"), params.get("timestamp_column") or "timestamp"
 
-    def predict(request: Dict[str, Any]) -> Dict[str, Any]:
+    def predict(request: dict[str, Any]) -> dict[str, Any]:
         data = series_frame(pd.DataFrame(request["rows"]), id_column, timestamp_column, "rows")
         future = request.get("known_covariates")
         known = series_frame(pd.DataFrame(future), id_column, timestamp_column, "known_covariates") if future else None
@@ -54,7 +55,7 @@ def timeseries(predictor: Any, params: Dict[str, Any]) -> Callable[[Dict[str, An
     return predict
 
 
-def load(workdir: Path) -> Callable[[Dict[str, Any]], Dict[str, Any]]:
+def load(workdir: Path) -> Callable[[dict[str, Any]], dict[str, Any]]:
     task = json.loads((workdir / "result.json").read_text())["task"]
     params = json.loads((workdir / "params.json").read_text())
     path = str(workdir / PREDICTOR_DIR)

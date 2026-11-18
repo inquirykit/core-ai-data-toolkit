@@ -19,7 +19,7 @@ import shutil
 import socket
 import sys
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from core import PROJECT_ROOT, procs
 from core.background import to_its_end
@@ -32,8 +32,8 @@ WATCHDOG = PROJECT_ROOT / "core" / "watchdog.py"
 
 # Every server process started, so shutdown can stop them all; and the
 # sleeping ones (on_evict = "sleep"), by model ID, with their base URL.
-_processes: Dict[int, asyncio.subprocess.Process] = {}
-_sleeping: Dict[str, Tuple[asyncio.subprocess.Process, str]] = {}
+_processes: dict[int, asyncio.subprocess.Process] = {}
+_sleeping: dict[str, tuple[asyncio.subprocess.Process, str]] = {}
 
 
 def _free_port() -> int:
@@ -61,7 +61,7 @@ async def stop_sleeping(model_id: str) -> None:
         await stop(held[0])
 
 
-async def spawn(model_id: str, backend: Backend) -> Tuple[asyncio.subprocess.Process, str]:
+async def spawn(model_id: str, backend: Backend) -> tuple[asyncio.subprocess.Process, str]:
     """Start the backend's command for ``model_id``: the process and its base URL."""
     port = _free_port()
     argv = [arg.replace("{port}", str(port)) for arg in backend.cmd]
@@ -78,7 +78,7 @@ async def spawn(model_id: str, backend: Backend) -> Tuple[asyncio.subprocess.Pro
     return process, f"http://127.0.0.1:{port}"
 
 
-async def wake(model_id: str, backend: Backend) -> Optional[Tuple[asyncio.subprocess.Process, str]]:
+async def wake(model_id: str, backend: Backend) -> tuple[asyncio.subprocess.Process, str] | None:
     """The sleeping server for this model, woken up, if there is one."""
     held = _sleeping.pop(model_id, None)
     if held is None:

@@ -27,7 +27,8 @@ import math
 import os
 import time
 from collections import Counter
-from typing import Any, Dict, Iterable, List, Optional, Tuple, get_args
+from typing import Any, get_args
+from collections.abc import Iterable
 
 from core.errors import NotFound
 from db import Database, QueuedStore, Where, on_pool
@@ -44,7 +45,7 @@ HOUR = "tk_request_hour"
 EVENT = "tk_event"
 # The first characters of a request's input and output a list shows.
 PREVIEW_CHARS = 240
-SCHEMA: Dict[str, Dict[str, Any]] = {
+SCHEMA: dict[str, dict[str, Any]] = {
     REQUEST: {
         "props": {
             "id": "BIGINT", "ts": "DOUBLE", "model_id": "VARCHAR", "task": "VARCHAR",
@@ -115,7 +116,7 @@ def latency_bucket(ms: float) -> int:
     return math.ceil(math.log(max(ms, FASTEST_MS), GAMMA))
 
 
-def percentile(histogram: Dict[int, int], q: float) -> Optional[float]:
+def percentile(histogram: dict[int, int], q: float) -> float | None:
     """Nearest-rank percentile of a latency histogram, within ACCURACY (None when empty)."""
     total = sum(histogram.values())
     if not total:
@@ -129,12 +130,12 @@ def percentile(histogram: Dict[int, int], q: float) -> Optional[float]:
 
 
 
-def tally() -> Dict[str, Any]:
+def tally() -> dict[str, Any]:
     """Nothing counted yet."""
     return {**dict.fromkeys(SUMS, 0), "last_request": None, "latency": Counter(), "sources": Counter()}
 
 
-def add(into: Dict[str, Any], part: Dict[str, Any]) -> None:
+def add(into: dict[str, Any], part: dict[str, Any]) -> None:
     """Count ``part`` (a request, an hour or another tally) into ``into``."""
     for name in SUMS:
         into[name] += part[name] or 0
@@ -144,7 +145,7 @@ def add(into: Dict[str, Any], part: Dict[str, Any]) -> None:
     into["sources"].update(part["sources"])
 
 
-def of_request(row: Any) -> Dict[str, Any]:
+def of_request(row: Any) -> dict[str, Any]:
     """A request row as a tally of one, at its time."""
     return {
         "at": row["ts"], "model_id": row["model_id"], "task": row["task"],
@@ -157,27 +158,27 @@ def of_request(row: Any) -> Dict[str, Any]:
     }
 
 
-def of_tallied(row: Dict[str, Any]) -> Dict[str, Any]:
+def of_tallied(row: dict[str, Any]) -> dict[str, Any]:
     """A tally the database made of a point's requests to one model and task (``summary``), at its last request."""
     return {**row, "last_request": row["at"], "latency": row["latency"] or {}, "sources": row["sources"] or {}}
 
 
-def of_hour(row: Dict[str, Any]) -> Dict[str, Any]:
+def of_hour(row: dict[str, Any]) -> dict[str, Any]:
     """An hourly summary row as a tally, at its hour's start."""
     return {**row, "at": row["hour"], "latency": {int(b): n for b, n in json.loads(row["latency"] or "{}").items()},
             "sources": json.loads(row.get("sources") or "{}")}
 
 
-def hours_of(rows: Iterable[Any]) -> Dict[Tuple[int, str, str], Dict[str, Any]]:
+def hours_of(rows: Iterable[Any]) -> dict[tuple[int, str, str], dict[str, Any]]:
     """Request rows tallied by (hour, model_id, task)."""
-    hours: Dict[Tuple[int, str, str], Dict[str, Any]] = {}
+    hours: dict[tuple[int, str, str], dict[str, Any]] = {}
     for row in rows:
         key = (int(row["ts"] // 3600 * 3600), row["model_id"], row["task"])
         add(hours.setdefault(key, tally()), of_request(row))
     return hours
 
 
-def hourly_buckets(since: float, until: float, buckets: int) -> Tuple[float, float, int]:
+def hourly_buckets(since: float, until: float, buckets: int) -> tuple[float, float, int]:
     """A timeline of at most ``buckets`` points of whole hours, from the hour ``since`` falls in: where it starts,
     how long each point is and how many there are."""
     start = since // 3600 * 3600
@@ -185,8 +186,8 @@ def hourly_buckets(since: float, until: float, buckets: int) -> Tuple[float, flo
     return start, bucket_s, math.ceil((until - start) / bucket_s)
 
 
-def summarize(parts: Iterable[Dict[str, Any]], since: float, until: float, buckets: int = 60,
-              bucket_s: Optional[float] = None) -> Dict[str, Any]:
+def summarize(parts: Iterable[dict[str, Any]], since: float, until: float, buckets: int = 60,
+              bucket_s: float | None = None) -> dict[str, Any]:
     """Totals, per-model stats and a timeline of ``buckets`` points from tallies (of_request, of_tallied, of_hour).
 
     The points start at ``since``, each ``bucket_s`` long (an even share of the range when left out); a part
@@ -194,7 +195,7 @@ def summarize(parts: Iterable[Dict[str, Any]], since: float, until: float, bucke
     """
     bucket_s = bucket_s or max((until - since) / buckets, 1.0)
     timeline = [tally() for _ in range(buckets)]
-    per_model: Dict[str, Dict[str, Any]] = {}
+    per_model: dict[str, dict[str, Any]] = {}
     total = tally()
     for part in parts:
         add(total, part)
@@ -206,10 +207,10 @@ def summarize(parts: Iterable[Dict[str, Any]], since: float, until: float, bucke
         if index >= 0:
             add(timeline[index], part)
 
-    def latency(t: Dict[str, Any]) -> Dict[str, Optional[float]]:
+    def latency(t: dict[str, Any]) -> dict[str, float | None]:
         return {"p50_ms": percentile(t["latency"], 50), "p95_ms": percentile(t["latency"], 95)}
 
-    def counts(t: Dict[str, Any]) -> Dict[str, Any]:
+    def counts(t: dict[str, Any]) -> dict[str, Any]:
         return {"requests": sum(t[s] for s in STATUSES), "client_errors": t["client_error"], "errors": t["error"],
                 "prompt_tokens": t["prompt_tokens"], "completion_tokens": t["completion_tokens"], **latency(t)}
 
@@ -233,7 +234,7 @@ def summarize(parts: Iterable[Dict[str, Any]], since: float, until: float, bucke
     }
 
 
-def _hour_row(key: Tuple[int, str, str], counted: Dict[str, Any]) -> Dict[str, Any]:
+def _hour_row(key: tuple[int, str, str], counted: dict[str, Any]) -> dict[str, Any]:
     hour, model_id, task = key
     return {"hour": hour, "model_id": model_id, "task": task, **{name: counted[name] for name in SUMS},
             "last_request": counted["last_request"], "latency": json.dumps(counted["latency"], separators=(",", ":")),
@@ -264,10 +265,10 @@ class MonitoringStore(QueuedStore):
 
     # --------------------------------------------------------------- writing
     def record_request(
-        self, model_id: str, task: str, status: str, duration_ms: float, cold: bool, error: Optional[str] = None,
-        prompt_tokens: Optional[int] = None, completion_tokens: Optional[int] = None, *, tags: Iterable[str] = (),
-        session: Optional[str] = None, backend: Optional[str] = None, source: Optional[str] = None,
-        calls: Iterable[tuple] = (), message: Optional[str] = None,
+        self, model_id: str, task: str, status: str, duration_ms: float, cold: bool, error: str | None = None,
+        prompt_tokens: int | None = None, completion_tokens: int | None = None, *, tags: Iterable[str] = (),
+        session: str | None = None, backend: str | None = None, source: str | None = None,
+        calls: Iterable[tuple] = (), message: str | None = None,
     ) -> None:
         """Queue the request's row, and a trace of each of ``calls`` (its trace id, input and output) while traces are
         kept; ``message`` is its error with its text. Never blocks: the inputs and outputs go on the queue as they
@@ -282,7 +283,7 @@ class MonitoringStore(QueuedStore):
             "backend": text(backend), "source": source,
         }, calls, text(message)))
 
-    def _traces_of(self, request: Dict[str, Any], calls: List[tuple], error: Optional[str]) -> List[Dict[str, Any]]:
+    def _traces_of(self, request: dict[str, Any], calls: list[tuple], error: str | None) -> list[dict[str, Any]]:
         """A request's inputs and outputs as the rows of TRACE, cut down to keep."""
         docs = []
         for trace_id, given, answered in calls:
@@ -298,14 +299,14 @@ class MonitoringStore(QueuedStore):
         return docs
 
     def record_event(
-        self, kind: str, model_key: str, duration_ms: Optional[float] = None, detail: Optional[str] = None
+        self, kind: str, model_key: str, duration_ms: float | None = None, detail: str | None = None
     ) -> None:
         self.writer.put((EVENT, {
             "id": self._next_id(), "ts": time.time(), "kind": kind, "model_key": model_key,
             "duration_ms": None if duration_ms is None else float(duration_ms), "detail": detail, "pid": os.getpid(),
         }))
 
-    def _write(self, items: List[Any]) -> None:
+    def _write(self, items: list[Any]) -> None:
         requests = [item for item in items if item[0] == REQUEST]
         hours = hours_of(doc for _, doc, *_ in requests)
         traces = [t for _, doc, calls, error in requests for t in self._traces_of(doc, calls, error)]
@@ -319,7 +320,7 @@ class MonitoringStore(QueuedStore):
 
         self._commit(db, work)
 
-    def _add_hours(self, db, hours: Dict[Tuple[int, str, str], Dict[str, Any]]) -> None:
+    def _add_hours(self, db, hours: dict[tuple[int, str, str], dict[str, Any]]) -> None:
         """Count ``hours`` (hours_of) into the hourly summary, in the caller's transaction."""
         if not hours:
             return
@@ -346,7 +347,7 @@ class MonitoringStore(QueuedStore):
 
     # --------------------------------------------------------------- reading
     @on_pool
-    def summary(self, since: float, until: float, buckets: int = 60) -> Dict[str, Any]:
+    def summary(self, since: float, until: float, buckets: int = 60) -> dict[str, Any]:
         """summarize() over the range: from its requests when it is at most RAW_SPAN_S long and the request
         history still has them, else from the hourly summary, starting at the hour ``since`` falls in."""
         if until - since <= RAW_SPAN_S and since >= time.time() - self.retention_days * 86400:
@@ -373,9 +374,9 @@ class MonitoringStore(QueuedStore):
         self,
         after_id: int = 0,
         limit: int = 100,
-        since: Optional[float] = None,
-        until: Optional[float] = None,
-    ) -> List[Dict[str, Any]]:
+        since: float | None = None,
+        until: float | None = None,
+    ) -> list[dict[str, Any]]:
         """Newest first; with ``after_id``, only events newer than that one; ``since``/``until`` bound ``ts``."""
         where = Where().add("id", ">", after_id).add("ts", ">=", since).add("ts", "<=", until)
         return self._select(f"SELECT * FROM {EVENT}{where} ORDER BY id DESC LIMIT {int(limit)}", where.params)
@@ -384,14 +385,14 @@ class MonitoringStore(QueuedStore):
     def recent_requests(
         self,
         limit: int = 50,
-        since: Optional[float] = None,
-        until: Optional[float] = None,
-        status: Optional[str] = None,
-        model: Optional[str] = None,
-        tag: Optional[str] = None,
-        session: Optional[str] = None,
-        q: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        since: float | None = None,
+        until: float | None = None,
+        status: str | None = None,
+        model: str | None = None,
+        tag: str | None = None,
+        session: str | None = None,
+        q: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Newest first, each with the first words of its first trace (``preview``), or of the trace that holds the
         words of ``q`` (and ``trace_id`` that one's). ``status``, ``tag`` and ``session`` match exactly; ``model`` is
         a case-insensitive substring of the model ID or task; ``q`` holds words one of its traces holds, which only a
@@ -416,7 +417,7 @@ class MonitoringStore(QueuedStore):
                             f"LIMIT {int(limit)}", {**where.params, **params, "m_since": since, "m_until": until})
 
     @on_pool
-    def trace(self, trace_id: str) -> Dict[str, Any]:
+    def trace(self, trace_id: str) -> dict[str, Any]:
         """One input of a request with its output, and the request's model, outcome and timing; NotFound once it is
         gone (TRACE_RETENTION_DAYS)."""
         rows = self._select(f"SELECT t.id, t.ts, t.input, t.output, t.input_chars, t.output_chars, t.error, "

@@ -16,7 +16,7 @@ activation the model's config names, so they are comparable across requests,
 not only within one.
 """
 
-from typing import Any, List
+from typing import Any
 
 from models import BaseModel, ModelCard, register
 from models.base import length_batches, token_counts
@@ -57,7 +57,7 @@ class RerankModel(BaseModel):
         # The instruction a causal-LM reranker's config names as its default (Qwen3-Reranker's); None for most.
         self.prompt = self.model.prompts.get(self.model.default_prompt_name) if self.model.default_prompt_name else None
 
-    def _scores(self, logits: Any) -> List[float]:
+    def _scores(self, logits: Any) -> list[float]:
         import torch
 
         # [pairs, 1] from a one-logit head or a causal-LM reranker (its log-odds), or [pairs, classes].
@@ -70,13 +70,13 @@ class RerankModel(BaseModel):
     def predict(self, request: RerankInput) -> RerankOutput:
         return self.predict_batch([request])[0]
 
-    def predict_batch(self, requests: List[RerankInput]) -> List[RerankOutput]:
+    def predict_batch(self, requests: list[RerankInput]) -> list[RerankOutput]:
         """Every request's (query, document) pairs scored together, in forward passes of similar lengths."""
         import torch
         from sentence_transformers.util import batch_to_device
 
         pairs = [(r, request.query, document) for r, request in enumerate(requests) for document in request.documents]
-        scores: List[Any] = [None] * len(pairs)
+        scores: list[Any] = [None] * len(pairs)
         tokens = [0] * len(requests)
         with torch.inference_mode():
             for batch in length_batches([len(q) + len(d) for _, q, d in pairs], self.pass_size, self.batch_chars):

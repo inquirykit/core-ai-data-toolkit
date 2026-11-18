@@ -6,15 +6,15 @@ recorded as such; it never fails the capture.
 """
 
 import asyncio
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from urllib.parse import urlsplit
 
 from .record import now_iso
 
 
-def hosts_of(client: Any) -> List[Tuple[str, str]]:
+def hosts_of(client: Any) -> list[tuple[str, str]]:
     """What to look up for a capture: (kind, value), in order, without repeats."""
-    found: List[Tuple[str, str]] = []
+    found: list[tuple[str, str]] = []
     seen = set()
 
     def add(kind: str, value: Any) -> None:
@@ -22,7 +22,7 @@ def hosts_of(client: Any) -> List[Tuple[str, str]]:
             seen.add(value.strip())
             found.append((kind, value.strip()))
 
-    def host_of(url: Any) -> Optional[str]:
+    def host_of(url: Any) -> str | None:
         if not isinstance(url, str):
             return None
         try:
@@ -45,7 +45,7 @@ def hosts_of(client: Any) -> List[Tuple[str, str]]:
     return found
 
 
-async def enrichment(service: Any, client: Any, *, enabled: bool, timeout: float) -> Dict[str, Any]:
+async def enrichment(service: Any, client: Any, *, enabled: bool, timeout: float) -> dict[str, Any]:
     """Look the page's address and hosts up, within ``timeout`` seconds in all; never fails: each item is a
     result or an error. ``service`` is the EnrichService."""
     if not enabled:
@@ -55,7 +55,7 @@ async def enrichment(service: Any, client: Any, *, enabled: bool, timeout: float
     if not wanted:
         return {"startedAt": started, "finishedAt": now_iso(), "items": []}
 
-    async def one(kind: str, value: str) -> Dict[str, Any]:
+    async def one(kind: str, value: str) -> dict[str, Any]:
         result = await service.enrich(value)
         return {"value": value, "type": result.get("type", kind), "results": result}
 

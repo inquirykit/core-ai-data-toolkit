@@ -52,7 +52,8 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -80,7 +81,7 @@ class ViewTimedOut(Unavailable):
 @dataclass
 class Kept:
     """A run's answer, kept for runs with the same parameters until ``expires`` (by the store's clock)."""
-    answer: Dict[str, Any]
+    answer: dict[str, Any]
     expires: float
 
 
@@ -89,9 +90,9 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
 
 
-def _columns(rows: List[Dict[str, Any]]) -> List[str]:
+def _columns(rows: list[dict[str, Any]]) -> list[str]:
     """Every field of the rows, in the order first seen."""
-    seen: Dict[str, None] = {}
+    seen: dict[str, None] = {}
     for row in rows:
         for key in row:
             seen.setdefault(key, None)
@@ -121,26 +122,26 @@ class Views(SpecStore):
         # Held by a write and by ``forget``: a write checks its workspace is there under it, so none lands after a drop.
         self._rows_lock = threading.Lock()
         # The answers kept, least recently used first; the runs asking the database now, by the same keys.
-        self._kept: "OrderedDict[Tuple, Kept]" = OrderedDict()
-        self._asking: Dict[Tuple, "asyncio.Future"] = {}
+        self._kept: OrderedDict[tuple, Kept] = OrderedDict()
+        self._asking: dict[tuple, asyncio.Future] = {}
 
     # ------------------------------------------------------------- storage
     def _check_workspace(self, workspace: str) -> None:
         if not self.tables.has_workspace(workspace):
             raise NotFound(f"No workspace named {workspace!r}")
 
-    def _get(self, workspace: str, kind: str, name: str) -> Dict[str, Any]:
+    def _get(self, workspace: str, kind: str, name: str) -> dict[str, Any]:
         self._check_workspace(workspace)
         found = self._find(_scope(workspace, kind), name)
         if found is None:
             raise NotFound(f"No {kind} named {name!r} in {workspace!r}")
         return found
 
-    def _list(self, workspace: str, kind: str, limit: int, offset: int) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    def _list(self, workspace: str, kind: str, limit: int, offset: int) -> tuple[list[dict[str, Any]], str | None]:
         self._check_workspace(workspace)
         return self._page(_scope(workspace, kind), limit, offset)
 
-    def _put(self, workspace: str, kind: str, name: str, spec: Dict[str, Any]) -> Dict[str, Any]:
+    def _put(self, workspace: str, kind: str, name: str, spec: dict[str, Any]) -> dict[str, Any]:
         # Once before the lock, so the workspaces are loaded (which takes the table store's schema lock, under which
         # ``forget`` takes this one), then again under it.
         self._check_workspace(workspace)
@@ -160,11 +161,11 @@ class Views(SpecStore):
             for kind in (VIEW_KIND, DASHBOARD_KIND):
                 self._forget(_scope(workspace, kind))
 
-    def _dashboards_showing(self, workspace: str, view: str) -> List[str]:
+    def _dashboards_showing(self, workspace: str, view: str) -> list[str]:
         return [d["name"] for d in self._all(_scope(workspace, DASHBOARD_KIND))
                 if any(i.get("view") == view for i in d.get("items", []))]
 
-    def _views_named(self, workspace: str, names: List[str]) -> List[str]:
+    def _views_named(self, workspace: str, names: list[str]) -> list[str]:
         if not names:
             return []
         rows = self._select(f"SELECT name FROM {VIEW} WHERE scope = $s AND name = ANY($n)",
@@ -172,13 +173,13 @@ class Views(SpecStore):
         return [r["name"] for r in rows]
 
     # --------------------------------------------------------------- views
-    async def list_views(self, workspace: str, limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]],
-                                                                                          Optional[str]]:
+    async def list_views(self, workspace: str, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]],
+                                                                                          str | None]:
         """A page of the workspace's views by name, each its spec with when it was made and changed, and the next
         page's cursor (None on the last)."""
         return await self._run(self._list, workspace, VIEW_KIND, min(limit, MAX_PAGE), offset)
 
-    async def get_view(self, workspace: str, name: str) -> Dict[str, Any]:
+    async def get_view(self, workspace: str, name: str) -> dict[str, Any]:
         """The view's spec, with when it was made and changed; NotFound for none."""
         return await self._run(self._get, workspace, VIEW_KIND, name)
 
@@ -199,7 +200,7 @@ class Views(SpecStore):
                 raise Refused(f"The SQL uses ${missing[0]}, which is not one of the params "
                               f"({', '.join(names) or 'none'}): declare it")
 
-    async def put_view(self, workspace: str, spec: ViewSpec) -> Dict[str, Any]:
+    async def put_view(self, workspace: str, spec: ViewSpec) -> dict[str, Any]:
         """Create or replace the view, checked first (``_check``)."""
         await self._run(self._check, workspace, spec)
         return await self._run(self._put, workspace, VIEW_KIND, spec.name, spec.model_dump(mode="json", by_alias=True))
@@ -213,15 +214,15 @@ class Views(SpecStore):
             await self._run(self._delete, workspace, VIEW_KIND, name)
 
     # ---------------------------------------------------------- dashboards
-    async def list_dashboards(self, workspace: str, limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]],
-                                                                                               Optional[str]]:
+    async def list_dashboards(self, workspace: str, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]],
+                                                                                               str | None]:
         """A page of the workspace's dashboards by name, and the next page's cursor (None on the last)."""
         return await self._run(self._list, workspace, DASHBOARD_KIND, min(limit, MAX_PAGE), offset)
 
-    async def get_dashboard(self, workspace: str, name: str) -> Dict[str, Any]:
+    async def get_dashboard(self, workspace: str, name: str) -> dict[str, Any]:
         return await self._run(self._get, workspace, DASHBOARD_KIND, name)
 
-    async def put_dashboard(self, workspace: str, spec: DashboardSpec) -> Dict[str, Any]:
+    async def put_dashboard(self, workspace: str, spec: DashboardSpec) -> dict[str, Any]:
         """Create or replace the dashboard: Refused unless every item names a view of the workspace."""
         async with self.naming:
             await self._run(self._check_workspace, workspace)
@@ -238,7 +239,7 @@ class Views(SpecStore):
         await self._run(self._delete, workspace, DASHBOARD_KIND, name)
 
     # ------------------------------------------------------------- running
-    async def run(self, workspace: str, name: str, given: Dict[str, Any]) -> Dict[str, Any]:
+    async def run(self, workspace: str, name: str, given: dict[str, Any]) -> dict[str, Any]:
         """Run the saved view with these parameters: ``{rows, columns, truncated, ran_at, cached}``, from what was
         kept when a run with the same values is younger than its ``refresh_s`` (``cached``), or from the run asking
         the database now with them, or asking it here."""
@@ -265,7 +266,7 @@ class Views(SpecStore):
         asking.add_done_callback(functools.partial(self._settle, key, spec.refresh))
         return {**await asyncio.shield(asking), "cached": False}
 
-    def _settle(self, key: Tuple, refresh: int, asked: "asyncio.Future") -> None:
+    def _settle(self, key: tuple, refresh: int, asked: "asyncio.Future") -> None:
         """Keep a run's answer once it is in, unless it failed. One of a view saved again meanwhile is kept under
         the key of the view as it was, which no run asks for again: it goes as it expires, or as the least used."""
         self._asking.pop(key, None)
@@ -280,12 +281,12 @@ class Views(SpecStore):
         while len(self._kept) > MAX_ENTRIES:
             self._kept.popitem(last=False)
 
-    async def try_view(self, workspace: str, spec: ViewSpec, given: Dict[str, Any]) -> Dict[str, Any]:
+    async def try_view(self, workspace: str, spec: ViewSpec, given: dict[str, Any]) -> dict[str, Any]:
         """Run a spec not saved yet, checked as a save would be: the editor's preview. Never kept."""
         await self._run(self._check, workspace, spec)
         return {**await self._answer(workspace, spec, values(spec.params, given)), "cached": False}
 
-    async def _answer(self, workspace: str, spec: ViewSpec, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _answer(self, workspace: str, spec: ViewSpec, params: dict[str, Any]) -> dict[str, Any]:
         """Ask the database: at most the view's row cap, and whether the cap cut rows."""
         cap = min(spec.max_rows or self.max_rows, self.max_rows)
         ran_at = self.clock()
@@ -316,7 +317,7 @@ class Views(SpecStore):
         return {"rows": rows, "columns": _columns(rows), "truncated": truncated, "ran_at": ran_at}
 
     @staticmethod
-    def _resolved(model: Any, source: Any, params: Dict[str, Any]) -> Any:
+    def _resolved(model: Any, source: Any, params: dict[str, Any]) -> Any:
         """A search or rows source with its params in (spec.substitute), checked as what the table store takes:
         Refused, saying what is wrong, for a value that does not fit there."""
         raw = substitute(source.model_dump(by_alias=True, exclude={"kind", "table"}), params)
@@ -331,7 +332,7 @@ class Views(SpecStore):
                 from None
 
 
-def _filters(filters: Dict[str, Any]) -> List[Tuple[str, str]]:
+def _filters(filters: dict[str, Any]) -> list[tuple[str, str]]:
     """Filters as the table store reads them, each value as JSON, text too, so it is matched as the value it is: the
     text "null" or '"x"' as that text, where the list's query string, written as it is, would read null and x."""
     return [(name, json.dumps(value)) for name, value in filters.items()]

@@ -13,7 +13,7 @@ result are anything.
 
 import asyncio
 import logging
-from typing import Annotated, Any, Dict, Generic, List, Literal, Optional, TypeVar, Union
+from typing import Annotated, Any, Generic, Literal, TypeVar, Union
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, create_model
@@ -47,7 +47,7 @@ class UntypedBatchInferenceRequest(BaseModel):
 
     model_id: str = ModelId
     task: str = Field(..., min_length=1, max_length=64)
-    inputs: List[Any] = Inputs
+    inputs: list[Any] = Inputs
 
 
 class InferenceResponse(BaseModel, Generic[T]):
@@ -58,24 +58,24 @@ class InferenceResponse(BaseModel, Generic[T]):
     model_used: str
     processing_time: float
     cold_start: bool = Field(False, description="True when this request had to load the model first")
-    backend: Optional[str] = Field(None, description="Which backend of a model server answered, e.g. \"ollama: qwen3.5:4b\"")
-    revision: Optional[str] = Field(None, description="The Hub commit of the weights that answered; null when they "
+    backend: str | None = Field(None, description="Which backend of a model server answered, e.g. \"ollama: qwen3.5:4b\"")
+    revision: str | None = Field(None, description="The Hub commit of the weights that answered; null when they "
                                                       "are not from the Hub cache")
-    trace_id: Optional[str] = Field(None, description="This request's trace (GET /admin/traces/{id}), when tracing is on")
+    trace_id: str | None = Field(None, description="This request's trace (GET /admin/traces/{id}), when tracing is on")
 
 
 class BatchInferenceResponse(BaseModel, Generic[T]):
     model_config = ConfigDict(protected_namespaces=())
 
     task: str
-    results: List[T] = Field(..., description="One result per input, in the same order")
+    results: list[T] = Field(..., description="One result per input, in the same order")
     model_used: str
     processing_time: float
     cold_start: bool = Field(False, description="True when this request had to load the model first")
-    backend: Optional[str] = Field(None, description="Which backend of a model server answered, e.g. \"ollama: qwen3.5:4b\"")
-    revision: Optional[str] = Field(None, description="The Hub commit of the weights that answered; null when they "
+    backend: str | None = Field(None, description="Which backend of a model server answered, e.g. \"ollama: qwen3.5:4b\"")
+    revision: str | None = Field(None, description="The Hub commit of the weights that answered; null when they "
                                                       "are not from the Hub cache")
-    trace_ids: List[str] = Field(
+    trace_ids: list[str] = Field(
         default_factory=list, description="Each input's trace (GET /admin/traces/{id}), in order, when tracing is on"
     )
 
@@ -84,7 +84,7 @@ def _class_name(task: str) -> str:
     return "".join(part.capitalize() for part in task.replace("_", "-").split("-"))
 
 
-def _by_task(variants: Dict[str, type], untyped: type) -> Any:
+def _by_task(variants: dict[str, type], untyped: type) -> Any:
     """A union of ``variants`` (task -> model) plus ``untyped``, picked by the ``task`` field."""
 
     def pick(value: Any) -> str:
@@ -94,11 +94,11 @@ def _by_task(variants: Dict[str, type], untyped: type) -> Any:
 
     members = [Annotated[model, Tag(task)] for task, model in variants.items()]
     members.append(Annotated[untyped, Tag(UNTYPED)])
-    return Annotated[Union[tuple(members)], Discriminator(pick)]
+    return Annotated[Union[tuple(members)], Discriminator(pick)]  # noqa: UP007 (a union of members known at run time)
 
 
 def _request_variant(contract: contracts.TaskContract, batch: bool) -> type:
-    inputs = {"inputs": (List[contract.input], Inputs)} if batch else {"input": (contract.input, ...)}
+    inputs = {"inputs": (list[contract.input], Inputs)} if batch else {"input": (contract.input, ...)}
     return create_model(
         f"{_class_name(contract.name)}{'Batch' if batch else ''}InferenceRequest",
         __config__=ConfigDict(extra="forbid", protected_namespaces=()),
@@ -147,8 +147,8 @@ class ModelLoadRequest(BaseModel):
 
     model_id: str = Field(..., min_length=1, max_length=256)
     task: str = Field(..., min_length=1, max_length=64)
-    torch_dtype: Optional[str] = Field("auto", pattern=r"^(auto|float16|bfloat16|float32)$")
-    max_memory: Optional[Dict[str, Any]] = None
+    torch_dtype: str | None = Field("auto", pattern=r"^(auto|float16|bfloat16|float32)$")
+    max_memory: dict[str, Any] | None = None
     pin: bool = Field(False, description="Keep it loaded: never evicted, only unloaded explicitly")
 
 
@@ -163,7 +163,7 @@ router = APIRouter(dependencies=deps.CLIENT)
 admin_router = APIRouter(dependencies=deps.ADMIN)
 
 
-async def _infer(manager: ModelManager, model_id: str, task: str, request: Any) -> Dict[str, Any]:
+async def _infer(manager: ModelManager, model_id: str, task: str, request: Any) -> dict[str, Any]:
     """Run ``request`` and wrap the result in the inference response."""
     output = await manager.run_inference(model_id, task, request)
     return {"task": task, **output}

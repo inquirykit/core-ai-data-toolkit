@@ -15,8 +15,8 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List
+from datetime import datetime, UTC
+from typing import Any
 
 import rfc8785
 
@@ -40,7 +40,7 @@ class VerifiedArtifact:
     sha256: str
     data: bytes = field(repr=False)
 
-    def entry(self) -> Dict[str, Any]:
+    def entry(self) -> dict[str, Any]:
         return {"name": self.name, "mediaType": self.media_type, "size": len(self.data), "sha256": self.sha256}
 
 
@@ -50,13 +50,13 @@ def new_id() -> str:
 
 def iso_time(seconds: float) -> str:
     """A Unix time as UTC, millisecond precision, Z suffix: 2026-10-18T12:00:00.123Z."""
-    when = datetime.fromtimestamp(seconds, timezone.utc)
+    when = datetime.fromtimestamp(seconds, UTC)
     return when.strftime("%Y-%m-%dT%H:%M:%S.") + f"{when.microsecond // 1000:03d}Z"
 
 
 def now_iso() -> str:
     """Now, as ``iso_time`` writes it."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
 
 
@@ -64,7 +64,7 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def canonical(record: Dict[str, Any]) -> bytes:
+def canonical(record: dict[str, Any]) -> bytes:
     return rfc8785.dumps(record)
 
 
@@ -99,10 +99,10 @@ def build_record(
     prev_hash: str,
     version: str,
     signing_key_sha256: str,
-    artifacts: List[VerifiedArtifact],
+    artifacts: list[VerifiedArtifact],
     client: Any,
-    enrichment: Dict[str, Any],
-) -> Dict[str, Any]:
+    enrichment: dict[str, Any],
+) -> dict[str, Any]:
     return {
         "schema": SCHEMA,
         "seq": seq,
@@ -118,7 +118,7 @@ def build_record(
     }
 
 
-def verify_uploads(metadata: Any, files: Dict[str, bytes]) -> List[VerifiedArtifact]:
+def verify_uploads(metadata: Any, files: dict[str, bytes]) -> list[VerifiedArtifact]:
     """Check the uploaded files against the hashes the client declared (computed in the browser).
 
     Every declared artifact must be uploaded and hash as declared; nothing undeclared
@@ -130,7 +130,7 @@ def verify_uploads(metadata: Any, files: Dict[str, bytes]) -> List[VerifiedArtif
     if not isinstance(declared, list) or not declared:
         raise Refused("metadata.artifacts must be a non-empty array")
     remaining = dict(files)
-    verified: List[VerifiedArtifact] = []
+    verified: list[VerifiedArtifact] = []
     seen = set()
     for entry in declared:
         if not isinstance(entry, dict):

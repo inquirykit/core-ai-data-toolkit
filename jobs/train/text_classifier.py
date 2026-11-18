@@ -15,7 +15,7 @@ import random
 import shutil
 import time
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from pydantic import Field
 
@@ -47,25 +47,25 @@ class ClassifierParams(JobParams):
 
 class EpochScores(JobResult):
     epoch: float
-    loss: Optional[float] = None
-    accuracy: Optional[float] = None
-    macro_f1: Optional[float] = None
+    loss: float | None = None
+    accuracy: float | None = None
+    macro_f1: float | None = None
 
 
 class ClassifierResult(JobResult):
     model_id: str = Field(..., description="Serve the model with POST /inference under this model ID")
     task: str = Field(..., description="... and this task")
     base_model: str
-    labels: Dict[str, int] = Field(..., description="Each label and how many examples it had")
+    labels: dict[str, int] = Field(..., description="Each label and how many examples it had")
     train_rows: int
     validation_rows: int
-    accuracy: Optional[float] = Field(None, description="On the held-out examples, at the best epoch")
-    macro_f1: Optional[float] = Field(None, description="The mean of the labels' F1, on the held-out examples")
-    epochs: List[EpochScores] = Field(default_factory=list, description="Each epoch's training loss and held-out scores")
+    accuracy: float | None = Field(None, description="On the held-out examples, at the best epoch")
+    macro_f1: float | None = Field(None, description="The mean of the labels' F1, on the held-out examples")
+    epochs: list[EpochScores] = Field(default_factory=list, description="Each epoch's training loss and held-out scores")
     fit_seconds: float
 
 
-def read_rows(path: str, text_column: str, label_column: str) -> List[Tuple[str, str]]:
+def read_rows(path: str, text_column: str, label_column: str) -> list[tuple[str, str]]:
     """The (text, label) pairs of a CSV, TSV, JSON Lines or JSON file, read as the page's summary of it reads it
     (core/csvfiles.py); rows without both are skipped."""
     from core.csvfiles import records
@@ -80,10 +80,10 @@ def read_rows(path: str, text_column: str, label_column: str) -> List[Tuple[str,
     return pairs
 
 
-def split(pairs: List[Tuple[str, str]], share: float, seed: int) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
+def split(pairs: list[tuple[str, str]], share: float, seed: int) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Training and held-out rows: ``share`` of each label's, rounded down, so a label with few examples stays
     whole in training."""
-    by_label: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
+    by_label: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for pair in pairs:
         by_label[pair[1]].append(pair)
     shuffle = random.Random(seed).shuffle
@@ -98,7 +98,7 @@ def split(pairs: List[Tuple[str, str]], share: float, seed: int) -> Tuple[List[T
     return train, held
 
 
-def scores(predicted: List[int], actual: List[int], n_labels: int) -> Dict[str, float]:
+def scores(predicted: list[int], actual: list[int], n_labels: int) -> dict[str, float]:
     """Accuracy and macro F1 (the mean of the labels' F1, a label never seen nor predicted left out)."""
     f1s = []
     for label in range(n_labels):
@@ -143,17 +143,17 @@ class TrainTextClassifier(Job):
             p.base_model, num_labels=len(labels), id2label=dict(enumerate(labels)), label2id=index)
 
         class Rows(torch.utils.data.Dataset):
-            def __init__(self, rows: List[Tuple[str, str]]):
+            def __init__(self, rows: list[tuple[str, str]]):
                 self.encodings = tokenizer([text for text, _ in rows], truncation=True, max_length=p.max_length)
                 self.labels = [index[label] for _, label in rows]
 
             def __len__(self) -> int:
                 return len(self.labels)
 
-            def __getitem__(self, i: int) -> Dict[str, Any]:
+            def __getitem__(self, i: int) -> dict[str, Any]:
                 return {**{k: v[i] for k, v in self.encodings.items()}, "labels": self.labels[i]}
 
-        def compute_metrics(prediction: Any) -> Dict[str, float]:
+        def compute_metrics(prediction: Any) -> dict[str, float]:
             return scores(prediction.predictions.argmax(-1).tolist(), prediction.label_ids.tolist(), len(labels))
 
         class Progress(TrainerCallback):
@@ -184,7 +184,7 @@ class TrainTextClassifier(Job):
         tokenizer.model_max_length = p.max_length
         tokenizer.save_pretrained(str(ctx.path(MODEL_DIR)))
         shutil.rmtree(checkpoints, ignore_errors=True)
-        epochs: Dict[float, Dict[str, Any]] = {}
+        epochs: dict[float, dict[str, Any]] = {}
         for entry in trainer.state.log_history:
             if "epoch" not in entry:
                 continue

@@ -8,7 +8,7 @@ import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
-from typing import Any, Dict, Optional, cast
+from typing import Any, cast
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -58,7 +58,7 @@ log_buffer = LogBuffer().install(None, "uvicorn", "uvicorn.access")
 APP_VERSION = "0.5alpha28"
 
 
-def _answer(request: Request, message: str, status: int, headers: Optional[Dict[str, str]] = None) -> JSONResponse:
+def _answer(request: Request, message: str, status: int, headers: dict[str, str] | None = None) -> JSONResponse:
     """An error as FastAPI's look: ``{"detail": message}`` with its status.
 
     Under /evidence the message is ``error`` too, which the browser extension reads; /v1 keeps ``detail`` alone,
@@ -96,7 +96,7 @@ async def _hearing_the_client_leave(app: ASGIApp, scope: Scope, receive: Receive
     a load or an answer under way goes on to its end, and a stream hears it through ``receive`` as before. So a
     departed client's request still waits for its model's room and load (which another request may need), and one
     to a model server with a free slot is forwarded whole; only its wait for the model's turn is given up."""
-    watcher: Optional["asyncio.Task[None]"] = None
+    watcher: asyncio.Task[None] | None = None
 
     async def watch() -> None:
         while (await receive())["type"] != "http.disconnect":
@@ -178,7 +178,7 @@ class Requests:
             audit.record(request.app.state.audit, request, status, started)
 
 
-def _context(request: Request) -> Optional[RequestContext]:
+def _context(request: Request) -> RequestContext | None:
     """The request's context (models/events.py): its trace's tags and session, its priority, where it came from (an
     app, or a /db table; the key's guard says when it is the admin's: api/deps.py). None for a bad X-Priority."""
     tags = [t.strip()[:64] for t in request.headers.get("x-trace-tag", "").split(",") if t.strip()][:8]

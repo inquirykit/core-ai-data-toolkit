@@ -19,7 +19,8 @@ import base64
 import binascii
 import re
 from dataclasses import dataclass
-from typing import Annotated, Any, Dict, Iterable, List, Literal, Optional, Tuple, Union, get_args
+from typing import Annotated, Any, Literal, get_args
+from collections.abc import Iterable
 
 from pydantic import Base64Bytes, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
@@ -44,7 +45,7 @@ Text = Field(..., min_length=1, max_length=Config.MAX_INPUT_CHARS)
 # Where the playground and the model browser file a task: one tab each (frontend/src/shared/categories.ts draws
 # them). Chat also borrows the tasks whose models chat, wherever they live.
 Category = Literal["chat", "text", "vision", "audio", "decision", "prediction", "other"]
-CATEGORIES: Tuple[str, ...] = get_args(Category)
+CATEGORIES: tuple[str, ...] = get_args(Category)
 # The tasks the Chat tab talks to through /v1/chat/completions: no other task may make chat its tab.
 CHAT_TASKS = ("text-generation", "vision-language")
 # Labels a zero-shot request may name: each is read with the text in a forward pass of its own.
@@ -66,7 +67,7 @@ class TaskContract:
     label: str = ""
     # The task this one is the same job for, done by another kind of model (zero-shot classification for
     # text-classification): it shares that task's tab and its entry in the playground's task switch.
-    variant_of: Optional[str] = None
+    variant_of: str | None = None
 
     def parse_input(self, data: Any) -> TaskInput:
         """Validate a request; a pydantic ValidationError is a ValueError, so routes answer 400."""
@@ -78,7 +79,7 @@ class TaskContract:
         except ValueError as e:
             raise ContractViolation(f"{self.name} result does not match {self.output.__name__}: {e}") from e
 
-    def describe(self) -> Dict[str, Any]:
+    def describe(self) -> dict[str, Any]:
         return {
             "description": self.description,
             **place(self.name),
@@ -88,7 +89,7 @@ class TaskContract:
         }
 
 
-_contracts: Dict[str, TaskContract] = {}
+_contracts: dict[str, TaskContract] = {}
 
 
 def define_task(
@@ -96,9 +97,9 @@ def define_task(
     input: type,
     output: type,
     description: str = "",
-    category: Optional[Category] = None,
+    category: Category | None = None,
     label: str = "",
-    variant_of: Optional[str] = None,
+    variant_of: str | None = None,
 ) -> TaskContract:
     """Give ``name`` a contract, filed under ``category`` (Other when unset) as ``label``.
 
@@ -121,17 +122,17 @@ def define_task(
     return contract
 
 
-def get(name: str) -> Optional[TaskContract]:
+def get(name: str) -> TaskContract | None:
     """The task's contract, or None if it has none."""
     return _contracts.get(name)
 
 
-def defined() -> Dict[str, TaskContract]:
+def defined() -> dict[str, TaskContract]:
     """Every contract defined so far, by task name."""
     return dict(_contracts)
 
 
-def place(name: str) -> Dict[str, str]:
+def place(name: str) -> dict[str, str]:
     """Where the playground and the model browser show a task: its tab (``category``), its ``label``, and the
     entry it shares in the tab's task switch (``group``: the task it varies, else itself; ``group_label``).
 
@@ -147,13 +148,13 @@ def place(name: str) -> Dict[str, str]:
     return {"category": parent.category, "label": contract.label, "group": parent.name, "group_label": parent.label}
 
 
-def _parent(contract: TaskContract) -> Optional[TaskContract]:
+def _parent(contract: TaskContract) -> TaskContract | None:
     """The task ``contract`` varies; None when it varies none, or one without a contract or that is a variant itself."""
     parent = _contracts.get(contract.variant_of) if contract.variant_of else None
     return parent if parent is not None and parent.variant_of is None else None
 
 
-def describe(name: str) -> Dict[str, Any]:
+def describe(name: str) -> dict[str, Any]:
     """GET /tasks' entry for a task: its contract's JSON Schemas (null without one), its place, and variant_of."""
     contract = _contracts.get(name)
     if contract is not None:
@@ -161,7 +162,7 @@ def describe(name: str) -> Dict[str, Any]:
     return {"description": "", **place(name), "variant_of": None, "input": None, "output": None}
 
 
-def verify() -> List[str]:
+def verify() -> list[str]:
     """What is wrong with the variants: a task one varies that has no contract, or is a variant itself."""
     problems = []
     for contract in _contracts.values():
@@ -172,7 +173,7 @@ def verify() -> List[str]:
     return problems
 
 
-def ordered(names: Iterable[str]) -> List[str]:
+def ordered(names: Iterable[str]) -> list[str]:
     """``names`` with the tasks that have a contract first, in the order they were defined, then the rest by name."""
     names = set(names)
     defined = [name for name in _contracts if name in names]
@@ -181,7 +182,7 @@ def ordered(names: Iterable[str]) -> List[str]:
 
 # ------------------------------------------------------------ shared parts
 class GenerationParams(TaskInput):
-    max_length: Optional[int] = Field(
+    max_length: int | None = Field(
         None,
         ge=0,
         le=Config.MAX_GENERATION_LENGTH,
@@ -192,7 +193,7 @@ class GenerationParams(TaskInput):
     top_p: float = Field(0.9, gt=0.0, le=1.0)
     do_sample: bool = True
 
-    def sampling(self) -> Dict[str, Any]:
+    def sampling(self) -> dict[str, Any]:
         """generate()'s sampling arguments: temperature and top_p only when sampling (greedy ignores them)."""
         if self.do_sample:
             return {"do_sample": True, "temperature": self.temperature, "top_p": self.top_p}
@@ -220,9 +221,9 @@ class ChatTurn(TaskInput):
     role: str = Field(..., min_length=1, max_length=32)
     content: str = Field(..., max_length=Config.MAX_INPUT_CHARS)
     # An assistant turn that called tools, and the tool turn answering one.
-    tool_calls: Optional[List[ToolCall]] = None
-    tool_call_id: Optional[str] = Field(None, max_length=128)
-    name: Optional[str] = Field(None, max_length=256)
+    tool_calls: list[ToolCall] | None = None
+    tool_call_id: str | None = Field(None, max_length=128)
+    name: str | None = Field(None, max_length=256)
 
 
 class TokenLogprobs(BaseModel):
@@ -230,57 +231,57 @@ class TokenLogprobs(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    tokens: List[str] = Field(..., description="Each token as text")
-    token_logprobs: List[Optional[float]] = Field(..., description="Log probability of each token; null for the first prompt token")
-    top_logprobs: Optional[List[Optional[Dict[str, float]]]] = Field(
+    tokens: list[str] = Field(..., description="Each token as text")
+    token_logprobs: list[float | None] = Field(..., description="Log probability of each token; null for the first prompt token")
+    top_logprobs: list[dict[str, float] | None] | None = Field(
         None, description="The most likely tokens at each position, when the request asked for them"
     )
-    text_offset: List[int] = Field(..., description="Character offset of each token in the echoed prompt plus the text")
+    text_offset: list[int] = Field(..., description="Character offset of each token in the echoed prompt plus the text")
 
 
 class GeneratedText(TaskOutput):
     text: str = Field(..., description="The new text only, never the prompt")
-    tool_calls: Optional[List[ToolCall]] = Field(
+    tool_calls: list[ToolCall] | None = Field(
         None, description="Calls the model made instead of (or besides) answering, when it was given tools"
     )
-    prompt_tokens: Optional[int] = Field(None, ge=0, description="Tokens in the prompt, when the model counts them")
-    completion_tokens: Optional[int] = Field(None, ge=0, description="Tokens generated, when the model counts them")
-    logprobs: Optional[TokenLogprobs] = Field(None, description="Token log probabilities, when the request asked for them")
+    prompt_tokens: int | None = Field(None, ge=0, description="Tokens in the prompt, when the model counts them")
+    completion_tokens: int | None = Field(None, ge=0, description="Tokens generated, when the model counts them")
+    logprobs: TokenLogprobs | None = Field(None, description="Token log probabilities, when the request asked for them")
 
 
 # --------------------------------------------------------- text-generation
 class TextGenerationInput(GenerationParams):
     text: str = Field("", max_length=Config.MAX_INPUT_CHARS, description="The prompt (or ``tokens``)")
-    tokens: Optional[List[int]] = Field(
+    tokens: list[int] | None = Field(
         None,
         max_length=Config.MAX_PROMPT_TOKENS,
         description="The prompt as token IDs in place of text, as evaluation harnesses send it",
     )
-    messages: Optional[List[ChatTurn]] = Field(
+    messages: list[ChatTurn] | None = Field(
         None,
         description="The same prompt as a chat. Models with a chat template use it in place of text",
     )
-    logprobs: Optional[int] = Field(
+    logprobs: int | None = Field(
         None,
         ge=0,
         le=20,
         description="Return each generated token's log probability, with this many most likely alternatives (0: none)",
     )
     echo: bool = Field(False, description="With logprobs: score the prompt's tokens too")
-    stop: Optional[List[str]] = Field(
+    stop: list[str] | None = Field(
         None, max_length=8, description="Stop generating at the first of these strings; the text ends before it"
     )
-    tools: Optional[List[Dict[str, Any]]] = Field(
+    tools: list[dict[str, Any]] | None = Field(
         None,
         max_length=128,
         description="Functions the model may call, in OpenAI's shape "
         '({"type": "function", "function": {"name", "description", "parameters"}}). '
         "Models with a chat template that takes tools get them in that format; others get them as an instruction",
     )
-    tool_choice: Optional[str] = Field(
+    tool_choice: str | None = Field(
         None, max_length=256, description='"auto" (default), "none", "required", or the name of the function to call'
     )
-    json_schema: Optional[Dict[str, Any]] = Field(
+    json_schema: dict[str, Any] | None = Field(
         None, description="Ask for a JSON reply matching this JSON Schema ({} for any JSON object)"
     )
 
@@ -292,14 +293,14 @@ class TextGenerationInput(GenerationParams):
 
     @field_validator("stop")
     @classmethod
-    def stop_strings(cls, value: Optional[List[str]]) -> Optional[List[str]]:
+    def stop_strings(cls, value: list[str] | None) -> list[str] | None:
         if value is not None and any(not s or len(s) > 256 for s in value):
             raise ValueError("each stop string must be 1 to 256 characters")
         return value or None
 
     @field_validator("tools")
     @classmethod
-    def function_tools(cls, value: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
+    def function_tools(cls, value: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
         for tool in value or ():
             function = tool.get("function") if tool.get("type") == "function" else None
             if not isinstance(function, dict) or not isinstance(function.get("name"), str) or not function["name"]:
@@ -325,7 +326,7 @@ class TextClassificationInput(TaskInput):
 class TextClassificationOutput(TaskOutput):
     label: str
     confidence: float = Field(..., ge=0.0, le=1.0, description="Probability of label")
-    scores: Dict[str, float] = Field(..., description="Probability of every label, keyed like label")
+    scores: dict[str, float] = Field(..., description="Probability of every label, keyed like label")
 
     @model_validator(mode="after")
     def label_is_scored(self):
@@ -347,7 +348,7 @@ define_task(
 # ------------------------------------------------ zero-shot-classification
 class ZeroShotClassificationInput(TaskInput):
     text: str = Text
-    labels: List[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]] = Field(
+    labels: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]] = Field(
         ..., min_length=1, max_length=MAX_LABELS, description="The labels to choose from"
     )
     multi_label: bool = Field(
@@ -359,7 +360,7 @@ class ZeroShotClassificationInput(TaskInput):
 
     @field_validator("labels")
     @classmethod
-    def distinct(cls, value: List[str]) -> List[str]:
+    def distinct(cls, value: list[str]) -> list[str]:
         if len(set(value)) < len(value):
             raise ValueError("labels must differ")
         return value
@@ -426,7 +427,7 @@ def _checked_base64(data: str, what: str) -> str:
     return data
 
 
-def image_data_url(url: str, formats: Tuple[str, ...] = ("png", "jpeg", "webp", "gif")) -> str:
+def image_data_url(url: str, formats: tuple[str, ...] = ("png", "jpeg", "webp", "gif")) -> str:
     """The base64 payload of an inline image data URL in one of ``formats``, checked.
 
     Raises MediaTooLarge past MAX_MEDIA_BYTES, else ValueError for anything
@@ -484,25 +485,25 @@ class AudioPart(_Part):
     input_audio: InputAudio
 
 
-ContentPart = Annotated[Union[TextPart, ImagePart, AudioPart], Field(discriminator="type")]
+ContentPart = Annotated[TextPart | ImagePart | AudioPart, Field(discriminator="type")]
 
 
 class MultimodalTurn(TaskInput):
     role: str = Field(..., min_length=1, max_length=32)
-    content: Union[str, List[ContentPart]]
+    content: str | list[ContentPart]
 
 
 class VisionLanguageInput(GenerationParams):
     text: str = Text
-    image: Optional[str] = Field(None, max_length=1024, description="Image path inside IMAGE_DIR")
-    messages: Optional[List[MultimodalTurn]] = Field(
+    image: str | None = Field(None, max_length=1024, description="Image path inside IMAGE_DIR")
+    messages: list[MultimodalTurn] | None = Field(
         None,
         description="The prompt as a chat with image and audio parts (OpenAI's shape); used in place of text and image",
     )
 
     @field_validator("image")
     @classmethod
-    def inside_image_dir(cls, value: Optional[str]) -> Optional[str]:
+    def inside_image_dir(cls, value: str | None) -> str | None:
         """Only files inside IMAGE_DIR, whichever route the request came through."""
         if value is None:
             return None
@@ -514,7 +515,7 @@ class VisionLanguageInput(GenerationParams):
 
     @field_validator("messages")
     @classmethod
-    def few_media_parts(cls, value: Optional[List[MultimodalTurn]]) -> Optional[List[MultimodalTurn]]:
+    def few_media_parts(cls, value: list[MultimodalTurn] | None) -> list[MultimodalTurn] | None:
         media = sum(1 for turn in value or () if not isinstance(turn.content, str)
                     for part in turn.content if part.type != "text")
         if media > Config.MAX_MEDIA_PARTS:
@@ -534,13 +535,13 @@ define_task(
 
 # --------------------------------------------------------------- embedding
 class EmbeddingInput(TaskInput):
-    texts: List[Annotated[str, Field(min_length=1, max_length=Config.MAX_INPUT_CHARS)]] = Field(
+    texts: list[Annotated[str, Field(min_length=1, max_length=Config.MAX_INPUT_CHARS)]] = Field(
         ..., min_length=1, max_length=Config.MAX_EMBEDDING_INPUTS
     )
 
 
 class EmbeddingOutput(TaskOutput):
-    embeddings: List[List[float]] = Field(..., description="One vector per text, in order")
+    embeddings: list[list[float]] = Field(..., description="One vector per text, in order")
     tokens: int = Field(0, ge=0, description="Tokens read, for usage")
 
 
@@ -557,10 +558,10 @@ define_task(
 # ------------------------------------------------------------------ rerank
 class RerankInput(TaskInput):
     query: str = Text
-    documents: List[Annotated[str, Field(min_length=1, max_length=Config.MAX_INPUT_CHARS)]] = Field(
+    documents: list[Annotated[str, Field(min_length=1, max_length=Config.MAX_INPUT_CHARS)]] = Field(
         ..., min_length=1, max_length=Config.MAX_EMBEDDING_INPUTS
     )
-    top_n: Optional[int] = Field(None, ge=1, description="Return only the best n; unset: every document")
+    top_n: int | None = Field(None, ge=1, description="Return only the best n; unset: every document")
 
 
 class RerankResult(TaskOutput):
@@ -569,7 +570,7 @@ class RerankResult(TaskOutput):
 
 
 class RerankOutput(TaskOutput):
-    results: List[RerankResult] = Field(..., description="Best first")
+    results: list[RerankResult] = Field(..., description="Best first")
     tokens: int = Field(0, ge=0, description="Tokens read, for usage")
 
 
@@ -587,8 +588,8 @@ define_task(
 class SpeechToTextInput(TaskInput):
     audio: Base64Bytes = Field(..., description="The audio file (WAV, MP3, FLAC, OGG, ...), base64")
     filename: str = Field("audio", max_length=256, description="Its name; servers may read the format from it")
-    language: Optional[str] = Field(None, max_length=16, description="ISO-639-1 code, e.g. en; unset: detected")
-    prompt: Optional[str] = Field(None, max_length=Config.MAX_INPUT_CHARS, description="Text that guides spelling and style")
+    language: str | None = Field(None, max_length=16, description="ISO-639-1 code, e.g. en; unset: detected")
+    prompt: str | None = Field(None, max_length=Config.MAX_INPUT_CHARS, description="Text that guides spelling and style")
     temperature: float = Field(0.0, ge=0.0, le=1.0)
 
     @field_validator("audio")
@@ -601,7 +602,7 @@ class SpeechToTextInput(TaskInput):
 
 class Transcript(TaskOutput):
     text: str
-    language: Optional[str] = None
+    language: str | None = None
 
 
 define_task(
@@ -620,13 +621,13 @@ class VegaQuestion(TaskInput):
 
     type: Literal["boolean", "choice", "score"]
     instructions: str = Field("", max_length=Config.MAX_INPUT_CHARS)
-    criteria: Optional[Union[Dict[str, Optional[str]], List[str]]] = None
+    criteria: dict[str, str | None] | list[str] | None = None
 
 
 class DecisionInput(TaskInput):
-    state: Optional[Union[str, Dict[str, Any], List[Any]]] = Field(None, description="What to decide about")
-    image: Optional[Base64Bytes] = Field(None, description="A PNG, JPEG or WebP image in place of state")
-    questions: Dict[str, VegaQuestion] = Field(..., min_length=1, max_length=128)
+    state: str | dict[str, Any] | list[Any] | None = Field(None, description="What to decide about")
+    image: Base64Bytes | None = Field(None, description="A PNG, JPEG or WebP image in place of state")
+    questions: dict[str, VegaQuestion] = Field(..., min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def state_or_image(self):
@@ -636,7 +637,7 @@ class DecisionInput(TaskInput):
 
 
 class DecisionOutput(TaskOutput):
-    answers: Dict[str, Dict[str, Any]] = Field(..., description="vegaml's answer per question name")
+    answers: dict[str, dict[str, Any]] = Field(..., description="vegaml's answer per question name")
     n_tokens: int = Field(0, ge=0)
 
 

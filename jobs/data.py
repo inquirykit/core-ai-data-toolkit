@@ -22,10 +22,12 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Any, AsyncIterator, BinaryIO, Dict, List, Tuple
+from typing import Any, BinaryIO
+from collections.abc import AsyncIterator
 
 from core.csvfiles import dialect
 from core.errors import NotFound, Refused, TooLarge
+import builtins
 
 # An uploaded file's name: no folders, no hidden files.
 FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
@@ -57,7 +59,7 @@ def existing(base: Path, relative: str) -> Path:
     return path
 
 
-def listing(base: Path) -> List[Dict[str, Any]]:
+def listing(base: Path) -> list[dict[str, Any]]:
     """The files under ``base`` (MAX_LISTED at most), each with its path there and its size. Blocking."""
     if not base.is_dir():
         return []
@@ -77,7 +79,7 @@ def _number(value: Any) -> Any:
         return None
 
 
-def summarize(path: Path, folder: Path) -> Dict[str, Any]:
+def summarize(path: Path, folder: Path) -> dict[str, Any]:
     """The rows, columns and first rows of ``path``, a file inside ``folder``. Refused for a file DuckDB cannot
     read as a table. Blocking."""
     import duckdb
@@ -106,7 +108,7 @@ def summarize(path: Path, folder: Path) -> Dict[str, Any]:
     return {"rows": summary[0][10] if summary else 0, "columns": columns, "head": [json.loads(r[0]) for r in head]}
 
 
-def _open_temp(root: Path) -> Tuple[BinaryIO, Path]:
+def _open_temp(root: Path) -> tuple[BinaryIO, Path]:
     root.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=root, prefix=".upload-")
     return os.fdopen(fd, "wb"), Path(temp)
@@ -119,7 +121,7 @@ def _discard(out: BinaryIO, temp: Path) -> None:
         temp.unlink(missing_ok=True)
 
 
-def _write_lines(path: Path, rows: List[Dict[str, Any]]) -> None:
+def _write_lines(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
@@ -132,14 +134,14 @@ class DataFiles:
         self.root = Path(root)
         self.max_bytes = max_bytes
 
-    async def list(self) -> List[Dict[str, Any]]:
+    async def list(self) -> list[dict[str, Any]]:
         return await asyncio.to_thread(listing, self.root)
 
-    async def summary(self, path: str) -> Dict[str, Any]:
+    async def summary(self, path: str) -> dict[str, Any]:
         """``path``'s summary (``summarize``): NotFound when there is no such file."""
         return await asyncio.to_thread(lambda: summarize(existing(self.root, path), self.root))
 
-    async def save(self, name: str, chunks: AsyncIterator[bytes]) -> Dict[str, Any]:
+    async def save(self, name: str, chunks: AsyncIterator[bytes]) -> dict[str, Any]:
         """Keep what ``chunks`` yields as the file ``name``, replacing one of that name once all of it is there: its
         path and size. TooLarge past ``max_bytes``, and nothing stays of an upload that does not end."""
         if not FILE_NAME.match(name):
@@ -165,6 +167,6 @@ class DataFiles:
     async def delete(self, path: str) -> None:
         await asyncio.to_thread(lambda: existing(self.root, path).unlink())
 
-    async def write_lines(self, path: str, rows: List[Dict[str, Any]]) -> None:
+    async def write_lines(self, path: str, rows: builtins.list[dict[str, Any]]) -> None:
         """Write ``rows`` as JSON Lines to ``path`` here, in place of what was there."""
         await asyncio.to_thread(lambda: _write_lines(inside(self.root, path), rows))

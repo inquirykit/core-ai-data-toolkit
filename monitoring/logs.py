@@ -13,7 +13,7 @@ while the admin's routes need no key yet.
 import logging
 import threading
 from collections import deque
-from typing import Any, Dict, List, Literal, Optional, get_args
+from typing import Any, Literal, get_args
 
 # A line's level: a record at a level of a library's own is shown at the standard one below it.
 Level = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -27,7 +27,7 @@ class LogBuffer(logging.Handler):
     def __init__(self, capacity: int = 2000, level: int = logging.DEBUG):
         super().__init__(level)
         self.capacity = capacity
-        self._lines: "deque[Dict[str, Any]]" = deque(maxlen=capacity)
+        self._lines: deque[dict[str, Any]] = deque(maxlen=capacity)
         self._lock = threading.Lock()
         self._next_id = 1
         self.setFormatter(logging.Formatter("%(message)s"))
@@ -50,7 +50,7 @@ class LogBuffer(logging.Handler):
             })
             self._next_id += 1
 
-    def install(self, *logger_names: Optional[str]) -> "LogBuffer":
+    def install(self, *logger_names: str | None) -> "LogBuffer":
         """Attach to the named loggers (``None`` is the root), once each."""
         for name in logger_names:
             target = logging.getLogger(name)
@@ -58,7 +58,7 @@ class LogBuffer(logging.Handler):
                 target.addHandler(self)
         return self
 
-    def lines(self, after_id: int = 0, limit: int = 500, level: Optional[str] = None) -> List[Dict[str, Any]]:
+    def lines(self, after_id: int = 0, limit: int = 500, level: str | None = None) -> list[dict[str, Any]]:
         """Lines newer than ``after_id``, oldest first, at ``level`` or above, the newest ``limit`` of them."""
         floor = logging.getLevelName(level.upper()) if level else logging.NOTSET
         if not isinstance(floor, int):

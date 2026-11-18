@@ -17,7 +17,8 @@ request is for the model cache (``priority``).
 import asyncio
 import contextvars
 from dataclasses import dataclass, field
-from typing import Any, Callable, List, Literal, Optional
+from typing import Any, Literal
+from collections.abc import Callable
 
 from core.priorities import HIGH
 
@@ -27,24 +28,24 @@ from core.priorities import HIGH
 class RequestContext:
     """How the current request is tagged; ``skip`` keeps its inputs and outputs out of the traces."""
 
-    tags: List[str] = field(default_factory=list)
-    session: Optional[str] = None
+    tags: list[str] = field(default_factory=list)
+    session: str | None = None
     skip: bool = False
     priority: int = HIGH
     # Where it came from, as the request log keeps it: "api" (an app, by a client key or none), "admin" (the admin's
     # key: the playground, /admin), "data" (a /db table embedding its rows or reranking a search), "workflow" or "eval"
     # (their runs); None for anything else (preloading, a test).
-    source: Optional[str] = None
+    source: str | None = None
     # The only models the request's client key may use (access/grants.py; api/deps.py's model_allowed holds it to
     # them); None for any the allow-list lets through. A workflow's own context has none: its models are the admin's.
-    models: Optional[List[str]] = None
+    models: list[str] | None = None
     # Set when the request's client leaves before its answer (api/app.py hears it, for the routes that wait for a
     # model): a request still waiting for a slot or a batch stops waiting (``unless_left``); a load or an answer under
     # way goes on to its end. None where nobody can leave (a task's requests, a test).
-    left: Optional[asyncio.Event] = None
+    left: asyncio.Event | None = None
 
 
-request_context: contextvars.ContextVar[Optional[RequestContext]] = contextvars.ContextVar("request_context", default=None)
+request_context: contextvars.ContextVar[RequestContext | None] = contextvars.ContextVar("request_context", default=None)
 
 
 class ClientLeft(Exception):
@@ -110,15 +111,15 @@ class RequestEvent:
     # Whether the model had to be loaded first
     cold: bool
     # One per input: a batch is one request with several
-    calls: List[Call]
+    calls: list[Call]
     # Which of a model server's backends answered; None for other models
-    backend: Optional[str] = None
+    backend: str | None = None
     # The failure's type name, and the type with its message
-    error: Optional[str] = None
-    error_message: Optional[str] = None
+    error: str | None = None
+    error_message: str | None = None
     # Counted by generation results; other tasks have none
-    prompt_tokens: Optional[int] = None
-    completion_tokens: Optional[int] = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
     context: RequestContext = field(default_factory=RequestContext)
 
 

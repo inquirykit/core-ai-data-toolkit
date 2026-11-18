@@ -13,7 +13,7 @@ import email.policy
 import re
 from html import unescape
 from html.parser import HTMLParser
-from typing import Iterable, List, Optional, Sequence, Tuple
+from collections.abc import Iterable, Sequence
 
 # Characters of a capture's text kept for the search: a long page's first ones.
 MAX_TEXT = 500_000
@@ -35,7 +35,7 @@ class _Text(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.parts: List[str] = []
+        self.parts: list[str] = []
         self.hidden = 0
 
     def handle_starttag(self, tag, attrs):
@@ -73,7 +73,7 @@ def html_text(html: str) -> str:
     return _tidy(unescape("".join(parser.parts)))
 
 
-def _decode(data: bytes, charset: Optional[str] = None) -> str:
+def _decode(data: bytes, charset: str | None = None) -> str:
     for encoding in (charset, "utf-8"):
         if encoding:
             try:
@@ -100,7 +100,7 @@ def mhtml_text(data: bytes) -> str:
         return ""
 
 
-def _kind(name: str, media_type: str) -> Optional[str]:
+def _kind(name: str, media_type: str) -> str | None:
     media_type = (media_type or "").split(";")[0].strip().lower()
     name = name.lower()
     if media_type in HTML_TYPES or name.endswith((".html", ".htm", ".xhtml")):
@@ -112,7 +112,7 @@ def _kind(name: str, media_type: str) -> Optional[str]:
     return None
 
 
-def capture_text(artifacts: Iterable[Tuple[str, str, bytes]]) -> str:
+def capture_text(artifacts: Iterable[tuple[str, str, bytes]]) -> str:
     """The words of a capture's artifacts, given as (name, media type, bytes): its pages' text, in their order."""
     texts = []
     for name, media_type, data in artifacts:
@@ -126,7 +126,7 @@ def capture_text(artifacts: Iterable[Tuple[str, str, bytes]]) -> str:
     return "\n".join(t for t in texts if t)[:MAX_TEXT]
 
 
-def snippet(text: Optional[str], terms: Sequence[str], width: int = SNIPPET) -> Optional[str]:
+def snippet(text: str | None, terms: Sequence[str], width: int = SNIPPET) -> str | None:
     """The ``width`` characters of ``text`` around the first of ``terms`` (lowercase words or phrases) it holds,
     with "…" where it was cut; None when it holds none."""
     if not text or not terms:

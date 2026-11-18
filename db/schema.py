@@ -37,7 +37,8 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 from core.errors import Conflict, NotFound, Refused  # noqa: F401 (the tables' NotFound and Conflict, raised by tables.py)
 
@@ -81,7 +82,7 @@ MAX_PROMPT = 1000
 # The nearest rows a vector search returns at most.
 MAX_K = 100
 # The DuckDB column type of each field type; an object or any value is JSON, a vector FLOAT[dimensions].
-COLUMN: Dict[str, str] = {"string": "VARCHAR", "integer": "BIGINT", "number": "DOUBLE", "boolean": "BOOLEAN",
+COLUMN: dict[str, str] = {"string": "VARCHAR", "integer": "BIGINT", "number": "DOUBLE", "boolean": "BOOLEAN",
                           "object": "JSON", "any": "JSON", REF: "VARCHAR"}
 # The types that can be indexed (not as a list: DuckDB indexes no list column).
 INDEXABLE = ("string", "integer", "number", "boolean", REF)
@@ -150,31 +151,31 @@ class Field:
     fulltext: bool = False
     # A vector field's options (only its): how many numbers, how its index compares them, and the embedding model
     # that makes them from the string field ``from_`` (the API's "from") on every write.
-    dimensions: Optional[int] = None
-    similarity: Optional[str] = None
-    model: Optional[str] = None
-    from_: Optional[str] = None
+    dimensions: int | None = None
+    similarity: str | None = None
+    model: str | None = None
+    from_: str | None = None
     # With a model, the texts put before a search's text and a row's ("" for none); None until the table store has
     # taken them from the model (vectors.py's ``_probed``).
-    query_prompt: Optional[str] = None
-    document_prompt: Optional[str] = None
+    query_prompt: str | None = None
+    document_prompt: str | None = None
     # A ref field's (only its): the table of the workspace whose row ids it holds, and what deleting one of those rows
     # does here (ON_DELETE; restrict unless said).
-    to: Optional[str] = None
-    on_delete: Optional[str] = None
+    to: str | None = None
+    on_delete: str | None = None
 
     @property
-    def index_key(self) -> Optional[Tuple[str, bool, bool]]:
+    def index_key(self) -> tuple[str, bool, bool] | None:
         """What its index depends on; None when it has none."""
         return (self.type, self.list, self.unique) if self.indexed else None
 
     @property
-    def vector_options(self) -> Tuple[Any, ...]:
+    def vector_options(self) -> tuple[Any, ...]:
         """What a vector field's index and values depend on, so none of it changes once the field is made (the
         query prompt is not among them: only searches use it)."""
         return (self.type, self.dimensions, self.similarity, self.model, self.from_, self.document_prompt)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """As the API shows it and the table's schema record keeps it: a vector field's options only on a vector
         field (model, from and the prompts only when it has a model, and the prompts not for a field made before
         them), ``from_`` as "from"; a ref field's options only on a ref field."""
@@ -190,11 +191,11 @@ class Field:
         return out
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "Field":
+    def from_dict(cls, d: dict[str, Any]) -> "Field":
         """What ``to_dict`` gave (a record saved before vector fields lacks their options)."""
         return cls(**{("from_" if k == "from" else k): v for k, v in d.items()})
 
-    def check(self, row: Dict[str, Any]) -> None:
+    def check(self, row: dict[str, Any]) -> None:
         """TableError unless the row's value fits: the type (or a list of it), or absent/null unless required."""
         value = row.get(self.name)
         if value is None:
@@ -245,14 +246,14 @@ class Field:
 
 @dataclass(frozen=True)
 class TableSchema:
-    fields: Dict[str, Field] = field(default_factory=dict)
+    fields: dict[str, Field] = field(default_factory=dict)
     strict: bool = False
     # A vertex type, whose rows can be linked by edges; set when the table is made.
     graph: bool = False
     # A bucket: a table of files, its fields BUCKET's; set when the table is made.
     bucket: bool = False
 
-    def check(self, row: Dict[str, Any]) -> None:
+    def check(self, row: dict[str, Any]) -> None:
         for f in self.fields.values():
             f.check(row)
         if self.strict:
@@ -261,16 +262,16 @@ class TableSchema:
                 raise TableError(f"Not fields of this table (its schema is strict): {', '.join(extra)}")
 
     @property
-    def fulltext(self) -> Tuple[str, ...]:
+    def fulltext(self) -> tuple[str, ...]:
         """The full-text fields, by name: one index covers them all, so a search finds its words across them."""
         return tuple(sorted(n for n, f in self.fields.items() if f.fulltext))
 
     @property
-    def vector(self) -> Optional[Field]:
+    def vector(self) -> Field | None:
         """The vector field, if the table has one (it has one at most)."""
         return next((f for f in self.fields.values() if f.type == VECTOR), None)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"strict": self.strict, "graph": self.graph, "bucket": self.bucket,
                 "fields": [f.to_dict() for _, f in sorted(self.fields.items())]}
 
@@ -436,7 +437,7 @@ def check_id(value: Any) -> str:
     return value
 
 
-def check_row(row: Any, schema: TableSchema = EMPTY) -> Dict[str, Any]:
+def check_row(row: Any, schema: TableSchema = EMPTY) -> dict[str, Any]:
     if not isinstance(row, dict):
         raise TableError("A row is a JSON object")
     bad = [k for k in row if k.startswith("@")]
@@ -447,7 +448,7 @@ def check_row(row: Any, schema: TableSchema = EMPTY) -> Dict[str, Any]:
     return row
 
 
-def check_ref(ref: Any) -> Tuple[str, str]:
+def check_ref(ref: Any) -> tuple[str, str]:
     """``table/id`` as (table, id)."""
     if not isinstance(ref, str) or ref.count("/") != 1:
         raise TableError(f"Bad row reference {ref!r}: 'table/id'")
@@ -475,7 +476,7 @@ def check_edge_ref(edge: Any) -> EdgeRef:
     return EdgeRef(check_name("edge type", edge["type"]), *check_ref(edge["from"]), *check_ref(edge["to"]))
 
 
-def check_edge(edge: Any) -> Tuple[EdgeRef, Dict[str, Any]]:
+def check_edge(edge: Any) -> tuple[EdgeRef, dict[str, Any]]:
     """An edge body as its reference and its properties (everything but type, from and to)."""
     ref = check_edge_ref(edge)
     props = {k: v for k, v in edge.items() if k not in ("type", "from", "to")}
@@ -501,7 +502,7 @@ def filter_value(raw: str) -> Any:
     return value if isinstance(value, (str, int, float, bool)) or value is None else raw
 
 
-def words_of(text: str) -> List[str]:
+def words_of(text: str) -> list[str]:
     """The words the full-text index finds in ``text``: lowercased, accents removed, split on what it leaves out
     (IGNORE), as DuckDB's fts splits a row's text."""
     plain = "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
@@ -515,16 +516,16 @@ class Search:
     ``excluded_prefixes``), and the phrases of several words it must hold (``phrases``) or must not (``unwanted``) as
     written, lowercased: the index finds a phrase's words but not their order, so the rows are checked for those. A
     text that only ranks (any_words) has ``rank`` words and nothing a row must hold."""
-    words: Tuple[str, ...] = ()
-    prefixes: Tuple[str, ...] = ()
-    excluded: Tuple[str, ...] = ()
-    excluded_prefixes: Tuple[str, ...] = ()
-    phrases: Tuple[str, ...] = ()
-    unwanted: Tuple[str, ...] = ()
+    words: tuple[str, ...] = ()
+    prefixes: tuple[str, ...] = ()
+    excluded: tuple[str, ...] = ()
+    excluded_prefixes: tuple[str, ...] = ()
+    phrases: tuple[str, ...] = ()
+    unwanted: tuple[str, ...] = ()
     # Words that rank the rows holding any of them, those holding more and rarer ones higher (BM25).
-    rank: Tuple[str, ...] = ()
+    rank: tuple[str, ...] = ()
     # What it looks for, lowercased (words, phrases, the starts of word*), to show where a row holds it.
-    terms: Tuple[str, ...] = field(default=(), compare=False)
+    terms: tuple[str, ...] = field(default=(), compare=False)
 
 
 def search_query(text: str) -> Search:
@@ -564,7 +565,7 @@ def search_query(text: str) -> Search:
                   tuple(dict.fromkeys(excluded_prefixes)), tuple(phrases), tuple(unwanted), terms=tuple(terms))
 
 
-def any_words(text: str) -> Optional[Search]:
+def any_words(text: str) -> Search | None:
     """A text's words as a search that only ranks: the rows holding any of them, those holding more of them and rarer
     ones scoring higher (BM25); its first MAX_ANY_WORDS words. None for a text with no word."""
     words = tuple(dict.fromkeys(words_of(text)))[:MAX_ANY_WORDS]
@@ -602,18 +603,18 @@ def decode_cursor(cursor: str, key: str = "o") -> int:
     return position
 
 
-def sort_keys(spec: Optional[str]) -> List[Tuple[str, bool]]:
+def sort_keys(spec: str | None) -> list[tuple[str, bool]]:
     """A list's ``_sort`` (fields, comma-separated, ``-field`` descending) as (field, descending) pairs."""
     if not spec:
         return []
     return [(f.lstrip("-"), f.startswith("-")) for f in (s.strip() for s in spec.split(",")) if f.lstrip("-")]
 
 
-def observe(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def observe(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Which fields the rows hold, how often, with which types: a list as ``list<item type>`` (``list<any>``
     when its items differ, ``list`` when it is empty)."""
     present: Counter = Counter()
-    types: Dict[str, Counter] = {}
+    types: dict[str, Counter] = {}
     for row in rows:
         for name, value in row.items():
             if name == "id":
@@ -661,7 +662,7 @@ def check_workspace_name(name: str) -> str:
     return name
 
 
-def ordered(row: Dict[str, Any]) -> Dict[str, Any]:
+def ordered(row: dict[str, Any]) -> dict[str, Any]:
     """The row with ``id`` first, as clients expect to see it."""
     return {"id": row.get("id"), **{k: v for k, v in row.items() if k != "id"}}
 

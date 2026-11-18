@@ -39,7 +39,8 @@ row before it, never one a row.
 
 import re
 import threading
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 from core.errors import TooLarge
 
@@ -56,15 +57,15 @@ EXPAND_MAX = 10000
 # naming the one it starts from.
 STEP = re.compile(r"^(?:(" + NAME.pattern.strip("^$") + r"):)?([A-Za-z][A-Za-z0-9_]{0,127})$")
 
-Row = Dict[str, Any]
+Row = dict[str, Any]
 # What an expanded path does, step by step: (its name, the table it reaches, the ref field it follows, whether it
 # follows it back, and the steps that go on from there).
-Plan = List[Tuple[str, str, Field, bool, "Plan"]]
+Plan = list[tuple[str, str, Field, bool, "Plan"]]
 
 
-def expand_tree(text: str) -> Dict[str, Any]:
+def expand_tree(text: str) -> dict[str, Any]:
     """``_expand``'s paths (comma-separated, steps joined by dots) as a tree of steps; TableError for a bad one."""
-    tree: Dict[str, Any] = {}
+    tree: dict[str, Any] = {}
     for path in text.split(","):
         steps = path.strip().split(".")
         if len(steps) > EXPAND_DEPTH:
@@ -96,7 +97,7 @@ class Refs:
                     joined.update((name, f.to))
         return joined
 
-    def _referrers(self, workspace: str, table: str) -> List[Tuple[str, Field]]:
+    def _referrers(self, workspace: str, table: str) -> list[tuple[str, Field]]:
         """The ref fields of the workspace naming ``table``: (their table, the field)."""
         return [(name, f) for name, schema in self._tables(workspace).items() for f in schema.fields.values()
                 if f.type == REF and f.to == table]
@@ -127,7 +128,7 @@ class Refs:
 
     # ------------------------------------------------------------------ writes
     def _dangling(self, db: Conn, workspace: str, table: str, f: Field,
-                  ids: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
+                  ids: Sequence[str] | None = None) -> list[dict[str, Any]]:
         """Up to three (id, v) of the table's rows (those of ``ids``, or all) whose ref field ``f`` holds an id
         ``v`` its table has no row of."""
         col, params = quote(f.name), {}
@@ -157,8 +158,8 @@ class Refs:
         """The condition that ref field ``f`` holds one of the ids ``$ids``."""
         return f"list_has_any({quote(f.name)}, $ids)" if f.list else f"{quote(f.name)} = ANY($ids)"
 
-    def _settle_refs(self, db: Conn, workspace: str, written: Dict[str, Sequence[str]],
-                     deleted: Dict[str, Sequence[str]]) -> None:
+    def _settle_refs(self, db: Conn, workspace: str, written: dict[str, Sequence[str]],
+                     deleted: dict[str, Sequence[str]]) -> None:
         """Within a write's transaction, once its rows are written and deleted: the rows referring to the deleted
         rows follow their field's on_delete (cascades, in turn, until none are left), then the write is refused
         while a restrict ref still names a deleted row (Conflict) or a written row names a row that is not there
@@ -169,7 +170,7 @@ class Refs:
         gone = {table: list(dict.fromkeys(ids)) for table, ids in deleted.items() if ids and table in joined}
         cascading = dict(gone)
         while cascading:
-            more: Dict[str, List[str]] = {}
+            more: dict[str, list[str]] = {}
             for target, ids in cascading.items():
                 for table, f in self._referrers(workspace, target):
                     t = row_type(workspace, table)
@@ -207,7 +208,7 @@ class Refs:
                     raise TableError(f"{f.name} of {table} row {r['id']!r}: {f.to} has no row {r['v']!r}")
 
     # ------------------------------------------------------------------ reads
-    def _plan(self, workspace: str, table: str, tree: Dict[str, Any]) -> Plan:
+    def _plan(self, workspace: str, table: str, tree: dict[str, Any]) -> Plan:
         """The expanded paths of ``tree`` as steps from ``table``; TableError for a step that is not a ref."""
         tables = self._tables(workspace)
         plan: Plan = []
@@ -223,7 +224,7 @@ class Refs:
             plan.append((step, reached, f, bool(other), self._plan(workspace, reached, below)))
         return plan
 
-    def _expand_rows(self, workspace: str, rows: List[Row], plan: Plan, count: List[int]) -> None:
+    def _expand_rows(self, workspace: str, rows: list[Row], plan: Plan, count: list[int]) -> None:
         """Put under each row's ``_expand`` what the plan's steps reach from it (the module's docstring), counting
         the rows found in ``count``: TooLarge past EXPAND_MAX."""
         if not plan or not rows:
@@ -238,9 +239,9 @@ class Refs:
                                "expand fewer steps")
             self._expand_rows(workspace, found, below, count)
 
-    def _forward(self, workspace: str, rows: List[Row], step: str, f: Field) -> List[Row]:
+    def _forward(self, workspace: str, rows: list[Row], step: str, f: Field) -> list[Row]:
         """Each row's ``step``: the row its ref field names (the rows, in its list's order). The rows found."""
-        ids: List[str] = []
+        ids: list[str] = []
         for row in rows:
             value = row.get(f.name)
             ids.extend(value if isinstance(value, list) else [value] if isinstance(value, str) else [])
@@ -253,7 +254,7 @@ class Refs:
                 row["_expand"][step] = by_id[value]
         return list(by_id.values())
 
-    def _back(self, workspace: str, rows: List[Row], step: str, table: str, f: Field) -> List[Row]:
+    def _back(self, workspace: str, rows: list[Row], step: str, table: str, f: Field) -> list[Row]:
         """Each row's ``step``: the rows of ``table`` whose ref field names it, the lowest ids first, BACK_LIMIT at
         most (``_expand_more`` names the step when there were more). The rows found."""
         ids = [row["id"] for row in rows]
@@ -265,13 +266,13 @@ class Refs:
         found = self._read_rows(workspace, table, f" WHERE {parent} = ANY($ids) QUALIFY row_number() OVER "
                                 f"(PARTITION BY {parent} ORDER BY id) <= $n ORDER BY id",
                                 {"ids": ids, "n": BACK_LIMIT + 1}, source=source)
-        of: Dict[str, Dict[str, Row]] = {i: {} for i in ids}
+        of: dict[str, dict[str, Row]] = {i: {} for i in ids}
         for r in found:
             value = r.get(f.name)
             for i in (value if isinstance(value, list) else [value]):
                 if i in of:
                     of[i].setdefault(r["id"], r)
-        given: Dict[str, Row] = {}
+        given: dict[str, Row] = {}
         for row in rows:
             held = list(of[row["id"]].values())
             if len(held) > BACK_LIMIT:

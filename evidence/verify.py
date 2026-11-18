@@ -9,25 +9,25 @@ each record's time stamp token, to cover that.
 """
 
 import json
-from typing import Any, Dict, List
+from typing import Any
 
 from . import signing, tsa
 from .record import GENESIS_HASH, is_canonical, sha256_hex
 from .store import Ledger
 
 
-async def verify(store: Ledger) -> Dict[str, Any]:
+async def verify(store: Ledger) -> dict[str, Any]:
     """The report GET /evidence/verify answers for the workspace: on the database's pool for long calls, since it
     re-reads and re-hashes every file of every record, which would hold the threads every row read needs."""
     return await store.database.run(verify_all, store, long=True)
 
 
-def verify_all(store: Ledger) -> Dict[str, Any]:
+def verify_all(store: Ledger) -> dict[str, Any]:
     """The report on the workspace (``verify``). Blocks."""
     key = store.signer.public_key
     fingerprint = signing.fingerprint(key)
     records = store._all_records()
-    issues: List[Dict[str, Any]] = []
+    issues: list[dict[str, Any]] = []
     prev_hash = GENESIS_HASH
     timestamped = 0
 

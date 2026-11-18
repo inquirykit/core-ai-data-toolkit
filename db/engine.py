@@ -40,7 +40,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
-from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional
+from collections.abc import Callable, Iterator, Sequence
 
 import duckdb
 
@@ -62,7 +63,7 @@ PARAM = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 class Index(NamedTuple):
     """One of a table's indexes."""
     name: str
-    columns: Tuple[str, ...]
+    columns: tuple[str, ...]
     unique: bool
 
 
@@ -98,13 +99,13 @@ class Conn:
         self.generation = generation
         self._depth = 0
 
-    def _run(self, sql: str, params: Optional[Dict[str, Any]]) -> Any:
+    def _run(self, sql: str, params: dict[str, Any] | None) -> Any:
         if params:
             named = set(PARAM.findall(sql))
             params = {k: v for k, v in params.items() if k in named}
         return self.cursor.execute(sql, params or None)
 
-    def rows(self, sql: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    def rows(self, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """The rows a query returns, as dicts: JSON columns read, vectors as lists."""
         result = self._run(sql, params)
         if result.description is None:
@@ -112,7 +113,7 @@ class Conn:
         columns = [(d[0], str(d[1])) for d in result.description]
         return [{name: _plain(value, kind) for (name, kind), value in zip(columns, row)} for row in result.fetchall()]
 
-    def first(self, sql: str, params: Optional[Dict[str, Any]], n: int) -> List[Dict[str, Any]]:
+    def first(self, sql: str, params: dict[str, Any] | None, n: int) -> list[dict[str, Any]]:
         """The first ``n`` rows a query returns, as ``rows`` gives them; the rest are never read."""
         result = self._run(sql, params)
         if result.description is None:
@@ -120,7 +121,7 @@ class Conn:
         columns = [(d[0], str(d[1])) for d in result.description]
         return [{name: _plain(value, kind) for (name, kind), value in zip(columns, row)} for row in result.fetchmany(n)]
 
-    def execute(self, sql: str, params: Optional[Dict[str, Any]] = None) -> int:
+    def execute(self, sql: str, params: dict[str, Any] | None = None) -> int:
         """Run a statement; how many rows it changed (0 for one that changes no rows)."""
         result = self._run(sql, params)
         description = result.description
@@ -176,11 +177,11 @@ class Database:
         self.path = path
         self.memory = memory
         self.threads = threads
-        self._con: Optional[Any] = None
+        self._con: Any | None = None
         self._generation = 0
         self._local = threading.local()
         self._open_lock = threading.Lock()
-        self._pools: Dict[bool, ThreadPoolExecutor] = {}
+        self._pools: dict[bool, ThreadPoolExecutor] = {}
 
     async def run(self, fn: Callable, *args: Any, long: bool = False) -> Any:
         """Run the blocking ``fn(*args)`` on the database's thread pool, the long calls' with ``long``."""
@@ -236,13 +237,13 @@ class Database:
     def has_schema(self, name: str) -> bool:
         return bool(self.open().rows("SELECT 1 FROM duckdb_schemas() WHERE schema_name = $s", {"s": name}))
 
-    def columns(self, schema: str, table: str) -> Dict[str, str]:
+    def columns(self, schema: str, table: str) -> dict[str, str]:
         """The table's columns and their types, in order."""
         rows = self.open().rows("SELECT column_name AS c, data_type AS t FROM duckdb_columns() WHERE schema_name = $s "
                                 "AND table_name = $t ORDER BY column_index", {"s": schema, "t": table})
         return {r["c"]: r["t"] for r in rows}
 
-    def indexes(self, schema: str, table: str) -> List[Index]:
+    def indexes(self, schema: str, table: str) -> list[Index]:
         """The table's indexes (made by CREATE INDEX; its primary key is not one of them)."""
         rows = self.open().rows("SELECT index_name AS n, expressions AS e, is_unique AS u FROM duckdb_indexes() "
                                 "WHERE schema_name = $s AND table_name = $t", {"s": schema, "t": table})
@@ -261,7 +262,7 @@ class Database:
                 self._generation += 1
 
 
-def _index_columns(expressions: Any) -> List[str]:
+def _index_columns(expressions: Any) -> list[str]:
     """The columns of an index, from duckdb_indexes()' expressions: text such as ``[n, '"Name"']``."""
     if isinstance(expressions, str):
         expressions = [e.strip() for e in expressions.strip("[]").split(",") if e.strip()]
@@ -368,8 +369,8 @@ class Where:
     with ``where.params``."""
 
     def __init__(self, *conditions: str):
-        self.terms: List[str] = list(conditions)
-        self.params: Dict[str, Any] = {}
+        self.terms: list[str] = list(conditions)
+        self.params: dict[str, Any] = {}
 
     def add(self, column: str, op: str, value: Any) -> "Where":
         """``column op value`` (``ts >= 1.5``), unless the value is None or ""."""
@@ -377,7 +378,7 @@ class Where:
             self.terms.append(f"{column} {op} {self._param(value)}")
         return self
 
-    def among(self, column: str, values: Optional[Sequence[Any]]) -> "Where":
+    def among(self, column: str, values: Sequence[Any] | None) -> "Where":
         """``column`` is one of ``values``, unless there are none."""
         if values:
             self.terms.append(f"{column} = ANY({self._param(list(values))})")
@@ -389,7 +390,7 @@ class Where:
             self.terms.append(f"list_contains({column}, {self._param(value)})")
         return self
 
-    def like(self, columns: Sequence[str], text: Optional[str]) -> "Where":
+    def like(self, columns: Sequence[str], text: str | None) -> "Where":
         """One of ``columns`` holds ``text``, ignoring case: as written, since LIKE's wildcards in it (% for any
         characters, _ for one) are escaped."""
         if text:
@@ -440,14 +441,14 @@ class Store:
         return self.database.open()
 
     @staticmethod
-    def _rows(db: Conn, sql: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    def _rows(db: Conn, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         return db.rows(sql, params)
 
-    def _select(self, sql: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    def _select(self, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """The rows a query returns. Blocking."""
         return self._db().rows(sql, params)
 
-    def _one(self, sql: str, params: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    def _one(self, sql: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """The first row a query returns, or None. Blocking."""
         rows = self._select(sql, params)
         return rows[0] if rows else None
@@ -461,7 +462,7 @@ class Store:
 
         return retry_concurrent(once)
 
-    def _command(self, sql: str, params: Optional[Dict[str, Any]] = None) -> int:
+    def _command(self, sql: str, params: dict[str, Any] | None = None) -> int:
         """Run one write in its own transaction (again after a concurrent change); how many rows it changed."""
         db = self._db()
 
@@ -487,13 +488,13 @@ class DocumentStore(Store):
     A workspace of that name an admin made through /db is refused, not taken over.
     """
 
-    SCHEMA: Dict[str, Dict[str, Any]] = {}
+    SCHEMA: dict[str, dict[str, Any]] = {}
     WORKSPACE = ""
     OWNER = ""
-    TABLES: Dict[str, Any] = {}
+    TABLES: dict[str, Any] = {}
 
     def __init__(self, database: Database, tables: Optional["TableStore"] = None,
-                 workspace: Optional[str] = None):
+                 workspace: str | None = None):
         super().__init__(database)
         self._ready = False
         self._schema_lock = threading.Lock()
@@ -549,7 +550,7 @@ class DocumentStore(Store):
         except duckdb.Error:
             logger.exception("Could not bring the schema of %s up to date: %s", table, statement)
 
-    def _values(self, table: str, doc: Dict[str, Any]) -> Dict[str, Any]:
+    def _values(self, table: str, doc: dict[str, Any]) -> dict[str, Any]:
         """``doc`` as the table's columns take it: JSON columns' values as their JSON text. ValueError for a key that
         is not a column (a store's own mistake)."""
         props = self.SCHEMA[table]["props"]
@@ -558,14 +559,14 @@ class DocumentStore(Store):
             raise ValueError(f"{table} has no column {', '.join(extra)}: declare it in {type(self).__name__}.SCHEMA")
         return {k: (json.dumps(v) if props[k] == "JSON" and v is not None else v) for k, v in doc.items()}
 
-    def _insert(self, db: Conn, table: str, doc: Dict[str, Any]) -> None:
+    def _insert(self, db: Conn, table: str, doc: dict[str, Any]) -> None:
         values = self._values(table, doc)
         names = list(values)
         db.execute(f"INSERT INTO main.{table} ({', '.join(quote(n) for n in names)}) "
                    f"VALUES ({', '.join(f'$p{i}' for i in range(len(names)))})",
                    {f"p{i}": values[n] for i, n in enumerate(names)})
 
-    def _insert_many(self, db: Conn, table: str, docs: Sequence[Dict[str, Any]]) -> None:
+    def _insert_many(self, db: Conn, table: str, docs: Sequence[dict[str, Any]]) -> None:
         """Insert rows in one statement: each column's values as a list, unnested together."""
         if not docs:
             return
@@ -590,13 +591,13 @@ class BatchWriter:
     only itself. The thread starts on first use, and again after ``close``.
     """
 
-    def __init__(self, write: Callable[[List[Any]], None], name: str, max_queue: int = 5000, batch_size: int = 200):
+    def __init__(self, write: Callable[[list[Any]], None], name: str, max_queue: int = 5000, batch_size: int = 200):
         self.write = write
         self.name = name
         self.batch_size = batch_size
         self.dropped = 0
-        self._queue: "queue.Queue[Any]" = queue.Queue(maxsize=max_queue)
-        self._thread: Optional[threading.Thread] = None
+        self._queue: queue.Queue[Any] = queue.Queue(maxsize=max_queue)
+        self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
 
     def put(self, item: Any) -> None:
@@ -630,7 +631,7 @@ class BatchWriter:
                 for _ in batch:
                     self._queue.task_done()
 
-    def _write(self, items: List[Any]) -> None:
+    def _write(self, items: list[Any]) -> None:
         try:
             self.write(items)
             return
@@ -639,7 +640,7 @@ class BatchWriter:
                 logger.exception("%s could not write a row", self.name)
                 return
         # One at a time: what the database refuses is lost alone, said once for the batch.
-        lost: List[BaseException] = []
+        lost: list[BaseException] = []
         for item in items:
             try:
                 self.write([item])
@@ -667,7 +668,7 @@ class QueuedStore(DocumentStore):
     never waits. ``_write`` gets the queued items, (table, row) pairs unless a store says otherwise; ``prune``
     deletes the rows of each ``RETAINED`` (table, time column) older than ``retention_days``."""
 
-    RETAINED: Sequence[Tuple[str, str]] = ()
+    RETAINED: Sequence[tuple[str, str]] = ()
 
     def __init__(self, database: Database, writer: str, retention_days: float, max_queue: int,
                  batch_size: int = 200, tables: Optional["TableStore"] = None):
@@ -687,9 +688,9 @@ class QueuedStore(DocumentStore):
         with self._id_lock:
             return next(self._ids)
 
-    def _write(self, items: List[Any]) -> None:
+    def _write(self, items: list[Any]) -> None:
         db = self._db()
-        by_table: Dict[str, List[Dict[str, Any]]] = {}
+        by_table: dict[str, list[dict[str, Any]]] = {}
         for table, doc in items:
             by_table.setdefault(table, []).append(doc)
         self._commit(db, lambda: [self._insert_many(db, table, docs) for table, docs in by_table.items()])

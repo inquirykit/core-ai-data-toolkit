@@ -6,7 +6,7 @@ import os
 import platform
 import sys
 import time
-from typing import Any, Dict, List
+from typing import Any
 
 try:
     import psutil
@@ -21,7 +21,7 @@ _STARTED = time.time()
 GB = 1024 ** 3
 
 
-def _gpus() -> List[Dict[str, Any]]:
+def _gpus() -> list[dict[str, Any]]:
     # Only look if a model already imported torch; importing it here would
     # cost seconds and memory just to report that nothing is loaded. Not while
     # a thread is still importing it (a model loading): half made, it has no cuda.
@@ -41,8 +41,8 @@ def _gpus() -> List[Dict[str, Any]]:
     return gpus
 
 
-def snapshot() -> Dict[str, Any]:
-    info: Dict[str, Any] = {
+def snapshot() -> dict[str, Any]:
+    info: dict[str, Any] = {
         "pid": os.getpid(),
         "python": platform.python_version(),
         "uptime_s": time.time() - _STARTED,

@@ -21,7 +21,8 @@ import asyncio
 import functools
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any
+from collections.abc import Awaitable, Callable
 
 import jmespath
 from pydantic import Field
@@ -32,8 +33,8 @@ from models import contracts, registry
 
 logger = logging.getLogger(__name__)
 
-Row = Dict[str, Any]
-Outputs = Dict[str, List[Row]]
+Row = dict[str, Any]
+Outputs = dict[str, list[Row]]
 ERROR_CHARS = 500
 # What a SQL node's query may give for a page, and take.
 SQL_ROWS = 10_000
@@ -81,11 +82,11 @@ _ELEMENTWISE = {"subexpression", "index_expression", "projection", "filter_proje
                 "pipe"}
 
 
-def reads(expression: str) -> List[Tuple[str, Optional[str]]]:
+def reads(expression: str) -> list[tuple[str, str | None]]:
     """The names ``expression`` reads off the row itself, each with the name it reads under that one when it does
     (``B.label > `1` || body``: B and label, and body and None). Names in a filter, a projection's right or a
     function's ``&expression`` are read off each element, not the row, and are left out."""
-    def walk(node: Dict[str, Any]) -> List[Tuple[str, Optional[str]]]:
+    def walk(node: dict[str, Any]) -> list[tuple[str, str | None]]:
         kind, children = node["type"], node.get("children", [])
         if kind == "field":
             return [(node["value"], None)]
@@ -101,7 +102,7 @@ def reads(expression: str) -> List[Tuple[str, Optional[str]]]:
     return walk(_compiled(expression).parsed)
 
 
-def fields_of(row: Row) -> Dict[str, Any]:
+def fields_of(row: Row) -> dict[str, Any]:
     """The row's fields that are not the workflow's own (``_row``, ``_error``)."""
     return {k: v for k, v in row.items() if not k.startswith("_")}
 
@@ -133,9 +134,9 @@ class Step:
     runner: Any
     write: bool = False
     # The run the rows are of; None for a dry run or an invoke.
-    run: Optional[str] = None
+    run: str | None = None
     client: bool = False
-    stats: Dict[str, Any] = field(default_factory=dict)
+    stats: dict[str, Any] = field(default_factory=dict)
 
     def told(self, e: BaseException) -> str:
         """What a row says of ``e``, the error it met here: its type and text, but to a client the type alone of one
@@ -159,24 +160,24 @@ class NodeType:
     label: str
     description: str
     settings: type
-    run: Callable[[Step, List[Row]], Awaitable[Outputs]]
+    run: Callable[[Step, list[Row]], Awaitable[Outputs]]
     # The outputs of a node of this type, from its settings; None to the palette when they depend on them.
-    outputs: Callable[[Any], List[str]] = lambda s: ["out"]
+    outputs: Callable[[Any], list[str]] = lambda s: ["out"]
     fixed_outputs: bool = True
-    expressions: Callable[[Any], List[str]] = lambda s: []
+    expressions: Callable[[Any], list[str]] = lambda s: []
     check: Callable[[Step], Awaitable[None]] = _nothing
     # A node of this type puts its result on the row under its id; ``gives`` names the result's fields, None when
     # they are not known before it runs.
     result: bool = False
-    gives: Callable[[Any], Optional[List[str]]] = lambda s: None
+    gives: Callable[[Any], list[str] | None] = lambda s: None
     # The source takes no edge in.
     source: bool = False
 
 
-async def each(step: Step, items: List[Row], work: Callable[[Row], Awaitable[Any]]) -> Outputs:
+async def each(step: Step, items: list[Row], work: Callable[[Row], Awaitable[Any]]) -> Outputs:
     """``work`` on every row at once, its result under the node's id; a row it fails goes to ``error``.
     Unavailable and a refused model are the run's, not a row's: they stop the rest."""
-    failed: List[bool] = [False] * len(items)
+    failed: list[bool] = [False] * len(items)
 
     async def one(i: int, row: Row) -> None:
         try:
@@ -208,7 +209,7 @@ class TableRead(Settings):
     only_new: bool = Field(False, description="Each run reads only the rows written since the last run finished")
 
 
-async def _read(step: Step, items: List[Row]) -> Outputs:
+async def _read(step: Step, items: list[Row]) -> Outputs:
     # The runner reads the page; the source hands it on.
     return {"out": items}
 
@@ -217,8 +218,8 @@ async def _read(step: Step, items: List[Row]) -> Outputs:
 class TaskNode(Settings):
     task: str = Field(..., min_length=1, description="The task, as GET /tasks lists it")
     model: str = Field(..., min_length=1, description="The model that does it")
-    inputs: Dict[str, str] = Field(..., min_length=1, description="Each of the task's inputs, from a JMESPath on the row")
-    params: Dict[str, Any] = Field(default_factory=dict, description="Other inputs of the task, the same for every row")
+    inputs: dict[str, str] = Field(..., min_length=1, description="Each of the task's inputs, from a JMESPath on the row")
+    params: dict[str, Any] = Field(default_factory=dict, description="Other inputs of the task, the same for every row")
 
 
 async def _check_task(step: Step) -> None:
@@ -238,17 +239,17 @@ async def _check_task(step: Step) -> None:
             raise Refused(f"Node {step.id!r}: {s.task} needs {', '.join(missing)}: give each in inputs or params")
 
 
-def _task_gives(settings: TaskNode) -> Optional[List[str]]:
+def _task_gives(settings: TaskNode) -> list[str] | None:
     contract = contracts.get(settings.task)
     return list(contract.output.model_fields) if contract is not None else None
 
 
-async def _task(step: Step, items: List[Row]) -> Outputs:
+async def _task(step: Step, items: list[Row]) -> Outputs:
     s, manager = step.settings, step.runner.manager
     # One gate for the page's rows: one at a time until the model is loaded, then as wide as it takes.
     width = manager.width(s.model, s.task)
     # The Hub commits of the weights that answered: which model did the rows, for good (usually one).
-    revisions: List[str] = step.stats.setdefault("revisions", [])
+    revisions: list[str] = step.stats.setdefault("revisions", [])
 
     async def one(row: Row) -> Any:
         request = {**s.params, **{name: search(path, row) for name, path in s.inputs.items()}}
@@ -264,17 +265,17 @@ async def _task(step: Step, items: List[Row]) -> Outputs:
 # Enrich --------------------------------------------------------------
 class EnrichNode(Settings):
     value: str = Path
-    enrichers: List[str] = Field(default_factory=list, description="The enrichers to ask; none: every one that takes "
+    enrichers: list[str] = Field(default_factory=list, description="The enrichers to ask; none: every one that takes "
                                                                    "the value's type")
 
 
-async def _enrich(step: Step, items: List[Row]) -> Outputs:
+async def _enrich(step: Step, items: list[Row]) -> Outputs:
     s = step.settings
     # A lookup that could not be made (an error, a rate limit, no key; or, for one named, switched off) is the
     # row's error, even when another enricher found something: else the row would go on half done, for good.
     unasked = UNASKED | (OFF if s.enrichers else set())
 
-    async def one(row: Row) -> Dict[str, Any]:
+    async def one(row: Row) -> dict[str, Any]:
         value = search(s.value, row)
         if value is None or value == "":
             raise RowFailed(f"{s.value} is empty on this row")
@@ -294,21 +295,21 @@ class IfNode(Settings):
     condition: str = Path
 
 
-async def _if(step: Step, items: List[Row]) -> Outputs:
+async def _if(step: Step, items: list[Row]) -> Outputs:
     held = [truthy(search(step.settings.condition, row)) for row in items]
     return {"true": [r for r, h in zip(items, held) if h], "false": [r for r, h in zip(items, held) if not h]}
 
 
 class SwitchNode(Settings):
-    cases: List[str] = Field(..., min_length=1, max_length=10, description="JMESPaths tried in order; a row takes the "
+    cases: list[str] = Field(..., min_length=1, max_length=10, description="JMESPaths tried in order; a row takes the "
                                                                            "first that is true, else default")
 
 
-def _cases(settings: SwitchNode) -> List[str]:
+def _cases(settings: SwitchNode) -> list[str]:
     return [str(i) for i in range(len(settings.cases))] + ["default"]
 
 
-async def _switch(step: Step, items: List[Row]) -> Outputs:
+async def _switch(step: Step, items: list[Row]) -> Outputs:
     outputs: Outputs = {name: [] for name in _cases(step.settings)}
     for row in items:
         case = next((str(i) for i, c in enumerate(step.settings.cases) if truthy(search(c, row))), "default")
@@ -318,10 +319,10 @@ async def _switch(step: Step, items: List[Row]) -> Outputs:
 
 # Set and Merge -------------------------------------------------------
 class SetNode(Settings):
-    fields: Dict[str, str] = Field(..., min_length=1, description="Fields of the row to set, each from a JMESPath")
+    fields: dict[str, str] = Field(..., min_length=1, description="Fields of the row to set, each from a JMESPath")
 
 
-async def _set(step: Step, items: List[Row]) -> Outputs:
+async def _set(step: Step, items: list[Row]) -> Outputs:
     for row in items:
         for name, expression in step.settings.fields.items():
             row[name] = search(expression, row)
@@ -332,8 +333,8 @@ class MergeNode(Settings):
     pass
 
 
-async def _merge(step: Step, items: List[Row]) -> Outputs:
-    merged: Dict[Any, Row] = {}
+async def _merge(step: Step, items: list[Row]) -> Outputs:
+    merged: dict[Any, Row] = {}
     for row in items:
         merged.setdefault(row["_row"], {}).update(row)
     return {"out": list(merged.values())}
@@ -356,7 +357,7 @@ async def _check_sql(step: Step) -> None:
         raise Refused(f"Node {step.id!r}: {e}") from None
 
 
-async def _sql(step: Step, items: List[Row]) -> Outputs:
+async def _sql(step: Step, items: list[Row]) -> Outputs:
     if not items:
         return {"out": []}
     s = step.settings
@@ -378,13 +379,13 @@ class TableWrite(Settings):
     table: str = Field(..., min_length=1, description="The table the rows are written to, each merged into the row of "
                                                       "its id (the fields written set, its others kept) or added")
     id: str = Field("id", min_length=1, max_length=2000, description="The row's id, from a JMESPath on the row")
-    fields: Dict[str, str] = Field(default_factory=dict, description="The fields to write, each from a JMESPath; none: "
+    fields: dict[str, str] = Field(default_factory=dict, description="The fields to write, each from a JMESPath; none: "
                                                                      "every field of the row not starting with _")
     stamp: bool = Field(True, description="Each row a run writes says which run wrote it, in _run: the run keeps the "
                                           "spec it ran and its models' revisions (GET /workflows/runs/{run})")
 
 
-async def _write(step: Step, items: List[Row]) -> Outputs:
+async def _write(step: Step, items: list[Row]) -> Outputs:
     s = step.settings
     docs, failed = [], []
     for row in items:
@@ -407,7 +408,7 @@ async def _write(step: Step, items: List[Row]) -> Outputs:
     return {"error": failed}
 
 
-NODE_TYPES: Dict[str, NodeType] = {t.type: t for t in (
+NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="table.read", label="Table read", settings=TableRead, run=_read, check=_workspace_there, source=True,
              description="The rows of a table, a page at a time"),
     NodeType(type="task", label="Task", settings=TaskNode, run=_task, check=_check_task, result=True, gives=_task_gives,
@@ -434,7 +435,7 @@ NODE_TYPES: Dict[str, NodeType] = {t.type: t for t in (
 )}
 
 
-def node_types() -> List[Dict[str, Any]]:
+def node_types() -> list[dict[str, Any]]:
     """The palette: each node type with its settings' JSON Schema and, where they are fixed, its outputs."""
     return [{"type": t.type, "label": t.label, "description": t.description, "source": t.source, "result": t.result,
              "outputs": t.outputs(None) if t.fixed_outputs else None, "settings": t.settings.model_json_schema()}

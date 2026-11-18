@@ -1,6 +1,6 @@
 """/admin/datasets, /admin/runs: datasets, runs, scores, the judge."""
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 
 from evals.scoring import METRICS
@@ -14,52 +14,52 @@ class Dataset(Out):
     description: str
     created: float
     # The choices a reference is picked from when labeling; empty: typed
-    labels: List[str]
+    labels: list[str]
     examples: int
     runs: int
 
 
 class Datasets(Out):
-    datasets: List[Dataset]
+    datasets: list[Dataset]
 
 
 class DatasetExample(Out):
     id: str
     dataset_id: str
     created: float
-    task: Optional[str]
+    task: str | None
     input: Json
     reference: Any
     preview: str
-    tags: List[str]
-    source_trace_id: Optional[str]
-    source_model_id: Optional[str]
+    tags: list[str]
+    source_trace_id: str | None
+    source_model_id: str | None
     # What the traced model answered, when the example came from a trace
-    source_output: Optional[Json]
+    source_output: Json | None
 
 
 class ExampleToLabel(DatasetExample):
     # What the chosen run answered for it, else what the traced model did
-    suggestion: Optional[Json]
+    suggestion: Json | None
 
 
 class ExamplesToLabel(Out):
-    examples: List[ExampleToLabel]
+    examples: list[ExampleToLabel]
     # The examples without a reference
     left: int
 
 
 class DatasetExamples(Out):
-    examples: List[DatasetExample]
+    examples: list[DatasetExample]
     total: int
-    next: Optional[str] = None
+    next: str | None = None
 
 
 class RunActivity(Out):
     kind: Literal["queued", "running", "judging"]
-    done: Optional[int] = None
-    total: Optional[int] = None
-    error: Optional[str] = None
+    done: int | None = None
+    total: int | None = None
+    error: str | None = None
 
 
 class Run(Out):
@@ -67,27 +67,27 @@ class Run(Out):
     dataset_id: str
     name: str
     model_id: str
-    task: Optional[str]
+    task: str | None
     params: Json
     # Its newest task's
     status: TaskStatus
     created: float
-    started: Optional[float]
-    finished: Optional[float]
+    started: float | None
+    finished: float | None
     total: int
     done: int
     failed: int
-    error: Optional[str]
-    activity: Optional[RunActivity] = None
+    error: str | None
+    activity: RunActivity | None = None
 
 
 class Runs(Out):
-    runs: List[Run]
-    next: Optional[str] = None
+    runs: list[Run]
+    next: str | None = None
 
 
 class DatasetDetail(Dataset):
-    run_list: List[Run]
+    run_list: list[Run]
 
 
 class Score(Out):
@@ -96,12 +96,12 @@ class Score(Out):
     item_id: str
     example_id: str
     metric: str
-    value: Optional[float]
-    label: Optional[str]
-    rationale: Optional[str]
-    judge: Optional[str]
+    value: float | None
+    label: str | None
+    rationale: str | None
+    judge: str | None
     # The other run, for a pairwise judgment
-    against: Optional[str]
+    against: str | None
 
 
 class RunItem(Out):
@@ -109,28 +109,28 @@ class RunItem(Out):
     run_id: str
     example_id: str
     created: float
-    output: Optional[Json]
+    output: Json | None
     status: str
-    error: Optional[str]
+    error: str | None
     duration_ms: float
     cold: bool
     input: Json
     reference: Any
-    task: Optional[str]
-    source_output: Optional[Json]
-    source_model_id: Optional[str]
-    scores: List[Score]
+    task: str | None
+    source_output: Json | None
+    source_model_id: str | None
+    scores: list[Score]
 
 
 class MetricSummary(Out):
     count: int
     scored: int
-    mean: Optional[float]
-    wins: Optional[int] = None
-    ties: Optional[int] = None
-    losses: Optional[int] = None
+    mean: float | None
+    wins: int | None = None
+    ties: int | None = None
+    losses: int | None = None
     # Set for a metric where less is better (word error rate)
-    lower_is_better: Optional[bool] = None
+    lower_is_better: bool | None = None
 
 
 class LabelScores(Out):
@@ -147,30 +147,30 @@ class ClassificationReport(Out):
     count: int
     accuracy: float
     macro_f1: float
-    labels: List[LabelScores]
+    labels: list[LabelScores]
     # A row per reference label, a column per predicted one, in labels' order; none past 50 labels
-    confusion: Optional[List[List[int]]]
+    confusion: list[list[int]] | None
 
 
 class RunItems(Out):
-    items: List[RunItem]
-    next: Optional[str] = None
+    items: list[RunItem]
+    next: str | None = None
 
 
 class RunSummary(Run):
-    summary: Dict[str, MetricSummary]
-    classification: Optional[ClassificationReport] = None
+    summary: dict[str, MetricSummary]
+    classification: ClassificationReport | None = None
 
 
 class Scored(Out):
     """POST /admin/runs/{id}/score: the run's summary per metric, the new scores included."""
-    summary: Dict[str, MetricSummary]
+    summary: dict[str, MetricSummary]
 
 
 class JudgeStarted(Out):
     started: str
     # The other run, when judging pairwise
-    against: Optional[str]
+    against: str | None
     judge: str
 
 
@@ -184,16 +184,16 @@ class TrainingFile(Out):
     path: str
     rows: int
     # Each label and how many examples it has
-    labels: Dict[str, int]
+    labels: dict[str, int]
 
 
 class CompareSide(Out):
     id: str
-    output: Optional[Json]
+    output: Json | None
     status: str
-    error: Optional[str]
+    error: str | None
     duration_ms: float
-    scores: List[Score]
+    scores: list[Score]
 
 
 class CompareRow(Out):
@@ -201,13 +201,13 @@ class CompareRow(Out):
     input: Json
     reference: Any
     a: CompareSide
-    b: Optional[CompareSide]
+    b: CompareSide | None
 
 
 class Comparison(Out):
     a: RunSummary
     b: RunSummary
-    rows: List[CompareRow]
+    rows: list[CompareRow]
 
 
 # The metrics POST /admin/runs/{id}/score takes
@@ -225,5 +225,5 @@ class JudgeDefaults(Out):
 
 
 class MetricsInfo(Out):
-    metrics: List[MetricInfo]
+    metrics: list[MetricInfo]
     judge: JudgeDefaults

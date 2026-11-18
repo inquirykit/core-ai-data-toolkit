@@ -14,17 +14,18 @@ while), and forgotten when their entry changes.
 import contextlib
 import logging
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any
+from collections.abc import Iterator
 
 from . import processes
 from .entries import TASKS, Provider, ServerSpec, ServerStore
 
 logger = logging.getLogger(__name__)
 
-_providers: Dict[str, Provider] = {}
-_specs: Dict[str, ServerSpec] = {}
+_providers: dict[str, Provider] = {}
+_specs: dict[str, ServerSpec] = {}
 # (model ID, backend index) -> when it failed to start (time.monotonic()) and why.
-_failed: Dict[Tuple[str, int], Tuple[float, str]] = {}
+_failed: dict[tuple[str, int], tuple[float, str]] = {}
 
 
 def configured(model_id: str) -> bool:
@@ -35,11 +36,11 @@ def configured(model_id: str) -> bool:
     return model_id in _specs
 
 
-def providers() -> Dict[str, Provider]:
+def providers() -> dict[str, Provider]:
     return dict(_providers)
 
 
-def specs() -> Dict[str, ServerSpec]:
+def specs() -> dict[str, ServerSpec]:
     return dict(_specs)
 
 
@@ -55,14 +56,14 @@ def _register() -> None:
             register(task=task, ids=cards)(ServerModel)
 
 
-def register_specs(specs: Dict[str, ServerSpec], providers: Optional[Dict[str, Provider]] = None) -> None:
+def register_specs(specs: dict[str, ServerSpec], providers: dict[str, Provider] | None = None) -> None:
     """Serve ``specs`` too, beside those already served (tests add theirs this way)."""
     _specs.update(specs)
     _providers.update(providers or {})
     _register()
 
 
-def apply(providers: Dict[str, Provider], specs: Dict[str, ServerSpec]) -> List[str]:
+def apply(providers: dict[str, Provider], specs: dict[str, ServerSpec]) -> list[str]:
     """Make exactly these the model servers in effect. Returns the model IDs whose serving changed:
     added, edited, removed, or on a provider that was."""
     edited = {name for name in {*_providers, *providers} if _providers.get(name) != providers.get(name)}
@@ -108,7 +109,7 @@ def load_configured() -> None:
         logger.info("Model servers: %s", ", ".join(effective.models))
 
 
-async def reload(cache: Any) -> List[str]:
+async def reload(cache: Any) -> list[str]:
     """Read the files again and serve what they say now. The changed models' loaded instances are unloaded
     (once their requests finish) and their sleeping servers stopped, so the next request uses the new entry."""
     effective = ServerStore.from_config().effective()

@@ -32,7 +32,8 @@ import json
 import logging
 import time
 import uuid
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any
+from collections.abc import Iterable
 
 from .runner import Kind, TaskFailed, TaskRunner
 from .store import FAILED
@@ -57,12 +58,12 @@ DELIVERY_FIELDS = ("status", "error", "retried", "retries", "not_before", "creat
 
 
 class Webhooks:
-    def __init__(self, urls: Iterable[str] = (), secret: Optional[str] = None, timeout: float = 10.0, *,
+    def __init__(self, urls: Iterable[str] = (), secret: str | None = None, timeout: float = 10.0, *,
                  tasks: TaskRunner):
-        self.urls: List[str] = [u.strip() for u in urls if u and u.strip()]
+        self.urls: list[str] = [u.strip() for u in urls if u and u.strip()]
         self.secret = secret or None
         self.timeout = timeout
-        self._client: Optional[Any] = None  # httpx.AsyncClient, made on first use
+        self._client: Any | None = None  # httpx.AsyncClient, made on first use
         # Deliveries wait in the task table, so a restart does not lose one.
         self.tasks = tasks
         tasks.add(Kind(KIND, run=self._attempt, stop=self._let_finish, concurrency=CONCURRENCY,
@@ -70,14 +71,14 @@ class Webhooks:
         # The events of the kinds that name one go out here when their tasks end.
         tasks.announce = self.send
 
-    def describe(self) -> Dict[str, Any]:
+    def describe(self) -> dict[str, Any]:
         events = [kind.event for kind in self.tasks.kinds.values() if kind.event]
         return {"urls": list(self.urls), "secret_set": self.secret is not None, "events": [*events, "test"]}
 
     def body(self, event: str, data: Any) -> bytes:
         return json.dumps({"event": event, "time": time.time(), "data": data}, default=str).encode()
 
-    def headers(self, event: str, body: bytes, message_id: Optional[str] = None, sent_at: Optional[int] = None) -> Dict[str, str]:
+    def headers(self, event: str, body: bytes, message_id: str | None = None, sent_at: int | None = None) -> dict[str, str]:
         """The headers of one attempt: the message's id (new without one), the attempt's time (now without one), and
         the signatures over them and the body."""
         message_id = message_id or f"msg_{uuid.uuid4().hex}"
@@ -94,11 +95,11 @@ class Webhooks:
         return headers
 
     @property
-    def standard_secret(self) -> Optional[str]:
+    def standard_secret(self) -> str | None:
         """WEBHOOK_SECRET as a Standard Webhooks library wants it (``whsec_`` and base64); None without one."""
         return "whsec_" + base64.b64encode(self.secret.encode()).decode() if self.secret else None
 
-    async def send(self, event: str, data: Any, extra_urls: Iterable[Optional[str]] = ()) -> int:
+    async def send(self, event: str, data: Any, extra_urls: Iterable[str | None] = ()) -> int:
         """Queue ``event`` for every configured URL and ``extra_urls``, a delivery each; returns how many."""
         urls = list(dict.fromkeys([*self.urls, *(u for u in extra_urls if u)]))
         if not urls:
@@ -111,13 +112,13 @@ class Webhooks:
                                     retry_delay_s=RETRY_DELAY_S, timeout_s=ATTEMPT_TIMEOUT_S)
         return len(urls)
 
-    async def deliveries(self, limit: int = DELIVERIES) -> List[Dict[str, Any]]:
+    async def deliveries(self, limit: int = DELIVERIES) -> list[dict[str, Any]]:
         """The latest deliveries, newest first: what each told of, where to, and how it went."""
         rows = await self.tasks.list(limit, kind=KIND)
         return [{"id": row["id"], "event": row["params"].get("event"), "about": row["params"].get("about"),
                  "url": row["params"].get("url"), **{key: row[key] for key in DELIVERY_FIELDS}} for row in rows]
 
-    async def _attempt(self, task: Dict[str, Any]) -> Dict[str, Any]:
+    async def _attempt(self, task: dict[str, Any]) -> dict[str, Any]:
         """One try at a delivery (its task's run): the status the receiver took it with, else TaskFailed, tried again
         later unless the receiver answered 410 Gone."""
         p = task["params"]
@@ -128,17 +129,17 @@ class Webhooks:
         return {"status": outcome["status"]}
 
     @staticmethod
-    async def _let_finish(task: Dict[str, Any]) -> None:
+    async def _let_finish(task: dict[str, Any]) -> None:
         """A cancel lets a try under way end: the client's timeout ends it soon enough."""
 
-    async def _finished(self, task: Dict[str, Any]) -> None:
+    async def _finished(self, task: dict[str, Any]) -> None:
         """Log a delivery that failed for good."""
         if task["status"] == FAILED:
             p = task["params"]
             logger.warning("Webhook %s to %s failed after %d tries: %s", p["event"], p["url"], task["retried"] + 1,
                            task["error"])
 
-    async def _post(self, url: str, body: bytes, headers: Dict[str, str]) -> Dict[str, Any]:
+    async def _post(self, url: str, body: bytes, headers: dict[str, str]) -> dict[str, Any]:
         """One attempt: ``{ok, status, error}``, never raising. Only a 2xx is ok; a redirect is not followed."""
         import httpx
 
@@ -151,7 +152,7 @@ class Webhooks:
         ok = 200 <= response.status_code < 300
         return {"ok": ok, "status": response.status_code, "error": None if ok else f"HTTP {response.status_code}"}
 
-    async def test(self, url: str) -> Dict[str, Any]:
+    async def test(self, url: str) -> dict[str, Any]:
         """Send a ``test`` event once, now, and report what the URL answered."""
         body = self.body("test", {"message": "Hello from the AI toolkit"})
         return await self._post(url, body, self.headers("test", body))

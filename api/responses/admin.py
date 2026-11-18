@@ -1,6 +1,6 @@
 """/admin: the dashboard's stats, events, requests, logs and config."""
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 
 from monitoring.logs import Level
@@ -13,8 +13,8 @@ class TimelinePoint(Out):
     ok: int
     client_error: int
     error: int
-    p50_ms: Optional[float]
-    p95_ms: Optional[float]
+    p50_ms: float | None
+    p95_ms: float | None
 
 
 class ModelStats(Out):
@@ -25,9 +25,9 @@ class ModelStats(Out):
     client_errors: int
     errors: int
     cold_starts: int
-    last_request: Optional[float]
-    p50_ms: Optional[float]
-    p95_ms: Optional[float]
+    last_request: float | None
+    p50_ms: float | None
+    p95_ms: float | None
 
 
 class Totals(Out):
@@ -38,9 +38,9 @@ class Totals(Out):
     error_rate: float
     requests_per_min: float
     # Its requests by where they came from: api, admin, data, workflow, eval (other: before the log kept it)
-    sources: Dict[str, int]
-    p50_ms: Optional[float]
-    p95_ms: Optional[float]
+    sources: dict[str, int]
+    p50_ms: float | None
+    p95_ms: float | None
 
 
 class Timeline(Out):
@@ -49,8 +49,8 @@ class Timeline(Out):
     until: float
     bucket_s: float
     totals: Totals
-    models: List[ModelStats]
-    timeline: List[TimelinePoint]
+    models: list[ModelStats]
+    timeline: list[TimelinePoint]
 
 
 class LoadedModel(Out):
@@ -58,46 +58,46 @@ class LoadedModel(Out):
     task: str
     device: str
     torch_dtype: str
-    loaded_at: Optional[float]
-    last_used: Optional[float]
+    loaded_at: float | None
+    last_used: float | None
     # GB counted against the memory budget
-    memory_usage: Optional[float]
+    memory_usage: float | None
     # Requests holding the model now, running or waiting
     in_use: int
     # Requests waiting for the model now: for one of its slots, and for a batch when it batches
     waiting: int
     # How long a request arriving now would wait for a slot, in ms; None before one has finished
-    estimated_wait_ms: Optional[float]
+    estimated_wait_ms: float | None
     # Running average of a request's time in ms; None before one has finished
-    avg_request_ms: Optional[float]
+    avg_request_ms: float | None
     # Requests it runs at once
     max_concurrency: int
     # The most single requests it answers in one pass, when it batches them (models/batching.py); None otherwise
-    batch_size: Optional[int] = None
+    batch_size: int | None = None
     # Never evicted: only an unload removes it
     pinned: bool
     # "in-process", or "server" for a model with its own server process
     kind: str
     # Which backend of a model server answers, e.g. "ollama: qwen3.5:4b"; None for other models
-    backend: Optional[str] = None
+    backend: str | None = None
     # The server elsewhere that answers it, e.g. "ollama" or "gpu-box:8000"; None when it runs on this machine
-    upstream: Optional[str] = None
+    upstream: str | None = None
     # That server is another toolkit; ``backend`` then goes on to the one of its backends that answered
     peer: bool = False
     # The Hub commit its weights were loaded from; None when they are not from the Hub cache
-    revision: Optional[str] = None
+    revision: str | None = None
 
 
 class CacheStatus(Out):
-    cached_models: List[str]
+    cached_models: list[str]
     cache_size: int
     max_models: int
     memory_backend: str
     memory_used_gb: float
-    device_memory_gb: Optional[float]
-    free_memory_gb: Optional[float]
+    device_memory_gb: float | None
+    free_memory_gb: float | None
     max_memory_gb: float
-    model_details: Dict[str, LoadedModel]
+    model_details: dict[str, LoadedModel]
 
 
 class Gpu(Out):
@@ -119,12 +119,12 @@ class ProcessInfo(Out):
     pid: int
     python: str
     uptime_s: float
-    gpus: List[Gpu]
+    gpus: list[Gpu]
     # Only with psutil installed.
-    cpu_percent: Optional[float] = None
-    cpu_count: Optional[int] = None
-    rss_gb: Optional[float] = None
-    host_memory: Optional[HostMemory] = None
+    cpu_percent: float | None = None
+    cpu_count: int | None = None
+    rss_gb: float | None = None
+    host_memory: HostMemory | None = None
 
 
 class MonitoringInfo(Out):
@@ -151,12 +151,12 @@ class ModelEvent(Out):
     ts: float
     kind: ModelEventKind
     model_key: str
-    duration_ms: Optional[float]
-    detail: Optional[str]
+    duration_ms: float | None
+    detail: str | None
 
 
 class ModelEvents(Out):
-    events: List[ModelEvent]
+    events: list[ModelEvent]
 
 
 class AuditEntry(Out):
@@ -171,15 +171,15 @@ class AuditEntry(Out):
     duration_ms: float
     actor: Actor
     # The client key's id (GET /admin/keys), when the key sent was one, live or not
-    key_id: Optional[str]
-    ip: Optional[str]
-    forwarded: Optional[str]
-    agent: Optional[str]
+    key_id: str | None
+    ip: str | None
+    forwarded: str | None
+    agent: str | None
 
 
 class AuditEntries(Out):
-    entries: List[AuditEntry]
-    next: Optional[str] = None
+    entries: list[AuditEntry]
+    next: str | None = None
     # Whether the audit log is on (AUDIT_RETENTION_DAYS above 0, and the database)
     on: bool
     retention_days: float
@@ -194,17 +194,17 @@ class RequestRow(Out):
     duration_ms: float
     cold: bool
     # The error's type
-    error: Optional[str]
+    error: str | None
     # Its first input's trace while kept (with q, one whose words match): GET /admin/traces/{trace_id}
-    trace_id: Optional[str]
-    tags: List[str]
-    session: Optional[str]
+    trace_id: str | None
+    tags: list[str]
+    session: str | None
     # Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
-    backend: Optional[str]
+    backend: str | None
     # Where it came from: api (an app), admin (the playground, /admin), data (a /db table), workflow, eval
-    source: Optional[str] = None
+    source: str | None = None
     # The first words of its input and output, while its trace is kept
-    preview: Optional[str]
+    preview: str | None
 
 
 class TraceCapture(Out):
@@ -217,7 +217,7 @@ class TraceCapture(Out):
 
 
 class RequestRows(Out):
-    requests: List[RequestRow]
+    requests: list[RequestRow]
     capture: TraceCapture
 
 
@@ -231,15 +231,15 @@ class Trace(Out):
     duration_ms: float
     cold: bool
     # The request's error, with its text
-    error: Optional[str]
-    tags: List[str]
-    session: Optional[str]
-    backend: Optional[str]
+    error: str | None
+    tags: list[str]
+    session: str | None
+    backend: str | None
     input_chars: int
     output_chars: int
     preview: str
     input: Json
-    output: Optional[Json]
+    output: Json | None
 
 
 class LogLine(Out):
@@ -252,7 +252,7 @@ class LogLine(Out):
 
 
 class Logs(Out):
-    lines: List[LogLine]
+    lines: list[LogLine]
     # How many lines the server keeps
     capacity: int
     # The server's LOG_LEVEL: nothing below it is ever logged
@@ -260,13 +260,13 @@ class Logs(Out):
 
 
 class AdminConfig(Out):
-    settings: Dict[str, Any]
-    warnings: List[str]
+    settings: dict[str, Any]
+    warnings: list[str]
 
 
 class LimitsResult(Out):
     max_memory_gb: float
     max_models: int
-    evicted: List[str]
+    evicted: list[str]
     env_file: str
-    notes: List[str]
+    notes: list[str]

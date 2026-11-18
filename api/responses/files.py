@@ -1,7 +1,6 @@
 """/db/{workspace}/{bucket}/_files and _remote: a bucket's files, and the remote they are copied to
 (api/file_routes.py)."""
 
-from typing import Optional
 
 from .common import Out
 from .tasks import Task
@@ -22,17 +21,17 @@ class BucketFile(Out):
     # When it was uploaded (Unix time)
     created: float
     # When its bytes reached the bucket's remote (Unix time); absent until then, and in a bucket without one
-    copied: Optional[float] = None
+    copied: float | None = None
 
 
 class BucketRemote(Out):
     """A bucket's remote and how its copy stands."""
     # The remote's name; null for none
-    remote: Optional[str]
+    remote: str | None
     # Its files
     count: int
     # Of them, copied to the remote, and waiting to be; null without a remote
-    copied: Optional[int]
-    waiting: Optional[int]
+    copied: int | None
+    waiting: int | None
     # Its latest copy; null before the first
-    task: Optional[Task]
+    task: Task | None

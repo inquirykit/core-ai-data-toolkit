@@ -24,7 +24,8 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any
+from collections.abc import Awaitable, Callable, Sequence
 
 from pydantic import ConfigDict, Field
 
@@ -33,10 +34,11 @@ from core.errors import NotFound, Refused, ServiceError
 from core.priorities import Priority
 from .runner import Retries
 from .store import TaskStore
+import builtins
 
 logger = logging.getLogger(__name__)
 
-FIELDS: Sequence[Tuple[str, int, int]] = (
+FIELDS: Sequence[tuple[str, int, int]] = (
     ("minute", 0, 59), ("hour", 0, 23), ("day of month", 1, 31), ("month", 1, 12), ("day of week", 0, 7),
 )
 MIN_INTERVAL_S = 60
@@ -48,8 +50,8 @@ CRON_DEADLINE_S = 3600.0
 HORIZON_DAYS = 366 * 4
 
 
-def _field(text: str, name: str, low: int, high: int) -> Set[int]:
-    values: Set[int] = set()
+def _field(text: str, name: str, low: int, high: int) -> set[int]:
+    values: set[int] = set()
     for item in text.split(","):
         step = 1
         if "/" in item:
@@ -76,7 +78,7 @@ def _field(text: str, name: str, low: int, high: int) -> Set[int]:
     return values
 
 
-def parse_cron(expression: str) -> List[Set[int]]:
+def parse_cron(expression: str) -> list[set[int]]:
     """The five fields as sets of allowed values; ValueError with the reason when it is not cron."""
     parts = expression.split()
     if len(parts) != 5:
@@ -112,7 +114,7 @@ def next_run(expression: str, after: float) -> float:
     raise ValueError("the expression never matches")
 
 
-def check_cadence(cron: Optional[str], interval_s: Optional[float]) -> None:
+def check_cadence(cron: str | None, interval_s: float | None) -> None:
     """ValueError, saying why, unless exactly one of ``cron`` (five fields that match some time) and ``interval_s``
     (at least MIN_INTERVAL_S) is given: what a schedule's cadence must be, checked before anything keeps it."""
     if bool(cron) == bool(interval_s):
@@ -143,7 +145,7 @@ def compute_next(cron: str = None, interval_s: float = None, after: float = None
     raise ValueError("a schedule needs cron or interval_s")
 
 
-def following(cron: Optional[str], interval_s: Optional[float], due: float, now: float) -> float:
+def following(cron: str | None, interval_s: float | None, due: float, now: float) -> float:
     """The run after one that came due at ``due`` and was handled at ``now``. Cron's is its next time after now. An
     interval's stays on its own grid, ``due`` plus whole intervals, the first after now: counted from now, each run
     would start as late as the tick that found it (up to POLL_S) and the schedule would drift; runs missed while the
@@ -166,14 +168,14 @@ class ScheduleSpec(Retries):
 
     name: str = Field("", max_length=240, description="Shown in the dashboard; what it runs when empty")
     job: str = Field(..., min_length=1, max_length=128, description="What it runs: a job's name, for a job")
-    params: Dict[str, Any] = Field(default_factory=dict)
-    cron: Optional[str] = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, local time")
-    interval_s: Optional[float] = Field(None, ge=1, allow_inf_nan=False,
+    params: dict[str, Any] = Field(default_factory=dict)
+    cron: str | None = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, local time")
+    interval_s: float | None = Field(None, ge=1, allow_inf_nan=False,
                                         description="Seconds between runs (at least 60), instead of cron")
     enabled: bool = True
-    webhook_url: Optional[str] = Field(None, max_length=2000, description="POSTed to when what it submits finishes")
+    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when what it submits finishes")
     priority: Priority = Field("normal", description="The priority of what it submits")
-    keep_last: Optional[int] = Field(KEEP_LAST, ge=1, le=100_000,
+    keep_last: int | None = Field(KEEP_LAST, ge=1, le=100_000,
                                      description="A job schedule's: the latest of the jobs it made that ended are "
                                                  "kept, the older deleted with their files (but one that trained a "
                                                  "model); null keeps every one")
@@ -189,8 +191,8 @@ class Schedulable:
     """
 
     kind: str
-    check: Callable[[str, Dict[str, Any]], Tuple[str, Dict[str, Any]]]
-    submit: Callable[..., Awaitable[Dict[str, Any]]]
+    check: Callable[[str, dict[str, Any]], tuple[str, dict[str, Any]]]
+    submit: Callable[..., Awaitable[dict[str, Any]]]
 
 
 class Scheduler:
@@ -198,12 +200,12 @@ class Scheduler:
 
     def __init__(self, store: TaskStore):
         self.store = store
-        self.kinds: Dict[str, Schedulable] = {}
+        self.kinds: dict[str, Schedulable] = {}
 
     def add(self, schedulable: Schedulable) -> None:
         self.kinds[schedulable.kind] = schedulable
 
-    def check(self, kind: str, spec: ScheduleSpec) -> Dict[str, Any]:
+    def check(self, kind: str, spec: ScheduleSpec) -> dict[str, Any]:
         """A schedule's fields as kept, checked as its spec's fields cannot be alone: its kind, what it runs and the
         params (by the kind), and exactly one of cron and interval_s. Refused for any of it that is wrong."""
         if kind not in self.kinds:
@@ -218,27 +220,27 @@ class Scheduler:
         return {**spec.model_dump(), "name": spec.name.strip() or name, "kind": kind, "job": name, "params": params,
                 "cron": cron, "interval_s": interval_s, "webhook_url": (spec.webhook_url or "").strip() or None}
 
-    async def _with_status(self, row: Dict[str, Any]) -> Dict[str, Any]:
+    async def _with_status(self, row: dict[str, Any]) -> dict[str, Any]:
         last = await self.store.get(row["last_task_id"]) if row.get("last_task_id") else None
         return {**row, "last_status": last["status"] if last else None}
 
     @staticmethod
-    def _next(fields: Dict[str, Any], now: float) -> Optional[float]:
+    def _next(fields: dict[str, Any], now: float) -> float | None:
         return compute_next(fields["cron"], fields["interval_s"], now) if fields["enabled"] else None
 
-    async def list(self, kind: Optional[str] = None) -> List[Dict[str, Any]]:
+    async def list(self, kind: str | None = None) -> list[dict[str, Any]]:
         """Every schedule, or those of ``kind``."""
         return [await self._with_status(row) for row in await self.store.schedules()
                 if kind is None or row["kind"] == kind]
 
-    async def get(self, id: str, kind: Optional[str] = None) -> Dict[str, Any]:
+    async def get(self, id: str, kind: str | None = None) -> dict[str, Any]:
         """The schedule; NotFound for none, or, with ``kind``, for one of another kind."""
         row = await self.store.schedule(id)
         if row is None or (kind is not None and row["kind"] != kind):
             raise NotFound("No such schedule")
         return await self._with_status(row)
 
-    async def create(self, spec: ScheduleSpec, kind: str = "job") -> Dict[str, Any]:
+    async def create(self, spec: ScheduleSpec, kind: str = "job") -> dict[str, Any]:
         """A new schedule of ``kind``, checked (``check``)."""
         fields = self.check(kind, spec)
         now = time.time()
@@ -247,7 +249,7 @@ class Scheduler:
         logger.info("Schedule %s (%s): %s", row["id"], row["name"], describe(row["cron"], row["interval_s"]))
         return await self._with_status(await self.store.put_schedule(row))
 
-    async def update(self, id: str, spec: ScheduleSpec) -> Dict[str, Any]:
+    async def update(self, id: str, spec: ScheduleSpec) -> dict[str, Any]:
         """Replace a schedule's fields with ``spec``'s, its kind kept. Its next run stays as planned unless its cadence
         changed or it was switched on or off, when it is worked out from now: else each save would push it a whole
         period out."""
@@ -263,7 +265,7 @@ class Scheduler:
         await self.get(id)
         await self.store.delete_schedule(id)
 
-    async def run(self, id: str) -> Dict[str, Any]:
+    async def run(self, id: str) -> dict[str, Any]:
         """Submit the schedule's task now, whatever its cadence; the next run stays as planned. Refused when its kind
         cannot be scheduled here (no kind of that name is declared)."""
         row = await self.get(id)
@@ -273,13 +275,13 @@ class Scheduler:
         await self.store.mark_schedule_run(id, time.time(), task["id"], row["next_run"])
         return task
 
-    def _submit(self, row: Dict[str, Any]) -> Awaitable[Dict[str, Any]]:
+    def _submit(self, row: dict[str, Any]) -> Awaitable[dict[str, Any]]:
         """Submit the schedule's task, with its priority, webhook and retries."""
         return self.kinds[row["kind"]].submit(
             row["job"], row["params"], schedule_id=row["id"], webhook_url=row["webhook_url"], priority=row["priority"],
             retries=row["retries"], retry_delay_s=row["retry_delay_s"], timeout_s=row["timeout_s"])
 
-    async def tick(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    async def tick(self, now: float | None = None) -> builtins.list[dict[str, Any]]:
         """Submit every schedule that is due; returns the tasks submitted. A run missed while the service was down
         is made once; a schedule whose previous task is still going, or a cron run more than CRON_DEADLINE_S late,
         is skipped until its next time. One whose kind cannot be scheduled here (none of that name is declared) is left

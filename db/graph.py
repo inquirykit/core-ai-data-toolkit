@@ -24,7 +24,8 @@ table method, plus the edge, graph and query ones here.
 
 import json
 import threading
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 import duckdb
 
@@ -41,7 +42,7 @@ from .tables import TableStore
 class GraphStore(TableStore):
     """A TableStore whose graph tables' rows can be linked by edges."""
 
-    def _vertex(self, workspace: str, table: str, row_id: str, db: Conn, what: str, gated: Set[str]) -> None:
+    def _vertex(self, workspace: str, table: str, row_id: str, db: Conn, what: str, gated: set[str]) -> None:
         """TableError unless ``table/row_id`` is a row of a graph table, one of the ``gated`` the write holds: a table
         made after they were chosen is one a drop would not wait for."""
         if table not in gated or not self._has(workspace, table):
@@ -52,12 +53,12 @@ class GraphStore(TableStore):
             raise TableError(f"No row {row_id!r} in {workspace}/{table} ({what})")
 
     @staticmethod
-    def _ref_params(ref: EdgeRef) -> Dict[str, Any]:
+    def _ref_params(ref: EdgeRef) -> dict[str, Any]:
         return {"type": ref.type, "ft": ref.from_table, "fi": ref.from_id, "tt": ref.to_table, "ti": ref.to_id}
 
     _IS = "type = $type AND from_table = $ft AND from_id = $fi AND to_table = $tt AND to_id = $ti"
 
-    def _put_edge(self, db: Conn, workspace: str, ref: EdgeRef, props: Dict[str, Any], gated: Set[str]) -> bool:
+    def _put_edge(self, db: Conn, workspace: str, ref: EdgeRef, props: dict[str, Any], gated: set[str]) -> bool:
         """Store the edge, replacing the properties of the one already joining the pair. True when new."""
         self._vertex(workspace, ref.from_table, ref.from_id, db, "the edge's from", gated)
         self._vertex(workspace, ref.to_table, ref.to_id, db, "the edge's to", gated)
@@ -68,8 +69,8 @@ class GraphStore(TableStore):
                    f"VALUES ($type, $ft, $fi, $tt, $ti, $props::JSON, nextval('{SEQUENCE}'))", params)
         return True
 
-    def _apply_edges(self, db: Conn, workspace: str, puts: List[Tuple[EdgeRef, Dict[str, Any]]],
-                     deletes: List[EdgeRef], gated: Set[str]) -> None:
+    def _apply_edges(self, db: Conn, workspace: str, puts: list[tuple[EdgeRef, dict[str, Any]]],
+                     deletes: list[EdgeRef], gated: set[str]) -> None:
         for ref, props in puts:
             self._put_edge(db, workspace, ref, props, gated)
         for ref in deletes:
@@ -80,7 +81,7 @@ class GraphStore(TableStore):
 
     @on_pool
     @retried
-    def put_edges(self, workspace: str, edges: List[Dict[str, Any]], *, owner: Optional[str] = None) -> List[bool]:
+    def put_edges(self, workspace: str, edges: list[dict[str, Any]], *, owner: str | None = None) -> list[bool]:
         """Store the edges (``{type, from: 'table/id', to: 'table/id', ...properties}``), all or none; for each,
         whether it was new. 400 unless both ends are rows of graph tables."""
         checked = [check_edge(e) for e in edges]
@@ -96,7 +97,7 @@ class GraphStore(TableStore):
 
     @on_pool
     @retried
-    def delete_edges(self, workspace: str, edges: List[Dict[str, Any]], *, owner: Optional[str] = None) -> None:
+    def delete_edges(self, workspace: str, edges: list[dict[str, Any]], *, owner: str | None = None) -> None:
         """Delete these edges (by type, from and to); ones that are not there are ignored."""
         refs = [check_edge_ref(e) for e in edges]
         self._tables(workspace)
@@ -106,7 +107,7 @@ class GraphStore(TableStore):
                 self._delete_edge(db, workspace, ref)
 
     @on_pool
-    def create_edge_type(self, workspace: str, edge_type: str, *, owner: Optional[str] = None) -> Dict[str, Any]:
+    def create_edge_type(self, workspace: str, edge_type: str, *, owner: str | None = None) -> dict[str, Any]:
         """Make an empty edge type, as its first edge would; Conflict if it exists or a table has its name."""
         self._check_owner(workspace, [edge_type], owner, rows=False)
         with self._schema_lock:
@@ -116,7 +117,7 @@ class GraphStore(TableStore):
             return self._edge_info(workspace, edge_type)
 
     @on_pool
-    def edge_types(self, workspace: str) -> List[Dict[str, Any]]:
+    def edge_types(self, workspace: str) -> list[dict[str, Any]]:
         """The workspace's edge types as its description lists them, each with the tables its edges join: every
         pair of the table they leave and the table they arrive at, with how many edges join it, most first."""
         types = []
@@ -129,7 +130,7 @@ class GraphStore(TableStore):
             types.append({**self._edge_info(workspace, name), "joins": joins})
         return types
 
-    def _types(self, workspace: str, types: Sequence[str]) -> Tuple[str, Dict[str, Any]]:
+    def _types(self, workspace: str, types: Sequence[str]) -> tuple[str, dict[str, Any]]:
         """The condition that keeps edges of these types (every type when none are named), and its parameters;
         NotFound for a type the workspace lacks."""
         known = self._edges_of(workspace)
@@ -139,7 +140,7 @@ class GraphStore(TableStore):
         return ("type = ANY($types)", {"types": list(types)}) if types else ("true", {})
 
     @staticmethod
-    def _as_edge(r: Dict[str, Any]) -> Dict[str, Any]:
+    def _as_edge(r: dict[str, Any]) -> dict[str, Any]:
         """An edge row as the API shows an edge: ``{type, from: 'table/id', to: 'table/id', ...its properties}``."""
         return {"type": r["type"], "from": f"{r['from_table']}/{r['from_id']}", "to": f"{r['to_table']}/{r['to_id']}",
                 **(r.get("props") or {})}
@@ -151,7 +152,7 @@ class GraphStore(TableStore):
         return {"out": out, "in": into, "both": f"({out} OR {into})"}[check_direction(direction)]
 
     def _edges(self, workspace: str, table: str, row_id: str, types: Sequence[str] = (), direction: str = "both",
-               limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+               limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the row's edges, of these types (all when none) and in this direction, the first made first,
         and the next cursor."""
         if not self._has(workspace, table) or not self._schema(workspace, table).graph:
@@ -167,9 +168,9 @@ class GraphStore(TableStore):
 
     edges = on_pool(_edges)
 
-    def _rows_by_ref(self, workspace: str, refs: Sequence[str]) -> Dict[str, Dict[str, Any]]:
+    def _rows_by_ref(self, workspace: str, refs: Sequence[str]) -> dict[str, dict[str, Any]]:
         """The rows ``table/id`` references name, by reference."""
-        wanted: Dict[str, List[str]] = {}
+        wanted: dict[str, list[str]] = {}
         for ref in refs:
             table, row_id = ref.split("/", 1)
             wanted.setdefault(table, []).append(row_id)
@@ -181,7 +182,7 @@ class GraphStore(TableStore):
 
     @on_pool
     def neighbors(self, workspace: str, table: str, row_id: str, types: Sequence[str] = (), direction: str = "both",
-                  limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+                  limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the rows one edge away (with the edge each is reached by), and the next cursor."""
         edges, after = self._edges(workspace, table, row_id, types, direction, limit, offset)
         me = f"{table}/{row_id}"
@@ -192,7 +193,7 @@ class GraphStore(TableStore):
 
     @on_pool
     def traverse(self, workspace: str, table: str, row_id: str, types: Sequence[str] = (), direction: str = "out",
-                 depth: int = 2, limit: int = 100) -> List[Dict[str, Any]]:
+                 depth: int = 2, limit: int = 100) -> list[dict[str, Any]]:
         """The rows reachable from this one within ``depth`` edges, nearest first, each once, with its table
         and the depth it was first reached at: a breadth-first walk, a query per step."""
         if not self._has(workspace, table) or not self._schema(workspace, table).graph:
@@ -205,7 +206,7 @@ class GraphStore(TableStore):
         check_direction(direction)
         seen = {(table, row_id)}
         frontier = [(table, row_id)]
-        reached: List[Tuple[str, str, int]] = []
+        reached: list[tuple[str, str, int]] = []
         for step in range(1, depth + 1):
             if not frontier or len(reached) >= limit:
                 break
@@ -230,7 +231,7 @@ class GraphStore(TableStore):
 
     @on_pool
     def graph(self, workspace: str, tables: Sequence[str] = (), types: Sequence[str] = (), node_limit: int = 500,
-              edge_limit: int = 5000) -> Dict[str, Any]:
+              edge_limit: int = 5000) -> dict[str, Any]:
         """Rows of the graph tables named (all of them when none, but kept tables, which need the admin key to be
         read and so are drawn only when named), up to ``node_limit`` shared evenly among the tables, and the edges
         of these types (all when none) that join two of them, up to ``edge_limit``: what a view of the graph draws.
@@ -311,8 +312,8 @@ class GraphStore(TableStore):
         if kind != "SELECT":
             raise TableError(f"The SQL is a {kind}: only a SELECT is read here, so nothing changes")
 
-    def _read(self, workspace: str, query: str, params: Optional[Dict[str, Any]], limit: int,
-              time_limit_ms: Optional[int] = None) -> List[Dict[str, Any]]:
+    def _read(self, workspace: str, query: str, params: dict[str, Any] | None, limit: int,
+              time_limit_ms: int | None = None) -> list[dict[str, Any]]:
         """Up to ``limit`` rows of a SELECT already checked (``check_sql``), its unqualified names read in the
         workspace first, in a read-only transaction, so it changes nothing; stopped (QueryTimedOut) past
         ``time_limit_ms``. It is given only the ``params`` the SQL names, as DuckDB's parser reads it: one written
@@ -342,15 +343,15 @@ class GraphStore(TableStore):
             db.execute("RESET search_path")
 
     @on_long_pool
-    def sql_query(self, workspace: str, query: str, params: Optional[Dict[str, Any]] = None,
-                  limit: int = 100) -> List[Dict[str, Any]]:
+    def sql_query(self, workspace: str, query: str, params: dict[str, Any] | None = None,
+                  limit: int = 100) -> list[dict[str, Any]]:
         """Up to ``limit`` rows of a read-only SQL query over the workspace's tables, named as the API names them."""
         self.check_sql(query)
         return self._read(workspace, query, params, limit)
 
     @on_long_pool
-    def timed_read(self, workspace: str, query: str, params: Optional[Dict[str, Any]], limit: int,
-                   time_limit_ms: int) -> Tuple[List[Dict[str, Any]], bool]:
+    def timed_read(self, workspace: str, query: str, params: dict[str, Any] | None, limit: int,
+                   time_limit_ms: int) -> tuple[list[dict[str, Any]], bool]:
         """Up to ``limit`` rows of a read-only SQL query, as ``sql_query`` gives them, and whether there were more
         (one more is read to know, never the rest), within ``time_limit_ms``: past it the query is stopped, and
         QueryTimedOut raised, never a part of the rows."""
@@ -360,8 +361,8 @@ class GraphStore(TableStore):
 
 
     @on_long_pool
-    def timed_read_over(self, workspace: str, rows: List[Dict[str, Any]], query: str, limit: int,
-                        time_limit_ms: int) -> Tuple[List[Dict[str, Any]], bool]:
+    def timed_read_over(self, workspace: str, rows: list[dict[str, Any]], query: str, limit: int,
+                        time_limit_ms: int) -> tuple[list[dict[str, Any]], bool]:
         """``timed_read`` of a SELECT that reads ``rows`` too, as a table named ``rows`` beside the workspace's: each
         field a column, of its values' type (text, a number, true/false) or JSON when they are of several or nested.
         Each row it gives comes back as JSON would hold it (a date as its text). The rows go in as one parameter, so
@@ -376,7 +377,7 @@ class GraphStore(TableStore):
         return [r["_row"] for r in read[:limit]], len(read) > limit
 
 
-def _column_of(values: List[Any]) -> str:
+def _column_of(values: list[Any]) -> str:
     """The column type that holds every one of ``values``: JSON for nested ones, mixed ones or none at all."""
     kinds = {"BOOLEAN" if isinstance(v, bool) else "BIGINT" if isinstance(v, int) else "DOUBLE"
              if isinstance(v, float) else "VARCHAR" if isinstance(v, str) else "JSON" for v in values}
@@ -393,7 +394,7 @@ class QueryTimedOut(Unavailable):
         self.time_limit_ms = time_limit_ms
 
 
-def sql_parameters(query: str) -> List[str]:
+def sql_parameters(query: str) -> list[str]:
     """The named parameters (``$name``) a SQL statement uses, by name, as DuckDB's parser reads it, so none in a
     comment or a string counts. TableError for SQL it cannot read."""
     try:

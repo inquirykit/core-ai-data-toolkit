@@ -38,7 +38,8 @@ import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import AsyncIterator, Callable, Sequence
 
 from core.background import to_its_end
 from core.errors import Unavailable
@@ -75,13 +76,13 @@ class Entry:
     inflight: int = 0  # requests holding this entry, waiting or running
     slots: Slots = field(default=None)  # requests running at once, given out most urgent first
     pinned: bool = False  # never evicted (idle timeout and room-making skip it)
-    avg_ms: Optional[float] = None  # running average request time; None until one finishes
+    avg_ms: float | None = None  # running average request time; None until one finishes
     # Seconds a single request waits for others to share a forward pass with; 0 answers each alone.
     batch_wait_s: float = 0.0
     # The longest a request is expected to wait for the model before it is refused (the cache's wait_timeout); None: never.
-    max_wait_s: Optional[float] = None
+    max_wait_s: float | None = None
     # Groups single requests for a model that answers several in one call (models/batching.py); None otherwise.
-    batcher: Optional[Batcher] = None
+    batcher: Batcher | None = None
     # How urgent its work is: the highest priority among the requests since it was last idle, kept while it is idle.
     priority: int = HIGH
     # When its last request finished (time.monotonic()).
@@ -113,7 +114,7 @@ class Entry:
         return self.batcher.waiting + self.slots.ahead(LOW) - int(self.batcher.asking)
 
     @property
-    def estimated_wait_ms(self) -> Optional[float]:
+    def estimated_wait_ms(self) -> float | None:
         """How long the next request would wait for a slot; None before any request has finished. When the model
         batches, a batch running or waiting for a slot is one pass, however many it holds, and so is each request that
         waits for a slot of its own (the batch route's, a stream)."""
@@ -174,27 +175,27 @@ class ModelCache:
         self.turn_s = turn_s
         # Seconds a single request waits for others to share a forward pass with (models/batching.py).
         self.batch_wait_s = batch_wait_s
-        self.entries: "OrderedDict[str, Entry]" = OrderedDict()
+        self.entries: OrderedDict[str, Entry] = OrderedDict()
         # Loads under way or waiting for room (the key's state() is "loading").
         self.loads_pending = 0
         # Per key: one load at a time for that model, and how many hold or wait for it (the lock goes with the last).
-        self._locks: Dict[str, Tuple[asyncio.Lock, List[int]]] = {}
+        self._locks: dict[str, tuple[asyncio.Lock, list[int]]] = {}
         # Across keys: one load (and the room-making before it) at a time.
         self._load_lock = asyncio.Lock()
         # Loads waiting for room -> their rank, (-priority, since): the lowest makes room first.
-        self._waiting: Dict[object, Tuple[int, float]] = {}
+        self._waiting: dict[object, tuple[int, float]] = {}
         # Notified whenever an entry is checked in or removed.
         self._changed = asyncio.Condition()
 
     # ------------------------------------------------------------- budget
     @property
-    def budget(self) -> Optional[int]:
+    def budget(self) -> int | None:
         return int(self.max_memory_gb * memory.GB) if self.max_memory_gb > 0 else None
 
     def used(self) -> int:
         return sum(e.size for e in self.entries.values())
 
-    def _shortfall(self, need: int, count: int, used: int, free: Optional[int]) -> Optional[str]:
+    def _shortfall(self, need: int, count: int, used: int, free: int | None) -> str | None:
         """Why ``need`` more bytes do not fit beside ``count`` models using ``used`` bytes with ``free`` bytes free, or None."""
         if count >= self.max_models:
             return "max_models"
@@ -204,7 +205,7 @@ class ModelCache:
             return "free_memory"
         return None
 
-    def _victim(self, skip: Sequence[str] = (), keep: bool = True) -> Optional[str]:
+    def _victim(self, skip: Sequence[str] = (), keep: bool = True) -> str | None:
         """The model to evict next: idle, not pinned, least recently used, not in ``skip``; None if there is none.
 
         With ``keep``, a model idle for less than ``keep_s`` is not one yet, unless it is draining.
@@ -217,7 +218,7 @@ class ModelCache:
                 return key
         return None
 
-    def _drain(self, priority: int, since: float) -> Optional[Tuple[str, Entry]]:
+    def _drain(self, priority: int, since: float) -> tuple[str, Entry] | None:
         """Mark the least recently used model whose work a load of ``priority``, waiting since ``since``, outranks.
 
         It outranks work of a lower priority at once, and work of the same priority once it has waited ``turn_s``,
@@ -241,7 +242,7 @@ class ModelCache:
             times.append(since + self.turn_s - now)
         return min((t for t in times if t > 0), default=math.inf)
 
-    def _retry_after(self, since: Optional[float] = None) -> float:
+    def _retry_after(self, since: float | None = None) -> float:
         """Seconds until a busy model is likely free again, from their request times (5 when unknown); for a load waiting
         since ``since``, no sooner than its turn comes."""
         waits = [e.estimated_wait_ms for e in self.entries.values() if e.inflight and e.estimated_wait_ms]
@@ -269,9 +270,9 @@ class ModelCache:
 
     # ----------------------------------------------------------- check out
     async def checkout(
-        self, key: str, create: Callable[[], BaseModel], on_load: Optional[Callable[..., Any]] = None,
+        self, key: str, create: Callable[[], BaseModel], on_load: Callable[..., Any] | None = None,
         priority: int = HIGH,
-    ) -> Tuple[Entry, bool]:
+    ) -> tuple[Entry, bool]:
         """The entry for ``key``, loading it first if needed; (entry, whether it loaded now).
 
         ``create`` builds the unloaded model; it may raise (an unsupported
@@ -314,7 +315,7 @@ class ModelCache:
             logger.info("Loaded %s (%.2f GB)", key, size / memory.GB)
             return entry, True
 
-    async def _usable(self, key: str) -> Optional[Entry]:
+    async def _usable(self, key: str) -> Entry | None:
         """The loaded entry for ``key``, or None to load it. A draining one is waited out: it is either evicted (and
         loaded again) or kept, when the load that drained it got room elsewhere or gave up."""
         entry = self.entries.get(key)
@@ -352,8 +353,8 @@ class ModelCache:
         me = object()
         self._waiting[me] = (-priority, since)
         deadline = since + self.wait_timeout
-        drained: Optional[Tuple[str, Entry]] = None
-        reason: Optional[str] = "more urgent loads are waiting"
+        drained: tuple[str, Entry] | None = None
+        reason: str | None = "more urgent loads are waiting"
         try:
             while True:
                 async with self._load_lock:
@@ -374,7 +375,7 @@ class ModelCache:
         finally:
             await self._leave(me, drained)
 
-    async def _leave(self, me: object, drained: Optional[Tuple[str, Entry]]) -> None:
+    async def _leave(self, me: object, drained: tuple[str, Entry] | None) -> None:
         """A load stops waiting for room (it has it, or gave up): the next may go, and the model it drained, if still
         loaded, takes requests again."""
         self._waiting.pop(me, None)
@@ -382,8 +383,8 @@ class ModelCache:
             drained[1].draining = False
         await self._notify()
 
-    async def _evict(self, need: int, priority: int, since: float, drained: Optional[Tuple[str, Entry]]
-                     ) -> Tuple[Optional[str], Optional[Tuple[str, Entry]]]:
+    async def _evict(self, need: int, priority: int, since: float, drained: tuple[str, Entry] | None
+                     ) -> tuple[str | None, tuple[str, Entry] | None]:
         """Evict idle models, least recently used first, until ``need`` bytes fit: (None, the model drained) when they
         do, else (the limit in the way, the model drained) with only busy models left.
 
@@ -466,7 +467,7 @@ class ModelCache:
         if self.entries.get(key) is entry:
             await self._unload(key, "unload", detail)
 
-    async def set_limits(self, max_models: Optional[int] = None, max_memory_gb: Optional[float] = None) -> List[str]:
+    async def set_limits(self, max_models: int | None = None, max_memory_gb: float | None = None) -> list[str]:
         """Change the limits now; returns the models evicted to meet them.
 
         Lower limits evict idle models at once, least recently used first.
@@ -488,7 +489,7 @@ class ModelCache:
                 evicted.append(idle)
             return evicted
 
-    def plan(self, key: str, need: int) -> Dict[str, Any]:
+    def plan(self, key: str, need: int) -> dict[str, Any]:
         """What loading ``key`` (``need`` bytes) would do now, without doing it.
 
         Follows ``_evict``: idle models go least recently used first until
@@ -500,7 +501,7 @@ class ModelCache:
         if key in self.entries:
             return {"outcome": "loaded", "evicts": [], "reason": None}
         count, used, free = len(self.entries), self.used(), memory.free_bytes(self.device)
-        evicts: List[str] = []
+        evicts: list[str] = []
         while True:
             reason = self._shortfall(need, count, used, free)
             if reason is None:
@@ -540,19 +541,19 @@ class ModelCache:
             return "loaded"
         return "loading" if key in self._locks and self._locks[key][0].locked() else "unloaded"
 
-    def get_model(self, key: str) -> Optional[BaseModel]:
+    def get_model(self, key: str) -> BaseModel | None:
         entry = self.entries.get(key)
         return entry.model if entry is not None else None
 
     @property
-    def model_info(self) -> Dict[str, ModelInfo]:
+    def model_info(self) -> dict[str, ModelInfo]:
         return {key: e.info for key, e in self.entries.items()}
 
     @property
     def memory_backend(self) -> str:
         return "cuda" if self.device.startswith("cuda") else self.device if self.device == "mps" else "rss"
 
-    def get_cache_stats(self) -> Dict[str, Any]:
+    def get_cache_stats(self) -> dict[str, Any]:
         return {
             "cached_models": list(self.entries),
             "cache_size": len(self.entries),

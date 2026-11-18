@@ -9,7 +9,7 @@ tabular-prediction task (see models/families/autogluon/predictor.py).
 """
 
 import time
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -29,30 +29,30 @@ MAX_CONFUSION_LABELS = 50
 class TabularParams(JobParams):
     train_file: DataFile
     label: str = Field(..., min_length=1, max_length=256, description="The column to predict")
-    name: Optional[str] = Name
-    tuning_file: Optional[DataFile] = Field(None, description="Validation rows; unset: held out from train_file")
-    test_file: Optional[DataFile] = Field(None, description="Rows to score the result on; unset: test_share of train_file")
+    name: str | None = Name
+    tuning_file: DataFile | None = Field(None, description="Validation rows; unset: held out from train_file")
+    test_file: DataFile | None = Field(None, description="Rows to score the result on; unset: test_share of train_file")
     test_share: float = Field(
         0.2, ge=0, le=0.5, description="Without a test_file, the share of train_file's rows held back to score on; 0: none",
     )
     problem_type: ProblemType = Field(None, description="Unset: inferred from the label")
-    eval_metric: Optional[str] = EvalMetric
+    eval_metric: str | None = EvalMetric
     presets: Literal[
         "medium_quality", "good_quality", "high_quality", "best_quality", "extreme_quality",
         "optimize_for_deployment", "interpretable",
     ] = Field("medium_quality", description="Accuracy against time; extreme_quality wants a GPU")
     time_limit: int = TimeLimit
-    ignored_columns: List[str] = Field(default_factory=list, max_length=1000, description="Columns not to learn from (IDs)")
-    quantile_levels: Optional[List[float]] = Field(None, description="For problem_type quantile")
-    hyperparameters: Optional[Dict[str, Any]] = Field(
+    ignored_columns: list[str] = Field(default_factory=list, max_length=1000, description="Columns not to learn from (IDs)")
+    quantile_levels: list[float] | None = Field(None, description="For problem_type quantile")
+    hyperparameters: dict[str, Any] | None = Field(
         None, description="AutoGluon's hyperparameters argument (models and their settings); unset: the presets' choice"
     )
 
 
 class TabularResult(TrainResult):
     problem_type: str
-    features: List[str]
-    classes: Optional[List[Any]] = None
+    features: list[str]
+    classes: list[Any] | None = None
     test_rows: int = Field(0, description="The rows test_score is on")
 
 
@@ -65,7 +65,7 @@ def held_out(train, share: float):
     return train.drop(test.index), test
 
 
-def classification_report(predictor: Any, test) -> Dict[str, Any]:
+def classification_report(predictor: Any, test) -> dict[str, Any]:
     """AutoGluon's detailed evaluation as the Evals section's classification report: accuracy, macro F1, each
     label's precision, recall, F1 and support, and the confusion matrix (a row per true label)."""
     detail = predictor.evaluate(test, detailed_report=True, silent=True)
@@ -86,11 +86,11 @@ def classification_report(predictor: Any, test) -> Dict[str, Any]:
     }
 
 
-def report(ctx: JobContext, predictor: Any, p: TabularParams, train, test, notes: List[str]) -> None:
+def report(ctx: JobContext, predictor: Any, p: TabularParams, train, test, notes: list[str]) -> None:
     """report.json: each input column's type, a training row to start from, and, on the held-out rows, the
     importance of each column and (classification) the classification report; with ``notes`` on what is missing."""
     types = dict(predictor.feature_metadata_in.type_map_raw)
-    out: Dict[str, Any] = {"kind": "tabular", "label": p.label, "columns": types,
+    out: dict[str, Any] = {"kind": "tabular", "label": p.label, "columns": types,
                            "sample": (records(train[list(types)], 1) or [None])[0], **({"notes": notes} if notes else {})}
     if test is not None:
         test = test.head(REPORT_ROWS)
@@ -155,7 +155,7 @@ class TrainTabular(Job):
 
         ctx.progress(0.9, "scoring")
         metric = predictor.eval_metric.name
-        notes: List[str] = []
+        notes: list[str] = []
         try:
             board = predictor.leaderboard(test, silent=True)
             test_score = number(predictor.evaluate(test, silent=True).get(metric)) if test is not None else None

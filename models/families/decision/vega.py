@@ -6,7 +6,7 @@ answers each question with calibrated probabilities. No text is generated.
 """
 
 import io
-from typing import Any, Dict
+from typing import Any
 
 from models import BaseModel, ModelCard, register
 from models.contracts import DecisionInput
@@ -50,7 +50,7 @@ class VegaDecisionModel(BaseModel):
         except Exception as e:
             raise ValueError(f"Image could not be decoded: {e}") from e
 
-    def predict(self, request: DecisionInput) -> Dict[str, Any]:
+    def predict(self, request: DecisionInput) -> dict[str, Any]:
         """vegaml's answers ({"answers", "n_tokens"}) to the request's questions"""
         questions = {name: q.model_dump() for name, q in request.questions.items()}
         if request.image is not None:

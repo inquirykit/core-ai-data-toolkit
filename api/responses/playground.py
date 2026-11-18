@@ -1,6 +1,5 @@
 """/playground: saved conversations and presets."""
 
-from typing import List
 
 
 from .common import Json, Out
@@ -11,12 +10,12 @@ class ConversationSummary(Out):
     title: str
     created: float
     updated: float
-    models: List[str]
+    models: list[str]
     turns: int
 
 
 class Conversations(Out):
-    conversations: List[ConversationSummary]
+    conversations: list[ConversationSummary]
 
 
 class Preset(Out):
@@ -30,7 +29,7 @@ class Preset(Out):
 
 
 class Presets(Out):
-    presets: List[Preset]
+    presets: list[Preset]
 
 
 class ExampleAdded(Out):

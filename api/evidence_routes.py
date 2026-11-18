@@ -33,7 +33,7 @@ metadata field.
 import json
 import logging
 import time
-from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -62,7 +62,7 @@ MAX_NOTES, MAX_NOTE = 200, 20000
 MAX_TODOS, MAX_TODO = 500, 2000
 
 
-async def check_origin(origin: Optional[str] = Header(None)) -> None:
+async def check_origin(origin: str | None = Header(None)) -> None:
     """A request from a browser must come from an extension (or an allowed origin); one without an Origin passes."""
     if origin is None:
         return
@@ -125,10 +125,10 @@ def _trimmed(what: str, longest: int) -> AfterValidator:
     return AfterValidator(check)
 
 
-def _tags(value: List[str]) -> List[str]:
+def _tags(value: list[str]) -> list[str]:
     """Tags, each trimmed with its inner whitespace collapsed, without repeats (case-insensitively; the first
     spelling stays)."""
-    tags: List[str] = []
+    tags: list[str] = []
     seen = set()
     for tag in value:
         tag = " ".join(tag.split())
@@ -147,42 +147,42 @@ class NewCase(BaseModel):
 
 
 class Note(BaseModel):
-    id: Optional[str] = Field(None, description="Unset for a new note")
+    id: str | None = Field(None, description="Unset for a new note")
     text: Annotated[str, _trimmed("each note's text", MAX_NOTE)]
 
 
 class AnnotationBody(NoExtra):
     """A key left out keeps that list."""
-    tags: Optional[Annotated[List[str], AfterValidator(_tags)]] = None
-    notes: Optional[List[Note]] = Field(None, max_length=MAX_NOTES)
+    tags: Annotated[list[str], AfterValidator(_tags)] | None = None
+    notes: list[Note] | None = Field(None, max_length=MAX_NOTES)
 
 
 class Todo(BaseModel):
-    id: Optional[str] = Field(None, description="Unset for a new todo")
+    id: str | None = Field(None, description="Unset for a new todo")
     text: Annotated[str, _trimmed("each todo's text", MAX_TODO)]
     done: StrictBool = False
 
 
 class TodosBody(NoExtra):
-    todos: List[Todo] = Field(..., max_length=MAX_TODOS)
+    todos: list[Todo] = Field(..., max_length=MAX_TODOS)
 
 
 # ------------------------------------------------------------------ cases
 @router.get("/cases", **responses.answering(responses.EvidenceCases))
-async def list_cases(ledger: WorkspaceLedger) -> Dict[str, Any]:
+async def list_cases(ledger: WorkspaceLedger) -> dict[str, Any]:
     """The workspace's cases; ``inbox`` always exists (before the workspace's first evidence write, alone)."""
     return {"cases": await ledger.list_cases()}
 
 
 @router.post("/cases", **responses.answering(responses.CaseCreated))
-async def create_case(body: NewCase, ledger: LedgerToWrite) -> Dict[str, Any]:
+async def create_case(body: NewCase, ledger: LedgerToWrite) -> dict[str, Any]:
     """Make a case in the workspace. In a workspace other than the default one that holds no evidence yet, the
     admin key alone writes (403), as the write makes its ledger."""
     return {"case": await ledger.create_case(body.name)}
 
 
 @router.get("/cases/{case_id}/captures", **responses.answering(responses.CaptureSummaries))
-async def list_captures(case_id: str, ledger: WorkspaceLedger) -> Dict[str, Any]:
+async def list_captures(case_id: str, ledger: WorkspaceLedger) -> dict[str, Any]:
     """The case's captures, newest first."""
     return {"captures": await ledger.list_by_case(case_id)}
 
@@ -194,21 +194,21 @@ TIME_PREFIX = r"^\d{4}(-\d{2}(-\d{2}(T\d{2}(:\d{2}(:\d{2}(\.\d{1,3})?)?)?)?)?)?Z
 @router.get("/search", **responses.answering(responses.EvidenceSearch))
 async def search_captures(
     ledger: WorkspaceLedger,
-    q: Optional[str] = Query(None, max_length=MAX_SEARCH,
+    q: str | None = Query(None, max_length=MAX_SEARCH,
                              description='Words the captures must hold, in their pages\' text, address, title, tags or '
                                          'notes: every word, a "quoted phrase" as written, -word must not, word* for '
                                          'words starting so'),
-    case: Optional[str] = Query(None, max_length=200, description="Only this case's captures; every case's when left out"),
-    tag: Optional[str] = Query(None, max_length=MAX_TAG, description="Only captures with this tag, as written"),
-    since: Optional[str] = Query(None, pattern=TIME_PREFIX, description="Received at or after this UTC time: 2026-10-31, "
+    case: str | None = Query(None, max_length=200, description="Only this case's captures; every case's when left out"),
+    tag: str | None = Query(None, max_length=MAX_TAG, description="Only captures with this tag, as written"),
+    since: str | None = Query(None, pattern=TIME_PREFIX, description="Received at or after this UTC time: 2026-10-31, "
                                                                          "2026-10-31T12:00"),
-    until: Optional[str] = Query(None, pattern=TIME_PREFIX, description="Received up to the end of this UTC time: "
+    until: str | None = Query(None, pattern=TIME_PREFIX, description="Received up to the end of this UTC time: "
                                                                          "2026-10 is all of October"),
-    sort: Optional[Literal["relevance", "newest", "oldest"]] = Query(
+    sort: Literal["relevance", "newest", "oldest"] | None = Query(
         None, description="The best match first with q (relevance), else the newest first"),
     limit: int = Query(50, ge=1, le=200),
-    cursor: Optional[str] = Query(None, description="The previous page's next"),
-) -> Dict[str, Any]:
+    cursor: str | None = Query(None, description="The previous page's next"),
+) -> dict[str, Any]:
     """Search the workspace's captures across its cases, or list them all, newest first, by case, tag and time.
     Each comes with its case, its tags and, for a search, the bit of text that matched. 400 for ``q`` with no
     word to find. The words of a page are those of its HTML and MHTML snapshots and plain text files, read when
@@ -216,7 +216,7 @@ async def search_captures(
     return await ledger.find(q, case, tag, since, until, sort, limit, cursor)
 
 
-async def _read_multipart(request: Request) -> Tuple[Any, Dict[str, bytes]]:
+async def _read_multipart(request: Request) -> tuple[Any, dict[str, bytes]]:
     try:
         form = await request.form(max_part_size=MAX_METADATA_BYTES)
     except (MultiPartException, StarletteHTTPException) as e:  # Starlette's own 400 for a part too large
@@ -224,7 +224,7 @@ async def _read_multipart(request: Request) -> Tuple[Any, Dict[str, bytes]]:
         raise Refused(f"invalid multipart body: {reason}") from None
     metadata: Any = None
     have_metadata = False
-    files: Dict[str, bytes] = {}
+    files: dict[str, bytes] = {}
     try:
         for name, value in form.multi_items():
             if name == "metadata":
@@ -256,7 +256,7 @@ async def _read_multipart(request: Request) -> Tuple[Any, Dict[str, bytes]]:
 @router.post("/captures")
 async def create_capture(
     request: Request, ledger: LedgerToWrite, tsa: deps.EvidenceTsa, enrichers: deps.Enrichers
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Store a capture: verify the uploads, enrich, sign and chain the record, then time stamp it. The body is
     multipart: ``metadata`` (JSON with ``caseId`` and ``artifacts``, each with the SHA-256 the browser computed) and one
     ``file`` per artifact, named after it. In a workspace other than the default one that holds no evidence yet, the
@@ -281,7 +281,7 @@ async def create_capture(
 
 
 @router.get("/captures/{capture_id}", **responses.answering(responses.Capture))
-async def get_capture(capture_id: str, ledger: WorkspaceLedger) -> Dict[str, Any]:
+async def get_capture(capture_id: str, ledger: WorkspaceLedger) -> dict[str, Any]:
     """The parsed record, with its hash, its signature and its time stamp (when it was granted, or why it failed)."""
     row = await ledger.get(capture_id)
     if row is None:
@@ -310,13 +310,13 @@ async def get_artifact(capture_id: str, name: str, ledger: WorkspaceLedger):
 
 # ------------------------------------------------------------ annotations
 @router.get("/cases/{case_id}/annotations", **responses.answering(responses.Annotations))
-async def list_annotations(case_id: str, ledger: WorkspaceLedger) -> Dict[str, Any]:
+async def list_annotations(case_id: str, ledger: WorkspaceLedger) -> dict[str, Any]:
     """The tags and notes of the case's captures that have any."""
     return {"annotations": await ledger.annotations_by_case(case_id)}
 
 
 @router.put("/captures/{capture_id}/annotations", **responses.answering(responses.Annotation))
-async def annotate_capture(capture_id: str, body: AnnotationBody, ledger: WorkspaceLedger) -> Dict[str, Any]:
+async def annotate_capture(capture_id: str, body: AnnotationBody, ledger: WorkspaceLedger) -> dict[str, Any]:
     """Replace the capture's tags and/or notes (a key left out keeps that list). Never touches the record."""
     notes = None if body.notes is None else [n.model_dump() for n in body.notes]
     return await ledger.annotate(capture_id, body.tags, notes)
@@ -324,13 +324,13 @@ async def annotate_capture(capture_id: str, body: AnnotationBody, ledger: Worksp
 
 # ------------------------------------------------------------------ todos
 @router.get("/cases/{case_id}/todos", **responses.answering(responses.CaseTodos))
-async def list_todos(case_id: str, ledger: WorkspaceLedger) -> Dict[str, Any]:
+async def list_todos(case_id: str, ledger: WorkspaceLedger) -> dict[str, Any]:
     """The case's to-do list, in its order; empty for a case that never had one."""
     return await ledger.todos_of(case_id)
 
 
 @router.put("/cases/{case_id}/todos", **responses.answering(responses.CaseTodos))
-async def set_todos(case_id: str, body: TodosBody, ledger: LedgerToWrite) -> Dict[str, Any]:
+async def set_todos(case_id: str, body: TodosBody, ledger: LedgerToWrite) -> dict[str, Any]:
     """Replace the case's to-do list (a todo left out is deleted). Never touches a record. In a workspace other than
     the default one that holds no evidence yet, the admin key alone writes (403), as the write makes its ledger."""
     return await ledger.set_todos(case_id, [t.model_dump() for t in body.todos])
@@ -338,7 +338,7 @@ async def set_todos(case_id: str, body: TodosBody, ledger: LedgerToWrite) -> Dic
 
 # ------------------------------------------------------------------ ledger
 @router.get("/verify", **responses.answering(responses.VerifyReport))
-async def verify(ledger: WorkspaceLedger) -> Dict[str, Any]:
+async def verify(ledger: WorkspaceLedger) -> dict[str, Any]:
     """Re-check every record of the workspace."""
     return await verify_ledger(ledger)
 
@@ -351,7 +351,7 @@ async def public_key(store: deps.Evidence):
 
 
 @admin_router.post("/timestamp-pending", **responses.answering(responses.TimestampRetry))
-async def retry_timestamps(store: deps.Evidence, tsa: deps.EvidenceTsa) -> Dict[str, Any]:
+async def retry_timestamps(store: deps.Evidence, tsa: deps.EvidenceTsa) -> dict[str, Any]:
     """Ask the TSA again for every record without a token, in every workspace."""
     if not tsa.enabled:
         raise Refused("timestamping is disabled: EVIDENCE_TSA_URL is empty")

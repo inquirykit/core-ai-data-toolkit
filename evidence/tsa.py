@@ -11,8 +11,8 @@ checked; full validation of the token's certificate chain is left to
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import timezone
-from typing import TYPE_CHECKING, Optional, Tuple
+from datetime import UTC
+from typing import TYPE_CHECKING
 
 import httpx
 from cryptography.x509 import ObjectIdentifier
@@ -42,13 +42,13 @@ class Timestamp:
 @dataclass
 class TokenInfo:
     gen_time: str
-    nonce: Optional[int]
+    nonce: int | None
 
 
 def _iso(dt) -> str:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    dt = dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    dt = dt.astimezone(UTC)
     text = dt.strftime("%Y-%m-%dT%H:%M:%S")
     if dt.microsecond:
         text += f".{dt.microsecond // 1000:03d}"
@@ -101,7 +101,7 @@ class Tsa:
         self.url = url.strip()
         self.timeout = timeout
         self.version = version
-        self._client: Optional[httpx.AsyncClient] = None
+        self._client: httpx.AsyncClient | None = None
 
     @property
     def enabled(self) -> bool:
@@ -153,7 +153,7 @@ async def timestamp_one(store: "Ledger", tsa: Tsa, capture_id: str, canonical: b
     return {"status": "granted", "genTime": ts.gen_time, "tsa": tsa.url}
 
 
-async def timestamp_pending(store: "EvidenceStore", tsa: Tsa) -> Tuple[int, int]:
+async def timestamp_pending(store: "EvidenceStore", tsa: Tsa) -> tuple[int, int]:
     """Try again for every record without a token, in every workspace; how many were granted and how many failed."""
     ok = failed = 0
     if not tsa.enabled:

@@ -8,7 +8,8 @@ here knows about HTTP.
 """
 
 import json
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any
+from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -28,11 +29,11 @@ class ChatMessage(BaseModel):
     role: str
     # Assistant turns that only called tools carry null content. A list
     # holds image or audio parts; text-only lists become one string.
-    content: Optional[Union[str, List[Dict[str, Any]]]] = None
+    content: str | list[dict[str, Any]] | None = None
     # An assistant turn's calls, and the tool turn answering one.
-    tool_calls: Optional[List[Dict[str, Any]]] = None
-    tool_call_id: Optional[str] = Field(None, max_length=128)
-    name: Optional[str] = Field(None, max_length=256)
+    tool_calls: list[dict[str, Any]] | None = None
+    tool_call_id: str | None = Field(None, max_length=128)
+    name: str | None = Field(None, max_length=256)
 
     @field_validator("content", mode="before")
     @classmethod
@@ -61,7 +62,7 @@ class ChatMessage(BaseModel):
         return isinstance(self.content, list)
 
     @property
-    def calls(self) -> List[Dict[str, Any]]:
+    def calls(self) -> list[dict[str, Any]]:
         """The turn's function calls in the contract's shape (calls without a function name are dropped)."""
         calls = []
         for call in self.tool_calls or ():
@@ -88,7 +89,7 @@ class ChatMessage(BaseModel):
         return " ".join(parts)
 
 
-def stop_list(value: Optional[Union[str, List[str]]]) -> Optional[List[str]]:
+def stop_list(value: str | list[str] | None) -> list[str] | None:
     """OpenAI's ``stop`` (a string or a list) as the contract's list, or None."""
     if value is None or value == "" or value == []:
         return None
@@ -98,9 +99,9 @@ def stop_list(value: Optional[Union[str, List[str]]]) -> Optional[List[str]]:
     return stops
 
 
-def _turn(m: ChatMessage) -> Dict[str, Any]:
+def _turn(m: ChatMessage) -> dict[str, Any]:
     """A message as a chat turn of the text-generation input."""
-    turn: Dict[str, Any] = {"role": m.role, "content": m.text.strip()}
+    turn: dict[str, Any] = {"role": m.role, "content": m.text.strip()}
     if m.calls:
         turn["tool_calls"] = m.calls
     if m.tool_call_id:
@@ -110,7 +111,7 @@ def _turn(m: ChatMessage) -> Dict[str, Any]:
     return turn
 
 
-def trim_messages(messages: List[ChatMessage]) -> List[Dict[str, Any]]:
+def trim_messages(messages: list[ChatMessage]) -> list[dict[str, Any]]:
     """The turns with text (or calls), dropping the oldest non-system ones until they fit MAX_INPUT_CHARS."""
     turns = [_turn(m) for m in messages if m.text.strip() or m.calls]
     budget = Config.MAX_INPUT_CHARS
@@ -132,7 +133,7 @@ def trim_messages(messages: List[ChatMessage]) -> List[Dict[str, Any]]:
     return turns
 
 
-def build_prompt(messages: List[ChatMessage], guide: str = "") -> str:
+def build_prompt(messages: list[ChatMessage], guide: str = "") -> str:
     """Flatten the chat into a transcript that ends on the assistant's turn.
 
     ``guide`` (the tool or JSON instruction) opens it as a system line.
@@ -158,7 +159,7 @@ def completion_text(text: str) -> str:
     return text.strip()
 
 
-def cut_at_stop(text: str, stop: Optional[List[str]]) -> str:
+def cut_at_stop(text: str, stop: list[str] | None) -> str:
     """The text before the first of the client's stop strings."""
     for marker in stop or ():
         text = text.split(marker, 1)[0]
@@ -209,7 +210,7 @@ class ReplyStream:
         return delta
 
 
-def vision_messages(messages: List[ChatMessage]) -> List[Dict[str, Any]]:
+def vision_messages(messages: list[ChatMessage]) -> list[dict[str, Any]]:
     """The turns with content, parts kept, for the vision-language input."""
     turns = []
     for m in messages:

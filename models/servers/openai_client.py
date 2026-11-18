@@ -16,13 +16,14 @@ contracts of models/contracts.py, with the server's token counts.
 import base64
 import mimetypes
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
+from collections.abc import Callable
 
 from ..contracts import EmbeddingOutput, GeneratedText, RerankOutput, ToolCall, Transcript
 from .entries import provider_key
 
 
-def bearer(provider: Optional[str]) -> Optional[Callable[[Any], Any]]:
+def bearer(provider: str | None) -> Callable[[Any], Any] | None:
     """What signs requests to ``provider``, for httpx's ``auth``; None for a server that is no provider. The key is read
     at each request, so one saved in /admin works at once, on models already loaded too."""
     if not provider:
@@ -41,8 +42,8 @@ class OpenAIClient:
     """One model's requests to its server at ``base_url``: ``model`` is the name the server knows it by, and
     ``extra`` the backend's own fields, sent with every chat and completion. ``auth`` signs the requests (``bearer``)."""
 
-    def __init__(self, base_url: str, model: str, extra: Dict[str, Any], request_timeout: float,
-                 auth: Optional[Callable[[Any], Any]] = None):
+    def __init__(self, base_url: str, model: str, extra: dict[str, Any], request_timeout: float,
+                 auth: Callable[[Any], Any] | None = None):
         import httpx
 
         self.http = httpx.AsyncClient(base_url=base_url, auth=auth, timeout=httpx.Timeout(request_timeout, connect=10.0))
@@ -50,7 +51,7 @@ class OpenAIClient:
         self.extra = extra
         # The last reply's ``toolkit`` field: the server is another toolkit, which says how it answered
         # (api/openai_routes.py), its backend the same for every request until it reloads the model.
-        self.toolkit: Optional[Dict[str, Any]] = None
+        self.toolkit: dict[str, Any] | None = None
 
     @property
     def base_url(self) -> str:
@@ -78,7 +79,7 @@ class OpenAIClient:
         )
 
     async def rerank(self, request: Any) -> RerankOutput:
-        payload: Dict[str, Any] = {"model": self.model, "query": request.query, "documents": request.documents}
+        payload: dict[str, Any] = {"model": self.model, "query": request.query, "documents": request.documents}
         if request.top_n is not None:
             payload["top_n"] = request.top_n
         response = await self.http.post("/v1/rerank", json=payload)
@@ -105,7 +106,7 @@ class OpenAIClient:
 
     async def complete(self, request: Any) -> GeneratedText:
         """The server's /v1/completions: token IDs, log probabilities and echo, for evaluation harnesses."""
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "prompt": request.tokens if request.tokens is not None else request.text,
             "top_p": request.top_p,
@@ -140,11 +141,11 @@ class OpenAIClient:
             logprobs=logprobs or None,
         )
 
-    async def chat(self, request: Any, on_text: Optional[Callable[[str], Any]]) -> GeneratedText:
+    async def chat(self, request: Any, on_text: Callable[[str], Any] | None) -> GeneratedText:
         if getattr(request, "logprobs", None) is not None or getattr(request, "echo", False) \
                 or getattr(request, "tokens", None) is not None:
             return await self.complete(request)
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": _messages(request),
             "top_p": request.top_p,
@@ -187,8 +188,8 @@ class OpenAIClient:
         import json
 
         text = ""
-        usage: Optional[Dict[str, Any]] = None
-        calls: Dict[int, Dict[str, Any]] = {}
+        usage: dict[str, Any] | None = None
+        calls: dict[int, dict[str, Any]] = {}
         # Leaving this block early (on_text said stop) closes the connection,
         # which makes the server stop generating.
         async with self.http.stream("POST", "/v1/chat/completions", json=payload) as response:
@@ -222,7 +223,7 @@ class OpenAIClient:
         return GeneratedText(text=text, tool_calls=_tool_calls(tool_calls), **_usage_fields(usage))
 
 
-def _messages(request: Any) -> List[Dict[str, Any]]:
+def _messages(request: Any) -> list[dict[str, Any]]:
     if request.messages:
         return [turn.model_dump(exclude_none=True) for turn in request.messages]
     content: Any = request.text
@@ -248,18 +249,18 @@ async def _raise_for_status(response: Any) -> None:
     raise RuntimeError(message)
 
 
-def _usage_fields(usage: Optional[Dict[str, Any]]) -> Dict[str, Optional[int]]:
+def _usage_fields(usage: dict[str, Any] | None) -> dict[str, int | None]:
     """The contract's token counts from a server's ``usage`` (missing counts stay unknown)."""
     usage = usage or {}
 
-    def count(name: str) -> Optional[int]:
+    def count(name: str) -> int | None:
         value = usage.get(name)
         return int(value) if isinstance(value, (int, float)) and value >= 0 else None
 
     return {"prompt_tokens": count("prompt_tokens"), "completion_tokens": count("completion_tokens")}
 
 
-def _tool_calls(raw: Optional[List[Dict[str, Any]]]) -> Optional[List[ToolCall]]:
+def _tool_calls(raw: list[dict[str, Any]] | None) -> list[ToolCall] | None:
     """The server's tool calls as the contract's, or None when it made none."""
     calls = []
     for call in raw or ():

@@ -44,7 +44,8 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any, AsyncIterator, BinaryIO, Dict, List, Optional, Sequence, Tuple
+from typing import Any, BinaryIO
+from collections.abc import AsyncIterator, Sequence
 
 from core.errors import Conflict, NotFound, Refused, TooLarge
 from db.tables import FILES, MAX_FILE_NAME, TableError, TableStore
@@ -62,7 +63,7 @@ DEFAULT_TYPE = "application/octet-stream"
 MAX_CONTENT_TYPE = 255
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
-Row = Dict[str, Any]
+Row = dict[str, Any]
 
 
 def check_file_name(name: Any) -> str:
@@ -77,7 +78,7 @@ def check_file_name(name: Any) -> str:
     return name
 
 
-def check_content_type(value: Optional[str]) -> str:
+def check_content_type(value: str | None) -> str:
     """The media type an upload says its bytes are, as it says it (application/octet-stream when it says none):
     printable ASCII, at most MAX_CONTENT_TYPE characters, as it is given back on every download."""
     value = (value or "").strip()
@@ -95,13 +96,13 @@ def check_file_id(file_id: Any) -> str:
     return file_id
 
 
-def _write(out: BinaryIO, hasher: Any, parts: List[bytes]) -> None:
+def _write(out: BinaryIO, hasher: Any, parts: list[bytes]) -> None:
     data = b"".join(parts)
     hasher.update(data)
     out.write(data)
 
 
-def _finish(out: BinaryIO, hasher: Any, parts: List[bytes]) -> None:
+def _finish(out: BinaryIO, hasher: Any, parts: list[bytes]) -> None:
     """Write what is left, and close the file."""
     with out:
         _write(out, hasher, parts)
@@ -183,8 +184,8 @@ class BucketFiles:
             os.rmdir(self._inside(self.root / workspace))
 
     # ----------------------------------------------------------------- files
-    async def upload(self, workspace: str, bucket: str, name: str, content_type: Optional[str],
-                     body: AsyncIterator[bytes], length: Optional[int] = None) -> Row:
+    async def upload(self, workspace: str, bucket: str, name: str, content_type: str | None,
+                     body: AsyncIterator[bytes], length: int | None = None) -> Row:
         """Keep the bytes ``body`` yields as a new file of the bucket named ``name``, of ``content_type``: its row,
         once the bytes are on disk. ``length`` is the size the request says (its Content-Length), which past
         ``max_bytes`` is refused before a byte is read (TooLarge); a body that turns out longer is refused when it
@@ -199,7 +200,7 @@ class BucketFiles:
         hasher = hashlib.sha256()
         size = 0
         try:
-            held: List[bytes] = []
+            held: list[bytes] = []
             waiting = 0
             async for chunk in body:
                 size += len(chunk)
@@ -223,7 +224,7 @@ class BucketFiles:
     def _too_large(self, size: str) -> str:
         return f"The file is larger than MAX_FILE_BYTES ({self.max_bytes} bytes): {size}"
 
-    def open_new(self, workspace: str, bucket: str, file_id: str) -> Tuple[BinaryIO, Path, Path]:
+    def open_new(self, workspace: str, bucket: str, file_id: str) -> tuple[BinaryIO, Path, Path]:
         """A new temporary file in the bucket's folder (made if need be), and the path its bytes go to: for an upload,
         and for bytes read back from the remote. Blocking."""
         folder = self.folder(workspace, bucket)
@@ -254,7 +255,7 @@ class BucketFiles:
         if self.copies is not None:
             await self.copies.changed(workspace, bucket)
 
-    async def locate(self, workspace: str, bucket: str, file_id: str) -> Tuple[Row, Path, os.stat_result]:
+    async def locate(self, workspace: str, bucket: str, file_id: str) -> tuple[Row, Path, os.stat_result]:
         """The file's row, the path of its bytes and their stat, for a download. Bytes missing from disk are read
         back from the bucket's remote when they were copied there (copies.py's ``fetch``: Unavailable when that
         fails). NotFound when the bucket has no such row, or the row's bytes are missing from disk and from any
@@ -272,7 +273,7 @@ class BucketFiles:
             path, found = await asyncio.to_thread(self._stat, workspace, bucket, file_id)
         return rows[0], path, found
 
-    def _stat(self, workspace: str, bucket: str, file_id: str) -> Tuple[Path, os.stat_result]:
+    def _stat(self, workspace: str, bucket: str, file_id: str) -> tuple[Path, os.stat_result]:
         path = self.path(workspace, bucket, file_id)
         try:
             found = path.stat()

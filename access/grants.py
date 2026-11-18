@@ -19,7 +19,8 @@ and manages none.
 """
 
 import re
-from typing import Annotated, Dict, List, Literal, Mapping, Optional, Tuple
+from typing import Annotated, Literal
+from collections.abc import Mapping
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -46,11 +47,11 @@ class Grants(BaseModel):
     """What a client key may reach, as it is made or changed with and as the list shows it."""
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    tables: Optional[Dict[Entry, List[Action]]] = Field(
+    tables: dict[Entry, list[Action]] | None = Field(
         None, max_length=200, description="workspace.table, workspace.* or *.* (workspace._evidence for its evidence) "
                                           "to the actions the key may take there; entries add up, and a table no "
                                           "entry names is shut. Null: every table")
-    models: Optional[List[Annotated[str, StringConstraints(min_length=1, max_length=256)]]] = Field(
+    models: list[Annotated[str, StringConstraints(min_length=1, max_length=256)]] | None = Field(
         None, max_length=500, description="The only models the key may use, within ALLOWED_MODELS. Null: any it allows")
     manage_models: bool = Field(False, description="The key may load, unload and pin models (its own, with models)")
 
@@ -65,7 +66,7 @@ R, W, D = ("read",), ("write",), ("delete",)
 # that reaches no table. Any of them given _expand reaches the whole workspace. A key held to tables is refused a
 # client route missing here, and tests/test_access.py fails on a client route the app has that is not here (or one
 # here the app no longer has); what a route reaches past its path (a body, a query parameter) is written here by hand.
-ROUTES: Dict[str, Optional[Tuple[Tuple[Action, ...], Where]]] = {
+ROUTES: dict[str, tuple[tuple[Action, ...], Where] | None] = {
     # The models
     "POST /inference": None, "POST /inference/batch": None, "GET /tasks": None,
     "GET /models/catalog": None, "GET /models/list": None, "GET /models/types": None, "GET /metrics": None,
@@ -119,7 +120,7 @@ ROUTES: Dict[str, Optional[Tuple[Tuple[Action, ...], Where]]] = {
 MANAGE_MODELS = frozenset({"/models/load", "/models/{model_id:path}/{task}", "/models/{model_id:path}/{task}/pin"})
 
 
-def reach(where: Where, params: Mapping[str, str], query: Mapping[str, str]) -> Tuple[str, str]:
+def reach(where: Where, params: Mapping[str, str], query: Mapping[str, str]) -> tuple[str, str]:
     """(workspace, table) a client request reaches, by its route's ``where``; "*" for every one."""
     if where == "evidence":
         return query.get("workspace", DEFAULT), EVIDENCE
@@ -145,7 +146,7 @@ def check(grants: Grants, method: str, route: str, params: Mapping[str, str], qu
             raise Forbidden(f"This key may not {action} {workspace}.{table}")
 
 
-def allows(tables: Mapping[str, List[str]], workspace: str, table: str, action: str) -> bool:
+def allows(tables: Mapping[str, list[str]], workspace: str, table: str, action: str) -> bool:
     """Whether any entry naming ``workspace.table``, its workspace or every one allows ``action``. A table of "*" is
     the whole workspace, which only ``workspace.*`` or ``*.*`` grants (a workspace of "*", every one: ``*.*``)."""
     return any(action in tables.get(n, ()) for n in (f"{workspace}.{table}", f"{workspace}.*", "*.*"))

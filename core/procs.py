@@ -13,12 +13,11 @@ import contextlib
 import os
 import signal
 from pathlib import Path
-from typing import Dict, Optional, Set
 
 from . import PROJECT_ROOT
 
 
-_tracked: Set[asyncio.subprocess.Process] = set()
+_tracked: set[asyncio.subprocess.Process] = set()
 
 
 def signal_group(pid: int, sig: int) -> None:
@@ -26,7 +25,7 @@ def signal_group(pid: int, sig: int) -> None:
         os.killpg(pid, sig)
 
 
-def env_python(envs_dir: Path, name: str) -> Optional[Path]:
+def env_python(envs_dir: Path, name: str) -> Path | None:
     """The interpreter of job environment ``name`` (``envs_dir/<name>``), or None until it is set up: its install
     finished (scripts/setup_job_env.sh writes ``.ready`` last) and its ``bin/python`` resolves (it links to a Python
     uv keeps elsewhere)."""
@@ -51,7 +50,7 @@ async def stop(process: asyncio.subprocess.Process, grace: float) -> None:
         signal_group(process.pid, signal.SIGTERM)
         try:
             await asyncio.wait_for(process.wait(), grace)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             signal_group(process.pid, signal.SIGKILL)
             await process.wait()
     untrack(process)
@@ -86,13 +85,13 @@ def passed(name: str) -> bool:
     return name in PASSED or (name.startswith(PASSED_PREFIXES) and not name.upper().endswith(KEY_ENDINGS))
 
 
-def child_env(**extra: str) -> Dict[str, str]:
+def child_env(**extra: str) -> dict[str, str]:
     """The variables of this process's environment a child gets (``passed``), plus ``extra``: what every child
     starts with."""
     return {**{k: v for k, v in os.environ.items() if passed(k)}, **extra}
 
 
-def python_env(cpu_only: bool, **extra: str) -> Dict[str, str]:
+def python_env(cpu_only: bool, **extra: str) -> dict[str, str]:
     """The environment for a Python child that imports this project: unbuffered output, no GPU when ``cpu_only``."""
     env = child_env(
         PYTHONPATH=os.pathsep.join(filter(None, [str(PROJECT_ROOT), os.environ.get("PYTHONPATH")])),

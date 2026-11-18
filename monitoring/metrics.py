@@ -10,7 +10,8 @@ handed to the monitoring store (when monitoring is on) for the dashboard.
 
 import math
 import threading
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable
 
 if TYPE_CHECKING:
     from models.events import RequestEvent
@@ -25,7 +26,7 @@ def _escape(value: Any) -> str:
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def _labels(labels: Dict[str, Any]) -> str:
+def _labels(labels: dict[str, Any]) -> str:
     if not labels:
         return ""
     return "{" + ",".join(f'{k}="{_escape(v)}"' for k, v in labels.items()) + "}"
@@ -45,14 +46,14 @@ class Metrics:
     def __init__(self, store: Any = None):
         self.store = store
         self._lock = threading.Lock()
-        self.requests: Dict[Tuple[str, str, str], int] = {}
-        self.cold_starts: Dict[Tuple[str, str], int] = {}
-        self.tokens: Dict[Tuple[str, str, str], int] = {}
-        self.events: Dict[str, int] = {}
+        self.requests: dict[tuple[str, str, str], int] = {}
+        self.cold_starts: dict[tuple[str, str], int] = {}
+        self.tokens: dict[tuple[str, str, str], int] = {}
+        self.events: dict[str, int] = {}
         # Per task: counts per bucket (the last one is +Inf), the sum and the count.
-        self.latency: Dict[str, List[int]] = {}
-        self.latency_sum: Dict[str, float] = {}
-        self.latency_count: Dict[str, int] = {}
+        self.latency: dict[str, list[int]] = {}
+        self.latency_sum: dict[str, float] = {}
+        self.latency_count: dict[str, int] = {}
 
     @property
     def dropped(self) -> int:
@@ -70,8 +71,8 @@ class Metrics:
         )
 
     def record_request(
-        self, model_id: str, task: str, status: str, duration_ms: float, cold: bool, error: Optional[str] = None,
-        prompt_tokens: Optional[int] = None, completion_tokens: Optional[int] = None, **kept: Any,
+        self, model_id: str, task: str, status: str, duration_ms: float, cold: bool, error: str | None = None,
+        prompt_tokens: int | None = None, completion_tokens: int | None = None, **kept: Any,
     ) -> None:
         """Count a request, and hand it to the store with what else it keeps of it (``kept``: tags, session,
         backend, calls, message: MonitoringStore.record_request)."""
@@ -96,7 +97,7 @@ class Metrics:
                                       **kept)
 
     def record_event(
-        self, kind: str, model_key: str, duration_ms: Optional[float] = None, detail: Optional[str] = None
+        self, kind: str, model_key: str, duration_ms: float | None = None, detail: str | None = None
     ) -> None:
         with self._lock:
             self.events[kind] = self.events.get(kind, 0) + 1
@@ -104,11 +105,11 @@ class Metrics:
             self.store.record_event(kind=kind, model_key=model_key, duration_ms=duration_ms, detail=detail)
 
     # -------------------------------------------------------------- rendering
-    def render(self, cache: Dict[str, Any], system: Dict[str, Any], version: str = "") -> str:
+    def render(self, cache: dict[str, Any], system: dict[str, Any], version: str = "") -> str:
         """The metrics in Prometheus' text exposition format (version 0.0.4)."""
-        lines: List[str] = []
+        lines: list[str] = []
 
-        def metric(name: str, kind: str, help_text: str, samples: Iterable[Tuple[Dict[str, Any], float]], suffix: str = "") -> None:
+        def metric(name: str, kind: str, help_text: str, samples: Iterable[tuple[dict[str, Any], float]], suffix: str = "") -> None:
             lines.append(f"# HELP {PREFIX}{name} {help_text}")
             lines.append(f"# TYPE {PREFIX}{name} {kind}")
             for labels, value in samples:

@@ -1,15 +1,15 @@
 """What every response module builds on: ``Out`` (open at run time, closed in the schema), ``answering``."""
 
-from typing import Any, Dict, List
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from models import events
 
-Json = Dict[str, Any]
+Json = dict[str, Any]
 
 
-def _closed(schema: Dict[str, Any]) -> None:
+def _closed(schema: dict[str, Any]) -> None:
     # Extra fields pass through at run time, but the schema lists only the declared ones, so the generated
     # types stay exact (no catch-all index signature hiding a misspelt field).
     schema.pop("additionalProperties", None)
@@ -23,7 +23,7 @@ class Out(BaseModel):
     model_config = OPEN
 
 
-def answering(model: type) -> Dict[str, Any]:
+def answering(model: type) -> dict[str, Any]:
     """A route's response options: ``model`` for the schema and the check, and only the fields the route set
     (a field it leaves out stays out, instead of coming back as its default)."""
     return {"response_model": model, "response_model_exclude_unset": True}
@@ -54,11 +54,11 @@ class ErrorDetail(Out):
 
 class ValidationIssue(Out):
     """What is wrong with one part of a request: where (``loc``, the body's or a parameter's path), and why."""
-    loc: List[Any]
+    loc: list[Any]
     msg: str
     type: str
 
 
 class ValidationProblem(Out):
     """A body or parameter that does not fit its route (FastAPI's 422): each thing wrong with it."""
-    detail: List[ValidationIssue]
+    detail: list[ValidationIssue]

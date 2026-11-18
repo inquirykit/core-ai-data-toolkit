@@ -17,7 +17,8 @@ import hashlib
 import ipaddress
 import re
 from enum import Enum
-from typing import Any, Callable, Dict, List, Literal, Optional, get_args
+from typing import Any, Literal, get_args
+from collections.abc import Callable
 
 import jmespath
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -95,9 +96,9 @@ class RequestSpec(BaseModel):
 
     method: Literal["GET", "POST"] = "GET"
     url: str = Field(..., min_length=1, max_length=2000)
-    query: Dict[str, str] = Field(default_factory=dict, max_length=32)
-    headers: Dict[str, str] = Field(default_factory=dict, max_length=32)
-    body: Optional[Dict[str, Any]] = Field(None, description="POST only; string values are templates")
+    query: dict[str, str] = Field(default_factory=dict, max_length=32)
+    headers: dict[str, str] = Field(default_factory=dict, max_length=32)
+    body: dict[str, Any] | None = Field(None, description="POST only; string values are templates")
     body_format: Literal["json", "form"] = "json"
 
     @field_validator("url")
@@ -110,7 +111,7 @@ class RequestSpec(BaseModel):
 
     @field_validator("headers")
     @classmethod
-    def _header_names(cls, headers: Dict[str, str]) -> Dict[str, str]:
+    def _header_names(cls, headers: dict[str, str]) -> dict[str, str]:
         for name in headers:
             if not re.match(r"^[A-Za-z0-9-]+$", name):
                 raise ValueError(f"bad header name: {name!r}")
@@ -130,17 +131,17 @@ class EnricherSpec(NoExtra):
 
     name: str = Field(..., pattern=NAME.pattern, description="Lower case letters, digits and _")
     description: str = Field("", max_length=500)
-    docs: Optional[str] = Field(None, max_length=500, description="Where the service's API is documented")
-    inputs: List[EntityType] = Field(..., min_length=1, description="The entity types it takes")
+    docs: str | None = Field(None, max_length=500, description="Where the service's API is documented")
+    inputs: list[EntityType] = Field(..., min_length=1, description="The entity types it takes")
     terms: Terms = Field("open", description="What the source's terms allow; Config.ENRICHER_TERMS filters on it")
-    attribution: Optional[str] = Field(None, max_length=300, description="The credit the terms ask for, if any")
-    secret: Optional[str] = Field(None, pattern=SECRET_NAME.pattern,
+    attribution: str | None = Field(None, max_length=300, description="The credit the terms ask for, if any")
+    secret: str | None = Field(None, pattern=SECRET_NAME.pattern,
                                   description="Environment variable holding the API key, ending in _KEY, _TOKEN or _SECRET")
     secret_optional: bool = Field(False, description="Run without the key too (a keyless tier)")
 
     @field_validator("secret")
     @classmethod
-    def _kept_from_children(cls, value: Optional[str]) -> Optional[str]:
+    def _kept_from_children(cls, value: str | None) -> str | None:
         """A file written by hand is held to it too: a key every child process gets (HF_TOKEN) is no enricher's."""
         if value is not None and procs.passed(value):
             raise ValueError(f"{value} is passed to the service's child processes: name a variable of its own")
@@ -148,11 +149,11 @@ class EnricherSpec(NoExtra):
 
     enabled: bool = True
     ttl: str = Field("24h", description="How long a result is cached: 90s, 15m, 24h, 7d")
-    rate_limit: Optional[str] = Field(None, description="Most requests per period, e.g. 1000/day or 45/min")
+    rate_limit: str | None = Field(None, description="Most requests per period, e.g. 1000/day or 45/min")
     timeout: float = Field(10, ge=1, le=60, description="Seconds to wait for the reply")
-    value_filters: List[Filter] = Field(default_factory=list, description="Applied to the value before the request, in order")
+    value_filters: list[Filter] = Field(default_factory=list, description="Applied to the value before the request, in order")
     request: RequestSpec
-    outputs: Dict[str, str] = Field(default_factory=dict, max_length=64, description="Output name -> JMESPath over the reply")
+    outputs: dict[str, str] = Field(default_factory=dict, max_length=64, description="Output name -> JMESPath over the reply")
 
     @field_validator("ttl")
     @classmethod
@@ -162,7 +163,7 @@ class EnricherSpec(NoExtra):
 
     @field_validator("rate_limit")
     @classmethod
-    def _rate(cls, rate: Optional[str]) -> Optional[str]:
+    def _rate(cls, rate: str | None) -> str | None:
         if rate is not None and rate.strip():
             parse_rate(rate)
             return rate.strip()
@@ -170,7 +171,7 @@ class EnricherSpec(NoExtra):
 
     @field_validator("outputs")
     @classmethod
-    def _outputs(cls, outputs: Dict[str, str]) -> Dict[str, str]:
+    def _outputs(cls, outputs: dict[str, str]) -> dict[str, str]:
         for name, expression in outputs.items():
             if not NAME.match(name):
                 raise ValueError(f"bad output name: {name!r} (lower case letters, digits and _)")
@@ -204,7 +205,7 @@ class EnricherSpec(NoExtra):
         return self.secret is not None and self._uses("{secret}")
 
 
-FILTERS: Dict[str, Callable[[str], str]] = {
+FILTERS: dict[str, Callable[[str], str]] = {
     "lower": str.lower,
     "upper": str.upper,
     "strip": str.strip,
@@ -216,15 +217,15 @@ FILTERS: Dict[str, Callable[[str], str]] = {
 }
 
 
-def apply_filters(value: str, filters: List[str]) -> str:
+def apply_filters(value: str, filters: list[str]) -> str:
     for f in filters:
         value = FILTERS[f](value)
     return value
 
 
-def map_outputs(outputs: Dict[str, str], reply: Any) -> Dict[str, Any]:
+def map_outputs(outputs: dict[str, str], reply: Any) -> dict[str, Any]:
     """Each output's JMESPath expression over the reply; a failing expression gives None."""
-    found: Dict[str, Any] = {}
+    found: dict[str, Any] = {}
     for name, expression in outputs.items():
         try:
             found[name] = jmespath.search(expression, reply)

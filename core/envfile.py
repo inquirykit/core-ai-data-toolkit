@@ -10,11 +10,10 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Union
 
 _LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
 
-PathLike = Union[str, Path]
+PathLike = str | Path
 
 
 def _match(line: str):
@@ -23,9 +22,9 @@ def _match(line: str):
     return _LINE.match(line)
 
 
-def parse(text: str) -> Dict[str, str]:
+def parse(text: str) -> dict[str, str]:
     """KEY=value lines; blank lines and # comments are skipped, quotes removed."""
-    values: Dict[str, str] = {}
+    values: dict[str, str] = {}
     for line in text.splitlines():
         match = _match(line)
         if not match:
@@ -45,7 +44,7 @@ def holds(path: PathLike, name: str) -> bool:
     return path.is_file() and bool(parse(path.read_text()).get(name))
 
 
-def load(path: PathLike) -> List[str]:
+def load(path: PathLike) -> list[str]:
     """Copy the file's settings into os.environ where not already set. Returns the keys set."""
     path = Path(path)
     if not path.is_file():
@@ -58,7 +57,7 @@ def load(path: PathLike) -> List[str]:
     return loaded
 
 
-def update(path: PathLike, values: Dict[str, str]) -> None:
+def update(path: PathLike, values: dict[str, str]) -> None:
     """Set ``values`` in the file, keeping every other line and comment.
 
     Written by ``write_private``, since it holds the API keys.

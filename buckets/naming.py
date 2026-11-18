@@ -26,7 +26,7 @@ The rows are read and written here in SQL, as the bucket's rows' writer
 """
 
 import threading
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from core.errors import NotFound
 from db import Database, DocumentStore, on_pool
@@ -35,7 +35,7 @@ from db.tables import SCAN_BATCH, TableStore, table_type
 NAMING = "tk_bucket_remote"
 
 # A bucket's remote and the number of its naming.
-Naming = Tuple[str, int]
+Naming = tuple[str, int]
 
 
 class Namings(DocumentStore):
@@ -52,23 +52,23 @@ class Namings(DocumentStore):
         # Held by a naming and by a mark, so no copy marks a file against a naming that has changed.
         self._lock = threading.Lock()
 
-    def _record(self, workspace: str, bucket: str) -> Optional[dict]:
+    def _record(self, workspace: str, bucket: str) -> dict | None:
         return self._one(f"SELECT remote, version FROM {NAMING} WHERE workspace = $w AND name = $b",
                          {"w": workspace, "b": bucket})
 
-    def _named(self, workspace: str, bucket: str) -> Optional[Naming]:
+    def _named(self, workspace: str, bucket: str) -> Naming | None:
         """The bucket's remote and the number of its naming; None without a remote."""
         row = self._record(workspace, bucket)
         return (row["remote"], int(row["version"])) if row and row.get("remote") else None
 
     named = on_pool(_named)
 
-    async def remote_of(self, workspace: str, bucket: str) -> Optional[str]:
+    async def remote_of(self, workspace: str, bucket: str) -> str | None:
         """The bucket's remote, by name; None without one."""
         naming = await self.named(workspace, bucket)
         return naming[0] if naming else None
 
-    def _name(self, workspace: str, bucket: str, remote: Optional[str]) -> bool:
+    def _name(self, workspace: str, bucket: str, remote: str | None) -> bool:
         """Name the bucket's remote (None: none); whether that changed it. A change takes ``copied`` from every file
         first, a batch per transaction, and numbers the naming anew. NotFound for a bucket that is not there (dropped
         since the caller checked it); that the remote exists is the caller's to check."""
@@ -91,7 +91,7 @@ class Namings(DocumentStore):
 
     name = on_pool(_name)
 
-    def _mark_copied(self, workspace: str, bucket: str, ids: List[str], naming: Naming, when: float) -> bool:
+    def _mark_copied(self, workspace: str, bucket: str, ids: list[str], naming: Naming, when: float) -> bool:
         """Say that the files with these ids reached the remote of ``naming`` (``named``, as the copy began) at
         ``when``; False, marking none, when the bucket's remote has been named again since (or it is gone)."""
         with self._lock:
@@ -103,7 +103,7 @@ class Namings(DocumentStore):
 
     mark_copied = on_pool(_mark_copied)
 
-    def _uncopied(self, workspace: str, bucket: str, after: str = "", limit: int = SCAN_BATCH) -> List[dict]:
+    def _uncopied(self, workspace: str, bucket: str, after: str = "", limit: int = SCAN_BATCH) -> list[dict]:
         """The bucket's files not copied to its remote yet (``id``, ``size``, ``sha256``), by id, from the first
         after ``after``: a page of at most ``limit``; none for a bucket that is not there."""
         if not self.tables.has_table(workspace, bucket):
@@ -113,9 +113,9 @@ class Namings(DocumentStore):
 
     uncopied = on_pool(_uncopied)
 
-    def _buckets(self) -> Dict[str, List[str]]:
+    def _buckets(self) -> dict[str, list[str]]:
         """Each remote a bucket names -> those buckets, as ``workspace/bucket``."""
-        named: Dict[str, List[str]] = {}
+        named: dict[str, list[str]] = {}
         for r in self._select(f"SELECT workspace, name, remote FROM {NAMING} WHERE remote IS NOT NULL "
                               "ORDER BY workspace, name"):
             named.setdefault(r["remote"], []).append(f"{r['workspace']}/{r['name']}")

@@ -16,7 +16,6 @@ import json
 import logging
 import threading
 from pathlib import Path
-from typing import Dict, Optional
 
 import keyring
 from cryptography.fernet import Fernet, InvalidToken
@@ -34,12 +33,12 @@ ENTRY = "secrets-master-key"
 class KeyStore:
     """The keys in ``path``, opened with ``master`` or, without one, the credential store's master key."""
 
-    def __init__(self, path: Path, master: Optional[str] = None):
+    def __init__(self, path: Path, master: str | None = None):
         self.path = Path(path)
         self._master = master
         self._lock = threading.Lock()
 
-    def load(self) -> Dict[str, str]:
+    def load(self) -> dict[str, str]:
         """Every key it can open, by variable. What it cannot open is logged, so the service still starts."""
         try:
             tokens = self._read()
@@ -65,7 +64,7 @@ class KeyStore:
                 return
             envfile.write_private(self.path, json.dumps(tokens, indent=2))
 
-    def _read(self) -> Dict[str, str]:
+    def _read(self) -> dict[str, str]:
         """The file's tokens. Unavailable when it cannot be read, so that a save never replaces keys it did not see."""
         if not self.path.is_file():
             return {}

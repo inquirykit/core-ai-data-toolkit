@@ -7,14 +7,15 @@ IDs below are only what /models/list suggests; they also serve text-only
 chats, so the natively multimodal chat models (Qwen3.5) are listed here.
 """
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
+from collections.abc import Callable
 
 from models import BaseModel, ModelCard, register
 from models.base import generated_text, text_streaming
 from models.contracts import GeneratedText, VisionLanguageInput
 
 
-def _hf_content(content: Any) -> List[Dict[str, Any]]:
+def _hf_content(content: Any) -> list[dict[str, Any]]:
     """One turn's content as processor blocks. image_url parts pass as they are
     (the processor reads OpenAI's shape); input_audio becomes an audio block."""
     if isinstance(content, str):
@@ -71,19 +72,19 @@ class ImageTextToTextModel(BaseModel):
         self.processor = AutoProcessor.from_pretrained(self.model_id, trust_remote_code=False)
         self.model = self.load_pretrained(AutoModelForImageTextToText)
 
-    def _messages(self, request: VisionLanguageInput) -> List[Dict[str, Any]]:
+    def _messages(self, request: VisionLanguageInput) -> list[dict[str, Any]]:
         if request.messages:
             turns = [turn.model_dump(exclude_none=True) for turn in request.messages]
             if any(p["type"] == "input_audio" for t in turns if not isinstance(t["content"], str) for p in t["content"]):
                 if getattr(self.processor, "feature_extractor", None) is None:
                     raise ValueError(f"{self.model_id} does not take audio")
             return [{"role": t["role"], "content": _hf_content(t["content"])} for t in turns]
-        content: List[Dict[str, Any]] = [{"type": "text", "text": request.text}]
+        content: list[dict[str, Any]] = [{"type": "text", "text": request.text}]
         if request.image:
             content.insert(0, {"type": "image", "path": request.image})
         return [{"role": "user", "content": content}]
 
-    def predict(self, request: VisionLanguageInput, on_text: Optional[Callable[[str], Any]] = None) -> GeneratedText:
+    def predict(self, request: VisionLanguageInput, on_text: Callable[[str], Any] | None = None) -> GeneratedText:
         import torch
 
         inputs = self.processor.apply_chat_template(

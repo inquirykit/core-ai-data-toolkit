@@ -1,6 +1,6 @@
 """/enrich and /enrichers."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import ConfigDict
 
@@ -11,8 +11,8 @@ from .common import OPEN, Json, Out
 
 class EnricherState(Out):
     requests_in_window: int
-    limit: Optional[int]
-    cooldown_until: Optional[float]
+    limit: int | None
+    cooldown_until: float | None
 
 
 class EnricherInfo(EnricherSpec):
@@ -34,9 +34,9 @@ class EnricherInfo(EnricherSpec):
 
 
 class EnricherList(Out):
-    enrichers: List[EnricherInfo]
-    terms_allowed: List[Terms]
-    types: List[EntityType]
+    enrichers: list[EnricherInfo]
+    terms_allowed: list[Terms]
+    types: list[EntityType]
 
 
 EnrichStatus = enricher_runner.Status
@@ -49,30 +49,30 @@ class EnrichResult(Out):
     # The service's reply, null when none
     raw: Any
     cached: bool
-    observed_at: Optional[float]
-    expires_at: Optional[float]
-    ms: Optional[int]
-    http_status: Optional[int]
-    error: Optional[str]
+    observed_at: float | None
+    expires_at: float | None
+    ms: int | None
+    http_status: int | None
+    error: str | None
     terms: Terms
-    attribution: Optional[str]
+    attribution: str | None
 
 
 class EnrichResponse(Out):
     # Normalised
     value: str
     type: EntityType
-    results: List[EnrichResult]
+    results: list[EnrichResult]
     # First ok value per output name
     merged: Json
     # Output name -> the enricher it came from
-    sources: Dict[str, str]
+    sources: dict[str, str]
 
 
 class SentRequest(Out):
     method: str
     url: str
-    headers: Dict[str, str]
+    headers: dict[str, str]
 
 
 class SecretSaved(Out):
@@ -86,4 +86,4 @@ class EnricherTest(Out):
     type: EntityType
     result: EnrichResult
     # The resolved request, the secret already masked
-    request: Optional[SentRequest]
+    request: SentRequest | None

@@ -22,7 +22,7 @@ back from it. These routes come before /db's own, whose PUT and GET of
 ``/db/{ws}/{table}/{id}`` would take ``_remote`` for a row's id.
 """
 
-from typing import AsyncIterator, Optional
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
@@ -57,11 +57,11 @@ async def _body(request: Request) -> AsyncIterator[bytes]:
 
 
 class SetRemote(NoExtra):
-    remote: Optional[str] = Field(..., min_length=1, max_length=48,
+    remote: str | None = Field(..., min_length=1, max_length=48,
                                   description="A remote's name (GET /remotes), or null for none")
 
 
-def _length(request: Request) -> Optional[int]:
+def _length(request: Request) -> int | None:
     """The body's length as the request says it (Content-Length), if it says one."""
     said = request.headers.get("content-length", "")
     return int(said) if said.isdigit() else None

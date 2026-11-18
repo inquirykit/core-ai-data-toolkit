@@ -1,6 +1,6 @@
 """/remotes: the places outside the service that buckets' files are copied to (api/remote_routes.py)."""
 
-from typing import List, Literal, Optional
+from typing import Literal
 
 from pydantic import ConfigDict
 
@@ -16,16 +16,16 @@ class RemoteInfo(RemoteSpec):
 
     # The buckets that name it, as workspace/bucket: while one does, it is not deleted, nor where its copies are
     # changed (its scheme, its options, the variables its options that are not secrets are read from)
-    buckets: List[str]
+    buckets: list[str]
     # Variables its secrets name that are not set: the remote fails until they are
-    missing: List[str]
+    missing: list[str]
     # When it was made and last changed (Unix time)
-    created: Optional[float]
-    updated: Optional[float]
+    created: float | None
+    updated: float | None
 
 
 class RemoteList(Out):
-    remotes: List[RemoteInfo]
+    remotes: list[RemoteInfo]
 
 
 class RemoteStep(Out):
@@ -38,4 +38,4 @@ class RemoteTest(Out):
     """A test of a remote that worked: each step with its time (one that fails answers 503 with the remote's error)."""
     name: str
     scheme: str
-    steps: List[RemoteStep]
+    steps: list[RemoteStep]

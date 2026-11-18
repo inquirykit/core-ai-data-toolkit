@@ -48,7 +48,8 @@ import time
 import uuid
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Annotated, Any, BinaryIO, Dict, Iterator, List, Optional, Tuple
+from typing import Annotated, Any, BinaryIO
+from collections.abc import Iterator
 
 from pydantic import Field, StringConstraints, field_validator
 
@@ -58,6 +59,7 @@ from db import Database, on_pool
 from db.specs import SpecStore
 
 from .naming import Namings
+import builtins
 
 REMOTE = "tk_remote"
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
@@ -82,7 +84,7 @@ MAX_MESSAGE = 600
 
 OptionValue = Annotated[str, StringConstraints(max_length=MAX_VALUE)]
 Variable = Annotated[str, StringConstraints(pattern=VARIABLE.pattern)]
-Spec = Dict[str, Any]
+Spec = dict[str, Any]
 
 
 class RemoteSpec(NoExtra):
@@ -93,19 +95,19 @@ class RemoteSpec(NoExtra):
     scheme: str = Field(..., pattern=SCHEME.pattern,
                         description="OpenDAL's service: s3 (also R2, B2's S3 API, MinIO), b2, gcs, azblob, fs (a "
                                     "folder), memory (gone with the process: for trying it out)...")
-    options: Dict[str, OptionValue] = Field(
+    options: dict[str, OptionValue] = Field(
         default_factory=dict, max_length=MAX_OPTIONS,
         description="OpenDAL's options for the scheme, as text: bucket, endpoint, region, root (the folder the "
                     "copies go under)... Never a secret: name its variable in secrets")
-    secrets: Dict[str, Variable] = Field(
+    secrets: dict[str, Variable] = Field(
         default_factory=dict, max_length=MAX_OPTIONS,
         description="Each secret option, by the name of the environment variable of the service that holds its "
                     "value: read when the remote is used, never stored or shown, and kept from jobs and model servers")
-    label: Optional[str] = Field(None, min_length=1, max_length=200, description="What it is, in words")
+    label: str | None = Field(None, min_length=1, max_length=200, description="What it is, in words")
 
     @field_validator("options", "secrets")
     @classmethod
-    def _option_names(cls, value: Dict[str, str]) -> Dict[str, str]:
+    def _option_names(cls, value: dict[str, str]) -> dict[str, str]:
         # Checked here, not in the schema's types, so the schema's map is one of text a form edits as such.
         for option in value:
             if not OPTION.fullmatch(option):
@@ -144,14 +146,14 @@ def check(spec: RemoteSpec) -> None:
         raise Refused(f"{', '.join(both)} given in options and in secrets: give each option once")
 
 
-def _place(spec: Spec) -> Tuple[Any, ...]:
+def _place(spec: Spec) -> tuple[Any, ...]:
     """What says where a remote's copies are: its scheme, its options, and the variables of its secrets whose
     option is not a secret's (a root or a bucket read from the environment). A key's variable is not in it, so a key
     can be rotated while buckets name the remote."""
     return (spec["scheme"], spec["options"], {o: v for o, v in spec["secrets"].items() if not looks_secret(o)})
 
 
-def _said(error: BaseException, secrets: List[str]) -> str:
+def _said(error: BaseException, secrets: list[str]) -> str:
     """An OpenDAL error in one line: its first line and its source (the context between them names the call, which
     the step does too), each secret's value taken out."""
     lines = [line.strip() for line in str(error).splitlines()]
@@ -166,7 +168,7 @@ def _said(error: BaseException, secrets: List[str]) -> str:
     return text[:MAX_MESSAGE]
 
 
-def missing(spec: Spec) -> List[str]:
+def missing(spec: Spec) -> list[str]:
     """The environment variables the remote's secrets name that the service's environment does not set."""
     return sorted({v for v in spec["secrets"].values() if not os.environ.get(v)})
 
@@ -178,7 +180,7 @@ class Remotes(SpecStore):
 
     TABLE = REMOTE
 
-    def __init__(self, database: Database, namings: Namings, files_root: Optional[Path] = None):
+    def __init__(self, database: Database, namings: Namings, files_root: Path | None = None):
         super().__init__(database)
         self.namings = namings
         self.files_root = Path(files_root).resolve() if files_root is not None else None
@@ -186,16 +188,16 @@ class Remotes(SpecStore):
         # name a remote once it is saved.
         self.copies: Any = None
         # A remote's name -> (what it was made from, as a hash: its scheme, options and secrets' values; its operator).
-        self._operators: Dict[str, Tuple[str, Any]] = {}
+        self._operators: dict[str, tuple[str, Any]] = {}
         self._operators_lock = threading.Lock()
         # Held while a remote is deleted, or named by a bucket: so one is never named as it goes.
         self.naming = asyncio.Lock()
 
     # ------------------------------------------------------------------ specs
-    def _specs(self) -> List[Spec]:
+    def _specs(self) -> list[Spec]:
         return self._all("")
 
-    def _named(self, name: str) -> Optional[Spec]:
+    def _named(self, name: str) -> Spec | None:
         return self._find("", name)
 
     find = on_pool(_named)
@@ -207,21 +209,21 @@ class Remotes(SpecStore):
             raise NotFound(f"No remote named {name!r}")
         return spec
 
-    def _describe(self, spec: Spec, named: Dict[str, List[str]]) -> Dict[str, Any]:
+    def _describe(self, spec: Spec, named: dict[str, list[str]]) -> dict[str, Any]:
         return {**spec, "buckets": named.get(spec["name"], []), "missing": missing(spec)}
 
-    async def list(self) -> List[Dict[str, Any]]:
+    async def list(self) -> list[dict[str, Any]]:
         """Every remote: its spec, the buckets that name it, and the variables its secrets name that are not set."""
         named = await self.namings.buckets()
         return [self._describe(spec, named) for spec in await self._run(self._specs)]
 
-    async def describe(self, name: str) -> Dict[str, Any]:
+    async def describe(self, name: str) -> dict[str, Any]:
         return self._describe(await self.get(name), await self.namings.buckets())
 
     def _put(self, spec: RemoteSpec) -> None:
         self._save("", spec.name, spec.model_dump(mode="json"))
 
-    async def put(self, spec: RemoteSpec) -> Dict[str, Any]:
+    async def put(self, spec: RemoteSpec) -> dict[str, Any]:
         """Create or replace the remote, ``check``ed first, a folder's root too (``_check_root``). Conflict for a
         change of where its copies are (``_place``) while a bucket names it. Then the copies of the buckets that name
         it are asked for, in case it works now."""
@@ -267,7 +269,7 @@ class Remotes(SpecStore):
 
     # --------------------------------------------------------------- calling
     @staticmethod
-    def _options(spec: Spec) -> Dict[str, str]:
+    def _options(spec: Spec) -> dict[str, str]:
         """The remote's options with its secrets' values, from the service's environment: Unavailable naming a
         variable that is not set."""
         options = dict(spec["options"])
@@ -310,7 +312,7 @@ class Remotes(SpecStore):
             self._operators[spec["name"]] = (made_of, op)
             return op
 
-    def _test(self, spec: Spec) -> List[Dict[str, Any]]:
+    def _test(self, spec: Spec) -> builtins.list[dict[str, Any]]:
         """Write a probe object, read it back, find it in a list and delete it: each step with its time. RemoteError
         for the first that fails, saying what worked before it. Blocking."""
         op = self.operator(spec)
@@ -325,7 +327,7 @@ class Remotes(SpecStore):
             if not any(entry.path == path for entry in op.list(PROBE_DIR)):
                 raise ValueError(f"the probe object written is not in the list of {PROBE_DIR}")
 
-        steps: List[Dict[str, Any]] = []
+        steps: list[dict[str, Any]] = []
         calls = [("write", "write a probe object", lambda: op.write(path, data)),
                  ("read", "read the probe object back", read),
                  ("list", "list the probe object", listed),
@@ -345,7 +347,7 @@ class Remotes(SpecStore):
         _tidy(op, PROBE_DIR)
         return steps
 
-    async def test(self, name: str) -> Dict[str, Any]:
+    async def test(self, name: str) -> dict[str, Any]:
         """Try the remote now (``_test``): ``{name, scheme, steps: [{step, ms}]}``, or RemoteError (503)."""
         spec = await self.get(name)
         return {"name": name, "scheme": spec["scheme"], "steps": await asyncio.to_thread(self._test, spec)}
@@ -391,7 +393,7 @@ class Remotes(SpecStore):
         finally:
             _tidy_close(source)
 
-    def file_names(self, spec: Spec, op: Any, prefix: str) -> List[str]:
+    def file_names(self, spec: Spec, op: Any, prefix: str) -> builtins.list[str]:
         """The names of the objects right under ``prefix`` at the remote (folders, and what is in them, left out).
         Blocking."""
         with self._calling(spec, f"list {prefix}"):

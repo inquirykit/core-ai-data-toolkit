@@ -41,7 +41,7 @@ import json
 import struct
 import time
 import uuid
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Literal
 
 import jsonschema
 from fastapi import APIRouter, File, Form, UploadFile
@@ -69,8 +69,8 @@ class FunctionDefinition(BaseModel):
     model_config = {"extra": "ignore"}
 
     name: str = Field(..., min_length=1, max_length=256)
-    description: Optional[str] = Field(None, max_length=Config.MAX_INPUT_CHARS)
-    parameters: Optional[Dict[str, Any]] = None
+    description: str | None = Field(None, max_length=Config.MAX_INPUT_CHARS)
+    parameters: dict[str, Any] | None = None
 
 
 class Tool(BaseModel):
@@ -84,11 +84,11 @@ class JSONSchemaFormat(BaseModel):
     model_config = {"extra": "ignore", "populate_by_name": True}
 
     name: str = Field("reply", max_length=256)
-    json_schema: Optional[Dict[str, Any]] = Field(None, alias="schema")
+    json_schema: dict[str, Any] | None = Field(None, alias="schema")
 
     @field_validator("json_schema")
     @classmethod
-    def a_valid_schema(cls, schema: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    def a_valid_schema(cls, schema: dict[str, Any] | None) -> dict[str, Any] | None:
         """A schema that is no JSON Schema is the client's mistake (422), found before the model runs; otherwise the
         reply's check would blame the model (502)."""
         if schema is not None:
@@ -103,10 +103,10 @@ class ResponseFormat(BaseModel):
     model_config = {"extra": "ignore"}
 
     type: Literal["text", "json_object", "json_schema"]
-    json_schema: Optional[JSONSchemaFormat] = None
+    json_schema: JSONSchemaFormat | None = None
 
 
-def include_usage(stream_options: Optional[Dict[str, Any]]) -> bool:
+def include_usage(stream_options: dict[str, Any] | None) -> bool:
     return bool(stream_options and stream_options.get("include_usage"))
 
 
@@ -115,36 +115,36 @@ class ChatCompletionRequest(BaseModel):
     model_config = {"extra": "ignore", "protected_namespaces": ()}
 
     model: str = Field(..., min_length=1, max_length=256)
-    messages: List[ChatMessage] = Field(..., min_length=1)
+    messages: list[ChatMessage] = Field(..., min_length=1)
     stream: bool = False
     # {"include_usage": true} adds OpenAI's closing chunk with the token counts.
-    stream_options: Optional[Dict[str, Any]] = None
-    temperature: Optional[float] = Field(None, ge=0, le=2)
-    top_p: Optional[float] = Field(None, gt=0, le=1)
-    max_tokens: Optional[int] = Field(None, ge=1, le=Config.MAX_GENERATION_LENGTH)
-    stop: Optional[Union[str, List[str]]] = None
+    stream_options: dict[str, Any] | None = None
+    temperature: float | None = Field(None, ge=0, le=2)
+    top_p: float | None = Field(None, gt=0, le=1)
+    max_tokens: int | None = Field(None, ge=1, le=Config.MAX_GENERATION_LENGTH)
+    stop: str | list[str] | None = None
     # OpenAI's chat form: logprobs true, top_logprobs the alternatives per token.
-    logprobs: Optional[bool] = None
-    top_logprobs: Optional[int] = Field(None, ge=0, le=20)
-    tools: Optional[List[Tool]] = Field(None, max_length=128)
+    logprobs: bool | None = None
+    top_logprobs: int | None = Field(None, ge=0, le=20)
+    tools: list[Tool] | None = Field(None, max_length=128)
     # "none", "auto", "required" or {"type": "function", "function": {"name": ...}}
-    tool_choice: Optional[Union[Literal["none", "auto", "required"], Dict[str, Any]]] = None
-    response_format: Optional[ResponseFormat] = None
+    tool_choice: Literal["none", "auto", "required"] | dict[str, Any] | None = None
+    response_format: ResponseFormat | None = None
 
     @field_validator("stop")
     @classmethod
-    def valid_stop(cls, value: Any) -> Optional[List[str]]:
+    def valid_stop(cls, value: Any) -> list[str] | None:
         return stop_list(value)
 
     @property
-    def active_tools(self) -> Optional[List[Dict[str, Any]]]:
+    def active_tools(self) -> list[dict[str, Any]] | None:
         """The tools the model may call: none with tool_choice "none"."""
         if not self.tools or self.tool_choice == "none":
             return None
         return [t.model_dump(exclude_none=True) for t in self.tools]
 
     @property
-    def choice(self) -> Optional[str]:
+    def choice(self) -> str | None:
         """tool_choice for the task input: "auto", "required" or a function name."""
         if self.active_tools is None:
             return None
@@ -156,7 +156,7 @@ class ChatCompletionRequest(BaseModel):
         return self.tool_choice
 
     @property
-    def json_schema(self) -> Optional[Dict[str, Any]]:
+    def json_schema(self) -> dict[str, Any] | None:
         """The schema a JSON reply must match ({} for any JSON), or None for a text reply."""
         if self.response_format is None or self.response_format.type == "text":
             return None
@@ -180,12 +180,12 @@ def chat_task(request: ChatCompletionRequest) -> str:
     return CHAT_TASK
 
 
-def generation_input(request: ChatCompletionRequest, task: str = CHAT_TASK) -> Dict[str, Any]:
+def generation_input(request: ChatCompletionRequest, task: str = CHAT_TASK) -> dict[str, Any]:
     """The text-generation (or vision-language) input for this chat."""
     tools, choice, json_schema = request.active_tools, request.choice, request.json_schema
     if task == VISION_TASK and request.structured:
         raise Refused("tools and response_format need a text-generation model")
-    kwargs: Dict[str, Any] = {
+    kwargs: dict[str, Any] = {
         # The transcript carries the instruction itself: it is for models without a chat template.
         "text": build_prompt(request.messages, toolcalls.instructions(tools, choice, json_schema)),
         "messages": vision_messages(request.messages) if task == VISION_TASK else trim_messages(request.messages),
@@ -209,7 +209,7 @@ def generation_input(request: ChatCompletionRequest, task: str = CHAT_TASK) -> D
     return {**kwargs, **_sampling(request.temperature)}
 
 
-def _sampling(temperature: Optional[float]) -> Dict[str, Any]:
+def _sampling(temperature: float | None) -> dict[str, Any]:
     # OpenAI's temperature 0 means greedy; sampling with temperature 0 is invalid.
     if temperature == 0:
         return {"do_sample": False}
@@ -237,7 +237,7 @@ async def list_models(manager: deps.Manager):
     return {"object": "list", "data": data}
 
 
-def _toolkit_fields(output: Dict[str, Any]) -> Dict[str, Any]:
+def _toolkit_fields(output: dict[str, Any]) -> dict[str, Any]:
     return {
         "processing_ms": round(output["processing_time"] * 1000, 1),
         "cold_start": output.get("cold_start", False),
@@ -245,7 +245,7 @@ def _toolkit_fields(output: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def usage_of(result: Any) -> Optional[Dict[str, int]]:
+def usage_of(result: Any) -> dict[str, int] | None:
     """OpenAI's ``usage`` from the result's token counts, or None when the model reports none."""
     prompt = getattr(result, "prompt_tokens", None)
     completion = getattr(result, "completion_tokens", None)
@@ -258,29 +258,29 @@ def usage_of(result: Any) -> Optional[Dict[str, int]]:
     }
 
 
-def finish_reason(result: Any, max_length: Optional[int]) -> str:
+def finish_reason(result: Any, max_length: int | None) -> str:
     """"length" when the model used every token it was allowed, else "stop"."""
     done = getattr(result, "completion_tokens", None)
     return "length" if max_length and done is not None and done >= max_length else "stop"
 
 
-def _closing_fields(output: Dict[str, Any]) -> Dict[str, Any]:
+def _closing_fields(output: dict[str, Any]) -> dict[str, Any]:
     """``toolkit`` and, when known, ``usage``: the reply's (or its last chunk's) extra fields."""
-    fields: Dict[str, Any] = {"toolkit": _toolkit_fields(output)}
+    fields: dict[str, Any] = {"toolkit": _toolkit_fields(output)}
     usage = usage_of(output["result"])
     if usage is not None:
         fields["usage"] = usage
     return fields
 
 
-def chat_logprobs(result: Any) -> Optional[Dict[str, Any]]:
+def chat_logprobs(result: Any) -> dict[str, Any] | None:
     """The generated tokens' log probabilities in the chat completions shape."""
     logprobs = getattr(result, "logprobs", None)
     if logprobs is None:
         return None
     tops = logprobs.top_logprobs or [None] * len(logprobs.tokens)
 
-    def entry(token: str, logprob: float) -> Dict[str, Any]:
+    def entry(token: str, logprob: float) -> dict[str, Any]:
         return {"token": token, "logprob": logprob, "bytes": list(token.encode())}
 
     content = []
@@ -293,7 +293,7 @@ def chat_logprobs(result: Any) -> Optional[Dict[str, Any]]:
     return {"content": content, "refusal": None}
 
 
-def finish_reply(request: ChatCompletionRequest, output: Dict[str, Any], max_length: Optional[int] = None) -> Dict[str, Any]:
+def finish_reply(request: ChatCompletionRequest, output: dict[str, Any], max_length: int | None = None) -> dict[str, Any]:
     """The reply's ``message`` and ``finish_reason`` from the model's result.
 
     Calls the model made (or wrote in its text, for models without native
@@ -362,10 +362,10 @@ async def chat_completions(manager: deps.Manager, request: ChatCompletionRequest
 
     chunks = Chunks(completion_id, "chat.completion.chunk", created, request.model, include_usage(request.stream_options))
 
-    def chunk(delta: Dict[str, Any], finish: Optional[str] = None, **extra: Any) -> str:
+    def chunk(delta: dict[str, Any], finish: str | None = None, **extra: Any) -> str:
         return chunks.event({"delta": delta, "finish_reason": finish}, **extra)
 
-    def closing(output: Dict[str, Any], finish: str):
+    def closing(output: dict[str, Any], finish: str):
         return chunks.closing({"delta": {}, "finish_reason": finish}, _closing_fields(output))
 
     if request.structured:
@@ -402,7 +402,7 @@ async def chat_completions(manager: deps.Manager, request: ChatCompletionRequest
 
 
 # --------------------------------------------------------------- completions
-Prompt = Union[str, List[int]]
+Prompt = str | list[int]
 
 
 class CompletionRequest(BaseModel):
@@ -412,26 +412,26 @@ class CompletionRequest(BaseModel):
     model_config = {"extra": "ignore", "protected_namespaces": ()}
 
     model: str = Field(..., min_length=1, max_length=256)
-    prompt: Union[str, List[str], List[int], List[List[int]]] = ""
-    max_tokens: Optional[int] = Field(None, ge=0, le=Config.MAX_GENERATION_LENGTH)
-    temperature: Optional[float] = Field(None, ge=0, le=2)
-    top_p: Optional[float] = Field(None, gt=0, le=1)
+    prompt: str | list[str] | list[int] | list[list[int]] = ""
+    max_tokens: int | None = Field(None, ge=0, le=Config.MAX_GENERATION_LENGTH)
+    temperature: float | None = Field(None, ge=0, le=2)
+    top_p: float | None = Field(None, gt=0, le=1)
     n: int = Field(1, ge=1)
     stream: bool = False
-    stream_options: Optional[Dict[str, Any]] = None
+    stream_options: dict[str, Any] | None = None
     # Alternatives per token (0: the chosen token's log probability alone); unset: none.
-    logprobs: Optional[int] = Field(None, ge=0, le=20)
+    logprobs: int | None = Field(None, ge=0, le=20)
     echo: bool = False
-    stop: Optional[Union[str, List[str]]] = None
-    suffix: Optional[str] = None
+    stop: str | list[str] | None = None
+    suffix: str | None = None
 
     @field_validator("stop")
     @classmethod
-    def valid_stop(cls, value: Any) -> Optional[List[str]]:
+    def valid_stop(cls, value: Any) -> list[str] | None:
         return stop_list(value)
 
     @property
-    def prompts(self) -> List[Prompt]:
+    def prompts(self) -> list[Prompt]:
         """One entry per prompt: a string or a list of token IDs."""
         value = self.prompt
         if isinstance(value, str):
@@ -446,9 +446,9 @@ class CompletionRequest(BaseModel):
 DEFAULT_COMPLETION_TOKENS = 16  # OpenAI's default for this endpoint
 
 
-def completion_input(request: CompletionRequest, prompt: Prompt) -> Dict[str, Any]:
+def completion_input(request: CompletionRequest, prompt: Prompt) -> dict[str, Any]:
     """The text-generation input for one prompt of a completions request."""
-    kwargs: Dict[str, Any] = {
+    kwargs: dict[str, Any] = {
         "max_length": DEFAULT_COMPLETION_TOKENS if request.max_tokens is None else request.max_tokens,
         "top_p": request.top_p or 0.9,
         "echo": request.echo,
@@ -470,8 +470,8 @@ def completion_input(request: CompletionRequest, prompt: Prompt) -> Dict[str, An
     return kwargs
 
 
-def completion_choice(request: CompletionRequest, prompt: Prompt, output: Dict[str, Any], index: int,
-                      max_length: Optional[int]) -> Dict[str, Any]:
+def completion_choice(request: CompletionRequest, prompt: Prompt, output: dict[str, Any], index: int,
+                      max_length: int | None) -> dict[str, Any]:
     """One ``choices`` entry: the text (after the prompt, with echo), its logprobs and why it ended."""
     result = output["result"]
     text = cut_at_stop(result.text, request.stop)
@@ -481,7 +481,7 @@ def completion_choice(request: CompletionRequest, prompt: Prompt, output: Dict[s
             text = prompt + text
         elif logprobs is not None:
             text = "".join(logprobs.tokens[: result.prompt_tokens or 0]) + text
-    choice: Dict[str, Any] = {"index": index, "text": text, "logprobs": None, "finish_reason": finish_reason(result, max_length)}
+    choice: dict[str, Any] = {"index": index, "text": text, "logprobs": None, "finish_reason": finish_reason(result, max_length)}
     if request.logprobs is not None and logprobs is not None:
         choice["logprobs"] = {
             "tokens": logprobs.tokens,
@@ -492,7 +492,7 @@ def completion_choice(request: CompletionRequest, prompt: Prompt, output: Dict[s
     return choice
 
 
-def _add_usage(total: Dict[str, int], result: Any) -> None:
+def _add_usage(total: dict[str, int], result: Any) -> None:
     usage = usage_of(result)
     if usage is not None:
         for key, value in usage.items():
@@ -527,10 +527,10 @@ async def completions(manager: deps.Manager, request: CompletionRequest):
 
         chunks = Chunks(completion_id, "text_completion", created, request.model, include_usage(request.stream_options))
 
-        def chunk(text: str, finish: Optional[str] = None) -> str:
+        def chunk(text: str, finish: str | None = None) -> str:
             return chunks.event({"text": text, "logprobs": None, "finish_reason": finish})
 
-        def closing(output: Dict[str, Any]):
+        def closing(output: dict[str, Any]):
             finish = finish_reason(output["result"], task_input["max_length"])
             return chunks.closing({"text": "", "logprobs": None, "finish_reason": finish}, _closing_fields(output))
 
@@ -538,14 +538,14 @@ async def completions(manager: deps.Manager, request: CompletionRequest):
         stream = stream_events(started, ReplyStream(request.stop or (), strip=False), chunk, closing)
         return StreamingResponse(stream, media_type="text/event-stream")
 
-    choices: List[Dict[str, Any]] = []
-    usage: Dict[str, int] = {}
-    output: Dict[str, Any] = {}
+    choices: list[dict[str, Any]] = []
+    usage: dict[str, int] = {}
+    output: dict[str, Any] = {}
     for index, (prompt, task_input) in enumerate(zip(prompts, inputs)):
         output = await manager.run_inference(request.model, CHAT_TASK, task_input)
         choices.append(completion_choice(request, prompt, output, index, task_input["max_length"]))
         _add_usage(usage, output["result"])
-    reply: Dict[str, Any] = {
+    reply: dict[str, Any] = {
         "id": completion_id,
         "object": "text_completion",
         "created": created,
@@ -568,9 +568,9 @@ class EmbeddingRequest(BaseModel):
 
     model: str = Field(..., min_length=1, max_length=256)
     # Token-ID arrays, which OpenAI also takes, are not supported.
-    input: Union[str, List[str]]
+    input: str | list[str]
     encoding_format: Literal["float", "base64"] = "float"
-    dimensions: Optional[int] = Field(None, ge=1)
+    dimensions: int | None = Field(None, ge=1)
 
 
 @router.post("/embeddings", **responses.answering(responses.OpenAIEmbeddings))
@@ -582,7 +582,7 @@ async def embeddings(manager: deps.Manager, request: EmbeddingRequest):
     output = await manager.run_inference(request.model, EMBEDDING_TASK, {"texts": texts})
     result = output["result"]
 
-    def encode(vector: List[float]) -> Any:
+    def encode(vector: list[float]) -> Any:
         if request.encoding_format == "float":
             return vector
         # OpenAI's base64 form: little-endian float32.
@@ -608,8 +608,8 @@ class RerankRequest(BaseModel):
 
     model: str = Field(..., min_length=1, max_length=256)
     query: str = Field(..., min_length=1, max_length=Config.MAX_INPUT_CHARS)
-    documents: List[Union[str, Dict[str, Any]]] = Field(..., min_length=1, max_length=Config.MAX_EMBEDDING_INPUTS)
-    top_n: Optional[int] = Field(None, ge=1)
+    documents: list[str | dict[str, Any]] = Field(..., min_length=1, max_length=Config.MAX_EMBEDDING_INPUTS)
+    top_n: int | None = Field(None, ge=1)
     return_documents: bool = False
 
 
@@ -622,7 +622,7 @@ async def rerank(manager: deps.Manager, request: RerankRequest):
     result = output["result"]
     results = []
     for item in result.results:
-        entry: Dict[str, Any] = {"index": item.index, "relevance_score": item.score}
+        entry: dict[str, Any] = {"index": item.index, "relevance_score": item.score}
         if request.return_documents:
             entry["document"] = {"text": texts[item.index]}
         results.append(entry)
@@ -644,8 +644,8 @@ async def transcriptions(
     manager: deps.Manager,
     file: UploadFile = File(..., description="The audio: WAV, MP3, FLAC, OGG, ..."),
     model: str = Form(..., min_length=1, max_length=256),
-    language: Optional[str] = Form(None, max_length=16),
-    prompt: Optional[str] = Form(None),
+    language: str | None = Form(None, max_length=16),
+    prompt: str | None = Form(None),
     response_format: Literal["json", "text"] = Form("json"),
     temperature: float = Form(0.0, ge=0.0, le=1.0),
 ):

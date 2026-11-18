@@ -31,7 +31,8 @@ import logging
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Tuple, Union
+from typing import Any
+from collections.abc import Iterable, Iterator
 
 from core.discovery import import_files
 
@@ -53,7 +54,7 @@ class ModelCard:
     """
     id: str
     description: str = ""
-    tags: Tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
 
     def __post_init__(self):
         object.__setattr__(self, "tags", _as_tuple(self.tags))
@@ -67,29 +68,29 @@ class ModelCard:
 class Entry:
     cls: type
     task: str
-    ids: Tuple[str, ...]
-    match: Tuple[str, ...]
+    ids: tuple[str, ...]
+    match: tuple[str, ...]
     fallback: bool
-    cards: Tuple[ModelCard, ...] = ()
+    cards: tuple[ModelCard, ...] = ()
 
     def matches(self, model_id: str) -> bool:
         lowered = model_id.lower()
         return any(fnmatch.fnmatchcase(lowered, pattern.lower()) for pattern in self.match)
 
 
-_entries: List[Entry] = []
+_entries: list[Entry] = []
 _discovered = False
 
 
-def _as_tuple(value: Union[str, Iterable[str]]) -> Tuple[str, ...]:
+def _as_tuple(value: str | Iterable[str]) -> tuple[str, ...]:
     return (value,) if isinstance(value, str) else tuple(value)
 
 
 def register(
     *,
     task: str,
-    ids: Iterable[Union[str, ModelCard]] = (),
-    match: Union[str, Iterable[str]] = (),
+    ids: Iterable[str | ModelCard] = (),
+    match: str | Iterable[str] = (),
     fallback: bool = False,
 ):
     """Class decorator that makes a model class servable.
@@ -143,7 +144,7 @@ def swap(old: type, new: type) -> None:
     _entries[:] = [replace(e, cls=new) if e.cls is old else e for e in _entries]
 
 
-def classes() -> List[type]:
+def classes() -> list[type]:
     """Every registered class, once each, in the order they were first registered."""
     discover()
     return list(dict.fromkeys(e.cls for e in _entries))
@@ -169,7 +170,7 @@ def discover() -> None:
         logger.error("Task variant: %s; it stands alone", problem)
 
 
-def _candidates(model_id: str) -> Tuple[List[Entry], bool]:
+def _candidates(model_id: str) -> tuple[list[Entry], bool]:
     """The entries that claim ``model_id``, and whether the claim is specific."""
     discover()
     exact = [e for e in _entries if model_id in e.ids]
@@ -198,7 +199,7 @@ def entry_for(model_id: str, task: str) -> Entry:
     raise UnsupportedModel(f"Unknown task {task!r}. Known tasks: {', '.join(known_tasks())}")
 
 
-def claimed_tasks(model_id: str) -> List[str]:
+def claimed_tasks(model_id: str) -> list[str]:
     """Tasks some class claims ``model_id`` for by ID or pattern (not by fallback). When a class that claims it by
     pattern also lists it (``BaseModel.listed``), only the tasks it lists it for: a predictor a job trained serves the
     one task it was trained for, whatever else its pattern covers."""
@@ -217,23 +218,23 @@ def operator_chose(model_id: str) -> bool:
     return specific and any(cls.operator_chose(model_id) for cls in dict.fromkeys(e.cls for e in candidates))
 
 
-def prompts(model_id: str) -> Dict[str, str]:
+def prompts(model_id: str) -> dict[str, str]:
     """The prompts the class serving ``model_id`` for embedding says it wants (``BaseModel.prompts``). It may fetch
     a file from the Hub, so it blocks."""
     return resolve(model_id, "embedding").prompts(model_id)
 
 
-def known_tasks() -> List[str]:
+def known_tasks() -> list[str]:
     discover()
     return sorted({e.task for e in _entries})
 
 
-def catalog() -> Dict[str, List[str]]:
+def catalog() -> dict[str, list[str]]:
     """task -> the model IDs registered for it (every known task is present)."""
     return {task: list(listed) for task, listed in cards().items()}
 
 
-def cards() -> Dict[str, Dict[str, ModelCard]]:
+def cards() -> dict[str, dict[str, ModelCard]]:
     """task -> {model ID -> its card}, in the order the IDs were first registered, each class's listed ones
     (``BaseModel.listed``) after those it registers.
 
@@ -242,7 +243,7 @@ def cards() -> Dict[str, Dict[str, ModelCard]]:
     may read files (the jobs' folders), so it blocks.
     """
     discover()
-    out: Dict[str, Dict[str, ModelCard]] = {task: {} for task in known_tasks()}
+    out: dict[str, dict[str, ModelCard]] = {task: {} for task in known_tasks()}
     for entry in _entries:
         listed = out[entry.task]
         for card in (*entry.cards, *entry.cls.listed(entry.task)):
@@ -251,7 +252,7 @@ def cards() -> Dict[str, Dict[str, ModelCard]]:
     return out
 
 
-def patterns(task: str) -> List[str]:
+def patterns(task: str) -> list[str]:
     """The glob patterns of the classes serving ``task``, for IDs nobody lists."""
     discover()
     return list(dict.fromkeys(p for e in _entries if e.task == task for p in e.match))
@@ -263,7 +264,7 @@ def accepts_any_id(task: str) -> bool:
     return any(e.fallback for e in _entries if e.task == task)
 
 
-def describe() -> List[Dict[str, Any]]:
+def describe() -> list[dict[str, Any]]:
     """Every registration, for introspection endpoints."""
     discover()
     return [

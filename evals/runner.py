@@ -34,7 +34,8 @@ import asyncio
 import logging
 import time
 import uuid
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
+from typing import Any
+from collections.abc import AsyncIterator, Callable
 
 import httpx
 
@@ -51,15 +52,15 @@ from .store import EXAMPLE_PAGE, EvalStore
 logger = logging.getLogger(__name__)
 
 
-def _by_item(scores: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+def _by_item(scores: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Scores grouped by the item they score."""
-    out: Dict[str, List[Dict[str, Any]]] = {}
+    out: dict[str, list[dict[str, Any]]] = {}
     for s in scores:
         out.setdefault(s["item_id"], []).append(s)
     return out
 
 
-def _as_of(run: Dict[str, Any], task: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _as_of(run: dict[str, Any], task: dict[str, Any] | None) -> dict[str, Any]:
     """The run with ``task``'s status, times and error. One with no task (the service stopped between making it and
     queueing it) is cancelled: it can be resumed."""
     state = {k: task[k] for k in ("status", "started", "finished", "error")} if task else \
@@ -83,15 +84,15 @@ class RunExecutor:
         self._resuming = asyncio.Lock()
         # Makes the HTTP client that reaches this service's own /v1 in-process, which the judge is asked through
         # (api/app.py); given the judge's priority, which its requests carry (X-Priority).
-        self.local_client: Optional[Callable[[str], httpx.AsyncClient]] = None
+        self.local_client: Callable[[str], httpx.AsyncClient] | None = None
 
     # ------------------------------------------------------------- the runs
-    async def run(self, run_id: str) -> Dict[str, Any]:
+    async def run(self, run_id: str) -> dict[str, Any]:
         """The run, with its newest task's status, times and error."""
         return (await self.with_status([await self.store.run(run_id)]))[0]
 
-    async def create(self, dataset_id: str, model_id: str, task: Optional[str], params: Dict[str, Any], name: str,
-                     webhook_url: Optional[str], priority: str = "normal") -> Dict[str, Any]:
+    async def create(self, dataset_id: str, model_id: str, task: str | None, params: dict[str, Any], name: str,
+                     webhook_url: str | None, priority: str = "normal") -> dict[str, Any]:
         """A new run of the dataset by the model, queued: it starts when the runs before it have finished."""
         run = await self.store.create_run(dataset_id, model_id, task, params, name, webhook_url)
         await self.submit(run["id"], priority)
@@ -103,25 +104,25 @@ class RunExecutor:
             await self.delete(run["id"])
         await self.store.delete_dataset(dataset_id)
 
-    async def detail(self, run_id: str) -> Dict[str, Any]:
+    async def detail(self, run_id: str) -> dict[str, Any]:
         """The run, what it is doing now, a summary per metric, and for a run whose outputs are labels the
         classification report: each counted by the database, so no item is read into Python however many there
         are. Its items come a page at a time (``items``)."""
         run = await self.run(run_id)
         return {**run, "activity": (await self.activity([run])).get(run_id), **await self._report(run_id)}
 
-    async def _report(self, run_id: str) -> Dict[str, Any]:
+    async def _report(self, run_id: str) -> dict[str, Any]:
         return {"summary": scoring.summarize(await self.store.score_counts(run_id)),
                 "classification": scoring.classification_report(await self.store.label_pairs(run_id))}
 
-    async def items(self, run_id: str, limit: int, cursor: Optional[str]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    async def items(self, run_id: str, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the run's items, in the examples' order, each with its example's input and reference and its
         scores; and the next page's cursor."""
         page, after = await self.store.item_page(run_id, limit, cursor)
         by_item = _by_item(await self.store.scores(run_id, [i["id"] for i in page]))
         return [{**i, "scores": by_item.get(i["id"], [])} for i in page], after
 
-    async def compare(self, run_a: str, run_b: str) -> Dict[str, Any]:
+    async def compare(self, run_a: str, run_b: str) -> dict[str, Any]:
         """Two runs of one dataset side by side, example by example, with each run's summary and classification
         report; Refused for runs of different datasets."""
         a, b = await self.run(run_a), await self.run(run_b)
@@ -131,7 +132,7 @@ class RunExecutor:
         scores_a, scores_b = await self.store.scores(run_a), await self.store.scores(run_b)
         sa, sb = _by_item(scores_a), _by_item(scores_b)
 
-        def side(item: Dict[str, Any], scores: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
+        def side(item: dict[str, Any], scores: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
             return {**{k: item.get(k) for k in ("id", "output", "status", "error", "duration_ms")},
                     "scores": scores.get(item["id"], [])}
 
@@ -141,7 +142,7 @@ class RunExecutor:
                 for ia in items_a]
         return {"a": {**a, **await self._report(run_a)}, "b": {**b, **await self._report(run_b)}, "rows": rows}
 
-    async def score(self, run_id: str, metrics: List[str]) -> Dict[str, Dict[str, Any]]:
+    async def score(self, run_id: str, metrics: list[str]) -> dict[str, dict[str, Any]]:
         """Score the run's items with ``metrics``, which need no model, replacing their earlier scores; the summary
         of all its scores. Off the event loop: a word error rate over long transcripts takes seconds."""
         items = await self.store.items(run_id)
@@ -150,17 +151,17 @@ class RunExecutor:
             await self.store.replace_scores(run_id, metric, rows)
         return scoring.summarize(await self.store.score_counts(run_id))
 
-    async def runs(self, dataset_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    async def runs(self, dataset_id: str | None = None) -> list[dict[str, Any]]:
         """Every run (of one dataset), newest first, each with its newest task's status, times and error."""
         return await self.with_status(await self.store.runs(dataset_id))
 
-    async def page(self, dataset_id: Optional[str], limit: int, cursor: Optional[str]
-                   ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    async def page(self, dataset_id: str | None, limit: int, cursor: str | None
+                   ) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the runs (EvalStore.run_page), each with its newest task's status, times and error."""
         rows, after = await self.store.run_page(dataset_id, limit, cursor)
         return await self.with_status(rows), after
 
-    async def with_status(self, runs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    async def with_status(self, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Each run with its newest task's ``status``, ``started``, ``finished`` and ``error``: what the run is now."""
         tasks = await self.tasks.latest_of("run", [run["id"] for run in runs])
         return [_as_of(run, tasks.get(run["id"])) for run in runs]
@@ -171,7 +172,7 @@ class RunExecutor:
         await self.tasks.submit("run", ref=run_id, priority=priority, model_id=run.get("model_id"),
                                 webhook_url=run.get("webhook_url"))
 
-    async def resume(self, run_id: str) -> Dict[str, Any]:
+    async def resume(self, run_id: str) -> dict[str, Any]:
         """Queue a failed or cancelled run again, at its priority; Refused otherwise. One resume at a time looks at
         the run's task, so however many come at once, the run has one task waiting or running."""
         async with self._resuming:
@@ -181,7 +182,7 @@ class RunExecutor:
             await self.submit(run_id, await self.priority(run_id))
         return await self.run(run_id)
 
-    async def activity(self, runs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    async def activity(self, runs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         """What is happening to each of ``runs`` (``with_status``), for the dashboard: queued or running, with how far it got; else
         being judged, with how far, or why its last judging failed. Runs with none of these are left out."""
         judges = await self.tasks.latest_of("judge", [run["id"] for run in runs])
@@ -217,7 +218,7 @@ class RunExecutor:
             await self.tasks.delete_of(kind, run_id)
 
     # --------------------------------------------------------- the run kind
-    async def _run(self, task: Dict[str, Any]) -> None:
+    async def _run(self, task: dict[str, Any]) -> None:
         """A run's task: the run over its dataset, its requests at the task's priority (models/cache.py)."""
         run_id = task["ref"]
         # The runner's own requests leave no traces; by default they give way to requests someone is waiting on.
@@ -238,11 +239,11 @@ class RunExecutor:
                 logger.exception("Run %s failed", run_id)
             raise TaskFailed(error[:500]) from e
 
-    async def _as_ended(self, task: Dict[str, Any]) -> Dict[str, Any]:
+    async def _as_ended(self, task: dict[str, Any]) -> dict[str, Any]:
         """The run a task of it ended as: what its run.finished tells (NotFound: deleted)."""
         return _as_of(await self.store.run(task["ref"]), task)
 
-    async def _execute(self, task: Dict[str, Any]) -> None:
+    async def _execute(self, task: dict[str, Any]) -> None:
         """Run the task's run over its dataset; TaskCancelled when a cancel stopped it."""
         run_id = task["ref"]
         run = await self.store.run(run_id)
@@ -254,8 +255,8 @@ class RunExecutor:
         async for page in self._pages(run["dataset_id"], answered):
             done, failed = await self._answer_page(task, run, page, done, failed, total)
 
-    async def _answer_page(self, task: Dict[str, Any], run: Dict[str, Any], page: List[Dict[str, Any]], done: int,
-                           failed: int, total: int) -> Tuple[int, int]:
+    async def _answer_page(self, task: dict[str, Any], run: dict[str, Any], page: list[dict[str, Any]], done: int,
+                           failed: int, total: int) -> tuple[int, int]:
         """Send a page of examples at once and record their answers; the run's counts after it.
 
         A cancel drops the requests still waiting (a resume asks them again), records the answers already in, and
@@ -266,7 +267,7 @@ class RunExecutor:
         # Not loaded yet: one at a time until an answer has loaded it, then as many as the model takes at once.
         width = self.manager.width(run["model_id"], model_task)
 
-        async def answer(example: Dict[str, Any]) -> Dict[str, Any]:
+        async def answer(example: dict[str, Any]) -> dict[str, Any]:
             async with width:
                 return await self._answer(run, example)
 
@@ -283,8 +284,8 @@ class RunExecutor:
             raise refused
         return done, failed
 
-    async def _record(self, run_id: str, page: List[Dict[str, Any]], requests: List[asyncio.Task], done: int,
-                      failed: int, total: int) -> Tuple[int, int]:
+    async def _record(self, run_id: str, page: list[dict[str, Any]], requests: list[asyncio.Task], done: int,
+                      failed: int, total: int) -> tuple[int, int]:
         """The page's answers stored as items, in the dataset's order; those dropped, refused or still waiting are
         left out."""
         items = []
@@ -300,7 +301,7 @@ class RunExecutor:
         await self.store.update_run(run_id, done=done, failed=failed)
         return done, failed
 
-    async def _answer(self, run: Dict[str, Any], example: Dict[str, Any]) -> Dict[str, Any]:
+    async def _answer(self, run: dict[str, Any], example: dict[str, Any]) -> dict[str, Any]:
         """One example sent to the run's model: its output, or its error, and how long it took (its batch's time).
 
         Unavailable (no room for the model, or more waiting for it than it gets through) and Forbidden (the model
@@ -321,9 +322,9 @@ class RunExecutor:
         return {"output": output["result"], "status": "ok", "ms": (time.perf_counter() - started) * 1000,
                 "cold": output.get("cold_start", False), "error": None}
 
-    async def _pages(self, dataset_id: str, answered: set) -> AsyncIterator[List[Dict[str, Any]]]:
+    async def _pages(self, dataset_id: str, answered: set) -> AsyncIterator[list[dict[str, Any]]]:
         """The dataset's examples not answered yet, RUN_PAGE at a time."""
-        page: List[Dict[str, Any]] = []
+        page: list[dict[str, Any]] = []
         async for example in self._examples_of(dataset_id):
             if example["id"] in answered:
                 continue
@@ -346,7 +347,7 @@ class RunExecutor:
             skip += EXAMPLE_PAGE
 
     # ----------------------------------------------------------------- judge
-    async def judge(self, run_id: str, judge: Judge, against: Optional[str] = None, concurrency: int = 4,
+    async def judge(self, run_id: str, judge: Judge, against: str | None = None, concurrency: int = 4,
                     priority: str = "normal") -> None:
         """Queue judging ``run_id``, a finished run: by rubric, or against another finished run of its dataset when
         ``against`` is set."""
@@ -369,7 +370,7 @@ class RunExecutor:
         await self.tasks.submit("judge", id=uuid.uuid4().hex[:16], ref=run_id, params=params, priority=priority,
                                 model_id=judge.model)
 
-    async def _judge_task(self, task: Dict[str, Any]) -> None:
+    async def _judge_task(self, task: dict[str, Any]) -> None:
         """A judge's task: the run's items scored; asking this service's own /v1 at the task's priority."""
         p = task["params"]
         judge = Judge(model=p["model"], rubric=p["rubric"])
@@ -378,7 +379,7 @@ class RunExecutor:
         if error:
             raise TaskFailed(error)
 
-    async def _judge(self, task: Dict[str, Any], judge: Judge, local: Callable[[], httpx.AsyncClient]) -> Optional[str]:
+    async def _judge(self, task: dict[str, Any], judge: Judge, local: Callable[[], httpx.AsyncClient]) -> str | None:
         """Score the task's run's items with the judge and store the scores, the share done kept on the task; the
         error, if it failed."""
         run_id, against = task["ref"], task["params"].get("against")

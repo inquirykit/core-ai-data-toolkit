@@ -21,7 +21,7 @@ timeseries-forecast task.
 """
 
 import time
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -41,40 +41,40 @@ class TimeSeriesParams(JobParams):
     train_file: DataFile
     prediction_length: int = Field(..., ge=1, le=10_000, description="Time steps to forecast")
     target: str = Field("target", min_length=1, max_length=256)
-    name: Optional[str] = Name
-    id_column: Optional[str] = Field(
+    name: str | None = Name
+    id_column: str | None = Field(
         None, min_length=1, max_length=256, description="Which series a row belongs to; unset: the file is one series",
     )
     timestamp_column: str = Field("timestamp", min_length=1, max_length=256)
-    freq: Optional[str] = Field(None, max_length=16, description="pandas frequency, e.g. D, h, W; unset: inferred")
-    known_covariates: List[str] = Field(
+    freq: str | None = Field(None, max_length=16, description="pandas frequency, e.g. D, h, W; unset: inferred")
+    known_covariates: list[str] = Field(
         default_factory=list, max_length=256,
         description="Columns known in advance (holidays, prices); forecasts then need their future values",
     )
-    test_file: Optional[DataFile] = Field(
+    test_file: DataFile | None = Field(
         None, description="Series that continue train_file; its last prediction_length steps are scored"
     )
-    eval_metric: Optional[str] = EvalMetric
-    quantile_levels: Optional[List[float]] = Field(None, description="Unset: 0.1 to 0.9")
+    eval_metric: str | None = EvalMetric
+    quantile_levels: list[float] | None = Field(None, description="Unset: 0.1 to 0.9")
     presets: Literal["medium_quality", "high_quality", "best_quality"] = Field(
         "medium_quality", description="Accuracy against time; best_quality validates on several windows",
     )
     time_limit: int = TimeLimit
-    hyperparameters: Optional[Dict[str, Any]] = Field(None, description="AutoGluon's hyperparameters argument")
+    hyperparameters: dict[str, Any] | None = Field(None, description="AutoGluon's hyperparameters argument")
 
 
 class TimeSeriesResult(TrainResult):
     prediction_length: int
-    freq: Optional[str] = None
+    freq: str | None = None
     series: int
 
 
-def band(levels: List[float]) -> List[float]:
+def band(levels: list[float]) -> list[float]:
     """The quantiles the chart shades between: 10% and 90%, or the widest the predictor has."""
     return [0.1, 0.9] if {0.1, 0.9} <= set(levels) else [min(levels), max(levels)]
 
 
-def series_report(predictor: Any, train, forecast, p: TimeSeriesParams) -> Dict[str, Any]:
+def series_report(predictor: Any, train, forecast, p: TimeSeriesParams) -> dict[str, Any]:
     """Up to REPORT_SERIES series: the end of each one's history, then its forecast's mean and band."""
     low, high = band(list(predictor.quantile_levels))
     shown = []
@@ -130,7 +130,7 @@ class TrainTimeSeries(Job):
 
         ctx.progress(0.9, "scoring")
         metric = predictor.eval_metric.name
-        report: Dict[str, Any] = {"kind": "timeseries", "target": p.target, "prediction_length": p.prediction_length}
+        report: dict[str, Any] = {"kind": "timeseries", "target": p.target, "prediction_length": p.prediction_length}
         try:
             board = predictor.leaderboard(test, silent=True)
             test_score = number(predictor.evaluate(test).get(metric)) if test is not None else None

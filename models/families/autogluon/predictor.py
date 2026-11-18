@@ -16,7 +16,7 @@ import asyncio
 import json
 import signal
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import Field
 
@@ -44,29 +44,29 @@ Rows = Field(..., min_length=1, max_length=MAX_ROWS, description="One object per
 
 # ------------------------------------------------------------------- tasks
 class TabularPredictionInput(TaskInput):
-    rows: List[Dict[str, Any]] = Rows
+    rows: list[dict[str, Any]] = Rows
     probabilities: bool = Field(False, description="Also return every class's probability (classification only)")
 
 
 class PredictionOutput(TaskOutput):
-    predictions: List[Any] = Field(..., description="One prediction per row, in order")
-    probabilities: Optional[List[Dict[str, Optional[float]]]] = Field(
+    predictions: list[Any] = Field(..., description="One prediction per row, in order")
+    probabilities: list[dict[str, float | None]] | None = Field(
         None, description="Per row, every class's probability, if asked for"
     )
 
 
 class ForecastInput(TaskInput):
-    rows: List[Dict[str, Any]] = Field(
+    rows: list[dict[str, Any]] = Field(
         ..., min_length=1, max_length=MAX_HISTORY_ROWS,
         description="The series' history: rows with the ID, timestamp and target columns the predictor was trained on",
     )
-    known_covariates: Optional[List[Dict[str, Any]]] = Field(
+    known_covariates: list[dict[str, Any]] | None = Field(
         None, max_length=MAX_HISTORY_ROWS, description="Future values of the known covariates, if it has any",
     )
 
 
 class ForecastOutput(TaskOutput):
-    forecast: List[Dict[str, Any]] = Field(
+    forecast: list[dict[str, Any]] = Field(
         ..., description="Per series and future time step: the ID, timestamp, mean and one column per quantile"
     )
 
@@ -95,11 +95,11 @@ class AutoGluonPredictor(BaseModel):
     request_timeout = 600.0
 
     @classmethod
-    def weights_source(cls, model_id: str) -> Optional[str]:
+    def weights_source(cls, model_id: str) -> str | None:
         return None  # nothing from the Hub
 
     @classmethod
-    def listed(cls, task: str) -> List[ModelCard]:
+    def listed(cls, task: str) -> list[ModelCard]:
         return [ModelCard(t.model_id, t.name) for t in trained.listed(MODEL_ID_PREFIX, task)]
 
     @classmethod
@@ -114,7 +114,7 @@ class AutoGluonPredictor(BaseModel):
         process = getattr(self, "process", None)
         return not self.out_of_step and (process is None or process.returncode is None)
 
-    async def estimate_bytes(self) -> Optional[int]:
+    async def estimate_bytes(self) -> int | None:
         found = await asyncio.to_thread(trained.find, self.model_id, MODEL_ID_PREFIX)
         if found is None:
             return None
@@ -175,10 +175,10 @@ class AutoGluonPredictor(BaseModel):
         process.stdin.close()
         await procs.stop(process, 10)
 
-    async def _read(self, timeout: float, doing: str) -> Dict[str, Any]:
+    async def _read(self, timeout: float, doing: str) -> dict[str, Any]:
         try:
             line = await asyncio.wait_for(self.process.stdout.readline(), timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self._kill()
             raise RuntimeError(f"{self.model_id}: no answer after {timeout:.0f}s {doing}") from None
         if not line:

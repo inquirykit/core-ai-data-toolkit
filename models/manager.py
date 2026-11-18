@@ -6,7 +6,8 @@ import asyncio
 import logging
 import time
 import uuid
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Awaitable, Callable, Sequence
 from core.config import Config
 from core.errors import Forbidden, NotFound
 from core.priorities import HIGH
@@ -30,7 +31,7 @@ def _ms_since(started: float) -> float:
     return (time.perf_counter() - started) * 1000
 
 
-def _parse_inputs(contract: contracts.TaskContract, requests: List[Any], batch: bool) -> List[Any]:
+def _parse_inputs(contract: contracts.TaskContract, requests: list[Any], batch: bool) -> list[Any]:
     """Each request validated into the task's input model; in a batch, an error names the input it is about."""
     if not batch:
         return [contract.parse_input(request) for request in requests]
@@ -43,7 +44,7 @@ def _parse_inputs(contract: contracts.TaskContract, requests: List[Any], batch: 
     return parsed
 
 
-def _total(results: List[Any], name: str) -> Optional[int]:
+def _total(results: list[Any], name: str) -> int | None:
     """The sum of the ``name`` counts over ``results``; None when none of them has one."""
     counts = [count for count in (getattr(result, name, None) for result in results) if count is not None]
     return sum(counts) if counts else None
@@ -74,7 +75,7 @@ class ModelManager:
         wait_timeout: float = 120.0,
         sinks: Sequence[Sink] = (),
         batch_wait_s: float = 0.0,
-        allowed: Optional[Callable[[str], bool]] = None,
+        allowed: Callable[[str], bool] | None = None,
         keep_s: float = 0.0,
         turn_s: float = 0.0,
     ):
@@ -92,7 +93,7 @@ class ModelManager:
         """Create unique key for model caching"""
         return f"{model_id}:{task}"
 
-    async def _checkout(self, model_id: str, task: str, priority: int = HIGH, **options) -> Tuple[Entry, bool]:
+    async def _checkout(self, model_id: str, task: str, priority: int = HIGH, **options) -> tuple[Entry, bool]:
         """(entry, whether it was loaded now); the caller checks it back in. ``priority``: models/events.py."""
         model_key = self._create_model_key(model_id, task)
 
@@ -154,14 +155,14 @@ class ModelManager:
         except KeyError:
             raise NotFound(f"Model {self._create_model_key(model_id, task)} not found in cache") from None
 
-    def parse_model_spec(self, spec: str) -> Tuple[str, str]:
+    def parse_model_spec(self, spec: str) -> tuple[str, str]:
         """``"model_id:task"`` or ``"model_id"`` (the task a model file claims it for, else text-generation)."""
         model_id, sep, task = spec.rpartition(":")
         if sep and task in registry.known_tasks():
             return model_id, task
         return spec, (registry.claimed_tasks(spec) or [DEFAULT_TASK])[0]
 
-    async def preload(self, specs: List[str], pinned: List[str] = ()) -> None:
+    async def preload(self, specs: list[str], pinned: list[str] = ()) -> None:
         """Load ``specs`` and ``pinned`` (which stay loaded) one by one at startup; a failure is logged, not raised."""
         wanted = [(s, False) for s in specs] + [(s, True) for s in pinned]
         for spec, pin in wanted:
@@ -173,14 +174,14 @@ class ModelManager:
                 logger.exception("Could not preload %s for %s", model_id, task)
 
     async def run_inference(
-        self, model_id: str, task: str, request: Any, on_text: Optional[Callable[[str], Any]] = None
-    ) -> Dict[str, Any]:
+        self, model_id: str, task: str, request: Any, on_text: Callable[[str], Any] | None = None
+    ) -> dict[str, Any]:
         """Run inference on a model, loading it first if needed.
 
         ``request`` is the task's input model or a dict it validates; the
         result is the task's output model (see models/contracts.py).
         """
-        async def one(model: BaseModel, requests: List[Any]) -> List[Any]:
+        async def one(model: BaseModel, requests: list[Any]) -> list[Any]:
             return [await model.run(requests[0], on_text)]
 
         # A request not streamed may share a forward pass with others arriving now (models/batching.py).
@@ -195,11 +196,11 @@ class ModelManager:
         entry = self.cache.entries.get(self._create_model_key(model_id, task))
         return entry.batcher.max_size if entry is not None and entry.batcher is not None else Config.MAX_EMBEDDING_INPUTS
 
-    async def embed(self, model_id: str, texts: List[str]) -> Tuple[List[List[float]], int]:
+    async def embed(self, model_id: str, texts: list[str]) -> tuple[list[list[float]], int]:
         """The texts' vectors by ``model_id`` (the embedding task), in requests of a batch of texts each (``_bulk``),
         and the tokens they took: what a /db vector field with a model embeds with (api/app.py hands this to the table
         store)."""
-        vectors: List[List[float]] = []
+        vectors: list[list[float]] = []
         tokens = start = 0
         while start < len(texts):
             size = self._bulk(model_id, EMBEDDING)
@@ -209,12 +210,12 @@ class ModelManager:
             start += size
         return vectors, tokens
 
-    async def rerank(self, model_id: str, query: str, documents: List[str]) -> Tuple[List[float], int]:
+    async def rerank(self, model_id: str, query: str, documents: list[str]) -> tuple[list[float], int]:
         """Each document's relevance to ``query`` by the rerank model ``model_id``, in the documents' order, in requests
         of as many documents as the task takes (MAX_EMBEDDING_INPUTS; a reranker's scores are comparable across
         requests), and the tokens they took: what a /db search with a reranker reads its candidates with (api/app.py
         hands this to the table store). A search someone waits on, so not cut into batches as a bulk embed is."""
-        scores: List[float] = []
+        scores: list[float] = []
         tokens = 0
         for start in range(0, len(documents), Config.MAX_EMBEDDING_INPUTS):
             part = documents[start:start + Config.MAX_EMBEDDING_INPUTS]
@@ -227,13 +228,13 @@ class ModelManager:
             tokens += output.tokens
         return scores, tokens
 
-    async def prompts(self, model_id: str) -> Dict[str, str]:
+    async def prompts(self, model_id: str) -> dict[str, str]:
         """``model_id``'s own prompts for embedding, by name (``BaseModel.prompts``): what a /db vector field made
         without its prompts takes (api/app.py hands this to the table store, which embeds with the model first, so
         ALLOWED_MODELS has been checked). In a thread: it may fetch a file from the Hub."""
         return await asyncio.to_thread(registry.prompts, model_id)
 
-    async def run_batch(self, model_id: str, task: str, requests: List[Any]) -> Dict[str, Any]:
+    async def run_batch(self, model_id: str, task: str, requests: list[Any]) -> dict[str, Any]:
         """Run several requests on a model at once, loading it first if needed.
 
         They hold one of the model's slots together. A model with
@@ -243,16 +244,16 @@ class ModelManager:
         if not requests:
             raise ValueError("Give at least one input")
 
-        async def together(model: BaseModel, parsed: List[Any]) -> List[Any]:
+        async def together(model: BaseModel, parsed: list[Any]) -> list[Any]:
             return await model.run_batch(parsed)
 
         results, trace_ids, info = await self._serve(model_id, task, list(requests), together, batch=True)
         return {"results": results, **info, "trace_ids": trace_ids}
 
     async def _serve(
-        self, model_id: str, task: str, requests: List[Any],
-        call: Callable[[BaseModel, List[Any]], Awaitable[List[Any]]], batch: bool, grouped: bool = False,
-    ) -> Tuple[List[Any], List[str], Dict[str, Any]]:
+        self, model_id: str, task: str, requests: list[Any],
+        call: Callable[[BaseModel, list[Any]], Awaitable[list[Any]]], batch: bool, grouped: bool = False,
+    ) -> tuple[list[Any], list[str], dict[str, Any]]:
         """Validate ``requests``, check the model out, run ``call(model, requests)`` in one slot, and report it.
 
         The call is one RequestEvent; each input in it has its own trace id,
@@ -356,7 +357,7 @@ class ModelManager:
         """"loaded", "loading" or "unloaded"."""
         return self.cache.state(self._create_model_key(model_id, task))
 
-    def parallelism(self, model_id: str, task: str) -> Optional[int]:
+    def parallelism(self, model_id: str, task: str) -> int | None:
         """How many requests the model gets through best at once: a full batch for one that answers several in one
         pass, else as many as it runs at once (its slots); None while it is not loaded."""
         entry = self.cache.entries.get(self._create_model_key(model_id, task))
@@ -373,11 +374,11 @@ class ModelManager:
         """Whether ``model_id`` is loaded for any task (the task runner starts work on loaded models first)."""
         return any(info.model_id == model_id for info in self.cache.model_info.values())
 
-    def get_cache_status(self) -> Dict[str, Any]:
+    def get_cache_status(self) -> dict[str, Any]:
         """Get current cache status"""
         return self.cache.get_cache_stats()
 
-    async def set_limits(self, max_models: Optional[int] = None, max_memory_gb: Optional[float] = None) -> List[str]:
+    async def set_limits(self, max_models: int | None = None, max_memory_gb: float | None = None) -> list[str]:
         """Change MAX_MODELS / MAX_MEMORY_GB live; returns the model keys evicted to meet them."""
         return await self.cache.set_limits(max_models, max_memory_gb)
 
@@ -385,7 +386,7 @@ class ModelManager:
         """Clear all models from cache"""
         await self.cache.clear_cache()
 
-    def get_available_models(self, allowed_models: Optional[List[str]] = None) -> Dict[str, List[str]]:
+    def get_available_models(self, allowed_models: list[str] | None = None) -> dict[str, list[str]]:
         """Registered model IDs by task.
 
         With ``allowed_models``, only those are listed, and those the operator
@@ -406,7 +407,7 @@ class ModelManager:
                     models_by_task.setdefault(task, []).append(model_id)
         return models_by_task
 
-    async def get_catalog(self, allowed_models: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    async def get_catalog(self, allowed_models: list[str] | None = None) -> list[dict[str, Any]]:
         """Every task with its models, as the model browser shows them (GET /models/catalog).
 
         The models are the listed ones (see ``get_available_models``) with
@@ -441,10 +442,10 @@ class ModelManager:
         ]
 
     def _catalog_model(
-        self, model_id: str, task: str, card: Optional[registry.ModelCard], on_disk: Dict[str, int]
-    ) -> Dict[str, Any]:
+        self, model_id: str, task: str, card: registry.ModelCard | None, on_disk: dict[str, int]
+    ) -> dict[str, Any]:
         try:
-            entry: Optional[registry.Entry] = registry.entry_for(model_id, task)
+            entry: registry.Entry | None = registry.entry_for(model_id, task)
         except registry.UnsupportedModel:
             entry = None
         source = entry.cls.weights_source(model_id) if entry is not None else model_id
@@ -460,7 +461,7 @@ class ModelManager:
             "on_disk_gb": disk / memory.GB if disk else None,
         }
 
-    async def plan_load(self, model_id: str, task: str, **options) -> Dict[str, Any]:
+    async def plan_load(self, model_id: str, task: str, **options) -> dict[str, Any]:
         """The memory loading ``model_id`` would take and what the cache would do for it now.
 
         Nothing is loaded or evicted. The estimate may read safetensors
@@ -484,7 +485,7 @@ class ModelManager:
             "max_models": self.cache.max_models,
         }
 
-    def get_available_model_types(self) -> List[Dict[str, Any]]:
+    def get_available_model_types(self) -> list[dict[str, Any]]:
         """Every registered model class with the IDs and patterns it serves"""
         return registry.describe()
 

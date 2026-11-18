@@ -10,14 +10,14 @@ what /models/list suggests.
 """
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from models import BaseModel, ModelCard, register
 from models.base import length_batches, token_counts
 from models.contracts import EmbeddingInput, EmbeddingOutput
 
 
-def st_config(model_id: str, name: str, revision: Optional[str] = None) -> Optional[Any]:
+def st_config(model_id: str, name: str, revision: str | None = None) -> Any | None:
     """The model's sentence-transformers file ``name`` as JSON, or None when it has none (or it can't be read)."""
     try:
         from huggingface_hub import hf_hub_download
@@ -63,7 +63,7 @@ class EmbeddingModel(BaseModel):
     load_settings = ("revision", "max_length")
 
     @classmethod
-    def prompts(cls, model_id: str, revision: Optional[str] = None) -> Dict[str, str]:
+    def prompts(cls, model_id: str, revision: str | None = None) -> dict[str, str]:
         """The prompts in the model's config_sentence_transformers.json (Qwen3-Embedding's query instruction,
         EmbeddingGemma's task prefixes), by name."""
         config = st_config(model_id, "config_sentence_transformers.json", revision)
@@ -80,7 +80,7 @@ class EmbeddingModel(BaseModel):
     def predict(self, request: EmbeddingInput) -> EmbeddingOutput:
         return self.predict_batch([request])[0]
 
-    def predict_batch(self, requests: List[EmbeddingInput]) -> List[EmbeddingOutput]:
+    def predict_batch(self, requests: list[EmbeddingInput]) -> list[EmbeddingOutput]:
         """Every request's texts embedded together, in forward passes of similar lengths. The texts go in as
         given: a /db vector field has put its prompt before them, so the model's default prompt is not added."""
         import torch
@@ -88,7 +88,7 @@ class EmbeddingModel(BaseModel):
         from sentence_transformers.util import batch_to_device
 
         texts = [(r, text) for r, request in enumerate(requests) for text in request.texts]
-        vectors: List[Any] = [None] * len(texts)
+        vectors: list[Any] = [None] * len(texts)
         tokens = [0] * len(requests)
         with torch.inference_mode():
             for batch in length_batches([len(text) for _, text in texts], self.pass_size, self.batch_chars):

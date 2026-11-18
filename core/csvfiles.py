@@ -11,7 +11,7 @@ import csv
 import json
 import os
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 HEAD_CHARS = 64 * 1024
 DELIMITERS = ",;\t|"
@@ -19,7 +19,7 @@ _COMMA_DECIMAL = re.compile(r"-?\d+,\d+")
 _DOT_DECIMAL = re.compile(r"-?\d+\.\d+")
 
 
-def dialect(path: str, default: str = ",") -> Tuple[str, str]:
+def dialect(path: str, default: str = ",") -> tuple[str, str]:
     """(delimiter, decimal mark) of the CSV file at ``path``: ``default`` when the delimiter cannot be told, and a
     decimal comma only for a file not split by commas whose numbers are written with one."""
     with open(path, encoding="utf-8", errors="replace", newline="") as f:
@@ -37,7 +37,7 @@ def dialect(path: str, default: str = ",") -> Tuple[str, str]:
     return delimiter, "," if commas > dots else "."
 
 
-def records(path: str) -> List[Dict[str, Any]]:
+def records(path: str) -> list[dict[str, Any]]:
     """The rows of a CSV, TSV or text file (split by ``dialect``, as the page's summary splits it), of JSON Lines or of
     a JSON array, each a dict of its fields: for a job that reads a data file without pandas. ValueError for a file of
     another kind (Parquet)."""

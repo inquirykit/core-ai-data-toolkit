@@ -16,12 +16,12 @@ writes (db.BatchWriter). They are kept AUDIT_RETENTION_DAYS, then
 pruned hourly.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from db import Database, QueuedStore, Where, on_pool
 
 AUDIT = "tk_audit"
-SCHEMA: Dict[str, Dict[str, Any]] = {
+SCHEMA: dict[str, dict[str, Any]] = {
     AUDIT: {
         "props": {
             "id": "BIGINT", "ts": "DOUBLE",
@@ -51,7 +51,7 @@ class AuditLog(QueuedStore):
         super().__init__(database, "audit-writer", retention_days, max_queue)
 
     def record(self, *, ts: float, method: str, route: str, path: str, status: int, duration_ms: float, actor: str,
-               key_id: Optional[str] = None, ip: Optional[str] = None, forwarded: Optional[str] = None, agent: Optional[str] = None) -> None:
+               key_id: str | None = None, ip: str | None = None, forwarded: str | None = None, agent: str | None = None) -> None:
         self.writer.put((AUDIT, {
             "id": self._next_id(), "ts": ts, "method": method, "route": route, "path": path[:MAX_TEXT],
             "status": int(status), "duration_ms": float(duration_ms), "actor": actor, "key_id": key_id, "ip": ip,
@@ -59,9 +59,9 @@ class AuditLog(QueuedStore):
         }))
 
     @on_pool
-    def entries(self, limit: int = 100, before_id: Optional[int] = None, method: Optional[str] = None,
-                route: Optional[str] = None, actor: Optional[str] = None, outcome: Optional[str] = None,
-                since: Optional[float] = None, until: Optional[float] = None) -> List[Dict[str, Any]]:
+    def entries(self, limit: int = 100, before_id: int | None = None, method: str | None = None,
+                route: str | None = None, actor: str | None = None, outcome: str | None = None,
+                since: float | None = None, until: float | None = None) -> list[dict[str, Any]]:
         """Newest first; with ``before_id``, only those older than that one (a page's last). ``route`` is a case-insensitive
         substring of the route or the path; ``outcome`` is ok (2xx, 3xx), refused (4xx) or failed (5xx)."""
         low, high = OUTCOMES[outcome] if outcome else (None, None)

@@ -6,7 +6,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Optional
 
 from pydantic import Field
 
@@ -16,12 +15,12 @@ from jobs import DataFile, Job, JobContext, JobParams, JobResult, register_job
 class EchoParams(JobParams):
     text: str = Field(..., min_length=1)
     steps: int = Field(3, ge=1, le=10)
-    data: Optional[DataFile] = None
+    data: DataFile | None = None
 
 
 class EchoResult(JobResult):
     echo: str
-    data_bytes: Optional[int] = None
+    data_bytes: int | None = None
 
 
 @register_job("test-echo")

@@ -4,7 +4,8 @@ model file claims. The IDs below are only what /models/list suggests.
 """
 
 import logging
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
+from collections.abc import Callable
 
 from models import BaseModel, ModelCard, register, toolcalls
 from models.base import answer_questions, fit_max_length, length_batches, text_streaming, with_stop_strings
@@ -80,7 +81,7 @@ class TransformersModel(BaseModel):
     batch_size = 32
     batch_chars = 64_000
 
-    def predict(self, request: Any, on_text: Optional[Callable[[str], Any]] = None) -> Any:
+    def predict(self, request: Any, on_text: Callable[[str], Any] | None = None) -> Any:
         import torch
 
         with torch.no_grad():
@@ -93,7 +94,7 @@ class TransformersModel(BaseModel):
         # Generation runs one prompt at a time whatever arrives together.
         return self.task != "text-generation"
 
-    def predict_batch(self, requests: List[Any]) -> List[Any]:
+    def predict_batch(self, requests: list[Any]) -> list[Any]:
         """Classify texts, or answer questions, several to a forward pass; generate replies one by one.
 
         Similar lengths share a pass (see length_batches), so little of it is
@@ -106,21 +107,21 @@ class TransformersModel(BaseModel):
         # Texts of different lengths share a pass only padded, which needs a padding token.
         can_pad = self.tokenizer.pad_token is not None and getattr(self.model.config, "pad_token_id", None) is not None
         lengths = [sum(len(getattr(request, field, "")) for field in ("text", "question", "context")) for request in requests]
-        results: List[Any] = [None] * len(requests)
+        results: list[Any] = [None] * len(requests)
         with torch.no_grad():
             for batch in length_batches(lengths, self.batch_size if can_pad else 1, self.batch_chars):
                 for i, result in zip(batch, self._score([requests[i] for i in batch])):
                     results[i] = result
         return results
 
-    def _score(self, requests: List[Any]) -> List[Any]:
+    def _score(self, requests: list[Any]) -> list[Any]:
         """Classify or answer ``requests`` in one forward pass."""
         if self.task == "question-answering":
             pairs = [(request.question, request.context) for request in requests]
             return answer_questions(self.model, self.tokenizer, pairs, max_length=self.tokenizer.model_max_length)
         return self._classify([request.text for request in requests])
 
-    def _generate(self, request: TextGenerationInput, on_text: Optional[Callable[[str], Any]]) -> GeneratedText:
+    def _generate(self, request: TextGenerationInput, on_text: Callable[[str], Any] | None) -> GeneratedText:
         """Continue the prompt (or reply to the chat) with generate(), so each token's log probability is known.
 
         /v1/chat/completions sends the chat as well as a plain transcript
@@ -147,9 +148,9 @@ class TransformersModel(BaseModel):
         top_k = request.logprobs or 0
         want_logprobs = request.logprobs is not None
 
-        new_ids: List[int] = []
-        new_logprobs: List[float] = []
-        new_top: List[Dict[str, float]] = []
+        new_ids: list[int] = []
+        new_logprobs: list[float] = []
+        new_top: list[dict[str, float]] = []
         if max_new > 0:
             streaming = with_stop_strings(text_streaming(self.tokenizer, on_text), self.tokenizer, request.stop)
             out = self.model.generate(
@@ -173,9 +174,9 @@ class TransformersModel(BaseModel):
         if not want_logprobs:
             return result
 
-        tokens: List[str] = []
-        token_logprobs: List[Optional[float]] = []
-        top_logprobs: List[Optional[Dict[str, float]]] = []
+        tokens: list[str] = []
+        token_logprobs: list[float | None] = []
+        top_logprobs: list[dict[str, float] | None] = []
         if request.echo:
             with torch.no_grad():
                 logits = self.model(input_ids=input_ids, attention_mask=attention).logits[0].float()
@@ -200,16 +201,16 @@ class TransformersModel(BaseModel):
         )
         return result
 
-    def _top(self, logprobs: Any, token: int, top_k: int) -> "tuple[float, Dict[str, float]]":
+    def _top(self, logprobs: Any, token: int, top_k: int) -> "tuple[float, dict[str, float]]":
         """The token's log probability and the ``top_k`` most likely tokens at that position."""
-        top: Dict[str, float] = {}
+        top: dict[str, float] = {}
         if top_k:
             values, indices = logprobs.topk(top_k)
             for value, index in zip(values.tolist(), indices.tolist()):
                 top[self.tokenizer.decode([index])] = value
         return float(logprobs[token]), top
 
-    def _classify(self, texts: List[str]) -> List[TextClassificationOutput]:
+    def _classify(self, texts: list[str]) -> list[TextClassificationOutput]:
         """Every label's score for each text, best first, as the text-classification pipeline gives them: a sigmoid
         for multi-label models and single-logit ones, a softmax otherwise, the raw value for regression."""
         inputs = self.tokenizer(texts, padding=len(texts) > 1, truncation=True, return_tensors="pt").to(self.model.device)
@@ -227,7 +228,7 @@ class TransformersModel(BaseModel):
             results.append(TextClassificationOutput(label=ranked[0][0], confidence=ranked[0][1], scores=dict(ranked)))
         return results
 
-    def _render_chat(self, request: TextGenerationInput) -> Optional[str]:
+    def _render_chat(self, request: TextGenerationInput) -> str | None:
         """The chat in the tokenizer's chat template, or None if it has none or rejects the chat.
 
         Tools go to a template that takes them (it renders them and teaches
@@ -261,7 +262,7 @@ class TransformersModel(BaseModel):
         return None
 
 
-def fold_system(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def fold_system(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Move system turns into the first user turn, for templates without a system role."""
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     rest = [dict(m) for m in messages if m["role"] != "system"]

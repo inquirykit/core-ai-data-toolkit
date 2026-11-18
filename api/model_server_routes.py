@@ -15,7 +15,7 @@ new provider cannot take one already set, and no enricher or remote may name it
 another host. A key is never answered, only whether one is set.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
@@ -37,14 +37,14 @@ class ProbeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     model_id: str = Field(..., min_length=1, max_length=200)
-    entry: Optional[ModelEntry] = Field(None, description="A draft to probe instead of the entry in effect")
+    entry: ModelEntry | None = Field(None, description="A draft to probe instead of the entry in effect")
 
 
 def _store() -> ServerStore:
     return ServerStore.from_config()
 
 
-def _listing(manager: ModelManager, store: ServerStore, notes: List[str] = ()) -> Dict[str, Any]:
+def _listing(manager: ModelManager, store: ServerStore, notes: list[str] = ()) -> dict[str, Any]:
     """Everything the Model servers section shows."""
     effective = store.effective()
     serving = {e.info.model_id: e.model.backend for e in manager.cache.entries.values() if e.model.backend}
@@ -80,7 +80,7 @@ def _listing(manager: ModelManager, store: ServerStore, notes: List[str] = ()) -
     }
 
 
-async def _apply(manager: ModelManager, store: ServerStore) -> List[str]:
+async def _apply(manager: ModelManager, store: ServerStore) -> list[str]:
     """Serve what the files say now; notes on what that did."""
     loaded = {e.info.model_id for e in manager.cache.entries.values()}
     changed = await servers.reload(manager.cache)
@@ -95,7 +95,7 @@ def _save(write) -> None:
 
 
 @router.get("", **responses.answering(responses.ModelServers))
-async def list_model_servers(manager: deps.Manager) -> Dict[str, Any]:
+async def list_model_servers(manager: deps.Manager) -> dict[str, Any]:
     """The providers and models in effect: the file's, each replaced by the one saved from /admin. Each says where it
     comes from (``file``, ``saved``, ``replaced``), each model its status and serving backend, and the entries that
     could not be read are listed as problems."""
@@ -103,7 +103,7 @@ async def list_model_servers(manager: deps.Manager) -> Dict[str, Any]:
 
 
 @router.put("/providers/{name}", **responses.answering(responses.ModelServers))
-async def put_provider(manager: deps.Manager, name: str, provider: Provider) -> Dict[str, Any]:
+async def put_provider(manager: deps.Manager, name: str, provider: Provider) -> dict[str, Any]:
     """Create or replace a provider; every backend on it uses the new settings. 409 for a new URL while it has an API
     key, which was given for the old one, and for a new provider whose key is already set, which was given for no URL
     here: such a provider goes in the file."""
@@ -124,7 +124,7 @@ async def put_provider(manager: deps.Manager, name: str, provider: Provider) -> 
 
 
 @router.delete("/providers/{name}", **responses.answering(responses.ModelServers))
-async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> Dict[str, Any]:
+async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> dict[str, Any]:
     """Remove a saved provider, or the saved changes to one in the file (which comes back). 409 while a model's backends
     use it. Its saved API key goes too, unless the file's version has the same URL."""
     store = _store()
@@ -145,7 +145,7 @@ async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> 
 
 
 @router.put("/providers/{name}/key", **responses.answering(responses.ModelServers))
-async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, body: SecretRequest) -> Dict[str, Any]:
+async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, body: SecretRequest) -> dict[str, Any]:
     """Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every
     request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without
     a master key (SECRETS_MASTER_KEY)."""
@@ -157,7 +157,7 @@ async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, bo
 
 
 @router.put("/models/{model_id:path}", **responses.answering(responses.ModelServers))
-async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> Dict[str, Any]:
+async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> dict[str, Any]:
     """Create or replace a model's entry: its task and its backends, in the order they are tried. 403 for a command
     (``cmd``, ``env``) the file does not give, unless MODEL_SERVERS_ALLOW_COMMANDS."""
     if not MODEL_ID.match(model_id):
@@ -171,16 +171,16 @@ async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> 
     if not Config.MODEL_SERVERS_ALLOW_COMMANDS:
         added = new_commands(spec, effective.file.models.get(model_id), effective.models.get(model_id))
         if added:
-            raise Forbidden((
+            raise Forbidden(
                 f"MODEL_SERVERS_ALLOW_COMMANDS is off, so /admin cannot add commands ({'; '.join(added)}). "
                 f"Put them in {store.file}, or turn the setting on."
-            ))
+            )
     _save(lambda: store.save_model(spec))
     return _listing(manager, store, await _apply(manager, store))
 
 
 @router.delete("/models/{model_id:path}", **responses.answering(responses.ModelServers))
-async def delete_model(manager: deps.Manager, model_id: str) -> Dict[str, Any]:
+async def delete_model(manager: deps.Manager, model_id: str) -> dict[str, Any]:
     """Remove a saved entry, or the saved changes to one in the file (which comes back)."""
     store = _store()
     effective = store.effective()
@@ -194,7 +194,7 @@ async def delete_model(manager: deps.Manager, model_id: str) -> Dict[str, Any]:
 
 @router.post("/probe", **responses.answering(responses.ModelServerProbe))
 @audit.reads
-async def probe_model(body: ProbeRequest) -> Dict[str, Any]:
+async def probe_model(body: ProbeRequest) -> dict[str, Any]:
     """Probe every backend of an entry (the one in effect, or a draft) the way a load would. Nothing starts."""
     if body.entry is not None:
         spec = ServerSpec.model_validate({**body.entry.model_dump(exclude_unset=True), "model_id": body.model_id})

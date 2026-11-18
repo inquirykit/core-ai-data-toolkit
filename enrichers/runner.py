@@ -18,7 +18,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, Deque, Dict, List, Literal, Optional, Tuple, get_args
+from typing import Any, Literal, get_args
 from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
@@ -43,7 +43,7 @@ USER_AGENT = "ai-toolkit-enrichers/1.0"
 PLACEHOLDER = re.compile("|".join(map(re.escape, PLACEHOLDERS)))
 
 
-def _result(enricher: EnricherSpec, status: str, **fields) -> Dict[str, Any]:
+def _result(enricher: EnricherSpec, status: str, **fields) -> dict[str, Any]:
     out = {
         "enricher": enricher.name, "status": status, "outputs": {}, "raw": None, "cached": False,
         "observed_at": None, "expires_at": None, "ms": None, "http_status": None, "error": None,
@@ -57,8 +57,8 @@ class RateState:
     """One enricher's request times within its window, and its cooldown after a 429."""
 
     def __init__(self):
-        self.times: Deque[float] = collections.deque()
-        self.cooldown_until: Optional[float] = None
+        self.times: collections.deque[float] = collections.deque()
+        self.cooldown_until: float | None = None
 
     def prune(self, period_s: float) -> None:
         cutoff = time.time() - period_s
@@ -71,7 +71,7 @@ class EnrichService:
         self,
         store: EnricherStore,
         cache: ResultCache,
-        terms_allowed: List[str],
+        terms_allowed: list[str],
         allow_private: bool = False,
         max_concurrency: int = 8,
     ):
@@ -80,11 +80,11 @@ class EnrichService:
         self.terms_allowed = list(terms_allowed)
         self.allow_private = allow_private
         self._semaphore = asyncio.Semaphore(max_concurrency)
-        self._rates: Dict[str, RateState] = collections.defaultdict(RateState)
-        self._client: Optional[httpx.AsyncClient] = None
+        self._rates: dict[str, RateState] = collections.defaultdict(RateState)
+        self._client: httpx.AsyncClient | None = None
 
     # ------------------------------------------------------------------ describing
-    def state(self, spec: EnricherSpec) -> Dict[str, Any]:
+    def state(self, spec: EnricherSpec) -> dict[str, Any]:
         rate = self._rates.get(spec.name)
         limit = parse_rate(spec.rate_limit) if spec.rate_limit else None
         if rate is not None and limit is not None:
@@ -98,7 +98,7 @@ class EnrichService:
             "cooldown_until": cooldown,
         }
 
-    def describe(self, entry: Entry) -> Dict[str, Any]:
+    def describe(self, entry: Entry) -> dict[str, Any]:
         spec = entry.spec
         return {
             **spec.model_dump(mode="json"),
@@ -111,7 +111,7 @@ class EnrichService:
         }
 
     # ------------------------------------------------------------------ running
-    def resolve_value(self, value: str, type_: Optional[EntityType]) -> Tuple[EntityType, str]:
+    def resolve_value(self, value: str, type_: EntityType | None) -> tuple[EntityType, str]:
         if type_ is None:
             return classify(value)
         return type_, normalise(value, type_)
@@ -119,10 +119,10 @@ class EnrichService:
     async def enrich(
         self,
         value: str,
-        type_: Optional[EntityType] = None,
-        names: Optional[List[str]] = None,
+        type_: EntityType | None = None,
+        names: list[str] | None = None,
         refresh: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Run every enricher taking the value's type (or the ones named) and merge their outputs."""
         type_, value = self.resolve_value(value, type_)
         entries = [e for e in (await self.store.all()).values() if type_ in e.spec.inputs]
@@ -130,8 +130,8 @@ class EnrichService:
             wanted = set(names)
             entries = [e for e in entries if e.name in wanted]
         results = await asyncio.gather(*(self.run_one(e, type_, value, refresh=refresh) for e in entries))
-        merged: Dict[str, Any] = {}
-        sources: Dict[str, str] = {}
+        merged: dict[str, Any] = {}
+        sources: dict[str, str] = {}
         for r in results:
             if r["status"] != OK:
                 continue
@@ -143,7 +143,7 @@ class EnrichService:
 
     async def run_one(
         self, entry: Entry, type_: EntityType, value: str, *, refresh: bool = False, force: bool = False
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """One enricher's result for the value; ``force`` runs it even when disabled or not allowed, uncached."""
         spec = entry.spec
         if not force:
@@ -177,7 +177,7 @@ class EnrichService:
             await self.cache.put(spec.name, type_.value, value, result, spec.ttl_s)
         return result
 
-    def _rate_limited(self, spec: EnricherSpec) -> Optional[str]:
+    def _rate_limited(self, spec: EnricherSpec) -> str | None:
         """Count a request against the enricher's limit; the reason when it may not run now."""
         rate = self._rates[spec.name]
         now = time.time()
@@ -195,7 +195,7 @@ class EnrichService:
         return None
 
     # ------------------------------------------------------------------ HTTP
-    def render(self, spec: EnricherSpec, type_: EntityType, value: str) -> Dict[str, Any]:
+    def render(self, spec: EnricherSpec, type_: EntityType, value: str) -> dict[str, Any]:
         """The request as it would be sent: method, url, headers, params and body."""
         r = spec.request
         assert r is not None
@@ -220,7 +220,7 @@ class EnrichService:
         return {"method": r.method, "url": fill(r.url, True), "headers": headers, "params": params, "body": body,
                 "body_format": r.body_format}
 
-    def masked_request(self, spec: EnricherSpec, type_: EntityType, value: str) -> Dict[str, Any]:
+    def masked_request(self, spec: EnricherSpec, type_: EntityType, value: str) -> dict[str, Any]:
         """``render()`` with the secret replaced by ``***``, for showing in the dashboard."""
         rendered = self.render(spec, type_, value)
         secret = (spec.secret and os.environ.get(spec.secret)) or None
@@ -239,14 +239,14 @@ class EnrichService:
             self._client = httpx.AsyncClient(follow_redirects=False)
         return self._client
 
-    async def _run_http(self, spec: EnricherSpec, type_: EntityType, value: str) -> Dict[str, Any]:
+    async def _run_http(self, spec: EnricherSpec, type_: EntityType, value: str) -> dict[str, Any]:
         rendered = self.render(spec, type_, value)
         url = str(httpx.URL(rendered["url"], params=rendered["params"]))
         method, headers, body = rendered["method"], rendered["headers"], rendered["body"]
         timeout = httpx.Timeout(spec.timeout)
         for _ in range(MAX_REDIRECTS + 1):
             await self._check_host(url)
-            kwargs: Dict[str, Any] = {"headers": headers, "timeout": timeout}
+            kwargs: dict[str, Any] = {"headers": headers, "timeout": timeout}
             if body is not None and method == "POST":
                 if rendered["body_format"] == "form":
                     kwargs["data"] = body
@@ -263,7 +263,7 @@ class EnrichService:
         return _result(spec, ERROR, error="too many redirects")
 
     async def _read(self, response: httpx.Response) -> bytes:
-        chunks: List[bytes] = []
+        chunks: list[bytes] = []
         size = 0
         async for chunk in response.aiter_bytes():
             size += len(chunk)
@@ -272,7 +272,7 @@ class EnrichService:
             chunks.append(chunk)
         return b"".join(chunks)
 
-    def _interpret(self, spec: EnricherSpec, response: httpx.Response, content: bytes) -> Dict[str, Any]:
+    def _interpret(self, spec: EnricherSpec, response: httpx.Response, content: bytes) -> dict[str, Any]:
         status = response.status_code
         reply: Any
         try:

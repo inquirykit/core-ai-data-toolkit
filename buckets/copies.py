@@ -54,7 +54,8 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from core.errors import NotFound, Unavailable
 from tasks.runner import CANCELLED, FAILED, QUEUED, Kind, TaskCancelled, TaskFailed, TaskRunner, public
@@ -101,7 +102,7 @@ class Copies:
         self.retries = RETRIES
         self.retry_delay_s = RETRY_DELAY_S
         # A running copy's task id -> set to stop it, between two pieces of a file.
-        self._stops: Dict[str, threading.Event] = {}
+        self._stops: dict[str, threading.Event] = {}
         tasks.add(Kind(KIND, run=self._run, stop=self._stop, concurrency=CONCURRENCY, on_interrupt="resume",
                        keep_s=KEEP_DAYS * 86400, one_per_ref=True))
 
@@ -160,7 +161,7 @@ class Copies:
                 logger.exception("Could not queue the copy of %s to its remote %s", ref, name)
 
     # ------------------------------------------------------- a bucket's remote
-    async def set_remote(self, workspace: str, bucket: str, remote: Optional[str]) -> Dict[str, Any]:
+    async def set_remote(self, workspace: str, bucket: str, remote: str | None) -> dict[str, Any]:
         """Name the bucket's remote, or none (None): its files are copied to a new one, every one of them again,
         and stay where they are at the one before. Naming the one it names already asks for its copy now when that
         is behind (``_behind``). NotFound for a remote that is not there. ``state`` after."""
@@ -173,7 +174,7 @@ class Copies:
             await self.submit(workspace, bucket, now=True)
         return await self.state(workspace, bucket)
 
-    async def state(self, workspace: str, bucket: str) -> Dict[str, Any]:
+    async def state(self, workspace: str, bucket: str) -> dict[str, Any]:
         """The bucket's remote, its files, how many are copied there and waiting (null without a remote), and its
         copy running here, else its latest (null before the first)."""
         await self.tables.check_bucket(workspace, bucket)
@@ -189,7 +190,7 @@ class Copies:
                 "waiting": waiting, "task": public(task) if task is not None else None}
 
     # ------------------------------------------------------------- copying
-    async def _run(self, task: Dict[str, Any]) -> Dict[str, Any]:
+    async def _run(self, task: dict[str, Any]) -> dict[str, Any]:
         """One copy (its task's run): ``{remote, copied, deleted, skipped}``. TaskFailed with the remote's message,
         TaskCancelled once stopped."""
         workspace, bucket = task["params"]["workspace"], task["params"]["bucket"]
@@ -201,14 +202,14 @@ class Copies:
         finally:
             self._stops.pop(task["id"], None)
 
-    async def _stop(self, task: Dict[str, Any]) -> None:
+    async def _stop(self, task: dict[str, Any]) -> None:
         """Stop a running copy: the file being written is deleted at the remote, as far as it lets it."""
         stop = self._stops.get(task["id"])
         if stop is not None:
             stop.set()
 
     async def _copy(self, task_id: str, workspace: str, bucket: str, stop: threading.Event,
-                    done: Dict[str, Any]) -> None:
+                    done: dict[str, Any]) -> None:
         """One pass: the files waiting copied, then what was deleted here deleted there; counted in ``done``."""
         # The naming first, then the spec, which is then the one of that naming: a remote's place does not change
         # while a bucket names it (Remotes.put), so the copy writes where the files it marks are.
@@ -240,7 +241,7 @@ class Copies:
             raise
 
     async def _copy_files(self, task_id: str, spec: Spec, op: Any, naming: Naming, workspace: str, bucket: str,
-                          stop: threading.Event, done: Dict[str, Any]) -> bool:
+                          stop: threading.Event, done: dict[str, Any]) -> bool:
         """Copy the files waiting, by id, marking each copied; counted in ``done``. False when the bucket's remote
         was named again meanwhile (or the bucket went)."""
         total = await self.tables.count(workspace, bucket, [("copied", "null")])
@@ -316,7 +317,7 @@ class Copies:
         return deleted
 
     # ---------------------------------------------------------- reading back
-    async def fetch(self, workspace: str, bucket: str, row: Dict[str, Any]) -> bool:
+    async def fetch(self, workspace: str, bucket: str, row: dict[str, Any]) -> bool:
         """Read the file's bytes back from the bucket's remote into their place on disk: True once they are there;
         False for a bucket without a remote, or a file not copied to it. Unavailable when the remote fails, or what
         it holds is not the file (its size or SHA-256 differs); NotFound when the file was deleted, or its bucket
@@ -346,7 +347,7 @@ class Copies:
         """Forget the remotes of these buckets of the workspace: dropped, or about to be made. Blocking."""
         self.namings.forget(workspace, buckets)
 
-    def _fetch(self, spec: Spec, workspace: str, bucket: str, row: Dict[str, Any]) -> Path:
+    def _fetch(self, spec: Spec, workspace: str, bucket: str, row: dict[str, Any]) -> Path:
         """The bytes read back into place: their path. Blocking."""
         op = self.remotes.operator(spec)
         out, temp, final = self.files.open_new(workspace, bucket, row["id"])

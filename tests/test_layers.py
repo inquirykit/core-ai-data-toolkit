@@ -6,7 +6,7 @@ function too, since an upward import made lazily is still the cycle waiting to h
 
 import ast
 from pathlib import Path
-from typing import Iterator, Tuple
+from collections.abc import Iterator
 
 import pytest
 
@@ -37,7 +37,7 @@ PUBLIC = {
 }
 
 
-def _imports(path: Path) -> Iterator[Tuple[str, int]]:
+def _imports(path: Path) -> Iterator[tuple[str, int]]:
     """Each absolute import in the file: (dotted module, line)."""
     for node in ast.walk(ast.parse(path.read_text(), str(path))):
         if isinstance(node, ast.Import):
@@ -52,7 +52,7 @@ def _is_module(dotted: str) -> bool:
     return path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()
 
 
-def _reaches(path: Path) -> Iterator[Tuple[str, int]]:
+def _reaches(path: Path) -> Iterator[tuple[str, int]]:
     """Each absolute import in the file as the module it reaches: ``from db import tables`` reaches db.tables."""
     for node in ast.walk(ast.parse(path.read_text(), str(path))):
         if isinstance(node, ast.Import):
@@ -76,7 +76,7 @@ def _breaks(package: str, module: str) -> bool:
     return top in LAYER and top != package and LAYER[top] >= LAYER[package]
 
 
-def _files() -> Iterator[Tuple[str, Path]]:
+def _files() -> Iterator[tuple[str, Path]]:
     for package in LAYER:
         for path in sorted((ROOT / package).rglob("*.py")):
             yield package, path

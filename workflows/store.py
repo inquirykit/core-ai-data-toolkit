@@ -10,7 +10,7 @@ write number it has read up to, the one it stops at, and its counts.
 """
 
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from core.errors import NotFound
 from db import on_pool
@@ -27,34 +27,34 @@ class WorkflowStore(SpecStore):
     TABLE = WORKFLOW
     EXTRA = {"schedule_id": "VARCHAR", "last_read": "BIGINT"}
 
-    def _spec(self, row: Dict[str, Any]) -> Dict[str, Any]:
+    def _spec(self, row: dict[str, Any]) -> dict[str, Any]:
         return {**super()._spec(row), "id": row["name"], "last_read": row.get("last_read") or 0}
 
     # ------------------------------------------------------------ workflows
-    async def get(self, id: str) -> Dict[str, Any]:
+    async def get(self, id: str) -> dict[str, Any]:
         found = await self._run(self._find, "", id)
         if found is None:
             raise NotFound(f"No workflow {id!r}")
         return found
 
     @on_pool
-    def list(self, limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    def list(self, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the workflows by name, and the next page's cursor (None on the last)."""
         return self._page("", min(limit, MAX_PAGE), offset)
 
     @on_pool
-    def create(self, spec: Dict[str, Any]) -> Dict[str, Any]:
+    def create(self, spec: dict[str, Any]) -> dict[str, Any]:
         return self._save("", uuid.uuid4().hex[:12], spec)
 
     @on_pool
-    def update(self, id: str, spec: Dict[str, Any]) -> Dict[str, Any]:
+    def update(self, id: str, spec: dict[str, Any]) -> dict[str, Any]:
         saved = self._save("", id, spec, create=False)
         if saved is None:
             raise NotFound(f"No workflow {id!r}")
         return saved
 
     @on_pool
-    def set_schedule(self, id: str, schedule_id: Optional[str]) -> bool:
+    def set_schedule(self, id: str, schedule_id: str | None) -> bool:
         """Note the workflow's schedule; whether the workflow is there."""
         return self._set("", id, schedule_id=schedule_id)
 

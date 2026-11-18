@@ -10,7 +10,7 @@ import asyncio
 import json
 import logging
 import threading
-from typing import Any, Dict
+from typing import Any
 
 from core.config import Config
 from core.errors import describe
@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 DONE = object()
 
 
-def sse(body: Dict[str, Any]) -> str:
+def sse(body: dict[str, Any]) -> str:
     return f"data: {json.dumps(body)}\n\n"
 
 
@@ -33,10 +33,10 @@ class Chunks:
         self.envelope = {"id": id, "object": object, "created": created, "model": model}
         self.include_usage = include_usage
 
-    def event(self, choice: Dict[str, Any], **extra: Any) -> str:
+    def event(self, choice: dict[str, Any], **extra: Any) -> str:
         return sse({**self.envelope, "choices": [{"index": 0, **choice}], **extra})
 
-    def closing(self, choice: Dict[str, Any], fields: Dict[str, Any]):
+    def closing(self, choice: dict[str, Any], fields: dict[str, Any]):
         """The last choice with the reply's closing ``fields`` (toolkit, usage); with include_usage, OpenAI's usage
         chunk after it."""
         yield self.event(choice, **fields)
@@ -45,7 +45,7 @@ class Chunks:
             yield sse({**self.envelope, "choices": [], "usage": fields["usage"]})
 
 
-async def begin_stream(manager: ModelManager, model: str, task: str, task_input: Dict[str, Any]):
+async def begin_stream(manager: ModelManager, model: str, task: str, task_input: dict[str, Any]):
     """Start a streamed inference; returns (pieces, running, stop, first).
 
     The model hands over text from its worker thread; the ``pieces`` queue

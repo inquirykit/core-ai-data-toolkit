@@ -6,7 +6,6 @@ its weights are (``commit_of``), so a loaded model can say what answered
 
 import re
 from pathlib import Path
-from typing import Optional
 
 
 def cache_dir() -> Path:
@@ -21,7 +20,7 @@ def repo_dir(repo_id: str) -> Path:
     return cache_dir() / repo_folder_name(repo_id=repo_id, repo_type="model")
 
 
-def commit_of(repo_id: str, revision: Optional[str] = None) -> Optional[str]:
+def commit_of(repo_id: str, revision: str | None = None) -> str | None:
     """The commit of ``repo_id`` that ``revision`` (a branch or tag, the default branch when None) names in the Hub
     cache: the one a load from the cache reads. A commit given is itself; None for a local path, a repo not in the
     cache, or anything that cannot be read."""

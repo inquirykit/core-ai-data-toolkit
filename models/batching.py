@@ -46,7 +46,8 @@ import logging
 import math
 import time
 from collections import deque
-from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, NamedTuple
+from collections.abc import Callable
 
 from core.errors import Unavailable
 from core.priorities import HIGH, LOW
@@ -65,7 +66,7 @@ class Slots:
         self.size = max(1, size)
         self._free = self.size
         # (-priority, order asked, the future set when the slot is handed over)
-        self._waiters: List[Tuple[int, int, "asyncio.Future[None]"]] = []
+        self._waiters: list[tuple[int, int, asyncio.Future[None]]] = []
         self._asked = itertools.count()
 
     def take(self, priority: int = HIGH) -> "Ask":
@@ -99,7 +100,7 @@ class Ask:
 
     def __init__(self, slots: Slots, priority: int):
         self.slots, self.priority = slots, priority
-        self._handed: "Optional[asyncio.Future[None]]" = None
+        self._handed: asyncio.Future[None] | None = None
 
     def hurry(self, priority: int) -> None:
         """Wait from now on as a request of ``priority`` would, if that is more urgent: it is asked for again at that
@@ -148,15 +149,15 @@ class Batcher:
         self.wait_s = wait_s
         self.max_size = max(1, max_size)
         # The requests waiting, by priority, each in the order they came.
-        self._pending: Dict[int, Deque[Waiting]] = {}
-        self._worker: Optional["asyncio.Task[None]"] = None
+        self._pending: dict[int, deque[Waiting]] = {}
+        self._worker: asyncio.Task[None] | None = None
         # The worker's wait for a slot, while it waits: a more urgent request joining hurries it.
-        self._asking: Optional[Ask] = None
+        self._asking: Ask | None = None
         # Set when a full batch is waiting, so a worker waiting for company stops waiting.
         self._full = asyncio.Event()
         # Running average of a pass's time in ms (a batch of up to max_size items), for the expected wait; None before
         # the first batch.
-        self.avg_ms: Optional[float] = None
+        self.avg_ms: float | None = None
         # How many batches went out, and of how many requests: what /models/status could show.
         self.batches = 0
         self.requests = 0
@@ -180,7 +181,7 @@ class Batcher:
         stopped waiting, which the next batch leaves out)."""
         return sum(w.items for p, waiting in self._pending.items() if p >= priority for w in waiting if not w.future.done())
 
-    def expected_wait_s(self, priority: int = LOW) -> Optional[float]:
+    def expected_wait_s(self, priority: int = LOW) -> float | None:
         """How long a request of ``priority`` joining now would wait: the passes ahead of it (of the items of the
         requests as urgent or more), at the average time of a pass."""
         if self.avg_ms is None:
@@ -191,7 +192,7 @@ class Batcher:
         """The result of ``request``, answered in the next batch the model runs that has room for it after the
         more urgent requests."""
         check_left()
-        future: "asyncio.Future[Any]" = asyncio.get_running_loop().create_future()
+        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         items = max(1, self.model.items_in(request))
         self._pending.setdefault(priority, deque()).append(Waiting(request, future, time.monotonic(), priority, items))
         if self._asking is not None:
@@ -205,7 +206,7 @@ class Batcher:
 
     async def _work(self) -> None:
         """Answer what is waiting, a batch at a time, until nothing is."""
-        batch: List[Waiting] = []
+        batch: list[Waiting] = []
         try:
             while self.waiting:
                 await self._linger()
@@ -259,11 +260,11 @@ class Batcher:
         """The highest priority among the requests waiting (not those whose caller stopped waiting)."""
         return max((p for p, queue in self._pending.items() if any(not w.future.done() for w in queue)), default=LOW)
 
-    def _take(self) -> List[Waiting]:
+    def _take(self) -> list[Waiting]:
         """Requests of up to ``max_size`` items in all (a larger one alone), the most urgent first and each priority's
         oldest first, leaving out those whose caller stopped waiting. The first that does not fit ends the batch, so
         none goes before it."""
-        batch: List[Waiting] = []
+        batch: list[Waiting] = []
         items = 0
         for priority in sorted(self._pending, reverse=True):
             queue = self._pending[priority]
@@ -278,7 +279,7 @@ class Batcher:
                 items += waiting.items
         return batch
 
-    async def _one_by_one(self, batch: List[Waiting], error: Exception) -> None:
+    async def _one_by_one(self, batch: list[Waiting], error: Exception) -> None:
         """A failed batch: one of them may be the one at fault, so each on its own, and the others still get answers."""
         if len(batch) == 1:
             _settle(batch[0].future, error=error)
@@ -296,7 +297,7 @@ class Batcher:
                 _settle(waiting.future, result)
 
 
-def _settle(future: "asyncio.Future[Any]", result: Any = None, error: Optional[BaseException] = None) -> None:
+def _settle(future: "asyncio.Future[Any]", result: Any = None, error: BaseException | None = None) -> None:
     """Give the request its answer, unless it stopped waiting (the client left)."""
     if future.done():
         return

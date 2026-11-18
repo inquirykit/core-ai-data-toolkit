@@ -49,7 +49,8 @@ import os
 import time
 import uuid
 import json
-from typing import Annotated, Any, Dict, Iterable, List, Literal, Optional, Tuple, Union
+from typing import Annotated, Any, Literal
+from collections.abc import Iterable
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -97,9 +98,9 @@ EDGE_PARAMS = {"_type", "_direction", "_limit", "_cursor"}
 TRAVERSE_PARAMS = {"_type", "_direction", "_depth", "_limit"}
 GRAPH_PARAMS = {"_table", "_type", "_limit", "_edge_limit"}
 
-Row = Dict[str, Any]
+Row = dict[str, Any]
 RowBody = Body(..., description="A JSON object; ``id`` is a string")
-Edge = Dict[str, Any]
+Edge = dict[str, Any]
 EDGE_DOC = "``{type, from: 'table/id', to: 'table/id', ...properties}``"
 
 
@@ -109,11 +110,11 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 
 class CreateWorkspace(NoExtra):
     name: str = Field(..., min_length=1, max_length=48, description="Letters, digits and single underscores")
-    label: Optional[Label] = Field(None, description="What it holds, in words: free text, 1 to 200 characters")
+    label: Label | None = Field(None, description="What it holds, in words: free text, 1 to 200 characters")
 
 
 class SetLabel(NoExtra):
-    label: Optional[Label] = Field(..., description="Free text, 1 to 200 characters; null clears it")
+    label: Label | None = Field(..., description="Free text, 1 to 200 characters; null clears it")
 
 
 class FieldSpec(BaseModel):
@@ -130,25 +131,25 @@ class FieldSpec(BaseModel):
     fulltext: bool = Field(False, description="Its words are searchable with _search (a string field, not a list, "
                                               "and not also indexed)")
     # A ref field's: the table whose rows it names, and what deleting one of them does here.
-    to: Optional[str] = Field(None, min_length=1, max_length=48,
+    to: str | None = Field(None, min_length=1, max_length=48,
                               description="A ref field's table, another of the same workspace: every id "
                                           "written must be one of its rows")
-    on_delete: Optional[Literal[ON_DELETE]] = Field(
+    on_delete: Literal[ON_DELETE] | None = Field(
         None, description="A ref field's: what deleting a row it names does to the rows naming it. restrict (the "
                           "default) refuses the delete, unset takes the id out, cascade deletes them too (not for a "
                           "list)")
     # A vector field's options, set when it is made: changing one means removing the field and adding it again.
-    dimensions: Optional[int] = Field(None, ge=1, le=MAX_DIMENSIONS,
+    dimensions: int | None = Field(None, ge=1, le=MAX_DIMENSIONS,
                                       description="A vector field's numbers; with a model, left out to take the model's")
-    similarity: Optional[Literal[SIMILARITIES]] = Field(None, description="A vector field's comparison (COSINE when unset)")
-    model: Optional[str] = Field(None, min_length=1, max_length=256,
+    similarity: Literal[SIMILARITIES] | None = Field(None, description="A vector field's comparison (COSINE when unset)")
+    model: str | None = Field(None, min_length=1, max_length=256,
                                  description="A vector field's embedding model, which embeds ``from`` on every write")
-    from_: Optional[str] = Field(None, alias="from", pattern=r"^[A-Za-z][A-Za-z0-9_]{0,127}$",
+    from_: str | None = Field(None, alias="from", pattern=r"^[A-Za-z][A-Za-z0-9_]{0,127}$",
                                  description="The string field of the table a vector field with a model embeds")
-    query_prompt: Optional[str] = Field(
+    query_prompt: str | None = Field(
         None, max_length=MAX_PROMPT, description="With a model: the text put before a search's text (\"\" for none); "
                                                  "left out, the model's own prompt named query, and may change")
-    document_prompt: Optional[str] = Field(
+    document_prompt: str | None = Field(
         None, max_length=MAX_PROMPT, description="With a model: the text put before each row's text (\"\" for none); "
                                                  "left out, the model's own prompt named document")
 
@@ -157,7 +158,7 @@ class FieldSpec(BaseModel):
 
 
 class SchemaBody(NoExtra):
-    fields: List[FieldSpec] = Field(default_factory=list, max_length=256)
+    fields: list[FieldSpec] = Field(default_factory=list, max_length=256)
     strict: bool = Field(False, description="Refuse fields not declared")
 
     def schema(self) -> TableSchema:
@@ -184,52 +185,52 @@ class CreateEdgeType(NoExtra):
 
 
 class Edges(NoExtra):
-    edges: List[Edge] = Field(..., max_length=MAX_BATCH, description=f"Each {EDGE_DOC}")
+    edges: list[Edge] = Field(..., max_length=MAX_BATCH, description=f"Each {EDGE_DOC}")
 
 
 class GraphQuery(NoExtra):
     query: str = Field(..., min_length=1, max_length=20000,
                        description="One SELECT in DuckDB's SQL, naming the workspace's tables as the API does")
-    params: Dict[str, Any] = Field(default_factory=dict, description="Values for the query's $name placeholders")
+    params: dict[str, Any] = Field(default_factory=dict, description="Values for the query's $name placeholders")
     limit: int = Field(100, ge=1, le=MAX_LIMIT, description="Rows returned at most")
 
 
 class Ids(NoExtra):
-    ids: List[str] = Field(..., max_length=MAX_BATCH)
+    ids: list[str] = Field(..., max_length=MAX_BATCH)
 
 
 class Rows(NoExtra):
-    rows: List[Row] = Field(..., max_length=MAX_BATCH, description="Each with its id")
+    rows: list[Row] = Field(..., max_length=MAX_BATCH, description="Each with its id")
 
 
 class Transaction(NoExtra):
-    puts: Dict[str, List[Row]] = Field(default_factory=dict, description="table -> rows to upsert")
-    deletes: Dict[str, List[str]] = Field(default_factory=dict, description="table -> ids to delete")
-    edges: List[Edge] = Field(default_factory=list, description=f"Edges to store, after the puts: each {EDGE_DOC}")
-    delete_edges: List[Edge] = Field(default_factory=list,
+    puts: dict[str, list[Row]] = Field(default_factory=dict, description="table -> rows to upsert")
+    deletes: dict[str, list[str]] = Field(default_factory=dict, description="table -> ids to delete")
+    edges: list[Edge] = Field(default_factory=list, description=f"Edges to store, after the puts: each {EDGE_DOC}")
+    delete_edges: list[Edge] = Field(default_factory=list,
                                      description="Edges to delete, before the deletes: each ``{type, from, to}``")
 
 
 # A filter's value: what the list's field=value says in its query string, here as JSON (a number, true or null as such).
-FilterValue = Union[str, int, float, bool, None]
+FilterValue = str | int | float | bool | None
 
 
 class VectorQuery(NoExtra):
-    vector: Optional[List[float]] = Field(None, min_length=1, max_length=MAX_DIMENSIONS,
+    vector: list[float] | None = Field(None, min_length=1, max_length=MAX_DIMENSIONS,
                                           description="The vector to find the nearest rows to: as many numbers as the "
                                                       "table's vector field holds")
-    text: Optional[str] = Field(None, min_length=1, max_length=Config.MAX_INPUT_CHARS,
+    text: str | None = Field(None, min_length=1, max_length=Config.MAX_INPUT_CHARS,
                                 description="A text to embed with the vector field's model, in place of a vector")
     k: int = Field(10, ge=1, le=MAX_K, description="How many rows, nearest first")
-    filters: Dict[str, FilterValue] = Field(
+    filters: dict[str, FilterValue] = Field(
         default_factory=dict, max_length=64,
         description="field: value, all of which must hold, as the list's field=value: a declared field's value is "
                     "read as its type, a list field matches when it holds the value")
-    q: Optional[str] = Field(None, min_length=1, max_length=MAX_SEARCH,
+    q: str | None = Field(None, min_length=1, max_length=MAX_SEARCH,
                              description="Words the full-text fields must hold, as the list's _search")
     hybrid: bool = Field(False, description="Rank by the text's words too: the nearest rows and those the full-text "
                                             "fields hold the text's words best, fused by rank, each with a score")
-    rerank: Optional[str] = Field(None, min_length=1, max_length=256,
+    rerank: str | None = Field(None, min_length=1, max_length=256,
                                   description="A rerank model that reads the text against four times k rows found, "
                                               "each row's embedded text, and keeps the k it scores best")
 
@@ -247,7 +248,7 @@ def _refuse_unknown(keys: Iterable[str], allowed: set) -> None:
                                                         f"this route takes {', '.join(sorted(allowed)) or 'none'}")
 
 
-def _filters(request: Request, allowed: set) -> List[Tuple[str, str]]:
+def _filters(request: Request, allowed: set) -> list[tuple[str, str]]:
     """The query's field=value filters, as text (the store reads them by field); refuses API parameters
     (``_``) this route does not take."""
     items = request.query_params.multi_items()
@@ -255,7 +256,7 @@ def _filters(request: Request, allowed: set) -> List[Tuple[str, str]]:
     return [(key, raw) for key, raw in items if not key.startswith("_")]
 
 
-def _offset(cursor: Optional[str]) -> int:
+def _offset(cursor: str | None) -> int:
     return 0 if cursor is None else decode_cursor(cursor)
 
 
@@ -283,7 +284,7 @@ async def list_workspaces(
     everything: bool = Query(False, alias="all", description="Add the service's own data (evals, jobs, enrichers, "
                                                               "the playground): needs the admin key"),
     limit: int = Query(MAX_LIMIT, alias="_limit", ge=1, le=MAX_LIMIT, description="Workspaces per page"),
-    cursor: Optional[str] = Query(None, alias="_cursor", description="The previous page's 'next'"),
+    cursor: str | None = Query(None, alias="_cursor", description="The previous page's 'next'"),
 ):
     """A page of the workspaces, by name, each with its label and its tables and edge types by name: a table's
     kind (``graph``, ``bucket``, its ``vector`` field), and ``kept`` naming what keeps a kept table (null for the
@@ -433,7 +434,7 @@ EXPAND = Query(None, alias="_expand", max_length=1000,
 
 
 @router.get("/{workspace}/{table}/_count", **responses.answering(responses.RowCount))
-async def count_rows(store: deps.Tables, request: Request, workspace: str, table: str, search: Optional[str] = SEARCH):
+async def count_rows(store: deps.Tables, request: Request, workspace: str, table: str, search: str | None = SEARCH):
     """How many rows the filters (``field=value``) and the search (``_search``), as in the list, select."""
     filters = _filters(request, {"_search"})
     return {"count": await store.count(workspace, table, filters, search)}
@@ -515,12 +516,12 @@ async def list_rows(
     workspace: str,
     table: str,
     limit: int = Query(100, alias="_limit", ge=1, le=MAX_LIMIT, description="Rows per page"),
-    cursor: Optional[str] = Query(None, alias="_cursor", description="The previous page's 'next'"),
-    sort: Optional[str] = Query(None, alias="_sort",
+    cursor: str | None = Query(None, alias="_cursor", description="The previous page's 'next'"),
+    sort: str | None = Query(None, alias="_sort",
                                 description="Fields, comma-separated; -field sorts descending. Default: id, "
                                             "or the best match first with _search"),
-    search: Optional[str] = SEARCH,
-    expand: Optional[str] = EXPAND,
+    search: str | None = SEARCH,
+    expand: str | None = EXPAND,
 ):
     """A page of rows, filtered by ``field=value`` query parameters (all must hold).
 
@@ -569,7 +570,7 @@ async def drop_table(store: deps.Tables, workspace: str, table: str):
 
 
 # ------------------------------------------------------------ graph reads
-def _edge_types(request: Request, allowed: set) -> List[str]:
+def _edge_types(request: Request, allowed: set) -> list[str]:
     """The ``_type`` parameters (repeatable); parameters the route does not take are refused."""
     _refuse_unknown(request.query_params, allowed)
     return request.query_params.getlist("_type")
@@ -580,7 +581,7 @@ async def row_edges(
     store: deps.Tables, request: Request, workspace: str, table: str, row_id: str,
     direction: Literal[DIRECTIONS] = Query("both", alias="_direction", description="Edges leaving the row, arriving, or both"),
     limit: int = Query(100, alias="_limit", ge=1, le=MAX_LIMIT),
-    cursor: Optional[str] = Query(None, alias="_cursor", description="The previous page's 'next'"),
+    cursor: str | None = Query(None, alias="_cursor", description="The previous page's 'next'"),
 ):
     """A page of the row's edges, of the ``_type``s named (repeatable; all when none), each
     ``{type, from, to, ...properties}``. 404 unless the row is in a graph table."""
@@ -595,7 +596,7 @@ async def row_neighbors(
     store: deps.Tables, request: Request, workspace: str, table: str, row_id: str,
     direction: Literal[DIRECTIONS] = Query("both", alias="_direction", description="Along edges leaving the row, arriving, or both"),
     limit: int = Query(100, alias="_limit", ge=1, le=MAX_LIMIT),
-    cursor: Optional[str] = Query(None, alias="_cursor", description="The previous page's 'next'"),
+    cursor: str | None = Query(None, alias="_cursor", description="The previous page's 'next'"),
 ):
     """A page of the rows one edge away, along edges of the ``_type``s named (repeatable; all when none): each
     ``{table, row, edge}``, the edge being the one it is reached by. A row joined by several edges appears once
@@ -622,7 +623,7 @@ async def row_traverse(
 
 # ------------------------------------------------------------------- rows
 @router.get("/{workspace}/{table}/{row_id}", **responses.answering(responses.Row))
-async def get_row(store: deps.Tables, workspace: str, table: str, row_id: str, expand: Optional[str] = EXPAND):
+async def get_row(store: deps.Tables, workspace: str, table: str, row_id: str, expand: str | None = EXPAND):
     """One row, whole: its vector field too, which lists and searches leave out (and the rows it expands to).
     ``_expand`` follows its refs, as the list's does."""
     check_id(row_id)

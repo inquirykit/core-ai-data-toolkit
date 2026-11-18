@@ -15,7 +15,7 @@ Every endpoint needs the admin key: a job can run for hours on every core.
 import asyncio
 import codecs
 import json
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Path as PathParam, Query, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
@@ -40,8 +40,8 @@ class SubmitJob(Retries):
     model_config = ConfigDict(extra="forbid")
 
     job: str = Field(..., min_length=1, max_length=128, description="A name from GET /jobs/types")
-    params: Dict[str, Any] = Field(default_factory=dict, description="The job's params (see its schema)")
-    webhook_url: Optional[str] = Field(None, max_length=2000, description="POSTed to when the job finishes, besides WEBHOOK_URLS")
+    params: dict[str, Any] = Field(default_factory=dict, description="The job's params (see its schema)")
+    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when the job finishes, besides WEBHOOK_URLS")
     priority: responses.Priority = Field("normal", description="Queued jobs start the most urgent first, then the oldest")
 
 
@@ -168,10 +168,10 @@ async def run_schedule(runner: ExistingSchedule, id: str = ScheduleId):
 async def list_jobs(
     runner: deps.Jobs,
     limit: int = Query(50, ge=1, le=500),
-    status: Optional[responses.TaskStatus] = None,
-    job: List[str] = Query([], max_length=50, description="Only these jobs (a name from GET /jobs/types), e.g. "
+    status: responses.TaskStatus | None = None,
+    job: list[str] = Query([], max_length=50, description="Only these jobs (a name from GET /jobs/types), e.g. "
                                                           "job=autogluon-tabular&job=autogluon-timeseries"),
-    ref: Optional[str] = Query(None, max_length=256, description="Only the jobs working on this: the value of the "
+    ref: str | None = Query(None, max_length=256, description="Only the jobs working on this: the value of the "
                                                                 "param a job names as its ref (autogluon-predict's "
                                                                 "predictor)"),
     cursor: deps.Cursor = None,

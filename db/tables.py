@@ -118,7 +118,7 @@ dashboards) goes when it is dropped: ``on_drop`` holds what to tell, as
 """
 
 import threading
-from typing import Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
 
 from .ddl import SCAN_BATCH, Ddl  # noqa: F401
 from .engine import Database, Gate, Store
@@ -141,8 +141,8 @@ class TableStore(Workspaces, Ddl, Refs, Rows, Vectors, Store):
     which share the state made here."""
 
     def __init__(self, database: Database, vector_max_rows: int = VECTOR_MAX_ROWS,
-                 embed_max_chars: Optional[int] = None, *, embed: Optional[Embed] = None,
-                 prompts: Optional[Prompts] = None, rerank: Optional[Rerank] = None):
+                 embed_max_chars: int | None = None, *, embed: Embed | None = None,
+                 prompts: Prompts | None = None, rerank: Rerank | None = None):
         super().__init__(database)
         # What vector fields with a model embed with (api/app.py gives the model manager's); None refuses those writes
         # (Unavailable).
@@ -155,34 +155,34 @@ class TableStore(Workspaces, Ddl, Refs, Rows, Vectors, Store):
         # The longest text the embedder takes (MAX_INPUT_CHARS), so a row with a longer one is refused by name.
         self.embed_max_chars = embed_max_chars
         # What keeps the buckets' bytes; None refuses making a bucket (Unavailable).
-        self.files: Optional[FileKeeper] = None
+        self.files: FileKeeper | None = None
         # Told that a workspace was dropped, while the schema lock is still held (so it is not made again meanwhile):
         # what is kept beside a workspace goes with it (views/, which db/ cannot import: api/app.py adds Views.forget).
         # Blocking; a failure is logged, as the workspace is gone already.
-        self.on_drop: List[Callable[[str], None]] = []
+        self.on_drop: list[Callable[[str], None]] = []
         # Loaded once, kept current by this process's schema changes. Once loaded it is read without the lock,
         # which only schema changes take, so a slow one (a scan of every row, an index build, a drop) holds up the
         # other schema changes and not every request.
-        self._schemas: Optional[Schemas] = None
+        self._schemas: Schemas | None = None
         self._loaded = False
         # workspace -> its edge types
-        self._edge_types: Dict[str, set] = {}
+        self._edge_types: dict[str, set] = {}
         # (workspace, table) -> the write its full-text index holds up to (None: no index), when it was last built
         # and how long that took (time.time(), seconds), and a lock per table for its rebuilds (rows.py).
-        self._fulltext_seq: Dict[Tuple[str, str], Optional[int]] = {}
-        self._fulltext_built: Dict[Tuple[str, str], Tuple[float, float]] = {}
-        self._rebuild_locks: Dict[Tuple[str, str], threading.Lock] = {}
+        self._fulltext_seq: dict[tuple[str, str], int | None] = {}
+        self._fulltext_built: dict[tuple[str, str], tuple[float, float]] = {}
+        self._rebuild_locks: dict[tuple[str, str], threading.Lock] = {}
         self._schema_lock = threading.RLock()
         # (workspace, table) -> its gate: its writes share it, a change of its schema has it alone (ddl.py). Got under
         # a lock of their own, as writes never take the schema lock.
-        self._gates: Dict[Tuple[str, str], Gate] = {}
+        self._gates: dict[tuple[str, str], Gate] = {}
         self._gates_lock = threading.Lock()
         # workspace -> its ref lock (refs.py), got under the gates' lock.
-        self._ref_locks: Dict[str, threading.RLock] = {}
+        self._ref_locks: dict[str, threading.RLock] = {}
         # Workspaces the service keeps its own data in, as its stores declare them: made by the service, written
         # only by their store, admin-only through /db (api/table_routes.py), never made or dropped there.
-        self.managed: Dict[str, Managed] = {}
+        self.managed: dict[str, Managed] = {}
         # The workspaces the database marks as managed, declared by a store of this run or not (UNDECLARED).
         self._marked: set = set()
         # Kept tables: a prefix of table names -> what keeps every table so named, in any workspace (``keep``).
-        self.kept: Dict[str, str] = {}
+        self.kept: dict[str, str] = {}

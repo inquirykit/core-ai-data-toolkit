@@ -14,7 +14,6 @@ the server prints to its log at startup (see api.app).
 
 import logging
 import secrets
-from typing import List, Optional
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, constr, model_validator
@@ -45,11 +44,11 @@ class SetupCode(BaseModel):
 class SetupRequest(SetupCode):
     admin_api_key: ApiKey
     # None: clients need no key.
-    api_key: Optional[ApiKey] = None
+    api_key: ApiKey | None = None
     # None: any Hugging Face Hub model.
-    allowed_models: Optional[List[ModelId]] = Field(None, min_length=1, max_length=500)
+    allowed_models: list[ModelId] | None = Field(None, min_length=1, max_length=500)
     # Empty: no browser access from other origins.
-    cors_origins: List[Origin] = Field(default_factory=list, max_length=50)
+    cors_origins: list[Origin] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
     def keys_differ(self):

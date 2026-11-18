@@ -1,6 +1,6 @@
 """/evidence: cases, captures, annotations, todos and the verify report."""
 
-from typing import List, Literal, Optional
+from typing import Literal
 
 
 from .common import Json, Out
@@ -13,7 +13,7 @@ class EvidenceCase(Out):
 
 
 class EvidenceCases(Out):
-    cases: List[EvidenceCase]
+    cases: list[EvidenceCase]
 
 
 class CaseCreated(Out):
@@ -24,36 +24,36 @@ class CaptureSummary(Out):
     seq: int
     captureId: str
     receivedAt: str
-    url: Optional[str]
-    title: Optional[str]
+    url: str | None
+    title: str | None
     recordHash: str
     # The TSA's genTime, once a token was granted
-    timestampedAt: Optional[str]
+    timestampedAt: str | None
 
 
 class CaptureSummaries(Out):
-    captures: List[CaptureSummary]
+    captures: list[CaptureSummary]
 
 
 class SearchHit(CaptureSummary):
     """A capture a search found, from any case of the workspace."""
     caseId: str
-    tags: List[str]
+    tags: list[str]
     # The bit of its text (page, notes, title or address) around the first word searched for; null without words
-    snippet: Optional[str]
+    snippet: str | None
 
 
 class EvidenceSearch(Out):
-    captures: List[SearchHit]
+    captures: list[SearchHit]
     # How many the search finds in all
     count: int
     # The next page's cursor; null on the last
-    next: Optional[str]
+    next: str | None
 
 
 class CaptureTimestamp(Out):
-    genTime: Optional[str]
-    error: Optional[str]
+    genTime: str | None
+    error: str | None
 
 
 class TimestampRetry(Out):
@@ -74,19 +74,19 @@ class AnnotationNote(Out):
     id: str
     text: str
     createdAt: str
-    updatedAt: Optional[str]
+    updatedAt: str | None
 
 
 class Annotation(Out):
     """A capture's tags and notes, added after it was taken: mutable, and never part of the signed record."""
     captureId: str
-    tags: List[str]
-    notes: List[AnnotationNote]
+    tags: list[str]
+    notes: list[AnnotationNote]
     updatedAt: str
 
 
 class Annotations(Out):
-    annotations: List[Annotation]
+    annotations: list[Annotation]
 
 
 class Todo(Out):
@@ -95,17 +95,17 @@ class Todo(Out):
     done: bool
     createdAt: str
     # When the text last changed
-    updatedAt: Optional[str]
+    updatedAt: str | None
     # When it was checked; null while open
-    doneAt: Optional[str]
+    doneAt: str | None
 
 
 class CaseTodos(Out):
     """A case's to-do list: mutable, and never part of a signed record."""
     caseId: str
-    todos: List[Todo]
+    todos: list[Todo]
     # null for a case whose list was never saved
-    updatedAt: Optional[str]
+    updatedAt: str | None
 
 
 class VerifyIssue(Out):
@@ -121,6 +121,6 @@ class VerifyReport(Out):
     ok: bool
     records: int
     timestamped: int
-    headHash: Optional[str]
+    headHash: str | None
     signingKeySha256: str
-    issues: List[VerifyIssue]
+    issues: list[VerifyIssue]

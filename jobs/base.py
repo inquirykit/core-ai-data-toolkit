@@ -10,7 +10,8 @@ and job files import their heavy libraries inside run().
 
 import os
 from pathlib import Path
-from typing import Annotated, Any, Callable, Optional
+from typing import Annotated, Any
+from collections.abc import Callable
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
@@ -76,7 +77,7 @@ class JobContext:
         """A path inside the job's directory."""
         return self.workdir.joinpath(*parts)
 
-    def progress(self, fraction: Optional[float] = None, message: str = "") -> None:
+    def progress(self, fraction: float | None = None, message: str = "") -> None:
         """Report progress: ``fraction`` done (0 to 1, None if unknown) and what is happening.
 
         Anything the job prints or logs goes to its log (GET /jobs/{id}/log);
@@ -97,10 +98,10 @@ class Job:
     """
 
     Params: type = JobParams
-    Result: Optional[type] = None
+    Result: type | None = None
     # The param naming what the job works on (autogluon-predict's predictor), kept as its task's ``ref``, so
     # GET /jobs?ref=<value> lists that thing's jobs however many others came since.
-    ref_param: Optional[str] = None
+    ref_param: str | None = None
 
     # Set by @register_job.
     name: str = ""

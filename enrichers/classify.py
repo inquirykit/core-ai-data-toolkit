@@ -8,7 +8,6 @@ can also name the type itself to skip the guess.
 
 import ipaddress
 import re
-from typing import Tuple
 from urllib.parse import urlsplit
 
 from .spec import EntityType
@@ -34,7 +33,7 @@ def refang(value: str) -> str:
     return value
 
 
-def classify(value: str) -> Tuple[EntityType, str]:
+def classify(value: str) -> tuple[EntityType, str]:
     """(type, normalised value) for ``value``."""
     v = refang(value)
     if not v:

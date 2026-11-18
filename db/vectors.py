@@ -18,7 +18,8 @@ wants is the admin's to say.
 
 import logging
 from dataclasses import replace
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Awaitable, Callable, Sequence
 
 from core.errors import TooLarge, Unavailable
 
@@ -54,12 +55,12 @@ PROBE = "dimension probe"
 
 
 # An embedding model's vectors for texts, and the tokens they took: (model, texts) -> (vectors, tokens).
-Embed = Callable[[str, List[str]], Awaitable[Tuple[List[List[float]], int]]]
+Embed = Callable[[str, list[str]], Awaitable[tuple[list[list[float]], int]]]
 # An embedding model's own prompts, by name: model -> {name: text}.
-Prompts = Callable[[str], Awaitable[Dict[str, str]]]
+Prompts = Callable[[str], Awaitable[dict[str, str]]]
 # A rerank model's scores for documents, in their order, and the tokens they took: (model, query, documents) ->
 # (scores, tokens).
-Rerank = Callable[[str, str, List[str]], Awaitable[Tuple[List[float], int]]]
+Rerank = Callable[[str, str, list[str]], Awaitable[tuple[list[float], int]]]
 
 
 class Vectors:
@@ -79,12 +80,12 @@ class Vectors:
                            f"({self.vector_max_rows}): a search computes every row's distance, so its time grows "
                            "with them")
 
-    async def _embedding(self, model: str, texts: List[str]) -> Tuple[List[List[float]], int]:
+    async def _embedding(self, model: str, texts: list[str]) -> tuple[list[list[float]], int]:
         if self.embed is None:
             raise Unavailable("Vector fields with a model need the model manager to embed with")
         return await self.embed(model, texts)
 
-    async def _probed(self, workspace: str, table: str, schema: TableSchema, owner: Optional[str]) -> TableSchema:
+    async def _probed(self, workspace: str, table: str, schema: TableSchema, owner: str | None) -> TableSchema:
         """The schema, its vector field's dimensions found by embedding a probe text with its model when the field is
         made now: so a model that does not embed, or one outside ALLOWED_MODELS, is refused before anything changes,
         and dimensions given are checked against the model's. Prompts left out are the field's as it is, or, for a
@@ -113,7 +114,7 @@ class Vectors:
                                 document_prompt=_given(field.document_prompt, document))
         return replace(schema, fields={**schema.fields, field.name: replace(field, dimensions=dimensions)})
 
-    async def _model_prompts(self, field: Field) -> Tuple[str, str]:
+    async def _model_prompts(self, field: Field) -> tuple[str, str]:
         """The query and document prompts of the field's model: those it names query and document, "" for one it
         lacks. TableError when the query prompt is left out and the model has prompts but none named query."""
         prompts = await self.prompts(field.model) if self.prompts is not None else {}
@@ -123,9 +124,9 @@ class Vectors:
                              f"field's query_prompt (and document_prompt, \"\" for none)")
         return prompts.get("query", ""), prompts.get("document", "")
 
-    async def search(self, workspace: str, table: str, *, vector: Optional[List[float]] = None,
-                     text: Optional[str] = None, k: int = 10, filters: Filters = (),
-                     words: Optional[str] = None, hybrid: bool = False, rerank: Optional[str] = None) -> Dict[str, Any]:
+    async def search(self, workspace: str, table: str, *, vector: list[float] | None = None,
+                     text: str | None = None, k: int = 10, filters: Filters = (),
+                     words: str | None = None, hybrid: bool = False, rerank: str | None = None) -> dict[str, Any]:
         """The ``k`` rows nearest ``vector``, or ``text`` embedded with the vector field's model, nearest first,
         among those the filters (as the list's) and the full-text ``words`` (as its _search) select: ``{results:
         [{row, distance}], tokens}``, the rows without their vector, ``tokens`` only when a text was embedded. A
@@ -179,8 +180,8 @@ class Vectors:
             tokens += read
         return {"results": results, **({"tokens": tokens} if tokens is not None else {})}
 
-    def _search(self, workspace: str, table: str, field: Field, vector: List[float], keep: int, depth: int,
-                filters: Filters, words: Optional[str], ranking: Optional[str]) -> List[Dict[str, Any]]:
+    def _search(self, workspace: str, table: str, field: Field, vector: list[float], keep: int, depth: int,
+                filters: Filters, words: str | None, ranking: str | None) -> list[dict[str, Any]]:
         """The search's hits: the ``keep`` nearest rows, or with a ``ranking`` text, the ``keep`` best of the
         ``depth`` nearest and the ``depth`` its words find best, fused."""
         nearest = self._nearest(workspace, table, field, vector, depth, filters, words)
@@ -196,8 +197,8 @@ class Vectors:
         return [{"row": rows[i], **({"distance": distances[i]} if i in distances else {}),
                  **({"score": scores[i]} if scores is not None else {})} for i in ids if i in rows]
 
-    def _nearest(self, workspace: str, table: str, field: Field, vector: List[float], k: int, filters: Filters,
-                 words: Optional[str]) -> List[Tuple[str, float]]:
+    def _nearest(self, workspace: str, table: str, field: Field, vector: list[float], k: int, filters: Filters,
+                 words: str | None) -> list[tuple[str, float]]:
         """The ids of the ``k`` rows nearest ``vector`` among those the filters and words select, with their
         distances, nearest first."""
         source, where, params = self._filtered(workspace, table, filters, words)
@@ -209,8 +210,8 @@ class Vectors:
                            "ORDER BY distance, id LIMIT $_tk_k", params)
         return [(h["id"], h["distance"]) for h in hits]
 
-    def _best_by_words(self, workspace: str, table: str, filters: Filters, words: Optional[str], text: str,
-                       limit: int) -> List[str]:
+    def _best_by_words(self, workspace: str, table: str, filters: Filters, words: str | None, text: str,
+                       limit: int) -> list[str]:
         """The ids of the ``limit`` rows the full-text index scores best for the text's words (any of them; those
         of ``words`` as well, when given), among those the filters select, best first."""
         rank = any_words(text)
@@ -222,8 +223,8 @@ class Vectors:
                            params)
         return [r["id"] for r in rows]
 
-    async def _reranked(self, model: str, text: str, field: Field, hits: List[Dict[str, Any]],
-                        k: int) -> Tuple[List[Dict[str, Any]], int]:
+    async def _reranked(self, model: str, text: str, field: Field, hits: list[dict[str, Any]],
+                        k: int) -> tuple[list[dict[str, Any]], int]:
         """The ``k`` hits the rerank ``model`` scores best for ``text``, reading each row's ``from`` text, best first,
         each with the reranker's score in place of the fused one, and the tokens it took. A row with no such text
         to read (one a hybrid search found by the words of other full-text fields) comes after them, unscored."""
@@ -239,8 +240,8 @@ class Vectors:
         unread = [{key: value for key, value in h.items() if key != "score"} for h, has in zip(hits, has_text) if not has]
         return (ranked + unread)[:k], tokens
 
-    async def _embedded(self, workspace: str, puts: Dict[str, List[Row]], owner: Optional[str],
-                        patch: bool = False, touched: Sequence[str] = ()) -> Dict[str, List[Row]]:
+    async def _embedded(self, workspace: str, puts: dict[str, list[Row]], owner: str | None,
+                        patch: bool = False, touched: Sequence[str] = ()) -> dict[str, list[Row]]:
         """``puts`` (table -> rows) with the vector of each table's field with a model embedded from the row's text,
         or null for a row without one: one batch per model, whatever the rows' tables. As a ``patch``, a row that
         leaves the text out leaves the vector as it is. TableError for a row that sends the vector itself, or whose
@@ -257,8 +258,8 @@ class Vectors:
                   if table in puts and schema.vector is not None and schema.vector.model is not None}
         if not fields:
             return puts
-        wanted: Dict[str, List[Tuple[Row, Field, str]]] = {}
-        out: Dict[str, List[Row]] = {}
+        wanted: dict[str, list[tuple[Row, Field, str]]] = {}
+        out: dict[str, list[Row]] = {}
         for table, rows in puts.items():
             schema, field = tables.get(check_name("table", table), EMPTY), fields.get(table)
             out[table] = []
@@ -300,16 +301,16 @@ class Vectors:
                              f"({self.embed_max_chars}), the longest text a model is given to embed")
 
 
-def _given(value: Optional[str], otherwise: Optional[str]) -> Optional[str]:
+def _given(value: str | None, otherwise: str | None) -> str | None:
     """``value``, or ``otherwise`` when it was left out (None)."""
     return otherwise if value is None else value
 
 
-def fused(*rankings: Sequence[str]) -> List[Tuple[str, float]]:
+def fused(*rankings: Sequence[str]) -> list[tuple[str, float]]:
     """Rankings of ids (best first) as one, by reciprocal rank fusion: each id scores the sum of 1 / (RRF_K + its
     rank, from 1) over the rankings it is in, so two unlike scores (a distance, a full-text score) need no common
     scale. Best first; ids that tie stay in the order first met."""
-    scores: Dict[str, float] = {}
+    scores: dict[str, float] = {}
     for ranking in rankings:
         for rank, id in enumerate(ranking, 1):
             scores[id] = scores.get(id, 0.0) + 1 / (RRF_K + rank)

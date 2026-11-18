@@ -1,6 +1,5 @@
 """Workflows and their runs (api/workflow_routes.py)."""
 
-from typing import Dict, List, Optional
 
 from pydantic import ConfigDict
 
@@ -15,7 +14,7 @@ class WorkflowInfo(WorkflowSpec):
     model_config = ConfigDict(**OPEN, json_schema_serialization_defaults_required=True)
 
     id: str
-    schedule_id: Optional[str]
+    schedule_id: str | None
     # The source table's write number runs with only_new have read up to (0: none yet)
     last_read: int
     created: float
@@ -24,8 +23,8 @@ class WorkflowInfo(WorkflowSpec):
 
 class WorkflowList(Out):
     """A page of the workflows, by name; ``next`` is the next page's cursor, absent on the last."""
-    workflows: List[WorkflowInfo]
-    next: Optional[str] = None
+    workflows: list[WorkflowInfo]
+    next: str | None = None
 
 
 class WorkflowNodeType(Out):
@@ -38,13 +37,13 @@ class WorkflowNodeType(Out):
     # Puts its result on the row under its id, for the nodes after it to read (a Task's: its task's output)
     result: bool
     # Its outputs; null when its settings decide them (a Switch: a case's number each, and default)
-    outputs: Optional[List[str]]
+    outputs: list[str] | None
     # The JSON Schema of its settings
     settings: Json
 
 
 class WorkflowNodeTypes(Out):
-    nodes: List[WorkflowNodeType]
+    nodes: list[WorkflowNodeType]
 
 
 class WorkflowEdgeCount(Out):
@@ -60,13 +59,13 @@ class WorkflowNodeCount(Out):
     rows_in: int
     rows_out: int
     failed: int
-    error: Optional[str]
+    error: str | None
     # A Table write's rows written (or, in a dry run, that it would write)
-    written: Optional[int] = None
+    written: int | None = None
     # A dry run's: a few rows as they left the node
-    samples: Optional[List[Json]] = None
+    samples: list[Json] | None = None
     # A Task's: the Hub commits of the weights that answered (usually one; none when not from the Hub cache)
-    revisions: Optional[List[str]] = None
+    revisions: list[str] | None = None
 
 
 class WorkflowRun(Out):
@@ -76,36 +75,36 @@ class WorkflowRun(Out):
     status: TaskStatus
     priority: str
     created: float
-    started: Optional[float]
-    finished: Optional[float]
-    error: Optional[str]
+    started: float | None
+    finished: float | None
+    error: str | None
     # The schedule that started it, if one did
-    schedule_id: Optional[str]
+    schedule_id: str | None
     # Rows read and pages done so far
     rows: int
     pages: int
-    edges: List[WorkflowEdgeCount]
-    nodes: Dict[str, WorkflowNodeCount]
+    edges: list[WorkflowEdgeCount]
+    nodes: dict[str, WorkflowNodeCount]
     # The spec it runs, as the workflow was saved when it started; none while it waits (one run's, not in a list)
-    spec: Optional[WorkflowSpec] = None
+    spec: WorkflowSpec | None = None
 
 
 class WorkflowRuns(Out):
     """A page of a workflow's runs, newest first; ``next`` is the next page's cursor."""
-    runs: List[WorkflowRun]
-    next: Optional[str] = None
+    runs: list[WorkflowRun]
+    next: str | None = None
 
 
 class WorkflowInvoke(Out):
     """A caller's rows through a workflow, nothing written: each as it came out, with every node's result it got under
     the node's id (and ``_error`` where one failed it), in the order given; and the counts."""
-    rows: List[Json]
-    edges: List[WorkflowEdgeCount]
-    nodes: Dict[str, WorkflowNodeCount]
+    rows: list[Json]
+    edges: list[WorkflowEdgeCount]
+    nodes: dict[str, WorkflowNodeCount]
 
 
 class WorkflowDryRun(Out):
     """The first rows of the source through a spec, nothing written."""
     rows: int
-    edges: List[WorkflowEdgeCount]
-    nodes: Dict[str, WorkflowNodeCount]
+    edges: list[WorkflowEdgeCount]
+    nodes: dict[str, WorkflowNodeCount]

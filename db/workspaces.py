@@ -13,7 +13,8 @@ import logging
 import re
 import time
 from dataclasses import dataclass, replace
-from typing import Any, Dict, Iterable, List, Optional, Protocol, Sequence, Tuple
+from typing import Any, Protocol
+from collections.abc import Iterable, Sequence
 
 from core.errors import Forbidden
 
@@ -34,14 +35,14 @@ FILES = "its file routes (buckets/)"
 
 
 # workspace -> table -> its schema
-Schemas = Dict[str, Dict[str, TableSchema]]
+Schemas = dict[str, dict[str, TableSchema]]
 
 
 @dataclass(frozen=True)
 class Managed:
     """A workspace the service keeps its own data in: what keeps it, and its tables with their schemas."""
     owner: str
-    tables: Dict[str, TableSchema]
+    tables: dict[str, TableSchema]
 
 
 # What keeps a workspace the database marks as managed when no store of this run declares it (one a store of an
@@ -68,7 +69,7 @@ class FileKeeper(Protocol):
 class Workspaces:
     """TableStore's workspaces, owners, listing and descriptions (a mixin: tables.py builds the store)."""
 
-    def manage(self, workspace: str, owner: str, tables: Dict[str, TableSchema]) -> None:
+    def manage(self, workspace: str, owner: str, tables: dict[str, TableSchema]) -> None:
         """Keep ``workspace`` for a store of the service's, with these tables: made, or brought up to date, when
         the workspaces are first loaded (``ensure_managed``)."""
         self.managed[check_name("workspace", workspace)] = Managed(owner, tables)
@@ -82,11 +83,11 @@ class Workspaces:
                              "with a letter")
         self.kept[prefix] = owner
 
-    def keeper(self, table: str) -> Optional[str]:
+    def keeper(self, table: str) -> str | None:
         """What keeps the table (``keep``), else None."""
         return next((owner for prefix, owner in self.kept.items() if table.startswith(prefix)), None)
 
-    def _check_owner(self, workspace: str, names: Iterable[str], owner: Optional[str], *, rows: bool = True) -> None:
+    def _check_owner(self, workspace: str, names: Iterable[str], owner: str | None, *, rows: bool = True) -> None:
         """Forbidden, naming the keeper, unless ``owner`` may write these tables (or edge types) of the workspace:
         in a managed workspace only its store may, and a kept table only its keeper. With ``rows`` (a write of rows,
         or of edges at them), a bucket's rows too only its file routes (``FILES``), which write nothing else
@@ -124,7 +125,7 @@ class Workspaces:
         if not self._schema(workspace, table).bucket:
             raise TableError(f"{workspace}/{table} is a table of rows, not a bucket of files")
 
-    def owner_of(self, workspace: str) -> Optional[str]:
+    def owner_of(self, workspace: str) -> str | None:
         """What keeps ``workspace`` when the service does (see ``manage``), else None. One the database marks as
         managed stays so when no store declares it now (UNDECLARED), which needs the workspaces loaded: ``owner``."""
         managed = self.managed.get(workspace)
@@ -132,7 +133,7 @@ class Workspaces:
             return managed.owner
         return UNDECLARED if workspace in self._marked else None
 
-    async def owner(self, workspace: str) -> Optional[str]:
+    async def owner(self, workspace: str) -> str | None:
         """``owner_of``, once the workspaces are loaded (the first time, on the database's pool)."""
         if not self._loaded or self._schemas is None:
             await self._run(self._load)
@@ -148,11 +149,11 @@ class Workspaces:
         """Whether the workspace holds the table; NotFound for a workspace that is not there. Blocking."""
         return self._has(workspace, table)
 
-    def names(self) -> List[str]:
+    def names(self) -> list[str]:
         """The workspaces' names, by name, not the service's own workspaces: from memory once loaded. Blocking."""
         return [n for n in sorted(self._load()) if self.owner_of(n) is None]
 
-    def records(self, managed: bool = False) -> List[Dict[str, Any]]:
+    def records(self, managed: bool = False) -> list[dict[str, Any]]:
         """Each workspace's name, label and created time (Unix), by name, without its tables (``workspaces``
         describes them); with ``managed``, the service's own workspaces too. Blocking."""
         known = self._load()
@@ -166,7 +167,7 @@ class Workspaces:
             self._schemas, self._loaded = None, False
             self._load()
 
-    def ensure_tables(self, workspace: str, tables: Dict[str, TableSchema], *, owner: Optional[str] = None) -> None:
+    def ensure_tables(self, workspace: str, tables: dict[str, TableSchema], *, owner: str | None = None) -> None:
         """Make the tables missing among ``tables`` with their schemas, and give one made earlier the schema
         declared now (when its rows fit it; else that is logged): for a store whose tables a workspace holds, kept
         for it (``keep``), made on its first write. Blocking."""
@@ -198,7 +199,7 @@ class Workspaces:
             self._marked.add(workspace)
             self.ensure_tables(workspace, managed.tables, owner=managed.owner)
 
-    def _query(self, sql: str, params: Optional[Dict[str, Any]] = None, db=None) -> List[Dict[str, Any]]:
+    def _query(self, sql: str, params: dict[str, Any] | None = None, db=None) -> list[dict[str, Any]]:
         return self._rows(db or self._db(), sql, params)
 
     def _load(self) -> Schemas:
@@ -242,7 +243,7 @@ class Workspaces:
                 self._loaded = True
             return self._schemas
 
-    def _tables(self, workspace: str) -> Dict[str, TableSchema]:
+    def _tables(self, workspace: str) -> dict[str, TableSchema]:
         tables = self._load().get(workspace)
         if tables is None:
             raise NotFound(f"No workspace named {workspace!r}; an admin creates workspaces")
@@ -275,19 +276,19 @@ class Workspaces:
         block = self._query("SELECT block_size FROM pragma_database_size() LIMIT 1")
         return int(rows[0]["blocks"] or 0) * int(block[0]["block_size"] if block else 262144) + 8 * int(rows[0]["pending"] or 0)
 
-    def _table_entry(self, table: str, schema: TableSchema) -> Dict[str, Any]:
+    def _table_entry(self, table: str, schema: TableSchema) -> dict[str, Any]:
         """The table as the workspaces' list names it, from memory: its kind (graph, bucket, its vector field's
         name) and what keeps it."""
         return {"name": table, "graph": schema.graph, "bucket": schema.bucket,
                 "vector": schema.vector.name if schema.vector is not None else None, "kept": self.keeper(table)}
 
-    def _table_info(self, workspace: str, table: str) -> Dict[str, Any]:
+    def _table_info(self, workspace: str, table: str) -> dict[str, Any]:
         """The table's entry (``_table_entry``) with its row count, size and schema."""
         schema = self._schema(workspace, table)
         return {**self._table_entry(table, schema), **schema.to_dict(), "count": self._count(workspace, table),
                 "size_bytes": self._size(workspace, table)}
 
-    def _edge_info(self, workspace: str, edge_type: str) -> Dict[str, Any]:
+    def _edge_info(self, workspace: str, edge_type: str) -> dict[str, Any]:
         """The edge type with its count, and its share of the size of the workspace's edges (one table holds every
         type's), by count."""
         rows = self._query(f"SELECT count(*) FILTER (WHERE type = $t) AS n, count(*) AS total FROM {edges_of(workspace)}",
@@ -296,7 +297,7 @@ class Workspaces:
         size = self._stored_size(edges_of(workspace)) * n // total if total else 0
         return {"name": edge_type, "count": n, "size_bytes": size}
 
-    def _describe(self, workspace: str) -> Dict[str, Any]:
+    def _describe(self, workspace: str) -> dict[str, Any]:
         """The workspace with its label, its tables and edge types, their row counts, sizes on disk and schemas."""
         names = sorted(self._tables(workspace))
         found = self._query(f"SELECT created, label FROM {WORKSPACES} WHERE name = $n", {"n": workspace})
@@ -310,7 +311,7 @@ class Workspaces:
     workspace = on_pool(_describe)
 
     def _listing(self, managed: bool = False, offset: int = 0,
-                 limit: int = 1000) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+                 limit: int = 1000) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the workspaces (those no part of the service keeps; with ``managed``, the service's own
         too), by name: each with its label, when it was made, what keeps it, and its tables (``_table_entry``) and
         edge types by name, as the store holds them in memory, so a page costs one query, however many tables
@@ -329,7 +330,7 @@ class Workspaces:
 
     listing = on_pool(_listing)
 
-    def _create_workspace(self, workspace: str, label: Optional[str] = None) -> None:
+    def _create_workspace(self, workspace: str, label: str | None = None) -> None:
         check_workspace_name(workspace)
         with self._schema_lock:
             known = self._load()
@@ -346,7 +347,7 @@ class Workspaces:
 
     create_workspace = on_pool(_create_workspace)
 
-    def _make_workspace(self, workspace: str, label: Optional[str] = None, managed: bool = False) -> None:
+    def _make_workspace(self, workspace: str, label: str | None = None, managed: bool = False) -> None:
         """The workspace's record, its schema and the table of its edges, in one transaction. Under the schema
         lock."""
         db = self._db()
@@ -366,7 +367,7 @@ class Workspaces:
         if managed:
             self._marked.add(workspace)
 
-    def _set_label(self, workspace: str, label: Optional[str], *, owner: Optional[str] = None) -> None:
+    def _set_label(self, workspace: str, label: str | None, *, owner: str | None = None) -> None:
         """Give the workspace this label, or none (None)."""
         self._tables(workspace)
         self._check_owner(workspace, [], owner)
@@ -389,7 +390,7 @@ class Workspaces:
             logger.exception("Dropped the buckets %s of %s, but could not remove their files", ", ".join(buckets),
                              workspace)
 
-    def _drop_workspace(self, workspace: str, *, owner: Optional[str] = None) -> List[str]:
+    def _drop_workspace(self, workspace: str, *, owner: str | None = None) -> list[str]:
         """Delete a workspace with all its tables and rows; Forbidden for the default workspace, and, unless
         ``owner`` keeps them, for a managed one and one that holds kept tables or edge types. The buckets it held,
         whose files ``drop_workspace`` then removes."""
@@ -399,7 +400,7 @@ class Workspaces:
             tables = list(self._tables(workspace))
             self._check_owner(workspace, [], owner)
             # Refused whole, before anything is dropped: an edge type named like a kept table is its keeper's too.
-            held: Dict[str, List[str]] = {}
+            held: dict[str, list[str]] = {}
             for name in [*tables, *sorted(self._edges_of(workspace))]:
                 keeper = self.keeper(name)
                 if keeper is not None and keeper != owner:
@@ -427,7 +428,7 @@ class Workspaces:
                                      workspace)
             return buckets
 
-    async def drop_workspace(self, workspace: str, *, owner: Optional[str] = None) -> None:
+    async def drop_workspace(self, workspace: str, *, owner: str | None = None) -> None:
         """Delete a workspace with all its tables and rows (``_drop_workspace``), its buckets' files too."""
         await self._files_dropped(workspace, await self._run(functools.partial(self._drop_workspace, workspace,
                                                                                owner=owner)))

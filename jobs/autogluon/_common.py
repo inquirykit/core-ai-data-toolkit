@@ -18,7 +18,7 @@ import math
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -39,7 +39,7 @@ TimeLimit = Field(600, ge=10, le=7 * 86400, description="Seconds fit() may take"
 EvalMetric = Field(None, max_length=64, description="AutoGluon's eval_metric name; unset: chosen by problem type")
 Name = Field(None, max_length=200, description="What the predictor is called in the pages and the model lists; "
                                                "unset: its training file's name")
-ProblemType = Optional[Literal["binary", "multiclass", "regression", "quantile"]]
+ProblemType = Literal["binary", "multiclass", "regression", "quantile"] | None
 
 
 class TrainResult(JobResult):
@@ -47,12 +47,12 @@ class TrainResult(JobResult):
     task: str = Field(..., description="... and this task")
     eval_metric: str
     best_model: str
-    validation_score: Optional[float] = Field(None, description="Higher is better (AutoGluon flips error metrics)")
-    test_score: Optional[float] = Field(None, description="On rows it did not train on, if any; higher is better")
+    validation_score: float | None = Field(None, description="Higher is better (AutoGluon flips error metrics)")
+    test_score: float | None = Field(None, description="On rows it did not train on, if any; higher is better")
     lower_is_better: bool = Field(
         False, description="The metric is an error (RMSE, log loss, WQL): the scores are it negated, so show them positive",
     )
-    leaderboard: List[Dict[str, Any]] = Field(default_factory=list, description="The best models, best first")
+    leaderboard: list[dict[str, Any]] = Field(default_factory=list, description="The best models, best first")
     train_rows: int
     fit_seconds: float
 
@@ -75,27 +75,27 @@ def read_table(path: str):
     return pd.read_csv(path, sep=delimiter, decimal=decimal)
 
 
-def require_columns(df, columns: List[str], what: str) -> None:
+def require_columns(df, columns: list[str], what: str) -> None:
     missing = [c for c in columns if c not in df.columns]
     if missing:
         raise ValueError(f"{what} has no column {', '.join(map(repr, missing))}; it has {list(df.columns)[:50]}")
 
 
-def records(df, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+def records(df, limit: int | None = None) -> list[dict[str, Any]]:
     """DataFrame rows as JSON-safe dicts (NaN becomes null)."""
     if limit is not None:
         df = df.head(limit)
     return json.loads(df.to_json(orient="records", date_format="iso"))
 
 
-def plain(values: Any) -> Optional[List[Any]]:
+def plain(values: Any) -> list[Any] | None:
     """numpy scalars (class labels, say) as plain Python values."""
     if values is None:
         return None
     return [v.item() if hasattr(v, "item") else v for v in values]
 
 
-def number(value: Any) -> Optional[float]:
+def number(value: Any) -> float | None:
     try:
         value = float(value)
     except (TypeError, ValueError):
@@ -156,7 +156,7 @@ def free_column(df, name: str) -> str:
     return name
 
 
-def series_frame(df, id_column: Optional[str], timestamp_column: str, what: str):
+def series_frame(df, id_column: str | None, timestamp_column: str, what: str):
     """A long table (a row per series and time step) as AutoGluon's TimeSeriesDataFrame.
 
     Without ``id_column`` the whole table is one series, under an ID column
@@ -177,7 +177,7 @@ def series_frame(df, id_column: Optional[str], timestamp_column: str, what: str)
     return TimeSeriesDataFrame.from_data_frame(df, id_column=id_column, timestamp_column=timestamp_column)
 
 
-def forecast_table(forecast, id_column: Optional[str], timestamp_column: str):
+def forecast_table(forecast, id_column: str | None, timestamp_column: str):
     """A forecast as a flat table, keyed as the training file was: its ID column (none for one series), its timestamp
     column, then the mean and a column per quantile."""
     out = forecast.reset_index()
@@ -199,11 +199,11 @@ def clean(value: Any) -> Any:
     return value
 
 
-def write_report(ctx: JobContext, report: Dict[str, Any]) -> None:
+def write_report(ctx: JobContext, report: dict[str, Any]) -> None:
     """Write report.json, what the pages draw of the predictor."""
     ctx.path(REPORT_FILE).write_text(json.dumps(clean(report), default=str, allow_nan=False))
 
 
-def noted(report: Dict[str, Any], what: str, error: BaseException) -> None:
+def noted(report: dict[str, Any], what: str, error: BaseException) -> None:
     """Note in the report that a part of it failed: a report never fails the job, whose predictor is trained."""
     report.setdefault("notes", []).append(f"{what}: {type(error).__name__}: {error}"[:500])

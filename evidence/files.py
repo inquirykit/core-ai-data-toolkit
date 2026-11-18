@@ -12,7 +12,6 @@ The directory is 0700 and the files 0444, so a stray edit fails loudly.
 import os
 import shutil
 from pathlib import Path
-from typing import List, Optional
 
 from .record import VerifiedArtifact, is_valid_artifact_name
 
@@ -35,12 +34,12 @@ class CaptureFiles:
     def capture_dir(self, capture_id: str) -> Path:
         return self.captures_dir / capture_id
 
-    def artifact_path(self, capture_id: str, name: str) -> Optional[Path]:
+    def artifact_path(self, capture_id: str, name: str) -> Path | None:
         if not is_valid_artifact_name(name):
             return None
         return self.capture_dir(capture_id) / "artifacts" / name
 
-    def write_capture(self, capture_id: str, canonical: bytes, signature: bytes, artifacts: List[VerifiedArtifact]) -> None:
+    def write_capture(self, capture_id: str, canonical: bytes, signature: bytes, artifacts: list[VerifiedArtifact]) -> None:
         directory = self.capture_dir(capture_id)
         if directory.exists():
             raise FileExistsError(f"capture directory {directory} already exists")
@@ -61,13 +60,13 @@ class CaptureFiles:
         # The files are read-only; the directory's own mode governs their removal.
         shutil.rmtree(self.capture_dir(capture_id), ignore_errors=True)
 
-    def read_record(self, capture_id: str) -> Optional[bytes]:
+    def read_record(self, capture_id: str) -> bytes | None:
         try:
             return (self.capture_dir(capture_id) / "record.json").read_bytes()
         except OSError:
             return None
 
-    def read_artifact(self, capture_id: str, name: str) -> Optional[bytes]:
+    def read_artifact(self, capture_id: str, name: str) -> bytes | None:
         path = self.artifact_path(capture_id, name)
         if path is None:
             return None

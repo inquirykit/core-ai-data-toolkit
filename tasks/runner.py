@@ -53,7 +53,8 @@ import math
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Any, NamedTuple
+from collections.abc import Awaitable, Callable, Sequence
 
 from pydantic import BaseModel, Field
 
@@ -65,6 +66,7 @@ from .store import CANCELLED, FAILED, FINISHED, QUEUED, RETRY_DELAY_S, RUNNING, 
 # Also importable from here: what the packages above use of store.py, which they do not import (tests/test_layers.py,
 # PUBLIC).
 from .store import Status, public  # noqa: F401
+import builtins
 
 logger = logging.getLogger(__name__)
 
@@ -86,19 +88,19 @@ class Retries(BaseModel):
     retries: int = Field(0, ge=0, le=MAX_RETRIES, description="Times a task that fails (a timeout too) is queued again")
     retry_delay_s: float = Field(RETRY_DELAY_S, ge=1, le=MAX_RETRY_DELAY_S, allow_inf_nan=False,
                                  description="Seconds before the first retry; doubled before each next one, up to an hour")
-    timeout_s: Optional[float] = Field(None, ge=1, allow_inf_nan=False, description="Seconds a run may take; past them it is stopped and "
+    timeout_s: float | None = Field(None, ge=1, allow_inf_nan=False, description="Seconds a run may take; past them it is stopped and "
                                                                "fails. Unset: no limit")
 
 
-def retry_policy(retries: Optional[int] = 0, retry_delay_s: Optional[float] = None,
-                 timeout_s: Optional[float] = None) -> Dict[str, Any]:
+def retry_policy(retries: int | None = 0, retry_delay_s: float | None = None,
+                 timeout_s: float | None = None) -> dict[str, Any]:
     """The retry and timeout fields of a task, held to Retries' bounds: its ValidationError (a ValueError) for any
     out of range."""
     return Retries(retries=retries or 0, retry_delay_s=RETRY_DELAY_S if retry_delay_s is None else retry_delay_s,
                    timeout_s=timeout_s).model_dump()
 
 
-def retry_delay(row: Dict[str, Any]) -> float:
+def retry_delay(row: dict[str, Any]) -> float:
     """Seconds before a task's next retry: its retry_delay_s, doubled for each retry it has had."""
     return min(row["retry_delay_s"] * 2 ** row["retried"], MAX_RETRY_DELAY_S)
 
@@ -150,14 +152,14 @@ class Kind:
     """
 
     name: str
-    run: Callable[[Dict[str, Any]], Awaitable[Any]]
-    stop: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None
+    run: Callable[[dict[str, Any]], Awaitable[Any]]
+    stop: Callable[[dict[str, Any]], Awaitable[None]] | None = None
     concurrency: int = 1
-    finished: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None
-    event: Optional[str] = None
-    about: Optional[Callable[[Dict[str, Any]], Awaitable[Any]]] = None
+    finished: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+    event: str | None = None
+    about: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
     on_interrupt: str = "fail"
-    keep_s: Optional[float] = None
+    keep_s: float | None = None
     one_per_ref: bool = False
 
     def __post_init__(self):
@@ -167,34 +169,34 @@ class Kind:
 class Running(NamedTuple):
     """A task running here: its kind, its ref, and the asyncio task running it."""
     kind: str
-    ref: Optional[str]
+    ref: str | None
     task: asyncio.Task
 
 
 class TaskRunner:
-    def __init__(self, store: TaskStore, loaded: Optional[Callable[[str], bool]] = None):
+    def __init__(self, store: TaskStore, loaded: Callable[[str], bool] | None = None):
         self.store = store
         # Whether a model is loaded now (the model cache); tasks on loaded models go first.
         self.loaded = loaded or (lambda model_id: False)
-        self.kinds: Dict[str, Kind] = {}
+        self.kinds: dict[str, Kind] = {}
         # Where a kind's event goes when one of its tasks ends: the webhooks' send(event, data, extra_urls), which
         # tasks/webhooks.py sets; None sends nothing.
-        self.announce: Optional[Callable[[str, Any, List[Optional[str]]], Awaitable[Any]]] = None
+        self.announce: Callable[[str, Any, list[str | None]], Awaitable[Any]] | None = None
         # Task id -> what runs it.
-        self._running: Dict[str, Running] = {}
+        self._running: dict[str, Running] = {}
         # Held while a task of a one_per_ref kind is looked for and queued, so two submits at once queue one.
         self._submitting = asyncio.Lock()
         # Made in start(), since an asyncio event belongs to one event loop.
-        self._wake: Optional[asyncio.Event] = None
-        self._dispatcher: Optional[asyncio.Task] = None
+        self._wake: asyncio.Event | None = None
+        self._dispatcher: asyncio.Task | None = None
         # Running tasks stopped for running past their timeout_s.
-        self._timed_out: Set[str] = set()
+        self._timed_out: set[str] = set()
         # The asyncio tasks whose run has ended, storing how: neither a timeout nor a stop cancels them any more.
-        self._ending: Set[asyncio.Task] = set()
+        self._ending: set[asyncio.Task] = set()
         # Task id -> the work its run awaits through stoppable(), which a stop cancels; and the running tasks asked to
         # stop, whose next stoppable work is cancelled before it starts.
-        self._stoppable: Dict[str, asyncio.Future] = {}
-        self._stopped: Set[str] = set()
+        self._stoppable: dict[str, asyncio.Future] = {}
+        self._stopped: set[str] = set()
 
     def add(self, kind: Kind) -> None:
         """Declare a kind."""
@@ -228,43 +230,43 @@ class TaskRunner:
     # -------------------------------------------------------------- queries
     # What a kind's owner reads and notes of its tasks, rather than reaching into the store, whose other writes
     # (claim, finish, retry) are the runner's alone.
-    async def get(self, id: str) -> Dict[str, Any]:
+    async def get(self, id: str) -> dict[str, Any]:
         row = await self.store.get(id)
         if row is None:
             raise NotFound("No such task")
         return row
 
-    async def lookup(self, id: str) -> Optional[Dict[str, Any]]:
+    async def lookup(self, id: str) -> dict[str, Any] | None:
         """The task, or None."""
         return await self.store.get(id)
 
-    async def find(self, kind: str, ref: str) -> Optional[Dict[str, Any]]:
+    async def find(self, kind: str, ref: str) -> dict[str, Any] | None:
         """The newest task of ``kind`` working on ``ref``."""
         return await self.store.latest(kind, ref)
 
-    async def latest_of(self, kind: str, refs: List[str]) -> Dict[str, Dict[str, Any]]:
+    async def latest_of(self, kind: str, refs: list[str]) -> dict[str, dict[str, Any]]:
         """The newest task of ``kind`` working on each of ``refs`` that has one: ref -> task."""
         return await self.store.latest_of(kind, refs)
 
-    async def ended_for_schedule(self, schedule_id: str, keep: int) -> List[Dict[str, Any]]:
+    async def ended_for_schedule(self, schedule_id: str, keep: int) -> list[dict[str, Any]]:
         """The tasks a schedule submitted that ended, but its ``keep`` latest: what its ``keep_last`` lets go."""
         return await self.store.ended_for_schedule(schedule_id, keep)
 
-    async def list(self, limit: int = 50, *, kind: Optional[str] = None, status: Optional[str] = None,
-                   statuses: Sequence[str] = (), ref: Optional[str] = None) -> List[Dict[str, Any]]:
+    async def list(self, limit: int = 50, *, kind: str | None = None, status: str | None = None,
+                   statuses: Sequence[str] = (), ref: str | None = None) -> list[dict[str, Any]]:
         """The newest ``limit`` tasks, every kind or one, of ``status`` (or any of ``statuses``) and ``ref``."""
         return await self.store.list(limit, [status] if status else statuses, kind, ref)
 
-    async def page(self, limit: int, cursor: Optional[str] = None, *, kind: Optional[str] = None,
-                   statuses: Sequence[str] = (), ref: Optional[str] = None,
-                   jobs: Sequence[str] = ()) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    async def page(self, limit: int, cursor: str | None = None, *, kind: str | None = None,
+                   statuses: Sequence[str] = (), ref: str | None = None,
+                   jobs: Sequence[str] = ()) -> tuple[builtins.list[dict[str, Any]], str | None]:
         """A page of the tasks, newest first, as ``list`` filters them (and of any of ``jobs``, when given), after the
         page whose ``next`` is ``cursor``; and this page's ``next`` (None on the last)."""
         before = decode_cursor(cursor, "s") if cursor else None
         rows = await self.store.list(limit + 1, statuses, kind, ref, before, jobs)
         return rows[:limit], encode_cursor(rows[limit - 1]["_seq"], "s") if len(rows) > limit else None
 
-    async def progress(self, id: str, fraction: Optional[float], message: str) -> None:
+    async def progress(self, id: str, fraction: float | None, message: str) -> None:
         """Note how far a running task has got: ``fraction`` 0..1 or None, and what it is doing."""
         await self.store.progress(id, fraction, message)
 
@@ -281,7 +283,7 @@ class TaskRunner:
         """Forget the kind's ended tasks of ``ref`` (a workflow's runs, as it is deleted); how many."""
         return await self.store.delete_of(kind, ref)
 
-    def running_on(self, kind: str, ref: str) -> Optional[str]:
+    def running_on(self, kind: str, ref: str) -> str | None:
         """The id of a task of ``kind`` running here on ``ref``, if one is."""
         return next((id for id, r in self._running.items() if r.kind == kind and r.ref == ref), None)
 
@@ -295,11 +297,11 @@ class TaskRunner:
         return deleted
 
     # ------------------------------------------------------------- commands
-    async def submit(self, kind: str, *, id: Optional[str] = None, job: Optional[str] = None,
-                     params: Optional[Dict[str, Any]] = None, priority: str = "normal", ref: Optional[str] = None,
-                     model_id: Optional[str] = None, schedule_id: Optional[str] = None,
-                     webhook_url: Optional[str] = None, retries: int = 0, retry_delay_s: Optional[float] = None,
-                     timeout_s: Optional[float] = None) -> Dict[str, Any]:
+    async def submit(self, kind: str, *, id: str | None = None, job: str | None = None,
+                     params: dict[str, Any] | None = None, priority: str = "normal", ref: str | None = None,
+                     model_id: str | None = None, schedule_id: str | None = None,
+                     webhook_url: str | None = None, retries: int = 0, retry_delay_s: float | None = None,
+                     timeout_s: float | None = None) -> dict[str, Any]:
         """Queue a task of ``kind``; it starts when its kind has room and nothing more urgent waits. For a
         ``one_per_ref`` kind, the task of ``ref`` queued already, if there is one, rather than another.
         ValueError for retries, retry_delay_s or timeout_s out of range (``retry_policy``)."""
@@ -316,7 +318,7 @@ class TaskRunner:
             return await self._insert(id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id, policy)
 
     async def _insert(self, id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id,
-                      policy) -> Dict[str, Any]:
+                      policy) -> dict[str, Any]:
         row = await self.store.insert(id or uuid.uuid4().hex[:16], job, params or {}, schedule_id, webhook_url,
                                       kind=kind, priority=priority, ref=ref, model_id=model_id, **policy)
         self._poke()
@@ -330,7 +332,7 @@ class TaskRunner:
         self._poke()
         return True
 
-    async def cancel(self, id: str) -> Dict[str, Any]:
+    async def cancel(self, id: str) -> dict[str, Any]:
         """Cancel a queued task, or stop a running one and wait for it to end. A finished one is left as is."""
         row = await self.get(id)
         if row["status"] in FINISHED:
@@ -346,7 +348,7 @@ class TaskRunner:
         # A task claimed but not started yet sees the cancel as it starts.
         return await self.get(id)
 
-    async def stoppable(self, task: Dict[str, Any], work: Awaitable[Any]) -> Any:
+    async def stoppable(self, task: dict[str, Any], work: Awaitable[Any]) -> Any:
         """Await ``work`` for ``task``'s run so that a stop of the task (a cancel, its timeout) cancels it, and
         TaskCancelled is raised: what the run does in its ``finally`` (record what is done, keep a checkpoint) is not
         cancelled. The service stopping cancels it too, and that goes on as a cancel. A task asked to stop before
@@ -368,7 +370,7 @@ class TaskRunner:
             if self._stoppable.get(id) is child:
                 del self._stoppable[id]
 
-    async def _stop(self, kind: Kind, row: Dict[str, Any]) -> None:
+    async def _stop(self, kind: Kind, row: dict[str, Any]) -> None:
         """Ask a running task to stop: the work it awaits through ``stoppable`` is cancelled, and its kind's ``stop``
         asked."""
         self._stopped.add(row["id"])
@@ -386,7 +388,7 @@ class TaskRunner:
     def _busy(self, kind: str) -> int:
         return sum(1 for r in self._running.values() if r.kind == kind)
 
-    def _order(self, row: Dict[str, Any]) -> Tuple[int, bool, float]:
+    def _order(self, row: dict[str, Any]) -> tuple[int, bool, float]:
         """Most urgent first, then a task whose model is loaded (or that needs none, or that has waited
         LOADED_FIRST_S), then the oldest."""
         ready = (row["model_id"] is None or time.time() - row["created"] >= LOADED_FIRST_S
@@ -397,7 +399,7 @@ class TaskRunner:
         """Start queued tasks while their kinds have room; woken by a submit, by each task that ends, and when the
         first task waiting to be retried comes due."""
         assert self._wake is not None
-        due_in: Optional[float] = None
+        due_in: float | None = None
         while True:
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), due_in)
@@ -433,7 +435,7 @@ class TaskRunner:
                 await asyncio.sleep(1.0)
                 self._poke()
 
-    def _start(self, row: Dict[str, Any]) -> None:
+    def _start(self, row: dict[str, Any]) -> None:
         kind = self.kinds[row["kind"]]
         task = asyncio.create_task(self._execute(kind, row["id"]), name=f"task-{row['id']}")
         task.add_done_callback(self._ending.discard)
@@ -442,7 +444,7 @@ class TaskRunner:
     async def _execute(self, kind: Kind, id: str) -> None:
         started = time.perf_counter()
         this = asyncio.current_task()
-        row: Dict[str, Any] = {}  # as claimed; a timeout's error names its timeout_s
+        row: dict[str, Any] = {}  # as claimed; a timeout's error names its timeout_s
         watchdog = None
         try:
             row = await self.get(id)
@@ -510,10 +512,10 @@ class TaskRunner:
         return True
 
     @staticmethod
-    def _timeout_error(row: Dict[str, Any]) -> str:
+    def _timeout_error(row: dict[str, Any]) -> str:
         return f"Timed out: still running after its timeout_s of {row['timeout_s']:g} seconds"
 
-    async def _watch(self, kind: Kind, row: Dict[str, Any], running: asyncio.Task) -> None:
+    async def _watch(self, kind: Kind, row: dict[str, Any], running: asyncio.Task) -> None:
         """Stop a task once it has run for its timeout_s; cancel it if it has not ended STOP_WAIT seconds later."""
         await asyncio.sleep(row["timeout_s"])
         self._timed_out.add(row["id"])
@@ -526,7 +528,7 @@ class TaskRunner:
         if not running.done() and running not in self._ending:
             running.cancel()
 
-    async def _interrupted(self, row: Dict[str, Any], died: bool) -> None:
+    async def _interrupted(self, row: dict[str, Any], died: bool) -> None:
         """A running task the service stopped under (or, ``died``, left running when it died): back in the queue if its
         kind resumes, at most MAX_RESUMES times after a death, which is counted; else failed (interrupted), which the
         kind hears of (``finished``)."""

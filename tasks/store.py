@@ -14,13 +14,15 @@ concurrent one is run again.
 
 import json
 import time
-from typing import Any, Dict, List, Literal, Optional, Sequence, get_args
+from typing import Any, Literal, get_args
+from collections.abc import Sequence
 
 from db import Database, DocumentStore, Where, on_pool
 from db.tables import TableSchema, TableStore, schema_of, table_type
+import builtins
 
 WORKSPACE = "tasks"
-TABLES: Dict[str, TableSchema] = {
+TABLES: dict[str, TableSchema] = {
     "tasks": schema_of(
         "kind:string+",          # job, run, judge, webhook, copy, workflow (tasks/runner.py), each with its limit
         "priority:string",       # high | normal | low (models/events.py)
@@ -76,7 +78,7 @@ TASK_COLUMNS = ("id", "_seq", *TABLES["tasks"].fields)
 SCHEDULE_COLUMNS = ("id", *TABLES["schedules"].fields)
 
 
-def _task(row: Dict[str, Any]) -> Dict[str, Any]:
+def _task(row: dict[str, Any]) -> dict[str, Any]:
     """A stored row with every column (null ones too) and its flag as a boolean."""
     out = {key: row.get(key) for key in TASK_COLUMNS}
     out["cancel"] = bool(out["cancel"])
@@ -84,13 +86,13 @@ def _task(row: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _schedule(row: Dict[str, Any]) -> Dict[str, Any]:
+def _schedule(row: dict[str, Any]) -> dict[str, Any]:
     out = {key: row.get(key) for key in SCHEDULE_COLUMNS}
     out["enabled"] = bool(out["enabled"])
     return out
 
 
-def public(row: Dict[str, Any]) -> Dict[str, Any]:
+def public(row: dict[str, Any]) -> dict[str, Any]:
     return {key: row.get(key) for key in PUBLIC}
 
 
@@ -104,10 +106,10 @@ class TaskStore(DocumentStore):
         super().__init__(database, tables)
 
     @on_pool
-    def insert(self, id: str, job: Optional[str], params: Dict[str, Any], schedule_id: Optional[str] = None,
-               webhook_url: Optional[str] = None, *, kind: str = "job", priority: str = "normal",
-               ref: Optional[str] = None, model_id: Optional[str] = None, retries: int = 0,
-               retry_delay_s: float = RETRY_DELAY_S, timeout_s: Optional[float] = None) -> Dict[str, Any]:
+    def insert(self, id: str, job: str | None, params: dict[str, Any], schedule_id: str | None = None,
+               webhook_url: str | None = None, *, kind: str = "job", priority: str = "normal",
+               ref: str | None = None, model_id: str | None = None, retries: int = 0,
+               retry_delay_s: float = RETRY_DELAY_S, timeout_s: float | None = None) -> dict[str, Any]:
         doc = {"id": id, "kind": kind, "priority": priority, "ref": ref, "model_id": model_id, "job": job,
                "status": QUEUED, "params": params, "created": time.time(), "cancel": False, "schedule_id": schedule_id,
                "webhook_url": webhook_url, "retries": retries, "retry_delay_s": retry_delay_s, "timeout_s": timeout_s,
@@ -117,14 +119,14 @@ class TaskStore(DocumentStore):
         return self._get(id)
 
     @on_pool
-    def active_for_schedule(self, schedule_id: str) -> List[Dict[str, Any]]:
+    def active_for_schedule(self, schedule_id: str) -> list[dict[str, Any]]:
         """The schedule's tasks still queued or running."""
         rows = self._select(f"SELECT * FROM {TASK} WHERE schedule_id = $s AND status = ANY($active)",
                             {"s": schedule_id, "active": [QUEUED, RUNNING]})
         return [_task(r) for r in rows]
 
     @on_pool
-    def ended_for_schedule(self, schedule_id: str, keep: int) -> List[Dict[str, Any]]:
+    def ended_for_schedule(self, schedule_id: str, keep: int) -> list[dict[str, Any]]:
         """The schedule's tasks that ended but its ``keep`` latest, newest first."""
         rows = self._select(f"SELECT * FROM {TASK} WHERE schedule_id = $s AND status = ANY($ended) "
                             f"ORDER BY _seq DESC OFFSET {int(keep)}", {"s": schedule_id, "ended": list(FINISHED)})
@@ -132,23 +134,23 @@ class TaskStore(DocumentStore):
 
     # ------------------------------------------------------------ schedules
     @on_pool
-    def schedules(self) -> List[Dict[str, Any]]:
+    def schedules(self) -> list[dict[str, Any]]:
         return [_schedule(r) for r in self._select(f"SELECT * FROM {SCHEDULE} ORDER BY name, created")]
 
-    def _get_schedule(self, id: str) -> Optional[Dict[str, Any]]:
+    def _get_schedule(self, id: str) -> dict[str, Any] | None:
         row = self._one(f"SELECT * FROM {SCHEDULE} WHERE id = $id", {"id": id})
         return _schedule(row) if row else None
 
     schedule = on_pool(_get_schedule)
 
     @on_pool
-    def due_schedules(self, now: float) -> List[Dict[str, Any]]:
+    def due_schedules(self, now: float) -> list[dict[str, Any]]:
         rows = self._select(f"SELECT * FROM {SCHEDULE} WHERE enabled = true AND next_run IS NOT NULL AND next_run <= $now "
                             f"ORDER BY next_run", {"now": now})
         return [_schedule(r) for r in rows]
 
     @on_pool
-    def put_schedule(self, row: Dict[str, Any]) -> Dict[str, Any]:
+    def put_schedule(self, row: dict[str, Any]) -> dict[str, Any]:
         """Insert or replace a schedule (every column of SCHEDULE_COLUMNS given)."""
         doc = {k: row.get(k) for k in SCHEDULE_COLUMNS}
         doc["params"] = doc["params"] or {}
@@ -158,7 +160,7 @@ class TaskStore(DocumentStore):
         return self._get_schedule(row["id"])
 
     @on_pool
-    def mark_schedule_run(self, id: str, now: float, task_id: Optional[str], next_run: Optional[float]) -> None:
+    def mark_schedule_run(self, id: str, now: float, task_id: str | None, next_run: float | None) -> None:
         if task_id is None:  # skipped: the previous task is still going
             self._command(f"UPDATE {SCHEDULE} SET next_run = $next WHERE id = $id", {"next": next_run, "id": id})
         else:
@@ -170,15 +172,15 @@ class TaskStore(DocumentStore):
         self._command(f"DELETE FROM {SCHEDULE} WHERE id = $id", {"id": id})
 
     # ---------------------------------------------------------------- tasks
-    def _get(self, id: str) -> Optional[Dict[str, Any]]:
+    def _get(self, id: str) -> dict[str, Any] | None:
         row = self._one(f"SELECT * FROM {TASK} WHERE id = $id", {"id": id})
         return _task(row) if row else None
 
     get = on_pool(_get)
 
     @on_pool
-    def list(self, limit: int = 50, statuses: Sequence[str] = (), kind: Optional[str] = None,
-             ref: Optional[str] = None, before: Optional[int] = None, jobs: Sequence[str] = ()) -> List[Dict[str, Any]]:
+    def list(self, limit: int = 50, statuses: Sequence[str] = (), kind: str | None = None,
+             ref: str | None = None, before: int | None = None, jobs: Sequence[str] = ()) -> list[dict[str, Any]]:
         """Newest first, every kind or one, of any of ``statuses`` (any status when none) and of ``jobs`` (any when
         none); with ``ref``, only those working on it; with ``before``, those made before that write number (the last
         ``_seq`` of a page), so a page goes on where the last one stopped however many tasks came since."""
@@ -188,21 +190,21 @@ class TaskStore(DocumentStore):
         return [_task(r) for r in rows]
 
     @on_pool
-    def queued(self, kind: str) -> List[Dict[str, Any]]:
+    def queued(self, kind: str) -> builtins.list[dict[str, Any]]:
         """The kind's tasks waiting to start (not those being cancelled), oldest first."""
         rows = self._select(f"SELECT * FROM {TASK} WHERE status = $queued AND kind = $kind AND cancel = false ORDER BY created",
                             {"queued": QUEUED, "kind": kind})
         return [_task(r) for r in rows]
 
     @on_pool
-    def latest(self, kind: str, ref: str) -> Optional[Dict[str, Any]]:
+    def latest(self, kind: str, ref: str) -> dict[str, Any] | None:
         """The newest task of ``kind`` working on ``ref`` (an eval run is queued again when it resumes)."""
         row = self._one(f"SELECT * FROM {TASK} WHERE kind = $kind AND ref = $ref ORDER BY created DESC LIMIT 1",
                         {"kind": kind, "ref": ref})
         return _task(row) if row else None
 
     @on_pool
-    def latest_of(self, kind: str, refs: List[str]) -> Dict[str, Dict[str, Any]]:
+    def latest_of(self, kind: str, refs: builtins.list[str]) -> dict[str, dict[str, Any]]:
         """The newest task of ``kind`` working on each of ``refs`` that has one: ref -> task."""
         if not refs:
             return {}
@@ -211,7 +213,7 @@ class TaskStore(DocumentStore):
         return {row["ref"]: _task(row) for row in rows}
 
     @on_pool
-    def with_status(self, status: str) -> List[Dict[str, Any]]:
+    def with_status(self, status: str) -> builtins.list[dict[str, Any]]:
         rows = self._select(f"SELECT * FROM {TASK} WHERE status = $status ORDER BY created", {"status": status})
         return [_task(r) for r in rows]
 
@@ -252,7 +254,7 @@ class TaskStore(DocumentStore):
                              {"id": id, "queued": QUEUED}) == 1
 
     @on_pool
-    def progress(self, id: str, fraction: Optional[float], message: str) -> None:
+    def progress(self, id: str, fraction: float | None, message: str) -> None:
         self._command(f"UPDATE {TASK} SET progress = $fraction, message = $message WHERE id = $id AND status = $running",
                       {"fraction": fraction, "message": message, "id": id, "running": RUNNING})
 
@@ -265,7 +267,7 @@ class TaskStore(DocumentStore):
         self._command(f"UPDATE {TASK} SET cancel = true WHERE id = $id", {"id": id})
 
     @on_pool
-    def finish(self, id: str, status: str, result: Any = None, error: Optional[str] = None,
+    def finish(self, id: str, status: str, result: Any = None, error: str | None = None,
                only_if: tuple = (QUEUED, RUNNING)) -> bool:
         """End a task unless it already ended; False if its status was not in ``only_if``."""
         return self._command(

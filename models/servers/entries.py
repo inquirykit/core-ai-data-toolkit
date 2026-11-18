@@ -36,7 +36,7 @@ import shlex
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -56,7 +56,7 @@ PLACES = ("provider", "url", "cmd", "hub")
 INHERITED = ("url", "health_path", "max_concurrency", "request_timeout", "on_evict")
 
 
-def _base_url(value: Optional[str]) -> Optional[str]:
+def _base_url(value: str | None) -> str | None:
     if value is None:
         return None
     if not re.match(r"^https?://[^\s/]+", value):
@@ -112,19 +112,19 @@ class Backend(BaseModel):
 
     model_config = FROZEN
 
-    provider: Optional[str] = Field(None, description="A server named under [providers]")
-    url: Optional[str] = Field(None, description="A server that already runs: its base URL")
-    cmd: Tuple[str, ...] = Field((), description="A server to start here; {port} is replaced by a free port")
-    hub: Optional[str] = Field(None, description="A Hub model run in this process (Transformers)")
-    revision: Optional[str] = Field(
+    provider: str | None = Field(None, description="A server named under [providers]")
+    url: str | None = Field(None, description="A server that already runs: its base URL")
+    cmd: tuple[str, ...] = Field((), description="A server to start here; {port} is replaced by a free port")
+    hub: str | None = Field(None, description="A Hub model run in this process (Transformers)")
+    revision: str | None = Field(
         None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$",
         description="The hub model's branch, tag or commit to load (default: main)",
     )
-    max_length: Optional[int] = Field(
+    max_length: int | None = Field(
         None, ge=1, le=1_048_576,
         description="Tokens the hub model reads of each text or pair, at most its own length; the rest is cut",
     )
-    upstream_model: Optional[str] = Field(None, description='The "model" sent to the server (default: the model ID)')
+    upstream_model: str | None = Field(None, description='The "model" sent to the server (default: the model ID)')
     memory_gb: float = Field(
         0.0, ge=0, le=4096,
         description="Counted against MAX_MEMORY_GB. 0: estimated from the weights (cmd, hub), none for a server elsewhere",
@@ -136,8 +136,8 @@ class Backend(BaseModel):
     on_evict: Literal["stop", "sleep", "unload"] = Field(
         "stop", description='"sleep": vLLM sleep mode (cmd); "unload": ask the server to unload the model (Ollama)'
     )
-    env: Dict[str, str] = Field(default_factory=dict, description="Extra environment variables for a cmd server")
-    extra: Dict[str, Any] = Field(
+    env: dict[str, str] = Field(default_factory=dict, description="Extra environment variables for a cmd server")
+    extra: dict[str, Any] = Field(
         default_factory=dict, description="Fields added to each chat request; the request's own win",
     )
 
@@ -148,7 +148,7 @@ class Backend(BaseModel):
 
     @field_validator("url")
     @classmethod
-    def check_url(cls, value: Optional[str]) -> Optional[str]:
+    def check_url(cls, value: str | None) -> str | None:
         return _base_url(value)
 
     @model_validator(mode="after")
@@ -167,7 +167,7 @@ class Backend(BaseModel):
             raise ValueError(f"{', '.join(given)} {'is' if len(given) == 1 else 'are'} for hub backends")
         return self
 
-    def load_settings(self) -> Dict[str, Any]:
+    def load_settings(self) -> dict[str, Any]:
         """The load settings this backend gives, for the in-process model's options."""
         return {name: getattr(self, name) for name in LOAD_SETTINGS if getattr(self, name)}
 
@@ -193,9 +193,9 @@ class ModelEntry(BaseModel):
     model_config = FROZEN
 
     task: Task
-    backends: Tuple[Backend, ...] = Field(..., min_length=1, max_length=16)
+    backends: tuple[Backend, ...] = Field(..., min_length=1, max_length=16)
     description: str = Field("", max_length=500, description="One line the model browser shows")
-    tags: Tuple[str, ...] = Field((), max_length=20, description="Labels to filter by in the model browser")
+    tags: tuple[str, ...] = Field((), max_length=20, description="Labels to filter by in the model browser")
 
 
 class ServerSpec(ModelEntry):
@@ -206,7 +206,7 @@ class ServerSpec(ModelEntry):
     model_id: str
 
 
-def with_provider(backend: Backend, providers: Dict[str, Provider]) -> Backend:
+def with_provider(backend: Backend, providers: dict[str, Provider]) -> Backend:
     """``backend`` with its provider's settings filled in (the ones it sets win). KeyError: no such provider."""
     if not backend.provider:
         return backend
@@ -272,12 +272,12 @@ def parse_provider(name: str, raw: Any) -> Provider:
 class Layer:
     """What one file says: its providers and models, and what it could not read (where -> why)."""
 
-    providers: Dict[str, Provider] = field(default_factory=dict)
-    models: Dict[str, ServerSpec] = field(default_factory=dict)
-    problems: Dict[str, str] = field(default_factory=dict)
+    providers: dict[str, Provider] = field(default_factory=dict)
+    models: dict[str, ServerSpec] = field(default_factory=dict)
+    problems: dict[str, str] = field(default_factory=dict)
 
 
-def parse_layer(data: Dict[str, Any]) -> Layer:
+def parse_layer(data: dict[str, Any]) -> Layer:
     """The providers and models of ``data`` (the files' shape); a bad entry is a problem, the rest still count."""
     layer = Layer()
     unknown = sorted(set(data) - {"providers", "models"})
@@ -296,7 +296,7 @@ def parse_layer(data: Dict[str, Any]) -> Layer:
     return layer
 
 
-def parse_specs(data: Dict[str, Any]) -> Dict[str, ServerSpec]:
+def parse_specs(data: dict[str, Any]) -> dict[str, ServerSpec]:
     """The models of ``data``; ValueError on the first entry that is not valid."""
     layer = parse_layer(data)
     if layer.problems:
@@ -304,15 +304,15 @@ def parse_specs(data: Dict[str, Any]) -> Dict[str, ServerSpec]:
     return layer.models
 
 
-def dump_entry(spec: ModelEntry) -> Dict[str, Any]:
+def dump_entry(spec: ModelEntry) -> dict[str, Any]:
     """An entry as the saved file holds it: only what was given, so a provider's settings stay inherited."""
     return spec.model_dump(mode="json", exclude_unset=True, exclude={"model_id"})
 
 
-def new_commands(spec: ModelEntry, *known: Optional[ModelEntry]) -> List[str]:
+def new_commands(spec: ModelEntry, *known: ModelEntry | None) -> list[str]:
     """The commands ``spec`` would run that none of ``known`` does (with the same env): what /admin may not add
     unless MODEL_SERVERS_ALLOW_COMMANDS is on. ``known``: the file's entry and the one in effect."""
-    def command(backend: Backend) -> Tuple[Tuple[str, ...], Tuple[Tuple[str, str], ...]]:
+    def command(backend: Backend) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
         return backend.cmd, tuple(sorted(backend.env.items()))
 
     seen = {command(b) for entry in known if entry is not None for b in entry.backends if b.cmd}
@@ -326,9 +326,9 @@ class Effective:
 
     file: Layer
     saved: Layer
-    providers: Dict[str, Provider] = field(default_factory=dict)
-    models: Dict[str, ServerSpec] = field(default_factory=dict)
-    problems: Dict[str, str] = field(default_factory=dict)
+    providers: dict[str, Provider] = field(default_factory=dict)
+    models: dict[str, ServerSpec] = field(default_factory=dict)
+    problems: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         self.providers = {**self.file.providers, **self.saved.providers}
@@ -349,7 +349,7 @@ class Effective:
             return "replaced" if in_file else "saved"
         return "file"
 
-    def users(self, provider: str) -> List[str]:
+    def users(self, provider: str) -> list[str]:
         """The models with a backend on ``provider``."""
         return [m for m, spec in self.models.items() if any(b.provider == provider for b in spec.backends)]
 
@@ -375,7 +375,7 @@ class ServerStore:
         except (OSError, tomllib.TOMLDecodeError) as e:
             return Layer(problems={"file": f"{self.file}: {e}"})
 
-    def _saved_raw(self) -> Dict[str, Any]:
+    def _saved_raw(self) -> dict[str, Any]:
         if not self.saved.is_file():
             return {}
         data = json.loads(self.saved.read_text())
@@ -393,7 +393,7 @@ class ServerStore:
         return Effective(self.read_file(), self.read_saved())
 
     # ------------------------------------------------------------ writing
-    def _change(self, table: str, name: str, value: Optional[Dict[str, Any]]) -> bool:
+    def _change(self, table: str, name: str, value: dict[str, Any] | None) -> bool:
         """Set (or with None remove) one saved entry, keeping the rest of the file as it is; True if it changed."""
         raw = self._saved_raw()
         entries = raw.setdefault(table, {})

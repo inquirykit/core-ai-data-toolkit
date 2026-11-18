@@ -14,7 +14,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Optional
 
 from pydantic import ValidationError
 
@@ -30,9 +30,9 @@ BUILTIN_DIR = Path(__file__).resolve().parent / "builtin"
 SCOPE = ""
 
 
-def load_builtin(directory: Path) -> Dict[str, EnricherSpec]:
+def load_builtin(directory: Path) -> dict[str, EnricherSpec]:
     """The specs in ``directory``, by name; a bad file is an error (they ship with the code)."""
-    found: Dict[str, EnricherSpec] = {}
+    found: dict[str, EnricherSpec] = {}
     for path in sorted(directory.glob("*.json")):
         if path.name.startswith(("_", ".")):
             continue
@@ -51,10 +51,10 @@ class EnricherStore(SpecStore):
     def __init__(self, database: Database, builtin_dir: Path = BUILTIN_DIR):
         super().__init__(database)
         self.builtin = load_builtin(builtin_dir)
-        self._saved: Optional[Dict[str, EnricherSpec]] = None
+        self._saved: dict[str, EnricherSpec] | None = None
         self._lock = threading.Lock()
 
-    def _load(self) -> Dict[str, EnricherSpec]:
+    def _load(self) -> dict[str, EnricherSpec]:
         """The saved ones, read from the table the first time. Never changed in place (see the module docstring)."""
         saved = self._saved
         if saved is not None:
@@ -74,10 +74,10 @@ class EnricherStore(SpecStore):
             return saved
 
     @on_pool
-    def all(self) -> Dict[str, "Entry"]:
+    def all(self) -> dict[str, "Entry"]:
         """Every enricher by name: the built-ins, each replaced by a saved one of the same name, and the rest saved."""
         saved = self._load()
-        entries: Dict[str, Entry] = {}
+        entries: dict[str, Entry] = {}
         for name, spec in self.builtin.items():
             entries[name] = Entry(saved.get(name, spec), builtin=True, overridden=name in saved)
         for name, spec in saved.items():
@@ -128,5 +128,5 @@ class Entry:
     def needs_key(self) -> bool:
         return self.spec.uses_secret and not self.spec.secret_optional
 
-    def usable(self, terms_allowed: List[str]) -> bool:
+    def usable(self, terms_allowed: list[str]) -> bool:
         return self.spec.enabled and self.spec.terms in terms_allowed and (not self.needs_key() or self.secret_set)

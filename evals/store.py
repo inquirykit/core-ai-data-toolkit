@@ -22,7 +22,8 @@ import json
 import logging
 import time
 import uuid
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any
+from collections.abc import Iterator
 
 from core.errors import NotFound, Refused
 from db import Database, DocumentStore, Where, on_pool
@@ -36,7 +37,7 @@ DATASET, EXAMPLE, RUN, ITEM, SCORE = (table_type(WORKSPACE, t) for t in ("datase
 PREVIEW_CHARS = 240
 
 # The evals workspace's tables (each has a unique string id besides).
-TABLES: Dict[str, TableSchema] = {
+TABLES: dict[str, TableSchema] = {
     # labels: the choices an example's reference is picked from when labeling (none: typed)
     "datasets": schema_of("name:string!", "description:string", "created:number", "labels:string[]"),
     "examples": schema_of("dataset_id:string+", "created:number", "task:string", "input:object", "reference:string",
@@ -58,11 +59,11 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
-def _json(value: Any) -> Optional[str]:
+def _json(value: Any) -> str | None:
     return None if value is None else json.dumps(value, ensure_ascii=False)
 
 
-def reference_text(reference: Any) -> Optional[str]:
+def reference_text(reference: Any) -> str | None:
     """A reference as text: itself, its text, answer, label or output field, else its JSON."""
     if reference is None:
         return None
@@ -96,7 +97,7 @@ class EvalStore(DocumentStore):
         self.max_chars = max_chars
 
     # -------------------------------------------------------------- datasets
-    def _dataset_rows(self, db, where: str = "", params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    def _dataset_rows(self, db, where: str = "", params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         rows = [decoded(r) for r in self._rows(db, f"SELECT * FROM {DATASET} {where} ORDER BY created DESC", params)]
         # Only these datasets' examples and runs are counted: one dataset's lookup comes before every write to it.
         ids = {"ids": [r["id"] for r in rows]}
@@ -110,10 +111,10 @@ class EvalStore(DocumentStore):
         return rows
 
     @on_pool
-    def datasets(self) -> List[Dict[str, Any]]:
+    def datasets(self) -> list[dict[str, Any]]:
         return self._dataset_rows(self._db())
 
-    def _dataset(self, dataset_id: str) -> Dict[str, Any]:
+    def _dataset(self, dataset_id: str) -> dict[str, Any]:
         rows = self._dataset_rows(self._db(), "WHERE id = $id", {"id": dataset_id})
         if not rows:
             raise NotFound(f"No dataset {dataset_id!r}")
@@ -122,7 +123,7 @@ class EvalStore(DocumentStore):
     dataset = on_pool(_dataset)
 
     @on_pool
-    def create_dataset(self, name: str, description: str = "", labels: Optional[List[str]] = None) -> Dict[str, Any]:
+    def create_dataset(self, name: str, description: str = "", labels: list[str] | None = None) -> dict[str, Any]:
         db = self._db()
         if self._rows(db, f"SELECT id FROM {DATASET} WHERE name = $n", {"n": name}):
             raise Refused(f"A dataset named {name!r} already exists")
@@ -131,7 +132,7 @@ class EvalStore(DocumentStore):
         return {**doc, "examples": 0, "runs": 0}
 
     @on_pool
-    def set_labels(self, dataset_id: str, labels: List[str]) -> Dict[str, Any]:
+    def set_labels(self, dataset_id: str, labels: list[str]) -> dict[str, Any]:
         """Set the choices the dataset's references are picked from when labeling."""
         db = self._db()
         dataset = self._dataset(dataset_id)
@@ -156,7 +157,7 @@ class EvalStore(DocumentStore):
         self._commit(db, delete)
 
     # -------------------------------------------------------------- examples
-    def _example_doc(self, dataset_id: str, example: Dict[str, Any]) -> Dict[str, Any]:
+    def _example_doc(self, dataset_id: str, example: dict[str, Any]) -> dict[str, Any]:
         """The example as given: a run sends its input to the model as it is, so nothing is cut here."""
         inp = example.get("input")
         reference = example.get("reference")
@@ -168,7 +169,7 @@ class EvalStore(DocumentStore):
             "source_output": as_map(example["source_output"]) if example.get("source_output") is not None else None,
         }
 
-    def _add_examples(self, dataset_id: str, examples: List[Dict[str, Any]]) -> int:
+    def _add_examples(self, dataset_id: str, examples: list[dict[str, Any]]) -> int:
         """Each example: input (required), reference, task, tags."""
         db = self._db()
         self._dataset(dataset_id)
@@ -179,7 +180,7 @@ class EvalStore(DocumentStore):
     add_examples = on_pool(_add_examples)
 
     @on_pool
-    def add_from_traces(self, dataset_id: str, traces: List[Dict[str, Any]]) -> int:
+    def add_from_traces(self, dataset_id: str, traces: list[dict[str, Any]]) -> int:
         """Examples copied from ``traces`` (the request log's: monitoring/store.py): each its input, and the output it
         got when it went well; Refused for one whose input was cut when it was kept."""
         self._dataset(dataset_id)
@@ -195,20 +196,20 @@ class EvalStore(DocumentStore):
             })
         return self._add_examples(dataset_id, examples)
 
-    def _example_rows(self, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _example_rows(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for r in rows:
             r["reference"] = _loads(r.get("reference"))
             r["preview"] = (r.pop("text", "") or "")[:PREVIEW_CHARS]
         return rows
 
-    def _examples(self, dataset_id: str, limit: int = 100, skip: int = 0) -> List[Dict[str, Any]]:
+    def _examples(self, dataset_id: str, limit: int = 100, skip: int = 0) -> list[dict[str, Any]]:
         rows = [decoded(r) for r in self._select(f"SELECT * FROM {EXAMPLE} WHERE dataset_id = $d ORDER BY created ASC, "
                                                  f"id ASC LIMIT {int(limit)} OFFSET {int(skip)}", {"d": dataset_id})]
         return self._example_rows(rows)
 
     examples = on_pool(_examples)
 
-    def _all_examples(self, dataset_id: str) -> Iterator[Dict[str, Any]]:
+    def _all_examples(self, dataset_id: str) -> Iterator[dict[str, Any]]:
         """Every example of the dataset, a page at a time. Blocking."""
         skip = 0
         while True:
@@ -232,7 +233,7 @@ class EvalStore(DocumentStore):
         self._commit(db, delete)
 
     @on_pool
-    def set_reference(self, dataset_id: str, example_id: str, reference: Any) -> Dict[str, Any]:
+    def set_reference(self, dataset_id: str, example_id: str, reference: Any) -> dict[str, Any]:
         """Set the example's reference; None takes it away, so it is one to label again. The runs' scores of it stay
         as they were scored: score the runs again."""
         db = self._db()
@@ -245,8 +246,8 @@ class EvalStore(DocumentStore):
         return self._example_rows([decoded(self._one(f"SELECT * FROM {EXAMPLE} WHERE id = $id", {"id": example_id}))])[0]
 
     @on_pool
-    def to_label(self, dataset_id: str, run_id: Optional[str], limit: int, skip: int = 0
-                 ) -> Tuple[List[Dict[str, Any]], int]:
+    def to_label(self, dataset_id: str, run_id: str | None, limit: int, skip: int = 0
+                 ) -> tuple[list[dict[str, Any]], int]:
         """The examples without a reference, ``limit`` of them after the first ``skip``, and how many there are.
         Each has its ``suggestion``: what run ``run_id`` answered for it, else what the traced model did, else None.
         The least confident suggestion comes first (its ``confidence``), then those without one, oldest first.
@@ -269,7 +270,7 @@ class EvalStore(DocumentStore):
         return examples, left
 
     @on_pool
-    def training_rows(self, dataset_id: str) -> List[Dict[str, str]]:
+    def training_rows(self, dataset_id: str) -> list[dict[str, str]]:
         """The labeled examples a classifier learns from: each one's text (its input's ``text``) and label (its
         reference, as text), for those with both. Labels that differ only in case are one, spelled as first seen, as
         the classification report counts them."""
@@ -293,8 +294,8 @@ class EvalStore(DocumentStore):
 
     # ------------------------------------------------------------------ runs
     @on_pool
-    def create_run(self, dataset_id: str, model_id: str, task: Optional[str], params: Dict[str, Any], name: str = "",
-                   webhook_url: Optional[str] = None) -> Dict[str, Any]:
+    def create_run(self, dataset_id: str, model_id: str, task: str | None, params: dict[str, Any], name: str = "",
+                   webhook_url: str | None = None) -> dict[str, Any]:
         """A run, to be queued (RunExecutor.submit); ``webhook_url`` is POSTed to when it finishes, besides
         WEBHOOK_URLS."""
         db = self._db()
@@ -308,14 +309,14 @@ class EvalStore(DocumentStore):
         return doc
 
     @on_pool
-    def runs(self, dataset_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def runs(self, dataset_id: str | None = None) -> list[dict[str, Any]]:
         """Every run (of one dataset), newest first."""
         where = Where().add("dataset_id", "=", dataset_id)
         return [decoded(r) for r in self._select(f"SELECT * FROM {RUN}{where} ORDER BY _seq DESC", where.params)]
 
     @on_pool
-    def run_page(self, dataset_id: Optional[str], limit: int, cursor: Optional[str]
-                 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    def run_page(self, dataset_id: str | None, limit: int, cursor: str | None
+                 ) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the runs (of one dataset), newest first, after the page whose ``next`` is ``cursor``, and this
         page's next: by write number (``_seq``), so a page goes on where the last stopped however many came since."""
         where = Where().add("dataset_id", "=", dataset_id).add("_seq", "<", decode_cursor(cursor, "s") if cursor else None)
@@ -323,7 +324,7 @@ class EvalStore(DocumentStore):
         after = encode_cursor(rows[limit - 1]["_seq"], "s") if len(rows) > limit else None
         return [decoded(r) for r in rows[:limit]], after
 
-    def _get_run(self, run_id: str) -> Dict[str, Any]:
+    def _get_run(self, run_id: str) -> dict[str, Any]:
         run = self._one(f"SELECT * FROM {RUN} WHERE id = $id", {"id": run_id})
         if run is None:
             raise NotFound(f"No run {run_id!r}")
@@ -357,7 +358,7 @@ class EvalStore(DocumentStore):
         self._commit(db, delete)
 
     def _item(self, run_id: str, example_id: str, output: Any, status: str, duration_ms: float, cold: bool,
-              error: Optional[str] = None) -> Dict[str, Any]:
+              error: str | None = None) -> dict[str, Any]:
         out = compact(output, self.max_chars) if output is not None else None
         return {
             "id": new_id(), "run_id": run_id, "example_id": example_id, "created": time.time(),
@@ -365,13 +366,13 @@ class EvalStore(DocumentStore):
             "status": status, "error": error, "duration_ms": float(duration_ms), "cold": bool(cold),
         }
 
-    async def add_items(self, run_id: str, items: List[Dict[str, Any]]) -> None:
+    async def add_items(self, run_id: str, items: list[dict[str, Any]]) -> None:
         """Store a page of the run's answers in one transaction (about 25 times faster than one each); each item is
         ``example_id``, ``output``, ``status``, ``duration_ms``, ``cold`` and ``error``."""
         if items:
             await self._run(self._add_items, run_id, items)
 
-    def _add_items(self, run_id: str, items: List[Dict[str, Any]]) -> None:
+    def _add_items(self, run_id: str, items: list[dict[str, Any]]) -> None:
         db = self._db()
         docs = [self._item(run_id, **item) for item in items]
         self._commit(db, lambda: self._t.write_rows(db, WORKSPACE, "items", docs))
@@ -381,7 +382,7 @@ class EvalStore(DocumentStore):
         """The examples the run has an item for (a resumed run skips them)."""
         return {r["example_id"] for r in self._select(f"SELECT example_id FROM {ITEM} WHERE run_id = $r", {"r": run_id})}
 
-    def _items(self, run_id: str, limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
+    def _items(self, run_id: str, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
         """The run's items with their example's input and reference, in the examples' order (``limit`` of them from
         ``offset``): one join, which reads the run's examples only. NotFound for no such run. Blocking."""
         self._get_run(run_id)
@@ -396,7 +397,7 @@ class EvalStore(DocumentStore):
     items = on_pool(_items)
 
     @on_pool
-    def item_page(self, run_id: str, limit: int, cursor: Optional[str]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    def item_page(self, run_id: str, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the run's items (``_items``) after the page whose ``next`` is ``cursor``, and this page's next."""
         offset = decode_cursor(cursor) if cursor else 0
         rows = self._items(run_id, limit + 1, offset)
@@ -404,7 +405,7 @@ class EvalStore(DocumentStore):
 
     # ---------------------------------------------------------------- scores
     @on_pool
-    def replace_scores(self, run_id: str, metric: str, scores: List[Dict[str, Any]]) -> None:
+    def replace_scores(self, run_id: str, metric: str, scores: list[dict[str, Any]]) -> None:
         """Store ``scores`` for ``metric`` on the run, in place of any it had."""
         db = self._db()
         docs = [{
@@ -419,7 +420,7 @@ class EvalStore(DocumentStore):
         self._commit(db, work)
 
     @on_pool
-    def scores(self, run_id: str, item_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    def scores(self, run_id: str, item_ids: list[str] | None = None) -> list[dict[str, Any]]:
         """The run's scores (of these items only, with ``item_ids``)."""
         if item_ids is not None and not item_ids:
             return []
@@ -427,7 +428,7 @@ class EvalStore(DocumentStore):
         return [decoded(r) for r in self._select(f"SELECT * FROM {SCORE}{where}", where.params)]
 
     @on_pool
-    def score_counts(self, run_id: str) -> List[Dict[str, Any]]:
+    def score_counts(self, run_id: str) -> list[dict[str, Any]]:
         """Per metric, the first scored first: its scores (``count``), those with a value (``scored``) and their
         ``total``, and of the pairwise ones the wins, ties and losses (scoring.summarize)."""
         pairwise = "against IS NOT NULL AND against <> '' AND label ="
@@ -438,7 +439,7 @@ class EvalStore(DocumentStore):
             f"FROM {SCORE} WHERE run_id = $r GROUP BY metric ORDER BY min(_seq)", {"r": run_id})
 
     @on_pool
-    def label_pairs(self, run_id: str) -> List[Tuple[str, str, int]]:
+    def label_pairs(self, run_id: str) -> list[tuple[str, str, int]]:
         """The labels the run answered against its examples' references, as (reference, label, how many), the first
         seen first: what scoring.classification_report counts. Only items that answered a label, of examples with a
         reference."""

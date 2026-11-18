@@ -13,7 +13,8 @@ import shutil
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, TypeVar, cast
+from typing import Any, TypeVar, cast
+from collections.abc import Callable
 
 from . import PROJECT_ROOT, envfile
 
@@ -31,12 +32,12 @@ def flag(text: str) -> bool:
     return text.strip().lower() in ("1", "true", "yes", "on")
 
 
-def items(text: str) -> List[str]:
+def items(text: str) -> list[str]:
     """Comma-separated values; empty is none."""
     return [v.strip() for v in text.split(",") if v.strip()]
 
 
-def optional(text: str) -> Optional[str]:
+def optional(text: str) -> str | None:
     """Text, with empty meaning unset (keys and secrets)."""
     return text or None
 
@@ -80,7 +81,7 @@ class Setting:
     default: Any
     secret: bool = False
     # The least a number may be; None leaves it unchecked.
-    minimum: Optional[float] = None
+    minimum: float | None = None
     name: str = ""
 
     def read(self) -> Any:
@@ -101,10 +102,10 @@ class Setting:
         return value
 
 
-SETTINGS: Dict[str, Setting] = {}
+SETTINGS: dict[str, Setting] = {}
 
 
-def setting(parse: Callable[[str], T], default: Any, secret: bool = False, minimum: Optional[float] = None) -> T:
+def setting(parse: Callable[[str], T], default: Any, secret: bool = False, minimum: float | None = None) -> T:
     """Declare a setting; ``_from_environment`` replaces it with its value. Typed as the value for editors."""
     return cast(T, Setting(parse, default, secret, minimum))
 
@@ -301,7 +302,7 @@ class Config:
         return cls.SETUP_WIZARD and not cls.API_KEY and not cls.ADMIN_API_KEY
 
     @classmethod
-    def apply(cls, values: Dict[str, str]) -> None:
+    def apply(cls, values: dict[str, str]) -> None:
         """Make settings written to the settings file take effect in this process: each one named is read again.
 
         What is read per request (keys, allowed models, limits) changes at
@@ -314,9 +315,9 @@ class Config:
                 setattr(cls, name, SETTINGS[name].read())
 
     @classmethod
-    def described(cls) -> Dict[str, Any]:
+    def described(cls) -> dict[str, Any]:
         """Every setting's effective value, for /admin: secrets only as set or not, paths as text."""
-        out: Dict[str, Any] = {}
+        out: dict[str, Any] = {}
         for name, spec in SETTINGS.items():
             value = getattr(cls, name)
             if spec.secret:
@@ -332,7 +333,7 @@ class Config:
         return bool(os.environ.get(name)) and name not in _FROM_FILE
 
     @classmethod
-    def warnings(cls, client_keys: bool = False) -> List[str]:
+    def warnings(cls, client_keys: bool = False) -> list[str]:
         """Settings that are risky outside development, logged at startup and shown on /admin. ``client_keys``: whether
         a client key was ever made in /admin, which makes the client routes need a key without API_KEY."""
         found = []

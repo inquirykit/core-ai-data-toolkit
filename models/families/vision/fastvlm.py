@@ -8,7 +8,7 @@ ImageTextToTextModel instead.
 """
 
 import io
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from models import BaseModel, ModelCard, register
 from models.base import generated_text, remote_code_allowed
@@ -73,7 +73,7 @@ class FastVLMModel(BaseModel):
         return input_ids, attention_mask, pixel_values
 
     @staticmethod
-    def _prompt_and_image(request: VisionLanguageInput) -> Tuple[str, Optional[Any]]:
+    def _prompt_and_image(request: VisionLanguageInput) -> tuple[str, Any | None]:
         """FastVLM answers one prompt about at most one image: from a chat, the
         last user turn's text and the chat's first image."""
         from PIL import Image
@@ -99,7 +99,7 @@ class FastVLMModel(BaseModel):
 
         prompt, image = self._prompt_and_image(request)
         input_ids, attention_mask, pixel_values = self._build_inputs(prompt, image)
-        generate_kwargs: Dict[str, Any] = {
+        generate_kwargs: dict[str, Any] = {
             "attention_mask": attention_mask,
             "max_new_tokens": request.max_length or self.default_max_length,
             **request.sampling(),

@@ -8,7 +8,6 @@ caller would have caught (a NotFound is a LookupError, a Refused a ValueError),
 so code that caught those still does. No dependency, like procs.py.
 """
 
-from typing import Dict, Optional
 
 
 def describe(exc: BaseException, message: str, debug: bool) -> str:
@@ -22,7 +21,7 @@ class ServiceError(Exception):
 
     status = 400
 
-    def __init__(self, message: str = "", *, status: Optional[int] = None, headers: Optional[Dict[str, str]] = None):
+    def __init__(self, message: str = "", *, status: int | None = None, headers: dict[str, str] | None = None):
         super().__init__(message)
         if status is not None:
             self.status = status
@@ -44,7 +43,7 @@ class Unauthorized(ServiceError, PermissionError):
 
     status = 401
 
-    def __init__(self, message: str = "", *, status: Optional[int] = None, headers: Optional[Dict[str, str]] = None):
+    def __init__(self, message: str = "", *, status: int | None = None, headers: dict[str, str] | None = None):
         super().__init__(message, status=status, headers=headers or {"WWW-Authenticate": "Bearer"})
 
 

@@ -15,7 +15,7 @@ import os
 import struct
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +42,12 @@ def _torch():
 
 
 # ---------------------------------------------------------------- estimates
-def _header_params(path: Path) -> Dict[str, int]:
+def _header_params(path: Path) -> dict[str, int]:
     """dtype -> parameter count, read from one safetensors file's header."""
     with path.open("rb") as f:
         (length,) = struct.unpack("<Q", f.read(8))
         header = json.loads(f.read(length))
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for name, tensor in header.items():
         if name == "__metadata__":
             continue
@@ -58,7 +58,7 @@ def _header_params(path: Path) -> Dict[str, int]:
     return counts
 
 
-def _local_dir(model_id: str) -> Optional[Path]:
+def _local_dir(model_id: str) -> Path | None:
     """A directory holding the model's files without downloading: a path, or the Hub cache."""
     path = Path(model_id).expanduser()
     if path.is_dir():
@@ -71,12 +71,12 @@ def _local_dir(model_id: str) -> Optional[Path]:
         return None
 
 
-def _param_counts(model_id: str) -> Optional[Dict[str, int]]:
+def _param_counts(model_id: str) -> dict[str, int] | None:
     local = _local_dir(model_id)
     if local is not None:
         files = sorted(local.glob("*.safetensors"))
         if files:
-            counts: Dict[str, int] = {}
+            counts: dict[str, int] = {}
             for file in files:
                 for dtype, n in _header_params(file).items():
                     counts[dtype] = counts.get(dtype, 0) + n
@@ -91,7 +91,7 @@ def _param_counts(model_id: str) -> Optional[Dict[str, int]]:
         return None
 
 
-def estimate_bytes(model_id: str, element_size: Optional[int] = None) -> Optional[int]:
+def estimate_bytes(model_id: str, element_size: int | None = None) -> int | None:
     """Memory ``model_id`` needs once loaded, or None when it cannot be told.
 
     ``element_size`` is the bytes per parameter of the dtype it will be
@@ -112,7 +112,7 @@ def estimate_bytes(model_id: str, element_size: Optional[int] = None) -> Optiona
 _WEIGHT_SUFFIXES = (".safetensors", ".bin", ".gguf", ".pt", ".pth", ".npz", ".ckpt")
 
 
-def cached_weights(cache_dir: Optional[Path] = None) -> Dict[str, int]:
+def cached_weights(cache_dir: Path | None = None) -> dict[str, int]:
     """Hub model ID -> bytes of weight files in the local Hub cache, for models with any.
 
     One scan of the cache (``cache_dir``, default the Hub's), no network. A
@@ -126,7 +126,7 @@ def cached_weights(cache_dir: Optional[Path] = None) -> Dict[str, int]:
     except Exception:
         logger.debug("Could not scan the Hub cache", exc_info=True)
         return {}
-    out: Dict[str, int] = {}
+    out: dict[str, int] = {}
     for repo in repos:
         if repo.repo_type != "model":
             continue
@@ -169,7 +169,7 @@ def rss_bytes() -> int:
         return 0
 
 
-def free_bytes(device: str) -> Optional[int]:
+def free_bytes(device: str) -> int | None:
     """Memory still free for a new model on ``device``, across every process, or None if unknown.
 
     On a Mac the GPU shares system memory, so free system memory is the
@@ -195,7 +195,7 @@ def trim_heap() -> None:
         ctypes.CDLL("libc.so.6").malloc_trim(0)
 
 
-def describe(device: str) -> Dict[str, Any]:
+def describe(device: str) -> dict[str, Any]:
     """The device figures /models/status and /admin show."""
     free = free_bytes(device)
     return {

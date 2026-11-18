@@ -16,7 +16,7 @@ the /db tables. A saved conversation can become an eval dataset example: the cha
 last reply as the input, that reply as the reference.
 """
 
-from typing import List, Literal, Optional
+from typing import Literal
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -46,14 +46,14 @@ class SavedEntry(BaseModel):
 
     role: Literal["user", "assistant"]
     content: str = Field(..., max_length=Config.MAX_INPUT_CHARS)
-    model: Optional[str] = Field(None, max_length=256, description="The model that answered (assistant turns)")
+    model: str | None = Field(None, max_length=256, description="The model that answered (assistant turns)")
 
 
 class SavedColumn(BaseModel):
     model_config = ConfigDict(extra="ignore", json_schema_serialization_defaults_required=True)
 
     model: str = Field("", max_length=256)
-    log: List[SavedEntry] = Field(default_factory=list, max_length=2000)
+    log: list[SavedEntry] = Field(default_factory=list, max_length=2000)
 
 
 class SavedSettings(BaseModel):
@@ -67,7 +67,7 @@ class SavedSettings(BaseModel):
 class ConversationBody(NoExtra):
     title: str = Field(..., min_length=1, max_length=200)
     settings: SavedSettings = Field(default_factory=SavedSettings)
-    columns: List[SavedColumn] = Field(..., min_length=1, max_length=16)
+    columns: list[SavedColumn] = Field(..., min_length=1, max_length=16)
 
 
 class Conversation(ConversationBody):
@@ -82,7 +82,7 @@ class Conversation(ConversationBody):
 class ExampleBody(NoExtra):
     dataset_id: str = Field(..., min_length=1, max_length=64)
     column: int = Field(0, ge=0, description="Which column's chat to use")
-    reference: Optional[str] = Field(None, max_length=Config.MAX_INPUT_CHARS,
+    reference: str | None = Field(None, max_length=Config.MAX_INPUT_CHARS,
                                      description="The expected answer; the column's last reply when left out")
 
 

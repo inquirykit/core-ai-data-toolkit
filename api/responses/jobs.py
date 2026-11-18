@@ -1,6 +1,5 @@
 """/jobs: jobs, their types, their input files and their schedules."""
 
-from typing import List, Optional
 
 from pydantic import ConfigDict
 
@@ -10,8 +9,8 @@ from .tasks import Task
 
 
 class Jobs(Out):
-    jobs: List[Task]
-    next: Optional[str] = None
+    jobs: list[Task]
+    next: str | None = None
 
 
 class FileEntry(Out):
@@ -21,7 +20,7 @@ class FileEntry(Out):
 
 
 class Files(Out):
-    files: List[FileEntry]
+    files: list[FileEntry]
 
 
 class ColumnSummary(Out):
@@ -29,21 +28,21 @@ class ColumnSummary(Out):
     name: str
     # DuckDB's type: BIGINT, DOUBLE, VARCHAR, DATE, TIMESTAMP, ...
     type: str
-    min: Optional[str]
-    max: Optional[str]
+    min: str | None
+    max: str | None
     # Approximate, so within a few percent of the true count
-    distinct: Optional[int]
+    distinct: int | None
     # Numbers only
-    mean: Optional[float]
+    mean: float | None
     # The share of rows without a value, 0 to 1
     missing: float
 
 
 class FileSummary(Out):
     rows: int
-    columns: List[ColumnSummary]
+    columns: list[ColumnSummary]
     # The first rows, each column by name
-    head: List[Json]
+    head: list[Json]
 
 
 class JobType(Out):
@@ -59,7 +58,7 @@ class JobType(Out):
     # The JSON Schema of its params
     params: Json
     # The JSON Schema of its result, or null
-    result: Optional[Json]
+    result: Json | None
 
 
 class JobLimits(Out):
@@ -70,7 +69,7 @@ class JobLimits(Out):
 
 
 class JobTypes(Out):
-    jobs: List[JobType]
+    jobs: list[JobType]
     limits: JobLimits
 
 
@@ -83,11 +82,11 @@ class Schedule(ScheduleSpec):
     kind: str
     created: float
     updated: float
-    next_run: Optional[float]
-    last_run: Optional[float]
-    last_task_id: Optional[str]
-    last_status: Optional[str]
+    next_run: float | None
+    last_run: float | None
+    last_task_id: str | None
+    last_status: str | None
 
 
 class Schedules(Out):
-    schedules: List[Schedule]
+    schedules: list[Schedule]

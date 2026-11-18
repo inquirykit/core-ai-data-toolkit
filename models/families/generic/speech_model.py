@@ -6,7 +6,7 @@ longer than 30 seconds is transcribed in chunks. The IDs below are only what
 /models/list suggests.
 """
 
-from typing import Any, Dict
+from typing import Any
 
 from models import BaseModel, ModelCard, register
 from models.media import decode_audio, resample
@@ -50,7 +50,7 @@ class SpeechToTextModel(BaseModel):
         target = self.pipeline.feature_extractor.sampling_rate
         audio = {"raw": resample(samples, rate, target), "sampling_rate": target}
 
-        generate: Dict[str, Any] = {}
+        generate: dict[str, Any] = {}
         # Language, prompt and temperature are Whisper's; other models ignore them.
         if self.pipeline.type == "seq2seq_whisper":
             if request.language:
@@ -60,7 +60,7 @@ class SpeechToTextModel(BaseModel):
                     self.pipeline.device)
             if request.temperature > 0:
                 generate.update(do_sample=True, temperature=request.temperature)
-        options: Dict[str, Any] = {"chunk_length_s": 30}
+        options: dict[str, Any] = {"chunk_length_s": 30}
         if generate:
             options["generate_kwargs"] = generate
         out = self.pipeline(audio, **options)

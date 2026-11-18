@@ -1233,11 +1233,15 @@ def test_a_kept_table_is_read_with_the_admin_key_and_never_written_through_db(cl
 
 
 def test_deleting_from_tables_that_are_not_there_leaves_nothing_behind(client, app_ns):
-    """A row's or a table's delete naming a table that does not exist makes no gate for it (db/ddl.py): names a client
-    makes up cost no memory."""
+    """A row's or a table's delete, or an edge, naming a table that does not exist makes no gate for it (db/ddl.py):
+    names a client makes up cost no memory."""
+    edge = {"type": "knows", "from": "nosuch/a", "to": "nosuch/b"}
+    assert client.put("/db/app/_edges", json={"edges": [edge]}).status_code == 400  # the edge type's own gate, once
     gates = client.app.state.tables._gates
     before = len(gates)
     for i in range(20):
         assert client.delete(f"/db/app/nosuch{i}/r1").status_code == 204
         assert client.delete(f"/db/app/nosuch{i}").status_code == 404
+        edge = {"type": "knows", "from": f"nosuch{i}/a", "to": f"nosuch{i}/b"}
+        assert client.put("/db/app/_edges", json={"edges": [edge]}).status_code == 400
     assert len(gates) == before

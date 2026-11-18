@@ -85,9 +85,11 @@ class GraphStore(TableStore):
         checked = [check_edge(e) for e in edges]
         self._tables(workspace)
         self._check_owner(workspace, _ends(ref for ref, _ in checked), owner)
-        # The gates of the tables its ends are in, so a drop of one waits for it, and it for the drop.
+        # The gates of the tables its ends are in, so a drop of one waits for it, and it for the drop; one that is not
+        # there gets none (the edge is refused), so names made up leave no gate behind.
+        ends = {t for ref, _ in checked for t in (ref.from_table, ref.to_table)}
         with self._making(workspace, [], [ref.type for ref, _ in checked], owner), \
-                self._writing(workspace, [t for ref, _ in checked for t in (ref.from_table, ref.to_table)]) as db:
+                self._writing(workspace, [t for t in ends if t in self._tables(workspace)]) as db:
             return [self._put_edge(db, workspace, ref, props) for ref, props in checked]
 
     @on_pool

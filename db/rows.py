@@ -596,25 +596,27 @@ class Rows:
         self._check_owner(workspace, [*puts, *deletes, *_ends(ref for ref, _ in checked_edges), *_ends(edge_refs)], owner)
         # Deleting from a table that does not exist yet deletes nothing: only puts need tables. The gates are those of
         # every table it writes that exists (once the puts' are made), edges' ends among them, so a drop of one waits
-        # for it (ddl.py); a table a client only names gets none, so names made up leave no gate behind.
+        # for it (ddl.py); a table a client only names gets none, so names made up leave no gate behind. It deletes
+        # only from those: a table made meanwhile is one it holds no gate of.
         ends = [t for ref, _ in checked_edges for t in (ref.from_table, ref.to_table)]
         with self._making(workspace, [t for t, rows in puts.items() if rows], [ref.type for ref, _ in checked_edges],
-                          owner), self._writing(workspace, [t for t in {*puts, *deletes, *ends}
-                                                            if t in self._tables(workspace)]) as db:
-            self._fits(workspace, puts, checked, merge)
-            for table, rows in puts.items():
-                if merge:
-                    rows = self._merged(workspace, table, rows)
-                self._check_room(workspace, table, tables.get(table, EMPTY), [row["id"] for row in rows], db)
-                self._put(db, workspace, table, rows)
-            # Edges after the rows they may join, and before the rows they may hang on go.
-            if checked_edges or edge_refs:
-                self._apply_edges(db, workspace, checked_edges, edge_refs)
-            for table, ids in deletes.items():
-                if ids and table in tables:
-                    self._delete_ids(db, workspace, table, ids)
-            self._settle_refs(db, workspace, {table: [row["id"] for row in rows] for table, rows in puts.items()},
-                              {table: ids for table, ids in deletes.items() if table in tables})
+                          owner):
+            gated = {t for t in {*puts, *deletes, *ends} if t in self._tables(workspace)}
+            with self._writing(workspace, list(gated)) as db:
+                self._fits(workspace, puts, checked, merge)
+                for table, rows in puts.items():
+                    if merge:
+                        rows = self._merged(workspace, table, rows)
+                    self._check_room(workspace, table, tables.get(table, EMPTY), [row["id"] for row in rows], db)
+                    self._put(db, workspace, table, rows)
+                # Edges after the rows they may join, and before the rows they may hang on go.
+                if checked_edges or edge_refs:
+                    self._apply_edges(db, workspace, checked_edges, edge_refs)
+                for table, ids in deletes.items():
+                    if ids and table in gated:
+                        self._delete_ids(db, workspace, table, ids)
+                self._settle_refs(db, workspace, {table: [row["id"] for row in rows] for table, rows in puts.items()},
+                                  {table: ids for table, ids in deletes.items() if table in gated})
 
     def _apply_edges(self, db: Conn, workspace: str, puts: List[Tuple[EdgeRef, Dict[str, Any]]],
                      deletes: List[EdgeRef]) -> None:

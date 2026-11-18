@@ -19,8 +19,9 @@ the runner asks (runner.py).
 from typing import Any, Dict, List, Literal, Optional
 
 import jmespath
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import Field, ValidationError
 
+from core.bodies import NoExtra
 from core.errors import Refused
 from tasks.schedule import check_cadence
 
@@ -30,34 +31,26 @@ NODE_ID = r"^[A-Za-z][A-Za-z0-9_]{0,39}$"
 MAX_NODES = 50
 
 
-class Node(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Node(NoExtra):
     id: str = Field(..., pattern=NODE_ID, description="Unique in the workflow; the key its result goes under")
     type: Literal[tuple(NODE_TYPES)]  # type: ignore[valid-type]
     settings: Dict[str, Any] = Field(default_factory=dict, description="As the node type's settings schema says")
     ui: Optional[Dict[str, Any]] = Field(None, description="The editor's: where the node is drawn")
 
 
-class Edge(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Edge(NoExtra):
     source: str = Field(..., pattern=NODE_ID)
     output: str = Field("out", min_length=1, max_length=40, description="Which output of the source node")
     target: str = Field(..., pattern=NODE_ID)
 
 
-class Trigger(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Trigger(NoExtra):
     cron: Optional[str] = Field(None, max_length=120, description="Five fields, server local time")
     interval_s: Optional[float] = Field(None, allow_inf_nan=False, description="Seconds between runs, at least 60")
 
 
-class WorkflowSpec(BaseModel):
+class WorkflowSpec(NoExtra):
     """A workflow, as it is saved: what the editor sends and gets back."""
-
-    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1, max_length=200)
     description: str = Field("", max_length=2000)

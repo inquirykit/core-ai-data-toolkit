@@ -14,8 +14,9 @@ are the one record (Task). All of it needs the admin key.
 from typing import List, Optional
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from core.bodies import NoExtra
 from core.errors import Refused
 from tasks.runner import public
 from . import audit, deps
@@ -49,9 +50,7 @@ async def cancel_task(tasks: deps.Tasks, id: str):
 
 
 # ---------------------------------------------------------------- webhooks
-class WebhookTest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class WebhookTest(NoExtra):
     url: str = Field(..., min_length=1, max_length=2000)
 
 

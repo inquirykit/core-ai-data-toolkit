@@ -24,8 +24,9 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import jmespath
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from core.bodies import NoExtra
 from core.errors import Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
 from models import contracts, registry
 
@@ -115,10 +116,8 @@ def _plain(value: Any) -> Any:
 
 
 # --------------------------------------------------------- node types
-class Settings(BaseModel):
+class Settings(NoExtra):
     """A node type's settings: unknown fields are an error."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 @dataclass

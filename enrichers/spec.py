@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, get_args
 import jmespath
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.bodies import NoExtra
 from core import procs
 
 
@@ -124,10 +125,8 @@ class RequestSpec(BaseModel):
         return self
 
 
-class EnricherSpec(BaseModel):
+class EnricherSpec(NoExtra):
     """One enricher, as its file holds it and as the API serves and accepts it."""
-
-    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., pattern=NAME.pattern, description="Lower case letters, digits and _")
     description: str = Field("", max_length=500)

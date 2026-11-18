@@ -17,8 +17,9 @@ key. The dashboard's Enrichers section is a client of these routes.
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from core.bodies import NoExtra
 from enrichers import EnricherSpec, EnrichService, EntityType
 from enrichers.spec import NAME
 from core.errors import NotFound, Refused
@@ -33,18 +34,14 @@ admin_router = APIRouter(tags=["enrichers"], dependencies=deps.ADMIN)
 MAX_VALUE_CHARS = 2048
 
 
-class EnrichRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class EnrichRequest(NoExtra):
     value: str = Field(..., min_length=1, max_length=MAX_VALUE_CHARS, description="An IP, domain, URL, hash, email, CVE...")
     type: Optional[EntityType] = Field(None, description="Its entity type; detected when left out")
     enrichers: Optional[List[str]] = Field(None, max_length=100, description="Only these enrichers; all of the type's when left out")
     refresh: bool = Field(False, description="Ignore cached results")
 
 
-class TestRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class TestRequest(NoExtra):
     value: str = Field(..., min_length=1, max_length=MAX_VALUE_CHARS)
     type: Optional[EntityType] = None
 

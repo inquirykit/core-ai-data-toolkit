@@ -23,14 +23,13 @@ from typing import Annotated, Any, Dict, Iterable, List, Literal, Optional, Tupl
 
 from pydantic import Base64Bytes, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from core.bodies import NoExtra
 from core.config import Config
 from core.errors import TooLarge
 
 
-class TaskInput(BaseModel):
+class TaskInput(NoExtra):
     """Base for input models: unknown fields are an error, not silently ignored."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class TaskOutput(BaseModel):

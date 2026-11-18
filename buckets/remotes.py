@@ -50,8 +50,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Any, BinaryIO, Dict, Iterator, List, Optional, Tuple
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import Field, StringConstraints, field_validator
 
+from core.bodies import NoExtra
 from core.errors import Conflict, NotFound, Refused, Unavailable
 from db import Database, on_pool
 from db.specs import SpecStore
@@ -84,11 +85,9 @@ Variable = Annotated[str, StringConstraints(pattern=VARIABLE.pattern)]
 Spec = Dict[str, Any]
 
 
-class RemoteSpec(BaseModel):
+class RemoteSpec(NoExtra):
     """A remote, as the admin writes it and the API answers it: OpenDAL's scheme and options, and the environment
     variables its secret options are read from."""
-
-    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., pattern=NAME.pattern, description="Lower case letters, digits and _, starting with a letter")
     scheme: str = Field(..., pattern=SCHEME.pattern,

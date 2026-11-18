@@ -52,7 +52,8 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool
+from pydantic import AfterValidator, BaseModel, Field, StrictBool
+from core.bodies import NoExtra
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
@@ -165,10 +166,8 @@ class Note(BaseModel):
     text: Annotated[str, _trimmed("each note's text", MAX_NOTE)]
 
 
-class AnnotationBody(BaseModel):
+class AnnotationBody(NoExtra):
     """A key left out keeps that list."""
-    model_config = ConfigDict(extra="forbid")
-
     tags: Optional[Annotated[List[str], AfterValidator(_tags)]] = None
     notes: Optional[List[Note]] = Field(None, max_length=MAX_NOTES)
 
@@ -179,9 +178,7 @@ class Todo(BaseModel):
     done: StrictBool = False
 
 
-class TodosBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class TodosBody(NoExtra):
     todos: List[Todo] = Field(..., max_length=MAX_TODOS)
 
 

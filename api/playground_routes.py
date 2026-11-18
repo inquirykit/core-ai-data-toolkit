@@ -21,6 +21,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.bodies import NoExtra
 from core.config import Config
 from playground import CONVERSATIONS, PRESETS, example_from
 from . import deps
@@ -63,9 +64,7 @@ class SavedSettings(BaseModel):
     max_tokens: int = Field(256, ge=1, le=Config.MAX_GENERATION_LENGTH)
 
 
-class ConversationBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ConversationBody(NoExtra):
     title: str = Field(..., min_length=1, max_length=200)
     settings: SavedSettings = Field(default_factory=SavedSettings)
     columns: List[SavedColumn] = Field(..., min_length=1, max_length=16)
@@ -80,9 +79,7 @@ class Conversation(ConversationBody):
     updated: float
 
 
-class ExampleBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ExampleBody(NoExtra):
     dataset_id: str = Field(..., min_length=1, max_length=64)
     column: int = Field(0, ge=0, description="Which column's chat to use")
     reference: Optional[str] = Field(None, max_length=Config.MAX_INPUT_CHARS,

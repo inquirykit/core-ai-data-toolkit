@@ -22,8 +22,9 @@ admin, and an invoke writes nothing.
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Path, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from core.bodies import NoExtra
 from db.tables import decode_cursor
 from core.priorities import Priority
 from workflows import WorkflowSpec
@@ -41,23 +42,17 @@ WorkflowId = Path(..., pattern=r"^[0-9a-f]{8,32}$")
 RunId = Path(..., pattern=r"^[0-9a-f]{8,32}$")
 
 
-class DryRun(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class DryRun(NoExtra):
     spec: WorkflowSpec
     limit: int = Field(20, ge=1, le=DRY_RUN_ROWS, description="The source's first rows to take through")
 
 
-class Invoke(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Invoke(NoExtra):
     rows: List[Dict[str, Any]] = Field(..., min_length=1, max_length=INVOKE_ROWS,
                                        description="The rows, each a JSON object as a row of the workflow's table is")
 
 
-class StartRun(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class StartRun(NoExtra):
     priority: Priority = Field("low", description="Among the other work for the models: a "
                                                                           "request someone waits on is high")
 

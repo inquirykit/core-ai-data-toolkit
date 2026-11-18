@@ -36,6 +36,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.bodies import NoExtra
 from core.errors import Refused
 from db.tables import FIELD, MAX_K, MAX_NAME, MAX_SEARCH, NAME
 
@@ -81,11 +82,9 @@ class ParamRef(BaseModel):
 
 
 # --------------------------------------------------------------- sources
-class SqlSource(BaseModel):
+class SqlSource(NoExtra):
     """A read-only SQL statement over the workspace, as POST /db/{ws}/_query takes it: tables named as the API
     names them, the view's params as $name. Held to a time limit and a number of rows."""
-    model_config = ConfigDict(extra="forbid")
-
     kind: Literal["sql"]
     query: str = Field(..., min_length=1, max_length=MAX_SQL,
                        description="One SELECT in DuckDB's SQL; the params are $name, bound, never written in")
@@ -93,12 +92,10 @@ class SqlSource(BaseModel):
                                                                   "VIEW_TIME_LIMIT_MS, which it is when left out")
 
 
-class SearchSource(BaseModel):
+class SearchSource(NoExtra):
     """A table's nearest rows to a vector, or a text its vector field's model embeds, as POST
     /db/{ws}/{table}/_search takes them; each row gets its distance as ``_distance``, and with ``hybrid`` or a
     ``rerank`` model its score as ``_score``."""
-    model_config = ConfigDict(extra="forbid")
-
     kind: Literal["search"]
     table: Name
     vector: Optional[Union[Annotated[List[float], Field(min_length=1)], ParamRef]] = Field(
@@ -119,10 +116,8 @@ class SearchSource(BaseModel):
                                               "each row gets its score as _score")
 
 
-class RowsSource(BaseModel):
+class RowsSource(NoExtra):
     """A table's rows, as GET /db/{ws}/{table} gives them: filtered, sorted, searched, the first ``limit``."""
-    model_config = ConfigDict(extra="forbid")
-
     kind: Literal["rows"]
     table: Name
     filters: Dict[str, Union[FilterValue, ParamRef]] = Field(
@@ -140,29 +135,23 @@ Source = Annotated[Union[SqlSource, SearchSource, RowsSource], Field(discriminat
 
 
 # -------------------------------------------------------------- displays
-class TableDisplay(BaseModel):
+class TableDisplay(NoExtra):
     """The rows as a table."""
-    model_config = ConfigDict(extra="forbid")
-
     type: Literal["table"]
     columns: Optional[List[ColumnName]] = Field(None, max_length=64, description="The fields shown, in this order; "
                                                                                  "all, as first seen, when left out")
 
 
-class NumberDisplay(BaseModel):
+class NumberDisplay(NoExtra):
     """One figure: a field of the first row, large, with what it is."""
-    model_config = ConfigDict(extra="forbid")
-
     type: Literal["number"]
     field: ColumnName
     label: Optional[Text] = None
     unit: Optional[Annotated[str, Field(min_length=1, max_length=32)]] = None
 
 
-class LineDisplay(BaseModel):
+class LineDisplay(NoExtra):
     """A line per y field over x, or with ``series``, a line per value of that field (one y field then)."""
-    model_config = ConfigDict(extra="forbid")
-
     type: Literal["line"]
     x: ColumnName
     y: List[ColumnName] = Field(..., min_length=1, max_length=MAX_Y)
@@ -181,27 +170,21 @@ class BarDisplay(LineDisplay):
     stacked: bool = False
 
 
-class PieDisplay(BaseModel):
+class PieDisplay(NoExtra):
     """A slice per value of ``label``, as large as the sum of ``value``; past seven, the rest are one slice."""
-    model_config = ConfigDict(extra="forbid")
-
     type: Literal["pie"]
     label: ColumnName
     value: ColumnName
 
 
-class GraphDisplay(BaseModel):
+class GraphDisplay(NoExtra):
     """The edges the SQL returns (rows with from_table, from_id, to_table and to_id, maybe type), drawn with the rows
     they join as the Data section's graph."""
-    model_config = ConfigDict(extra="forbid")
-
     type: Literal["graph"]
 
 
-class FilesDisplay(BaseModel):
+class FilesDisplay(NoExtra):
     """A bucket's files (rows with id, name, size, content_type), each with its download; images as thumbnails."""
-    model_config = ConfigDict(extra="forbid")
-
     type: Literal["files"]
     bucket: Optional[Name] = Field(None, description="The bucket the rows are files of: a rows or search source's "
                                                      "table when left out")
@@ -370,11 +353,9 @@ def param_refs(value: Any) -> List[str]:
 
 
 # ----------------------------------------------------------------- specs
-class ViewSpec(BaseModel):
+class ViewSpec(NoExtra):
     """A view: a saved read over a workspace's data (``source``), its parameters (``params``, a JSON Schema) and
     how its rows are drawn (``display``). The admin writes it; a client key runs it."""
-    model_config = ConfigDict(extra="forbid")
-
     name: Name = Field(..., description="Letters, digits and single underscores, starting with a letter")
     label: Optional[Text] = Field(None, description="What it shows, in words")
     description: Optional[Description] = None
@@ -414,18 +395,14 @@ class ViewSpec(BaseModel):
         return self.refresh_s or REFRESH_S
 
 
-class DashboardItem(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class DashboardItem(NoExtra):
     view: Name = Field(..., description="A view of the workspace")
     width: int = Field(6, ge=1, le=COLUMNS, description=f"Columns of the {COLUMNS}-column grid it takes")
 
 
-class DashboardSpec(BaseModel):
+class DashboardSpec(NoExtra):
     """A dashboard: a page of a workspace's views in order on a 12-column grid, sharing their parameters, refreshed
     every ``refresh_s`` seconds."""
-    model_config = ConfigDict(extra="forbid")
-
     name: Name = Field(..., description="Letters, digits and single underscores, starting with a letter")
     title: Text
     description: Optional[Description] = None
@@ -451,10 +428,8 @@ class DashboardSpec(BaseModel):
 
 
 # ---------------------------------------------------- resolved sources
-class SearchQuery(BaseModel):
+class SearchQuery(NoExtra):
     """A search source with its params in: what TableStore.search takes."""
-    model_config = ConfigDict(extra="forbid")
-
     vector: Optional[List[float]] = Field(None, min_length=1)
     text: Optional[str] = Field(None, min_length=1)
     k: int = Field(10, ge=1, le=MAX_K)
@@ -470,10 +445,8 @@ class SearchQuery(BaseModel):
         return self
 
 
-class RowsQuery(BaseModel):
+class RowsQuery(NoExtra):
     """A rows source with its params in: what TableStore.list takes."""
-    model_config = ConfigDict(extra="forbid")
-
     filters: Dict[str, FilterValue] = Field(default_factory=dict)
     sort: Optional[str] = Field(None, max_length=1000)
     search: Optional[str] = Field(None, min_length=1, max_length=MAX_SEARCH)

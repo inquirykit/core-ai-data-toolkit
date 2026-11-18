@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from core.bodies import NoExtra
 from core.config import Config
 from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
 from core.errors import NotFound, Refused
@@ -26,9 +27,7 @@ router = APIRouter(prefix="/admin", tags=["evals"], dependencies=deps.ADMIN)
 
 
 # -------------------------------------------------------------- datasets
-class CreateDataset(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateDataset(NoExtra):
     name: str = Field(..., min_length=1, max_length=120)
     description: str = Field("", max_length=2000)
 
@@ -36,32 +35,24 @@ class CreateDataset(BaseModel):
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
-class UpdateDataset(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class UpdateDataset(NoExtra):
     labels: List[Label] = Field(..., max_length=100, description="The choices a reference is picked from when labeling; "
                                                                   "empty: typed")
 
 
-class UpdateExample(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class UpdateExample(NoExtra):
     reference: Any = Field(..., description="The expected answer, as a label or text, or the expected result; null takes "
                                             "it away, so the example is to label again")
 
 
-class Example(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Example(NoExtra):
     input: Dict[str, Any] = Field(..., description="The request input, as POST /inference takes it")
     reference: Optional[Any] = Field(None, description="The expected answer: text, or the expected result")
     task: Optional[str] = Field(None, max_length=64)
     tags: List[str] = Field(default_factory=list, max_length=16)
 
 
-class AddExamples(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class AddExamples(NoExtra):
     examples: List[Example] = Field(default_factory=list, max_length=5000)
     trace_ids: List[str] = Field(default_factory=list, max_length=1000, description="Traces to copy in as examples")
     jsonl: Optional[str] = Field(None, max_length=50_000_000, description="Examples as JSON Lines, as the export writes them")
@@ -214,15 +205,11 @@ class CreateRun(BaseModel):
                               "the run's requests carry it when models compete for room")
 
 
-class ScoreRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ScoreRequest(NoExtra):
     metrics: List[responses.MetricName] = Field(..., min_length=1)
 
 
-class JudgeRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class JudgeRequest(NoExtra):
     against: Optional[str] = Field(None, description="Another run of the same dataset to compare with, pair by pair; unset grades by rubric")
     model: str = Field("", max_length=256, description="The judge model, as /v1 names it (a model server entry's for one on another server); unset: JUDGE_MODEL")
     rubric: str = Field(DEFAULT_RUBRIC, max_length=4000)

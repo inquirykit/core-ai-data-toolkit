@@ -30,8 +30,9 @@ table's name starts with a letter, so none is ``_views``).
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from core.bodies import NoExtra
 from core.errors import Refused
 from db.tables import decode_cursor
 from views import DashboardSpec, ViewSpec
@@ -47,16 +48,12 @@ LIMIT = Query(100, alias="_limit", ge=1, le=MAX_PAGE, description="Per page")
 CURSOR = Query(None, alias="_cursor", description="The previous page's 'next'")
 
 
-class RunView(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class RunView(NoExtra):
     params: Dict[str, Any] = Field(default_factory=dict, description="The view's parameters by name; one it does not "
                                                                      "declare is refused, defaults fill the rest")
 
 
-class TryView(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class TryView(NoExtra):
     spec: ViewSpec
     params: Dict[str, Any] = Field(default_factory=dict, description="Its parameters, as a run takes them")
 

@@ -32,7 +32,8 @@ from typing import AsyncIterator, Optional
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
+from core.bodies import NoExtra
 from starlette.requests import ClientDisconnect
 
 from core.errors import Refused
@@ -61,9 +62,7 @@ async def _body(request: Request) -> AsyncIterator[bytes]:
         raise Refused("The upload stopped: the client went away before the file was whole") from None
 
 
-class SetRemote(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SetRemote(NoExtra):
     remote: Optional[str] = Field(..., min_length=1, max_length=48,
                                   description="A remote's name (GET /remotes), or null for none")
 

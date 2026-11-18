@@ -86,6 +86,7 @@ from typing import Annotated, Any, Dict, Iterable, List, Literal, Optional, Tupl
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from core.bodies import NoExtra
 from db.tables import (
     BACK_LIMIT, DIRECTIONS, EXPAND_DEPTH, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS,
     MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, SIMILARITIES, TYPES, Field as SchemaField, TableSchema,
@@ -138,16 +139,12 @@ EDGE_DOC = "``{type, from: 'table/id', to: 'table/id', ...properties}``"
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
-class CreateWorkspace(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateWorkspace(NoExtra):
     name: str = Field(..., min_length=1, max_length=48, description="Letters, digits and single underscores")
     label: Optional[Label] = Field(None, description="What it holds, in words: free text, 1 to 200 characters")
 
 
-class SetLabel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SetLabel(NoExtra):
     label: Optional[Label] = Field(..., description="Free text, 1 to 200 characters; null clears it")
 
 
@@ -191,9 +188,7 @@ class FieldSpec(BaseModel):
         return SchemaField(**self.model_dump(by_alias=False))
 
 
-class SchemaBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SchemaBody(NoExtra):
     fields: List[FieldSpec] = Field(default_factory=list, max_length=256)
     strict: bool = Field(False, description="Refuse fields not declared")
 
@@ -216,42 +211,30 @@ class CreateTable(SchemaBody):
         return make_schema([f.field() for f in self.fields], self.strict, graph, self.bucket)
 
 
-class CreateEdgeType(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateEdgeType(NoExtra):
     name: str = Field(..., min_length=1, max_length=48, description="Letters, digits and single underscores")
 
 
-class Edges(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Edges(NoExtra):
     edges: List[Edge] = Field(..., max_length=MAX_BATCH, description=f"Each {EDGE_DOC}")
 
 
-class GraphQuery(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class GraphQuery(NoExtra):
     query: str = Field(..., min_length=1, max_length=20000,
                        description="One SELECT in DuckDB's SQL, naming the workspace's tables as the API does")
     params: Dict[str, Any] = Field(default_factory=dict, description="Values for the query's $name placeholders")
     limit: int = Field(100, ge=1, le=MAX_LIMIT, description="Rows returned at most")
 
 
-class Ids(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Ids(NoExtra):
     ids: List[str] = Field(..., max_length=MAX_BATCH)
 
 
-class Rows(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Rows(NoExtra):
     rows: List[Row] = Field(..., max_length=MAX_BATCH, description="Each with its id")
 
 
-class Transaction(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Transaction(NoExtra):
     puts: Dict[str, List[Row]] = Field(default_factory=dict, description="table -> rows to upsert")
     deletes: Dict[str, List[str]] = Field(default_factory=dict, description="table -> ids to delete")
     edges: List[Edge] = Field(default_factory=list, description=f"Edges to store, after the puts: each {EDGE_DOC}")
@@ -263,9 +246,7 @@ class Transaction(BaseModel):
 FilterValue = Union[str, int, float, bool, None]
 
 
-class VectorQuery(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class VectorQuery(NoExtra):
     vector: Optional[List[float]] = Field(None, min_length=1, max_length=MAX_DIMENSIONS,
                                           description="The vector to find the nearest rows to: as many numbers as the "
                                                       "table's vector field holds")

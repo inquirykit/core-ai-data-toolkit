@@ -64,10 +64,11 @@ class Webhooks:
         self.secret = secret or None
         self.timeout = timeout
         self._client: Any | None = None  # httpx.AsyncClient, made on first use
-        # Deliveries wait in the task table, so a restart does not lose one.
+        # Deliveries wait in the task table, so a restart does not lose one. A cancel lets a try under way end (no
+        # stop): the client's timeout ends it soon enough.
         self.tasks = tasks
-        tasks.add(Kind(KIND, run=self._attempt, stop=self._let_finish, concurrency=CONCURRENCY,
-                       finished=self._finished, on_interrupt="resume", keep_s=KEEP_DAYS * 86400))
+        tasks.add(Kind(KIND, run=self._attempt, concurrency=CONCURRENCY, finished=self._finished,
+                       on_interrupt="resume", keep_s=KEEP_DAYS * 86400))
         # The events of the kinds that name one go out here when their tasks end.
         tasks.announce = self.send
 
@@ -127,10 +128,6 @@ class Webhooks:
         if not outcome["ok"]:
             raise TaskFailed(outcome["error"], retry=outcome["status"] != 410)
         return {"status": outcome["status"]}
-
-    @staticmethod
-    async def _let_finish(task: dict[str, Any]) -> None:
-        """A cancel lets a try under way end: the client's timeout ends it soon enough."""
 
     async def _finished(self, task: dict[str, Any]) -> None:
         """Log a delivery that failed for good."""

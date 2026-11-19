@@ -297,24 +297,19 @@ class Scheduler:
                 logger.warning("Schedule %s (%s) has no next run: %s", row["id"], row["name"], e)
                 await self.store.mark_schedule_run(row["id"], now, None, None)
                 continue
-            late = now - row["next_run"]
+            task, late = None, now - row["next_run"]
             if row["cron"] and late > CRON_DEADLINE_S:
                 logger.info("Schedule %s (%s): its run is %.0f minutes late, skipped until the next", row["id"],
                             row["name"], late / 60)
-                await self.store.mark_schedule_run(row["id"], now, None, next_run)
-                continue
-            if await self.store.active_for_schedule(row["id"]):
+            elif await self.store.active_for_schedule(row["id"]):
                 logger.info("Schedule %s (%s): its previous task is still going, skipped", row["id"], row["name"])
-                await self.store.mark_schedule_run(row["id"], now, None, next_run)
-                continue
-            try:
-                task = await self._submit(row)
-            except Exception as e:  # whatever it is, this schedule's alone: the ones due after it still run
-                # A refusal (a workflow gone, a model no longer allowed) says why in a line; anything else is a bug.
-                logger.warning("Schedule %s (%s) could not submit its task: %s", row["id"], row["name"], e,
-                               exc_info=not isinstance(e, (ValueError, ServiceError)))
-                await self.store.mark_schedule_run(row["id"], now, None, next_run)
-                continue
-            await self.store.mark_schedule_run(row["id"], now, task["id"], next_run)
-            submitted.append(task)
+            else:
+                try:
+                    task = await self._submit(row)
+                    submitted.append(task)
+                except Exception as e:  # whatever it is, this schedule's alone: the ones due after it still run
+                    # A refusal (a workflow gone, a model no longer allowed) says why in a line; anything else is a bug.
+                    logger.warning("Schedule %s (%s) could not submit its task: %s", row["id"], row["name"], e,
+                                   exc_info=not isinstance(e, (ValueError, ServiceError)))
+            await self.store.mark_schedule_run(row["id"], now, task and task["id"], next_run)
         return submitted

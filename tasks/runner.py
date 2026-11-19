@@ -531,7 +531,11 @@ class TaskRunner:
     async def _interrupted(self, row: dict[str, Any], died: bool) -> None:
         """A running task the service stopped under (or, ``died``, left running when it died): back in the queue if its
         kind resumes, at most MAX_RESUMES times after a death, which is counted; else failed (interrupted), which the
-        kind hears of (``finished``)."""
+        kind hears of (``finished``). One being cancelled ends cancelled."""
+        if row["cancel"]:  # queued again, it would never start: claim skips a task being cancelled
+            if await self.store.finish(row["id"], CANCELLED, only_if=(RUNNING,)):
+                await self._finished(row["id"])
+            return
         kind = self.kinds.get(row["kind"])
         resumes = kind is not None and kind.on_interrupt == "resume"
         attempts = row["attempts"] + (1 if died else 0)

@@ -302,6 +302,23 @@ def test_stopping_the_service_queues_resumable_tasks_again_and_fails_the_others(
     assert b["status"] == FAILED and "Interrupted" in b["error"]
 
 
+def test_a_task_being_cancelled_as_the_service_stops_ends_cancelled(store):
+    async def scenario():
+        recorder = Recorder(hold=True)
+        recorder.release = asyncio.Event()
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=recorder.run, on_interrupt="resume"))
+        await tasks.start()
+        task = await tasks.submit("thing", ref="a")
+        await until_async(lambda: asyncio.sleep(0, recorder.order == ["a"]))
+        await store.request_cancel(task["id"])  # as cancel() does before it waits for the run
+        await tasks.stop()
+        return await tasks.get(task["id"])
+
+    # Queued again, it would wait for ever: nothing starts a task being cancelled.
+    assert asyncio.run(scenario())["status"] == CANCELLED
+
+
 def test_a_task_left_running_by_a_service_that_died_resumes_at_most_twice(store):
     async def scenario():
         recorder = Recorder()

@@ -381,7 +381,7 @@ def test_a_delivery_outlives_a_restart(own_db, receiver):
         # Two sent before the runner started: the service stopped first, and died while the second was going out.
         await Webhooks([receiver], tasks=TaskRunner(store)).send("job.finished", {"id": "j1"})
         await Webhooks([receiver], tasks=TaskRunner(store)).send("run.finished", {"id": "r1"})
-        sent = await store.queued("webhook")
+        sent, _ = await store.due("webhook", time.time())
         assert await store.claim(sent[1]["id"])
 
         # The next start sends both.

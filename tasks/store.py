@@ -190,11 +190,15 @@ class TaskStore(DocumentStore):
         return [_task(r) for r in rows]
 
     @on_pool
-    def queued(self, kind: str) -> builtins.list[dict[str, Any]]:
-        """The kind's tasks waiting to start (not those being cancelled), oldest first."""
-        rows = self._select(f"SELECT * FROM {TASK} WHERE status = $queued AND kind = $kind AND cancel = false ORDER BY created",
-                            {"queued": QUEUED, "kind": kind})
-        return [_task(r) for r in rows]
+    def due(self, kind: str, now: float) -> tuple[builtins.list[dict[str, Any]], float | None]:
+        """The kind's queued tasks that may start by ``now`` (not those being cancelled), oldest first, with only what
+        picking one reads; and when the first one waiting for its retry comes due. Their params can be large."""
+        queued = f"FROM {TASK} WHERE status = $queued AND kind = $kind AND cancel = false"
+        params = {"queued": QUEUED, "kind": kind, "now": now}
+        rows = self._select(f"SELECT id, kind, ref, priority, model_id, created {queued} "
+                            f"AND (not_before IS NULL OR not_before <= $now) ORDER BY created", params)
+        later = self._select(f"SELECT min(not_before) AS at {queued} AND not_before > $now", params)[0]["at"]
+        return rows, later
 
     @on_pool
     def latest(self, kind: str, ref: str) -> dict[str, Any] | None:

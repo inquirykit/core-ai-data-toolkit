@@ -411,11 +411,9 @@ class TaskRunner:
                         continue
                     # The kind's queue, read once a pass: as many start from it as the kind has room for.
                     now = time.time()
-                    waiting = await self.store.queued(kind.name)
-                    later = [row["not_before"] - now for row in waiting if (row["not_before"] or 0) > now]
-                    if later:
-                        due_in = min(due_in or math.inf, *later)
-                    waiting = [row for row in waiting if (row["not_before"] or 0) <= now]
+                    waiting, later = await self.store.due(kind.name, now)
+                    if later is not None:
+                        due_in = min(due_in or math.inf, later - now)
                     while waiting and self._busy(kind.name) < kind.concurrency:
                         if kind.one_per_ref:
                             # Not while another of its ref runs: its end wakes this loop again.

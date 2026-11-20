@@ -1,40 +1,43 @@
 """
-Micro-batching: single requests that reach a model together share one
-forward pass.
+Micro-batching: single requests that reach a model together share one forward
+pass.
 
 An in-process model answers one request at a time (one slot), and a
 classifier's forward pass over 32 texts costs about a ninth per text of 32
 passes over one. So when a model can answer several requests in one call
 (``predict_batch``), its single requests wait in one queue, and one worker
-answers them: it takes the model's slot, then takes everything waiting (up
-to ``max_size`` items) as one ``run_batch()``. An item is what a forward
-pass counts: a request's text, or each of its texts for a model that takes
-several (an embedding's, a reranker's documents: ``BaseModel.items_in``), so
-a bulk request of 256 texts is a batch of its own, and a request someone
-waits on is never more than that batch behind. Requests that arrive while the
-model is busy go out together in the next batch, so batches grow with the
-load. Before taking the slot the worker waits for company only while the
-oldest request is younger than ``wait_s`` (``BATCH_WAIT_MS``) and the batch
-is not full, which in practice means only when the model was idle. This is
-how Triton, TF Serving and TEI form batches; forming the batch on a timer
-first and then waiting for the slot lines up batches of one under load.
+answers them: it takes the model's slot, then takes everything waiting (up to
+``max_size`` items) as one ``run_batch()``.
 
-Each request keeps its own result, its own trace and its own count; a batch
-one request spoils is answered again one by one, so only that request fails.
-A request whose caller stopped waiting is left out of the next batch. How long
-a request joining now would wait (``expected_wait_s``) is what the cache's
-entry refuses one by (models/cache.py, ``Entry.admit``), like any request
-that waits for the model. ``POST /inference/batch`` is unchanged: its inputs
-already share a pass.
+An item is what a forward pass counts: a request's text, or each of its texts
+for a model that takes several (an embedding's, a reranker's documents:
+``BaseModel.items_in``). So a bulk request of 256 texts is a batch of its own,
+and a request someone waits on is never more than that batch behind.
 
-Both wait for the model's slots (``Slots``), the requests it runs at once,
-most urgent first: a request someone waits on (HIGH) goes before an eval
-run's or a bulk client's already waiting, and those go as soon as nothing
-more urgent does. The batcher takes the most urgent waiting requests first
-too, and asks for the slot at the most urgent priority among them, moving up
-when a more urgent one joins while it waits. A request is refused only for
-the wait of the requests that go before it (``expected_wait_s`` of its
-priority).
+Requests that arrive while the model is busy go out together in the next batch,
+so batches grow with the load. Before taking the slot, the worker waits for
+company only while the oldest request is younger than ``wait_s``
+(``BATCH_WAIT_MS``) and the batch is not full: in practice, only when the model
+was idle. This is how Triton, TF Serving and TEI form batches. Forming the
+batch on a timer first, then waiting for the slot, would line up batches of one
+under load.
+
+Each request keeps its own result, its own trace and its own count. A batch
+that one request spoils is answered again one by one, so only that request
+fails. A request whose caller stopped waiting is left out of the next batch.
+``POST /inference/batch`` is unchanged: its inputs already share a pass.
+
+Batches, and the requests that go alone, wait for the model's slots
+(``Slots``), the requests it runs at once, most urgent first. A request someone
+waits on (HIGH) goes before an eval run's or a bulk client's already waiting,
+and those go as soon as nothing more urgent does. The batcher takes the most
+urgent waiting requests first too, and asks for the slot at the most urgent
+priority among them, moving up when a more urgent one joins while it waits.
+
+How long a request joining now would wait (``expected_wait_s``) is what the
+cache's entry refuses one by (``Entry.admit``, models/cache.py), as for any
+request that waits for the model. Only the wait of the requests that go before
+it counts (``expected_wait_s`` of its priority).
 """
 
 import asyncio

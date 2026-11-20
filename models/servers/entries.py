@@ -1,13 +1,16 @@
 """
-What MODEL_SERVERS_FILE and /admin say about model servers: providers, models and their backends.
+What MODEL_SERVERS_FILE and /admin say about model servers: providers, models
+and their backends.
 
 A model ID is served by one or more backends, tried in order when the model
-loads (see models/servers/model.py). Each backend says where with one of:
+loads (models/servers/model.py). Each backend says where with one of:
 
-- ``provider``: a server named once under [providers], such as Ollama or LM Studio;
+- ``provider``: a server named once under [providers], such as Ollama or LM
+  Studio;
 - ``url``: a server that already runs elsewhere;
 - ``cmd``: a server this service starts, ``{port}`` replaced by a free port;
-- ``hub``: a Hugging Face model run in this process by the model file that serves it.
+- ``hub``: a Hugging Face model run in this process by the model file that
+  serves it.
 
 A ``hub`` backend can say how its model loads: ``revision`` and ``max_length``,
 for the model files that read them (their ``load_settings``; the embedding and
@@ -17,12 +20,12 @@ to say, not an entry's.
 A model without ``backends`` is its own one backend: the flat form, with
 ``cmd`` or ``url`` beside ``task``, as the file has always taken.
 
-The TOML file (MODEL_SERVERS_FILE) is the operator's. Entries saved from
-/admin go to a JSON file of the same shape (in DATA_DIR); one
-saved there replaces the file's entry of the same name, and deleting it
-brings the file's back, as with enrichers. Commands run on this host, so
-/admin may only save the ``cmd`` and ``env`` the file already gives the same
-model, unless MODEL_SERVERS_ALLOW_COMMANDS is on (see ``new_commands``).
+The TOML file (MODEL_SERVERS_FILE) is the operator's. Entries saved from /admin
+go to a JSON file of the same shape (in DATA_DIR). One saved there replaces the
+file's entry of the same name, and deleting it brings the file's back, as with
+enrichers. Commands run on this host, so /admin may only save the ``cmd`` and
+``env`` the file already gives the same model, unless
+MODEL_SERVERS_ALLOW_COMMANDS is on (``new_commands``).
 
 A provider's API key is in neither file: it is an environment variable named
 after the provider (``key_variable``), which /admin saves encrypted

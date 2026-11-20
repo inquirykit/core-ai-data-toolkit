@@ -2,39 +2,39 @@
 Runs workflows: a kind of task (tasks/runner.py), one page of rows at a time.
 
 A run reads its source table a page (``page_size`` rows) at a time, oldest
-write first, up to the table's newest write when it started, so rows it
-writes to that table itself are not read again in the same run. Each page
-goes through the graph in memory, the nodes in order (spec.py), each doing
-what its type does (nodes.py): a Task node sends each row as its own request
-through the model manager, as wide as the
-model takes them at once (``ModelManager.width``), so the batcher forms full
-batches, a row that fails fails alone, and requests someone waits on (HIGH)
-go first; the run's are its task's priority, low unless said, and leave no
-traces. After each page the run keeps how far it read and its counts on its
-task (``checkpoint``), so a run the service stopped under goes on from its last page
-(``on_interrupt="resume"``); a page cut short is done again, which writes the
-same rows again (a Table write merges by id) and asks the enrichers' cache
-again. Runs of a workflow never overlap (``one_per_ref``): one may wait while
-one runs, and asking for another while one waits gives that one.
+write first, up to the table's newest write when it started, so the rows it
+writes to that table itself are not read again in the same run. Each page goes
+through the graph in memory, the nodes in order (spec.py), each doing what its
+type does (nodes.py).
 
-A row a Task or Enrich node could not do goes to the node's ``error`` output
+A Task node sends each row as its own request through the model manager, as
+many at once as the model takes (``ModelManager.width``). So the batcher forms
+full batches, a row that fails fails alone, and requests someone waits on
+(HIGH) go first. A run's requests have its task's priority, low unless said,
+and leave no traces.
+
+After each page the run keeps how far it read, and its counts, on its task
+(``checkpoint``), so a run the service stopped under goes on from its last page
+(``on_interrupt="resume"``). A page cut short is done again: it writes the same
+rows again (a Table write merges by id) and asks the enrichers' cache again.
+Runs of a workflow never overlap (``one_per_ref``).
+
+A row a Task or Enrich node could not do goes to the node's ``error`` output,
 with ``_error`` saying why; with no edge from there, the run fails at its last
-page. A refusal for want of room for the model (Unavailable) is no row's
-fault: the run fails, saying so. A trigger is a schedule of the "workflow"
-kind (tasks/schedule.py), which this runner keeps as the workflow is saved.
-A finished run, a task, is kept ``keep_days`` (WORKFLOW_RUN_DAYS), then pruned.
+page. A refusal for want of room for the model (Unavailable) is no row's fault:
+the run fails, saying so.
 
-A dry run (``dry_run``) takes the first rows of the source through a spec,
-saved or not, writing nothing: its counts on each edge, each node's rows in
-and out, and a few rows as they left each node, for the editor. An invoke
-(``invoke``) takes a caller's rows through a saved workflow in place of its
-table's, at once, and answers each row with every result it got: composite
-inference (classify, branch, rerank) as one call. It writes nothing either,
-so a client may call it, of a workflow the admin made ``invokable``: a
-workflow writes as the admin, into tables a client may only read, and its SQL
-nodes read as the admin, tables a client key may not among them.
+A trigger is a schedule of the "workflow" kind (tasks/schedule.py), which this
+runner keeps as the workflow is saved. A finished run, a task, is kept
+``keep_days`` (WORKFLOW_RUN_DAYS), then pruned.
 
-This never reads the settings: api/app.py passes what it needs.
+Two more take rows through a workflow and write nothing: a dry run
+(``dry_run``), the editor's preview, and an invoke (``invoke``), composite
+inference (classify, branch, rerank) as one call. Since it writes nothing, a
+client key may invoke a workflow the admin made ``invokable``; a run writes as
+the admin, into tables a client may only read.
+
+This module never reads the settings: api/app.py passes what it needs.
 """
 
 import contextlib
@@ -274,11 +274,12 @@ class WorkflowRunner:
         return {"rows": len(rows), **counts}
 
     async def invoke(self, id: str, rows: builtins.list[dict[str, Any]]) -> dict[str, Any]:
-        """``rows`` through the saved workflow at once, in place of its table's, writing nothing: each row as it came
-        out, in the order given (then any a SQL node made), with the result of every node it went through under the node's id (and ``_error``
-        where one failed it), and the counts along each edge and through each node. Only a workflow the admin made
-        ``invokable`` (Forbidden otherwise): its SQL nodes read tables a client key may not, the service's own among
-        them. Checked as a run is (400, 403, 404); its requests go first, as someone waits, and leave no traces."""
+        """``rows`` through the saved workflow at once, in place of its table's, writing nothing. It answers each row as
+        it came out, in the order given (then any a SQL node made), with the result of every node it went through
+        under the node's id (and ``_error`` where one failed it), and the counts along each edge and through each node.
+        Only a workflow the admin made ``invokable`` (Forbidden otherwise), since its SQL nodes read tables a client key
+        may not, the service's own among them. Checked as a run is (400, 403, 404); its requests go first, as someone
+        waits, and leave no traces."""
         spec = await self._saved(id)
         if not spec.invokable:
             raise Forbidden(f"Workflow {id!r} is not invokable: an admin turns that on in its spec")

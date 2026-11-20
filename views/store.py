@@ -1,47 +1,44 @@
 """
-The views and dashboards of the workspaces (spec.py says what they are): kept
-beside each workspace rather than in it, in the service's own table
-``tk_view`` (a SpecStore: db/specs.py), a row per view or dashboard, scoped
-by its kind and workspace, its spec as JSON with when it was made and
-changed. They go
-when their workspace is dropped (``forget``, which the table store calls:
-api/app.py adds it to ``TableStore.on_drop``), so a workspace made again with
-the same name starts with none. Views may be made in any workspace there is,
-the service's own too (a dashboard of the evals' tables); the admin writes
-them, and a client key runs them, so a view is the admin's choice of what a
-client may read: its SQL, like ``_query``'s, is not confined to its
-workspace.
+The views and dashboards of the workspaces (spec.py says what they are). They
+are kept beside each workspace rather than in it, in the service's own table
+``tk_view`` (a SpecStore: db/specs.py): a row per view or dashboard, scoped by
+its kind and workspace, holding its spec as JSON and when it was made and
+changed. They go when their workspace is dropped (``forget``, which api/app.py
+adds to ``TableStore.on_drop``), so a workspace made again with the same name
+starts with none.
 
-Saving a view checks what needs the database: its workspace (NotFound), its
-SQL (one SELECT that DuckDB's parser takes, so it changes nothing:
-GraphStore.check_sql, using no $name its params do not declare), and its
-row cap and time limit, which
-may lower the service's (``max_rows``, VIEW_MAX_ROWS; ``time_limit_ms``,
-VIEW_TIME_LIMIT_MS), never raise them. A dashboard is saved only when every
-item names a view of its workspace, and a view a dashboard shows is not
-deleted (Conflict, naming the dashboards); one lock holds both, so neither
-slips past the other.
+Views may be made in any workspace there is, the service's own too (a dashboard
+of the evals' tables). The admin writes them and a client key runs them, so a
+view is the admin's choice of what a client may read: its SQL, like
+``_query``'s, is not confined to its workspace.
+
+Saving a view checks what needs the database: its workspace (NotFound); its
+SQL, which must be one SELECT that DuckDB's parser takes, so it changes nothing
+(GraphStore.check_sql), using no $name its params do not declare; and its row
+cap and time limit (``max_rows``, ``time_limit_ms``), which may lower the
+service's (VIEW_MAX_ROWS, VIEW_TIME_LIMIT_MS), never raise them. A dashboard is
+saved only when every item names a view of its workspace, and a view a
+dashboard shows is not deleted (Conflict, naming the dashboards). One lock
+holds both, so neither slips past the other.
 
 Running a view (``run``) checks its parameters (spec.values), then reads at
-most its row cap (and one more, to say ``truncated``, never the rest): SQL
-through GraphStore.timed_read, within its time limit, past which the query
-is stopped (ViewTimedOut, a 503: the service declined to spend longer, and the
-same run may work later); a search or a table's rows through the table
-store, as /db reads them for a client key already. Its answer is kept in
-memory for the view's ``refresh_s``, per workspace, view, the view as saved
-(with when it was made and last saved) and parameter values (with defaults,
-as canonical JSON): runs within that time ask the database once, and runs
-that arrive while one is asking wait for its answer instead of asking again.
-The cache holds MAX_ENTRIES answers at most, the least recently used going
-first, each at most its row cap. Saving a view again, even as it was, or
-deleting it and making it again (its workspace dropped and made again
-included) changes when it was saved, so no later run is answered from what
-was kept before. ``clock`` (time.time) is what the answers' times and ages
-are read from, so a test need not sleep.
-``try_view`` runs a spec not saved yet, for the editor's preview: checked as
-a save would be, never cached.
+most its row cap, and one more to say ``truncated``. SQL goes through
+GraphStore.timed_read, within the view's time limit, past which the query is
+stopped: ViewTimedOut, a 503, since the service declined to spend longer and
+the same run may work later. A search or a table's rows go through the table
+store, as /db reads them for a client key.
 
-This never reads the settings: api/app.py passes VIEW_MAX_ROWS and
+A run's answer is kept in memory for the view's ``refresh_s``, keyed by
+workspace, view, the view as saved (with when it was made and last saved) and
+the parameter values (with defaults, as canonical JSON). Runs within that time
+ask the database once, and runs that arrive while one is asking wait for its
+answer. The cache holds MAX_ENTRIES answers at most, the least recently used
+going first. Saving a view again, even unchanged, or making it again after a
+delete (its workspace dropped and made again included) changes when it was
+saved, so no later run is answered from what was kept before. ``clock``
+(time.time) gives the answers' times and ages, so a test need not sleep.
+
+This module never reads the settings: api/app.py passes VIEW_MAX_ROWS and
 VIEW_TIME_LIMIT_MS.
 """
 

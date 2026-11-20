@@ -1,28 +1,31 @@
 """
-Webhooks: a POST to each configured URL when a task of a kind that names an event (``Kind.event``: a job, an eval
-run, a workflow run) finishes.
+Webhooks: a POST to each configured URL when a task of a kind that names an
+event (``Kind.event``) finishes. The URLs are ``WEBHOOK_URLS`` plus the
+``webhook_url`` the task was submitted with.
 
 The body is ``{"event", "time", "data"}`` as JSON, ``time`` being when the
-event happened; ``X-Toolkit-Event`` names the event. Each delivery carries the
-Standard Webhooks headers (https://www.standardwebhooks.com): ``webhook-id``,
-the same across the retries of one message, so a receiver can drop a
-duplicate; ``webhook-timestamp``, when this attempt was sent (receivers refuse
-a time far from their own clock, so each attempt is signed afresh); and, with
-``WEBHOOK_SECRET`` set, ``webhook-signature`` as ``v1,<base64 HMAC-SHA256 of
-"id.timestamp.body">``, which any Standard Webhooks library verifies given the
-secret as ``whsec_<base64 of WEBHOOK_SECRET>``. ``X-Toolkit-Signature``
-(``sha256=<hex HMAC-SHA256 of the body>``) is still sent for receivers that
-check it. The URLs are ``WEBHOOK_URLS`` plus the one a job, schedule or run
-names itself.
+event happened, and ``X-Toolkit-Event`` names the event. Each delivery carries
+the Standard Webhooks headers (https://www.standardwebhooks.com):
+
+- ``webhook-id``, the same across the retries of one message, so a receiver can
+  drop a duplicate;
+- ``webhook-timestamp``, when this attempt was sent: receivers refuse a time
+  far from their own clock, so each attempt is signed afresh;
+- with ``WEBHOOK_SECRET`` set, ``webhook-signature`` as ``v1,<base64
+  HMAC-SHA256 of "id.timestamp.body">``, which any Standard Webhooks library
+  verifies given the secret as ``whsec_<base64 of WEBHOOK_SECRET>``.
+
+``X-Toolkit-Signature`` (``sha256=<hex HMAC-SHA256 of the body>``) is still
+sent for receivers that check it.
 
 Each delivery to one URL is a task of the kind "webhook" (tasks/runner.py), a
-row of the tasks table, so one still waiting when the service stops goes out
-at the next start, and one the service stopped under is sent again then, with
-its webhook-id. Only a 2xx answer delivers it. Any other answer, or none, is
-tried again RETRIES times, the wait doubling from RETRY_DELAY_S up to an hour:
-for about four hours in all. 410 Gone is not tried again. Finished deliveries
-are kept KEEP_DAYS, then deleted (TaskRunner.prune); GET /queue/webhooks lists
-the latest (``deliveries``).
+row of the tasks table. So one still waiting when the service stops goes out at
+the next start, and one the service stopped under is sent again then, with its
+webhook-id. Only a 2xx answer delivers it. Any other answer, or none, is tried
+again RETRIES times, the wait doubling from RETRY_DELAY_S up to an hour: about
+four hours in all. 410 Gone is not tried again. Finished deliveries are kept
+KEEP_DAYS, then deleted (TaskRunner.prune); GET /queue/webhooks lists the
+latest (``deliveries``).
 """
 
 import base64

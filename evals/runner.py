@@ -1,32 +1,35 @@
 """
 RunExecutor: runs a model over a dataset, and judges runs.
 
-A run is a kind of task (tasks/runner.py): one runs at a time, and the rest wait,
-the most urgent first, then one whose model is loaded already, then the
-oldest. Each example goes through the model manager like any request (so
-the model loads, is cached and evicted as usual), at the task's priority, but
-with tracing off: the outputs are the run's items, not traces. Examples go a
-page (RUN_PAGE) at a time, as many at once as the model gets through best
-(ModelManager.width): a full batch for one that answers several in one
-pass (models/batching.py), about nine times cheaper per text for a
-classifier; as many as a model server runs at once; one at a time for a model
-that answers one at a time, so a live request waits behind one of the run's,
-not a page of them. Each still has its own answer, error and timing, and they
-are recorded in the dataset's order, a page in one transaction. A request the
-service refuses for want of room (errors.Unavailable), or for a model no
-longer allowed (errors.Forbidden), is no answer: the run stops there, failed,
-and resumes like one, as a workflow's Task node does (workflows/nodes.py).
+A run is a kind of task (tasks/runner.py), one at a time. Each example goes
+through the model manager like any request, so the model loads, is cached and
+evicted as usual, at the task's priority, but with tracing off: the outputs are
+the run's items, not traces.
+
+Examples go a page (RUN_PAGE) at a time, as many at once as the model gets
+through best (ModelManager.width): a full batch for one that answers several in
+one pass (models/batching.py); as many as a model server runs at once; one at a
+time for a model that answers one at a time, so a live request waits behind one
+of the run's, not a page of them. Each example still has its own answer, error
+and timing, and they are recorded in the dataset's order, a page in one
+transaction.
+
+A request the service refuses for want of room (errors.Unavailable), or for a
+model no longer allowed (errors.Forbidden), is no answer: the run stops there,
+failed, and resumes like one.
 
 A run's status, when it started and ended, and why it failed are those of its
-newest task: the run's row keeps only what it is and its counts. A run that
-failed or was cancelled resumes where it stopped: the examples it has items
-for are skipped. One the service stopped under resumes by itself (at most
-twice after the service died, see tasks/runner.py); after that, and for a
-failed or cancelled one, by POST /admin/runs/{id}/resume, a new task.
-Judging a run is a task too, of the "judge" kind (two at a time; scoring.py
-does the work): the judge is a model ID, asked through this service's own /v1.
-``activity()`` says what is happening to runs (queued, running or being
-judged, and how far, or why the judging failed), for the dashboard: from the
+newest task: the run's row keeps only what it is and its counts. A run resumes
+where it stopped: the examples it has items for are skipped. One the service
+stopped under resumes by itself, as far as tasks/runner.py allows
+(MAX_RESUMES). After that, and for a failed or cancelled one, POST
+/admin/runs/{id}/resume submits a new task.
+
+Judging a run is a task too, of the "judge" kind (two at a time); scoring.py
+does the work. The judge is a model ID, asked through this service's own /v1.
+
+``activity()`` says what is happening to runs, for the dashboard: queued,
+running or being judged, and how far, or why the judging failed. It reads the
 runs' tasks and their judges', so it holds across a restart.
 """
 

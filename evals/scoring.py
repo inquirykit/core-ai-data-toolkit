@@ -3,24 +3,28 @@ How a run's items are scored.
 
 Every way of scoring gives a run one score row per item: a value (and maybe a
 label) with its reason. An item the model failed on scores None with that
-reason; one the scoring failed on, likewise.
+reason; so does one the scoring failed on.
 
-METRICS need no model: plain functions that compare the output's text with
-the reference's (word error rate is the one lower-is-better), or a ranking's
-documents with the relevant ones the reference names, run over the items
-off the event loop. The classification report is the
-run's, not an item's: precision and a confusion matrix are no sums of
-per-item scores, so it is worked out from the items when the run is read.
+METRICS need no model. They are plain functions, run over the items off the
+event loop, that compare the output's text with the reference's (word error
+rate is the one lower-is-better), or a ranking's documents with the relevant
+ones the reference names. The classification report is the run's, not an
+item's: precision and a confusion matrix are no sums of per-item scores, so it
+is worked out from the items when the run is read.
 
-The judge goes through Pydantic Evals: each item is a case (its id the case's input, the reference its expected
-output, the words of the example's input in its metadata). It is a chat model asked through this service's own /v1, reached
-in-process, so it is any model the service serves: one it runs, or one on
-another server through a model server entry (JUDGE_MODEL is the default).
-Pydantic-evals' grading agent asks it for a structured verdict (a score 0–1, pass or fail, and the reason), so there is
-no reply parsing here; a judge call that fails is asked again, with backoff,
-and then recorded on that item alone. For pairs the judge is asked twice,
-with the outputs in both orders, and disagreement is a tie, so its
-preference for the first (or second) answer it reads cancels out.
+The judge goes through Pydantic Evals. Each item is a case: its id the case's
+input, the reference its expected output, and the words of the example's input
+in its metadata. The judge is a chat model asked through this service's own
+/v1, reached in-process, so it is any model the service serves: one it runs, or
+one on another server through a model server entry (JUDGE_MODEL is the
+default). Pydantic Evals' grading agent asks it for a structured verdict (a
+score 0–1, pass or fail, and the reason), so there is no reply parsing here. A
+judge call that fails is asked again, with backoff, and then recorded on that
+item alone.
+
+For pairs the judge is asked twice, with the outputs in both orders, and
+disagreement is a tie, so its preference for the first (or second) answer it
+reads cancels out.
 """
 
 import json

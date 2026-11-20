@@ -1,38 +1,41 @@
 """
-OpenAI-compatible routes, so OpenAI clients (SDKs, chat front ends,
-evaluation harnesses) can use the toolkit like any local LLM server.
+OpenAI-compatible routes, so OpenAI clients (SDKs, chat front ends, evaluation
+harnesses) can use the toolkit like any local LLM server. Only the subset those
+clients need:
 
-Only the subset those clients need: GET /v1/models (plus non-standard ``task`` and ``status``
-fields per model), POST /v1/chat/completions (plain and streamed),
-POST /v1/completions (the legacy prompt form: token IDs in, ``logprobs`` and
-``echo`` out, which evaluation harnesses such as lm-evaluation-harness
-need), POST /v1/embeddings, POST /v1/rerank and POST /v1/audio/transcriptions.
-Message content may be a string or a list of text, image_url and
-input_audio parts.
+- GET /v1/models, plus non-standard ``task`` and ``status`` fields per model;
+- POST /v1/chat/completions, plain and streamed;
+- POST /v1/completions, the legacy prompt form: token IDs in, ``logprobs`` and
+  ``echo`` out, which evaluation harnesses such as lm-evaluation-harness need;
+- POST /v1/embeddings, POST /v1/rerank and POST /v1/audio/transcriptions.
+
+Message content may be a string or a list of text, image_url and input_audio
+parts.
 
 Tools (``tools``, ``tool_choice``) and JSON replies (``response_format``:
-json_object or json_schema) work with text-generation models: a chat
-template that takes tools renders them, other models get an instruction,
-and the reply is parsed for calls or JSON (models/toolcalls.py); a model
-server does this itself. Decoding is not constrained, so a reply that is
-not the JSON asked for (or does not match the schema) is a 502. A streamed
-reply with tools or a response format arrives in one chunk at the end.
+json_object or json_schema) work with text-generation models. A chat template
+that takes tools renders them, other models get an instruction, and the reply
+is parsed for calls or JSON (models/toolcalls.py); a model server does this
+itself. Decoding is not constrained, so a reply that is not the JSON asked for
+(or does not match the schema) is a 502. A streamed reply with tools or a
+response format arrives in one chunk at the end.
 
-The model gets the chat twice, in the text-generation input
-(models/contracts.py): as a plain transcript in ``text`` (which every
-text-generation model understands) and as ``messages``, which a model can use
-to apply its own chat template (TransformersModel does). Streamed replies
-arrive as the model writes them when its predict() names ``on_text``
-(TransformersModel does), else as one chunk.
+The model gets the chat twice in the text-generation input
+(models/contracts.py): as a plain transcript in ``text``, which every
+text-generation model understands, and as ``messages``, which a model can use
+to apply its own chat template (TransformersModel does). A streamed reply
+arrives as the model writes it when its predict() names ``on_text``
+(TransformersModel's does), else as one chunk.
 
-Images (``image_url`` parts with base64 data URLs; remote URLs are refused)
-and audio (``input_audio`` parts) make a chat a vision-language request, as
-does a model registered for vision-language: those models get the chat with
-its parts unchanged (OpenAI's shape) in ``messages``. A model that only does
-text-generation refuses them. The reply
-(the final chunk, when streamed) also carries a non-standard ``toolkit`` field
-with the server-side time and whether the model had to be loaded first, and
-``usage`` with the token counts when the model reports them.
+Images (``image_url`` parts with base64 data URLs; remote URLs are refused) and
+audio (``input_audio`` parts) make a chat a vision-language request, as does a
+model registered for vision-language. Those models get the chat with its parts
+unchanged (OpenAI's shape) in ``messages``. A model that only does
+text-generation refuses them.
+
+The reply (the final chunk, when streamed) also carries a non-standard
+``toolkit`` field, with the server-side time and whether the model had to be
+loaded first, and ``usage`` with the token counts when the model reports them.
 """
 
 import asyncio

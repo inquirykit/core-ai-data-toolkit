@@ -1,48 +1,30 @@
 """
-/db: workspaces of tables of JSON rows, in the embedded DuckDB database
-(see db/tables.py).
+/db: workspaces of tables of JSON rows, in the embedded DuckDB database.
+db/tables.py tells the model: workspaces, tables and their schemas, kept tables
+and buckets. Its parts tell the fields and tables that do more (refs.py,
+vectors.py, graph.py).
 
-``default`` always exists and cannot be dropped; an admin makes the others,
-each maybe with a label. Workspaces, tables and their schemas are made and
-changed with the admin key (the /admin dashboard's Data section does it),
-and so are raw queries (``_query``), which are not confined to their
-workspace; rows need the client key. The service's own workspaces (evals,
-tasks, enrichers, the playground) are left out: GET /db lists them only
-with ``?all=true``, which needs the admin key. A kept table is a table of a
-workspace that a part of the service keeps (its name starts with a prefix it
-declared, as the evidence ledger's ``evidence_``), and GET /db names its keeper as
-``kept``. Both are read with the admin key only, and are read-only here:
-the table store refuses their writes (403) to all but their keeper, so the
-check here is only the key's. A table also appears on its first write, with
-an empty schema. Writes that do not fit the schema get 400
-(see db/tables.py). A table made with ``graph`` is a graph table: its rows
-can be joined by edges (``{type, from: "table/id", to: "table/id",
-...properties}``), read back as a row's edges or neighbors, by traversal, or
-by a read-only SQL query. A field of type ``ref`` joins tables by their
-rows' ids (``to``: a table of the workspace): every id written must be one
-of its rows (400), deleting a row it names follows its ``on_delete``
-(restrict: 409; unset; cascade), and a read's ``_expand`` puts the rows it
-names, or those naming the row (``table:field``), under each row's
-``_expand``. Path segments and query parameters
-starting with ``_`` belong to the API (``_count``, ``_bulk``, ``_limit``...),
-which is why names and ids never start with one.
+Workspaces, tables and their schemas are made and changed with the admin key
+(the /admin dashboard's Data section does it), and so are raw queries
+(``_query``), which are not confined to their workspace. Rows need a client
+key.
 
-A table may have one vector field (``type: vector``, with ``dimensions`` and
-``similarity``, or a ``model`` that embeds the string field ``from`` on
-every write): ``_search`` finds the rows nearest a vector, or a text the
-model embeds, among those ``filters`` and ``q`` select. A model's dimensions
-are found when the field is made, which is why a model outside
-ALLOWED_MODELS is refused then (403); lists leave the vectors out, and one row read alone
-holds its own. A field with a model has a ``document_prompt`` put before
-each row's text and a ``query_prompt`` before a search's, the model's own
-unless given.
+The service's own workspaces are left out: GET /db lists them only with
+``?all=true``, which needs the admin key. A kept table, one a part of the
+service keeps (the evidence ledger's ``evidence_`` tables), is named with its
+keeper in GET /db's ``kept``. Both are read with the admin key only, and are
+read-only here: the table store refuses their writes (403) to all but their
+keeper, so the check here is only the key's.
 
-A table made with ``bucket`` is a bucket of files: its fields are fixed
-(name, size, sha256, content_type, created; db/schema.py's BUCKET) and its
-rows, read here as any table's with the client key, are written only by its
-file routes (api/file_routes.py), which keep each row's bytes: every row
-write here is refused (403), and so is a schema put (400). Dropping it, or
-its workspace, deletes its files.
+A bucket's rows are read here as any table's, and written only by its file
+routes (api/file_routes.py).
+
+A vector field's model embeds a probe text when the field is made, to find its
+dimensions, so a model outside ALLOWED_MODELS is refused then (403).
+
+Path segments and query parameters starting with ``_`` belong to the API
+(``_count``, ``_bulk``, ``_limit``...), which is why names and ids never start
+with one.
 """
 
 import os

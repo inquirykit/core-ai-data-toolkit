@@ -1,49 +1,41 @@
 """
 TaskRunner: the one queue for the service's background work.
 
-Each piece of work is a task: a row of the tasks table (tasks/store.py) with its
-kind, its priority and, when it needs one, the model it runs on. A kind is
-declared once (``Kind``): how many of its tasks run at once, how it runs and
-how it is stopped. Jobs (scripts in their own process, jobs/runner.py), eval
-runs and judging (evals/runner.py), webhook deliveries (tasks/webhooks.py), copies of buckets' files to their remotes
-(buckets/copies.py) and workflow runs (workflows/runner.py) are kinds. A finished task is kept until it is
+A task is a row of the tasks table (tasks/store.py): its kind, its priority
+and, if it needs one, the model it runs on. Each kind is declared once
+(``Kind``), by the package whose work it is, and says how its tasks run, how
+many run at once and how they are stopped. A finished task is kept until it is
 deleted, or for its kind's ``keep_s`` (``prune``).
 
 Each kind has its own limit, so a training job that takes hours does not hold
-up an eval run. When a kind has room it starts its queued task that is most
-urgent (``priority``: high, normal, low), then one whose model is loaded
-already, then the oldest: so the work for the models in memory finishes
-before another model has to be loaded (the model cache, models/cache.py,
-decides when one is). A task queued for LOADED_FIRST_S counts as one on a
-loaded model whatever its model, so a steady stream of work for the models in
-memory cannot keep it waiting for ever.
+up an eval run. When a kind has room, it starts its most urgent queued task
+(``priority``), then one whose model is loaded already, then the oldest. So the
+work for the models in memory finishes before another model has to be loaded. A
+task that has waited LOADED_FIRST_S counts as one on a loaded model, so a
+steady stream of work for the models in memory cannot keep it waiting for ever.
 
-The table is the queue: a task queued when the service stopped is simply
-there at the next start. A running one the service stops under is marked
-failed (interrupted), unless its kind can go on where it stopped
-(``on_interrupt="resume"``: an eval run skips the examples it answered, a
-workflow run reads on from the page its
-task's state names, which it keeps with ``checkpoint``): then it goes back
-in the queue. One left
-running by a service that died is resumed too, but at most MAX_RESUMES times,
-so a task that brings the service down cannot do it at every start.
+The table is the queue: a task queued when the service stops is still there at
+the next start. A task running when the service stops fails (interrupted),
+unless its kind says ``on_interrupt="resume"``. Then it goes back in the queue,
+and its run reads back what it kept with ``checkpoint`` to go on where it
+stopped. A task left running by a service that died is resumed too, but at most
+MAX_RESUMES times, so a task that brings the service down cannot do so at every
+start.
 
-A task can be given ``retries``, ``retry_delay_s`` and ``timeout_s`` when it
-is submitted (jobs and schedules take them). One that runs longer than
-``timeout_s`` is stopped and fails. One that fails, by a timeout or
-otherwise, goes back in the queue until it has been retried ``retries``
-times: it waits ``retry_delay_s`` before the first retry, twice that before
-the second, and so on up to MAX_RETRY_DELAY_S (``not_before`` on its row).
-Neither a cancel nor the service stopping under it is retried, nor a failure
-its run says retrying cannot fix (``TaskFailed(retry=False)``), and the kind
-hears only of the last outcome (``finished``).
+``submit`` takes ``timeout_s``, ``retries`` and ``retry_delay_s``. A task that
+runs past ``timeout_s`` is stopped and fails. A task that fails, by a timeout
+or otherwise, goes back in the queue until it has been retried ``retries``
+times. The first retry waits ``retry_delay_s``, and each next one twice as long
+as the last, up to MAX_RETRY_DELAY_S (``not_before`` on its row). A cancel is
+not retried, nor a stop of the service, nor a failure the run says a retry
+cannot fix (``TaskFailed(retry=False)``). The kind hears only of the last
+outcome (``finished``).
 
 A kind whose tasks on one ``ref`` must not overlap (a bucket's copies) says
-``one_per_ref``: a task submitted while another of its ref waits in the queue
-is that one, and a queued task does not start while another of its ref runs.
-It waits in the queue meanwhile, holding none of its kind's places, and runs
-once that one ends: so a change made during a run is taken by the task after
-it.
+``one_per_ref``. A task submitted while another of its ref waits in the queue
+is that one. A queued task does not start while another of its ref runs: it
+waits without taking one of its kind's places, and starts when that one ends.
+So a change made during a run is taken up by the next task.
 """
 
 import asyncio
@@ -120,46 +112,32 @@ class TaskCancelled(Exception):
 
 @dataclass
 class Kind:
-    """One kind of task, declared once.
-
-    ``run(task)`` does the work of a claimed task (its row) and returns its
-    result; it raises TaskFailed (or anything else) to fail, and
-    TaskCancelled when it stopped for a cancel. A stop (a cancel, a timeout)
-    cancels the work it awaits through ``TaskRunner.stoppable``; a kind whose
-    work is elsewhere (a process, a thread) is asked by its ``stop(task)``
-    too. ``concurrency`` is how many run at once.
-    ``finished(task)`` hears of each task that ended, as stored, one failed
-    because the service stopped under it too; not of one queued again (to
-    resume, or for a retry). A kind with an ``event`` has each such task
-    POSTed to the webhooks (tasks/webhooks.py): WEBHOOK_URLS and the task's
-    own ``webhook_url``, telling ``about(task)`` (the task itself without
-    one); a task whose subject is gone by then (NotFound) tells nobody.
-
-    ``on_interrupt`` is what a task the service stopped under becomes:
-    "fail", or "resume" for a kind that can go on where it stopped: what its
-    run keeps with ``TaskRunner.checkpoint`` is its ``state`` when it starts
-    again, as after a retry.
-
-    A task past its ``timeout_s`` is stopped with ``stop`` too, and its run
-    cancelled if it has not ended STOP_WAIT seconds later.
-
-    ``keep_s`` is how long a task of the kind is kept once it has ended, for a
-    kind that makes a task per event (a webhook delivery); ``prune`` deletes
-    it then. None keeps it until it is deleted.
-
-    With ``one_per_ref``, its tasks on one ``ref`` neither wait in the queue
-    two at a time nor run two at a time (see the module's docstring).
-    """
+    """One kind of task, declared once, by the package whose work it is: ``tasks.add(Kind(...))``."""
 
     name: str
+    # Does the work of a claimed task (its row) and returns its result. It raises TaskFailed (or anything else) to
+    # fail, and TaskCancelled when it stopped for a cancel. A stop (a cancel, a timeout) cancels the work it awaits
+    # through TaskRunner.stoppable.
     run: Callable[[dict[str, Any]], Awaitable[Any]]
+    # Also asked on a stop, for work that runs elsewhere (a process, a thread). On a timeout, a run that has not
+    # ended STOP_WAIT seconds later is cancelled.
     stop: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+    # How many of its tasks run at once.
     concurrency: int = 1
+    # Hears of each task that ended, as stored, one that failed because the service stopped under it too. Not of one
+    # queued again, to resume or for a retry.
     finished: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+    # The webhook event each such task is POSTed as (tasks/webhooks.py), to WEBHOOK_URLS and its own webhook_url.
     event: str | None = None
+    # What the event tells of a task; without it, the task itself. NotFound (its subject is gone) sends nothing.
     about: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
+    # What a task the service stopped under becomes: "fail", or "resume" to queue it again, its run reading back
+    # what it kept with TaskRunner.checkpoint as task["state"].
     on_interrupt: str = "fail"
+    # Seconds an ended task is kept before prune deletes it, for a kind that makes a task per event (a webhook
+    # delivery). None keeps it until it is deleted.
     keep_s: float | None = None
+    # No two of its tasks on one ref wait in the queue or run at once (the module's docstring).
     one_per_ref: bool = False
 
     def __post_init__(self):
@@ -351,10 +329,10 @@ class TaskRunner:
         return await self.get(id)
 
     async def stoppable(self, task: dict[str, Any], work: Awaitable[Any]) -> Any:
-        """Await ``work`` for ``task``'s run so that a stop of the task (a cancel, its timeout) cancels it, and
-        TaskCancelled is raised: what the run does in its ``finally`` (record what is done, keep a checkpoint) is not
-        cancelled. The service stopping cancels it too, and that goes on as a cancel. A task asked to stop before
-        ``work`` starts gets TaskCancelled at once."""
+        """Await ``work`` for ``task``'s run, so that a stop of the task (a cancel, its timeout) cancels ``work`` alone
+        and raises TaskCancelled. What the run does in its ``finally`` (record what is done, keep a checkpoint) still
+        runs. A task asked to stop before ``work`` starts gets TaskCancelled at once. The service stopping cancels
+        ``work`` too, but that goes on as a CancelledError, not TaskCancelled."""
         running = self._running[task["id"]]
         if running.stopped:
             if asyncio.iscoroutine(work):
@@ -525,9 +503,9 @@ class TaskRunner:
             running.task.cancel()
 
     async def _interrupted(self, row: dict[str, Any], died: bool) -> None:
-        """A running task the service stopped under (or, ``died``, left running when it died): back in the queue if its
-        kind resumes, at most MAX_RESUMES times after a death, which is counted; else failed (interrupted), which the
-        kind hears of (``finished``). One being cancelled ends cancelled."""
+        """Settle a running task the service stopped under, or (``died``) left running when it died. One being
+        cancelled ends cancelled. One whose kind resumes goes back in the queue, up to MAX_RESUMES times after a death
+        (deaths are counted). Any other fails (interrupted), and its kind hears of it (``finished``)."""
         if row["cancel"]:  # queued again, it would never start: claim skips a task being cancelled
             if await self.store.finish(row["id"], CANCELLED, only_if=(RUNNING,)):
                 await self._finished(row["id"])

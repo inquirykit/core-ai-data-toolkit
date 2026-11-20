@@ -3,28 +3,23 @@ The embedded DuckDB database every store shares, and what stores build on.
 
 DuckDB runs inside this process: no server. Its database is one file in
 DATA_DIR, opened on first use. One process can open it, so there is one
-``Database``, made by api/app.py and handed to every store: the /db tables
-(vector fields among them), traces and evals, the evidence ledger, jobs,
-request metrics and the enrichers' result cache.
+``Database``, made by api/app.py and handed to every store.
 
-Its calls block, and never run on the event loop. A store's async methods run
-them on the database's own thread pool (``Database.run``; ``on_pool`` makes a
-blocking method such a coroutine); a store's background writer (BatchWriter)
-writes on a thread of its own. Each thread works through a cursor of its own
-(``Database.open`` gives it its ``Conn``), so a transaction is the thread's, as
-it begins, commits or rolls back on that cursor.
+Its calls block, so they never run on the event loop. A store's async methods
+run them on the database's own thread pool (``Database.run``; ``on_pool`` makes
+a blocking method such a coroutine), and a store's background writer
+(BatchWriter) writes on a thread of its own. Each thread works through a cursor
+of its own (``Database.open`` gives it its ``Conn``), so a transaction is the
+thread's: it begins, commits or rolls back on that cursor.
 
 At open, the database loads its full-text extension (``fts``; downloaded the
 first time) and then turns off DuckDB's access to files outside the database,
 so SQL an admin sends cannot read or write files, attach databases or install
 extensions.
 
-A store declares its tables (``DocumentStore.SCHEMA``), and on first use each
-is made, or given what a database from an earlier version lacks: the declared
-columns and indexes are added; nothing is dropped or changed. There are no
-migrations of data: the data is test data, made again by a fresh database. A
-store whose rows are /db tables declares those (``DocumentStore.TABLES``), in
-a workspace it keeps; one that records in the background is a QueuedStore.
+A store declares its tables on ``DocumentStore`` (``SCHEMA``, or ``TABLES`` for
+/db tables), or records in the background as a QueuedStore. There are no
+migrations of data: the data is test data, made again by a fresh database.
 """
 
 import asyncio

@@ -1,31 +1,31 @@
 """
-What a /db table is, apart from the database: names, ids, schemas (fields
-with a type, maybe required, indexed, unique or full-text), rows checked
-against them, edge references, filters, searches, cursors and the observed
-shape of rows. Every check
-raises TableError (or NotFound, Conflict), which the routes answer with its
-status. tables.py keeps them in DuckDB; graph.py adds edges.
+What a /db table is, apart from the database: names, ids, schemas (fields with
+a type, maybe required, indexed, unique or full-text), rows checked against
+them, edge references, filters, searches, cursors and the observed shape of
+rows. Every check raises TableError (or NotFound, Conflict), which the routes
+answer with its status. tables.py keeps the tables in DuckDB; graph.py adds
+edges.
 
-A *ref* field holds the id of a row of a table of the same workspace
-(``to``), or with ``list`` a list of ids: a string column, indexed unless a
-list. refs.py checks the ids and follows them.
+A *ref* field holds the id of a row of a table of the same workspace (``to``),
+or with ``list`` a list of ids: a string column, indexed unless a list. refs.py
+checks the ids and follows them.
 
-A table may have one *vector* field: a list of ``dimensions`` numbers per
-row (or null), compared by ``similarity``, searched for the rows nearest to
-a vector (exactly: every row's distance is computed). With a
-``model`` it is embedded from the string field ``from`` on every write that
-sets that text (tables.py), so rows never send it. Such a model may want a
-text put before what it embeds: ``document_prompt`` before a row's text,
-``query_prompt`` before a search's (vectors.py fills them from the model
-when the field is made without them). Its options are set when it is made
-and never change, but for the query prompt, which only searches use:
-removing the field and adding it again is how (its vectors go with it). It
-is never a list, indexed, unique, full-text or a filter.
+A table may have one *vector* field: a list of ``dimensions`` numbers per row
+(or null), compared by ``similarity``. A search finds the rows nearest to a
+vector exactly, computing every row's distance. With a ``model``, the field is
+embedded from the string field ``from`` on every write that sets that text
+(vectors.py), so rows never send it. Such a model may want a text put before
+what it embeds: ``document_prompt`` before a row's text, ``query_prompt``
+before a search's (vectors.py fills them from the model when the field is made
+without them). The field's options are set when it is made and never change,
+but for the query prompt, which only searches use: to change them, remove the
+field and add it again (its vectors go with it). It is never a list, indexed,
+unique, full-text or a filter.
 
 A *bucket* is a table of files (``bucket`` in its schema, chosen when it is
-made and never changed): a plain table whose fields are fixed (``BUCKET``),
-a row per file, its bytes on disk (buckets/, which writes its rows). It may
-name a *remote*, a place outside the service its files are copied to
+made and never changed): a plain table whose fields are fixed (``BUCKET``), a
+row per file, its bytes on disk (buckets/, which writes its rows). It may name
+a *remote*, a place outside the service its files are copied to
 (buckets/naming.py); ``copied`` says when each file's were.
 """
 

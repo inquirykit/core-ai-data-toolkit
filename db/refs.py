@@ -1,40 +1,39 @@
 """
-Refs: the tables of a workspace joined by their rows' ids, a part of
-TableStore (tables.py, where the model is told). A field of type ``ref``
-holds the id of a row of the table ``to``, another table of the workspace, or
-with ``list`` a list of ids (schema.py). Declaring the field is all it takes: the
-ids are its values, so a filter, a sort and a view's SQL join on it as on
-any column.
+Refs: the tables of a workspace joined by their rows' ids, a part of TableStore
+(tables.py, where the model is told). A ref field (schema.py) holds the id of a
+row of another table of the workspace (``to``), or with ``list`` a list of ids.
+Declaring the field is all it takes: the ids are its values, so a filter, a
+sort and a view's SQL join on it as on any column.
 
-Writes. Every id a write leaves in a ref field names a row that is there when
-the write commits: checked once the write's rows are written and deleted, so
-one transaction may write rows that refer to each other in any order, or
-delete a row and the rows that refer to it together. A missing one refuses
-the write (400).
+Writes. Every id a write leaves in a ref field must name a row that is there
+when the write commits, or the write is refused (400). It is checked once the
+write's rows are written and deleted, so one transaction may write rows that
+refer to each other in any order, or delete a row and the rows that refer to it
+together.
 
-Deletes. The rows whose ref field holds a deleted row's id follow the
-field's ``on_delete``: ``restrict`` (the default) refuses the delete while
-any are left (409), ``unset`` takes the id out (the field null, the id out
-of its list), ``cascade`` deletes them too, and what refers to them in turn.
-A table that a ref of another table names cannot be dropped until that field
-goes or names another table; dropping the workspace drops them all.
+Deletes. The rows whose ref field holds a deleted row's id follow the field's
+``on_delete``: ``restrict`` (the default) refuses the delete while any are left
+(409); ``unset`` takes the id out (the field null, the id out of its list);
+``cascade`` deletes them too, and what refers to them in turn. A table that a
+ref of another table names cannot be dropped until that field goes or names
+another table; dropping the workspace drops them all.
 
-The checks and cascades read and write the tables in the write's
-transaction. A write that touches a joined table (one with a ref field, or
-one a ref names) takes the workspace's ref lock and the gates of every joined
-table (rows.py's ``_writing``); a schema change or a drop takes the lock too.
-So a delete and a write naming the deleted row never pass each other unseen,
-and a cascade never writes into a table whose schema is changing.
+Locks. The checks and cascades read and write the tables in the write's
+transaction. A write that touches a joined table (one with a ref field, or one
+a ref names) takes the workspace's ref lock and the gates of every joined table
+(rows.py's ``_writing``); a schema change or a drop takes the lock too. So a
+delete and a write naming the deleted row never pass each other unseen, and a
+cascade never writes into a table whose schema is changing.
 
-Reads. ``_expand`` follows refs from the rows a list or a get returns: a
-ref field's name gives the row it names (a list of them for a list),
-``table:field`` the rows of ``table`` whose ref ``field`` names the row (at
-most BACK_LIMIT, the lowest ids, the parent's ``_expand_more`` naming the
-steps that held more; a filtered list of that table pages them all). A dot
-goes on from there (``order_items:order.product``), EXPAND_DEPTH steps at
-most. What was found goes under the row's ``_expand``, by the step's name,
-so the ref field keeps its id. Each step is one query for the rows of every
-row before it, never one a row.
+Reads. ``_expand`` follows refs from the rows a list or a get returns. A ref
+field's name gives the row it names (a list of them for a list field).
+``table:field`` gives the rows of ``table`` whose ref ``field`` names the row:
+at most BACK_LIMIT, the lowest ids, with the parent's ``_expand_more`` naming
+the steps that held more (a filtered list of that table pages them all). A dot
+goes on from there (``order_items:order.product``), EXPAND_DEPTH steps at most.
+What was found goes under the row's ``_expand``, by the step's name, so the ref
+field keeps its id. Each step is one query for the rows of every row before it,
+never one per row.
 """
 
 import re

@@ -3,26 +3,26 @@ Which remote each bucket names, and which of its files are copied there.
 
 A bucket names a remote (remotes.py) or none, in the service's own type
 ``tk_bucket_remote``: a record per bucket that ever named one, with the
-remote's name (null for none) and the number of its naming, which goes up by
-one each time the bucket names another remote, none, or the same one again.
-A bucket's files say when each reached its remote (``copied``, a field of the
-bucket's rows, db/schema.py's BUCKET): naming another remote, or none, takes
-``copied`` from every file, so each is copied again to the new one, and a
-file with no ``copied`` waits to be (``?copied=null`` lists them).
+remote's name (null for none) and the number of its naming. The number goes up
+by one each time the bucket names another remote, none, or the same one again.
+A bucket's files say when each reached its remote (``copied``, a field of
+db/schema.py's BUCKET). Naming another remote, or none, takes ``copied`` from
+every file, so each is copied again to the new one. A file with no ``copied``
+waits to be (``?copied=null`` lists them).
 
 A copy (copies.py) marks its files against the naming it began with
-(``mark_copied``), under the same lock a naming takes: so one begun before
-the bucket's remote was named again (another, none, or the same after its
-place was changed meanwhile) never marks a file after it, and nothing is
-marked as copied to a place it is not at. The number is kept with the
-naming, so it holds across restarts.
+(``mark_copied``), under the same lock a naming takes. So a copy begun before
+the bucket's remote was named again (another, none, or the same after its place
+was changed) never marks a file after it, and nothing is marked as copied to a
+place it is not at. The number is kept with the naming, so this holds across
+restarts.
 
-A bucket's record goes when the bucket does (``forget``: its files' code
-tells copies.py, which tells this), and one left from a bucket of the same
-name is forgotten before a bucket is made, so a new bucket names no remote.
+A bucket's record goes when the bucket does (``forget``, which copies.py asks
+for when files.py tells it). One left by an earlier bucket of the same name is
+forgotten before a bucket is made, so a new bucket names no remote.
 
-The rows are read and written here in SQL, as the bucket's rows' writer
-(their file routes, buckets/files.py, the only other one).
+This module sets the ``copied`` of a bucket's rows itself, in SQL: it and the
+file routes (files.py) are the only writers of those rows.
 """
 
 import threading

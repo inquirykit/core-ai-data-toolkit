@@ -1,39 +1,41 @@
 """
-Remotes: places outside the service that a bucket's files are copied to (S3,
-and what speaks its API: R2, B2, MinIO; B2's own API, GCS, Azure Blob, a
-folder...), through OpenDAL (https://opendal.apache.org), which is imported
-only by the calls that use it, so a service without remotes never loads it.
+Remotes: places outside the service that a bucket's files are copied to: S3,
+and what speaks its API (R2, B2, MinIO), B2's own API, GCS, Azure Blob, a
+folder... They are reached through OpenDAL (https://opendal.apache.org), which
+only the calls that use it import, so a service without remotes never loads it.
 
 A remote is a spec the admin writes (``RemoteSpec``): its name, OpenDAL's
-``scheme`` and its ``options`` (text: bucket, endpoint, region, root...),
-and ``secrets``, which name for each secret option the environment variable
-holding its value. Specs are kept in the database (``tk_remote``, a type of
-the service's, not a /db workspace, so no name an admin made clashes with
-it). A secret's value is never stored, answered or logged: it is read from
-the service's environment each time the remote is used, and taken out of
-every error message. An option in ``options`` whose name looks like a
-secret's (``SECRET_WORDS``: a connection string among them, which holds a
-password), or whose value is a URL with a password in it, is refused, so a
-key never lands in the database. A child process of the service never gets
-a variable a remote names (core/procs.py, child_env). A folder's (``fs``) root is never the buckets' folder (DATA_DIR/files),
-inside it or above it, where its copies would be written over the files
-they copy (``files_root``).
+``scheme``, its ``options`` (text: bucket, endpoint, region, root...), and
+``secrets``, which name for each secret option the environment variable holding
+its value. Specs are kept in the database (``tk_remote``), a type of the
+service's, not a /db workspace, so no name an admin made clashes with it.
 
-A bucket names its remote in naming.py (``Namings``), and copies.py copies
-its files there. While a bucket names a remote, it
-cannot be deleted, nor what says where its copies are changed (Conflict:
-``_place``, its scheme, its options, and the variables its options that are
-not secrets are read from), which the buckets' ``copied`` would no longer
-tell. Its label and the variables its secret options come from (a key
-rotated) can.
-Saving a remote that buckets name asks for their copies (``copies``,
+A secret's value is never stored, answered or logged: it is read from the
+service's environment each time the remote is used, and taken out of every
+error message. An option in ``options`` whose name looks like a secret's
+(``SECRET_WORDS``, a connection string among them, since it holds a password),
+or whose value is a URL with a password in it, is refused, so a key never lands
+in the database. A child process of the service never gets a variable a remote
+names (core/procs.py, child_env).
+
+A folder's (``fs``) root is never the buckets' folder (DATA_DIR/files), inside
+it or above it, where its copies would be written over the files they copy
+(``files_root``).
+
+A bucket names its remote in naming.py (``Namings``), and copies.py copies its
+files there. While a bucket names a remote, the remote cannot be deleted, nor
+can what says where its copies are be changed: its place (``_place``), scheme
+and options, and the variables its options that are not secrets are read from
+(Conflict), since the buckets' ``copied`` would no longer be true. Its label
+can change, and so can the variables its secret options come from (a key
+rotated). Saving a remote that buckets name asks for their copies (``copies``,
 copies.py's, which api/app.py sets), in case it works now.
 
-OpenDAL's calls block, and their exceptions share no base class: every call
+OpenDAL's calls block, and their exceptions share no base class. So every call
 here runs off the event loop (the async methods take a thread; the blocking
 ones are for copies.py's threads) inside ``_calling``, which makes any
 exception a ``RemoteError`` (Unavailable, 503) with the remote's own message,
-its secrets taken out. One OpenDAL operator is kept per remote and made anew
+its secrets taken out. One OpenDAL operator is kept per remote, and made anew
 when its scheme, options or secrets' values change, so a remote of the
 ``memory`` scheme keeps its objects while the service runs.
 """

@@ -1,35 +1,34 @@
 """
-The files of the buckets: each a row of its bucket (a /db table made with
-``bucket``; its fields are db/schema.py's ``BUCKET``: name, size, sha256,
-content_type, created) and its bytes on disk, one file per row, at
-``DATA_DIR/files/<workspace>/<bucket>/<row id>``. Only this writes a bucket's
-rows (``owner=FILES``; /db refuses every other write), so a row and its
-bytes go together. A delete removes the file: files are not stored by hash,
-so two uploads of the same bytes are two files.
+The files of the buckets. Each is a row of its bucket (a /db table made with
+``bucket``, whose fields are db/schema.py's ``BUCKET``) and its bytes on disk,
+one file per row, at ``DATA_DIR/files/<workspace>/<bucket>/<row id>``. Only
+this module writes a bucket's rows (``owner=FILES``; /db refuses every other
+write), so a row and its bytes go together. A delete removes the file. Files
+are not stored by hash, so two uploads of the same bytes are two files.
 
-A row's id is made here (uuid4, 32 hex digits), never given by a client, so
-a file's path never leaves its bucket's folder; every path is still
-resolved and checked to stay inside that folder before anything reads or
-deletes it. A file's name is what the client called it, 1 to 255
-characters without control characters; names need not be unique.
+A row's id is made here (uuid4, 32 hex digits), never given by a client, so a
+file's path never leaves its bucket's folder. Every path is still resolved and
+checked to stay inside that folder before anything reads or deletes it. A
+file's name is what the client called it: 1 to 255 characters, without control
+characters. Names need not be unique.
 
-An upload streams: the request's body is written as it arrives to a
-temporary file in the bucket's folder (``.upload-...``), off the event
-loop, hashed and counted on the way, and refused past ``max_bytes``
-(MAX_FILE_BYTES; at once when the request says its length). Whole, it is
-moved to its path and its row is written; if either fails, neither stays,
-and a request that stops on the way (refused, failed, a client gone) leaves
-no temporary file behind.
+An upload streams: the request's body is written as it arrives to a temporary
+file in the bucket's folder (``.upload-...``), off the event loop, hashed and
+counted on the way. It is refused past ``max_bytes`` (MAX_FILE_BYTES), at once
+when the request says its length. Once whole, it is moved to its path and its
+row is written; if either fails, neither stays. A request that stops on the way
+(refused, failed, a client gone) leaves no temporary file behind.
 
-The table store asks ``check_new`` before it makes a bucket, and tells
-``dropped`` after it drops buckets (db/tables.py's FileKeeper), which
-removes their folders: api/app.py gives it this. This never reads the
-settings: api/app.py passes the folder and MAX_FILE_BYTES.
+api/app.py gives this module to the table store as its FileKeeper
+(db/tables.py): the store asks ``check_new`` before it makes a bucket, and
+tells ``dropped`` after it drops buckets, which removes their folders. This
+module never reads the settings: api/app.py passes the folder and
+MAX_FILE_BYTES.
 
 A bucket may name a remote (remotes.py), which its files are copied to
-(copies.py): each upload and each delete tells ``copies``, which queues the
-bucket's copy, and a file whose bytes are missing from disk is read back
-from the remote when it was copied there (``locate``).
+(copies.py). Each upload and each delete tells ``copies``, which queues the
+bucket's copy. A file whose bytes are missing from disk is read back from the
+remote, if it was copied there (``locate``).
 """
 
 import asyncio

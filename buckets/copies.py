@@ -1,50 +1,49 @@
 """
-Copying the files of a bucket to its remote (remotes.py), and reading one
-back.
+Copying the files of a bucket to its remote (remotes.py), and reading one back.
 
 A bucket that names a remote has its files copied there, each to
 ``<workspace>/<bucket>/<file id>`` under the remote's root, by a task of the
-kind "copy" on the task queue (tasks/runner.py). A copy is asked for
-(``submit``) after each upload and each delete in such a bucket
-(``changed``), when its remote is set, or named again while its copy is
-behind (``set_remote``: the page's Copy now), when a remote that buckets
-name is saved (``remote_saved``), and at startup and then hourly for each
-bucket with a remote whose copy is behind (``start``): files waiting, or a
-last copy that failed, was cancelled or waits for a retry. So files uploaded
-while the remote failed are copied once it works again, at the latest an
-hour after the last retry gave up, or after a restart. An admin's ask (the
-remote set or saved) also starts at once a copy that waits for its retry.
+kind "copy" (tasks/runner.py). A copy is asked for (``submit``):
 
-A bucket has one copy at a time: the kind is ``one_per_ref`` on the queue,
-by the bucket's ref (``<workspace>/<bucket>``). A change while its copy is
-queued asks for that one; a change while it runs queues one more, which
-waits for it without holding one of the kind's CONCURRENCY places from the
-other buckets, and then copies what changed meanwhile.
+- after each upload and each delete in such a bucket (``changed``);
+- when its remote is set, or named again while its copy is behind
+  (``set_remote``: the page's Copy now);
+- when a remote that buckets name is saved (``remote_saved``);
+- at startup, and then hourly, for each bucket whose copy is behind
+  (``start``): files waiting, or a last copy that failed, was cancelled or
+  waits for a retry.
 
-A copy reads the bucket's files whose ``copied`` is null, by id, streams each
-from disk to the remote on a thread (``Remotes.write_file``) and marks it
-copied (naming.py's ``mark_copied``), one at a time: so nothing already
-copied is copied again when a copy that failed or stopped runs again. It
-marks them against the bucket's naming of its remote as it began
-(``Namings.named``), which the spec it then reads is of: once the bucket's
-remote is named again (another, none, or the same after it was changed
-meanwhile), nothing more is marked, and the copy ends there; nothing is
-deleted at the old one. Then it lists the remote's objects under the
-bucket's prefix and deletes those whose file is gone here: a file deleted
-here is deleted there. A remote that fails fails the task with its message,
-which the runner retries RETRIES times, the wait doubling from
-RETRY_DELAY_S. Dropping a bucket, or its workspace, leaves its copies at the
-remote, as clearing its remote does: they are deleted at the remote, by
-hand. A file whose bytes are missing from disk is skipped (and stays
-waiting); one deleted while its copy is being written leaves an object the
-next copy deletes, and a write that fails or is stopped part way deletes
-what it sent.
+So files uploaded while the remote failed are copied once it works again, at
+the latest an hour after the last retry gave up, or after a restart. An admin's
+ask (the remote set or saved) also starts at once a copy that waits for its
+retry.
 
-A file whose bytes are missing from disk, in a bucket with a remote, that
-was copied there, is read back (``fetch``, asked by files.py's ``locate``):
-streamed into a temporary file in the bucket's folder on a thread, checked
-against its row's size and SHA-256, and moved into place; then, if the file
-was deleted (or its bucket dropped) meanwhile, its bytes go again.
+A bucket has one copy at a time: the kind is ``one_per_ref``, by the bucket's
+ref (``<workspace>/<bucket>``). A change made while a copy runs is copied by
+the next one, which waits for it.
+
+A copy reads the bucket's files whose ``copied`` is null, by id, and copies
+them one at a time: it streams each from disk to the remote on a thread
+(``Remotes.write_file``), then marks it copied (naming.py's ``mark_copied``).
+So a copy that failed or stopped copies nothing twice when it runs again. It
+marks files against the naming of the bucket's remote it began with
+(``Namings.named``), whose spec it read. Once the bucket's remote is named
+again, nothing more is marked and the copy ends there; nothing is deleted at
+the old remote.
+
+Then it lists the remote's objects under the bucket's prefix and deletes those
+whose file is gone here, so a file deleted here is deleted there. A remote that
+fails fails the task with its message, which the runner retries RETRIES times,
+the wait doubling from RETRY_DELAY_S.
+
+Dropping a bucket, or its workspace, leaves its copies at the remote, as
+clearing its remote does: they are deleted there by hand. A file whose bytes
+are missing from disk is skipped, and stays waiting. A file deleted while its
+copy is being written leaves an object, which the next copy deletes.
+
+A file whose bytes are missing from disk is read back from the remote, if it
+was copied there, and checked against its row's size and SHA-256 (``fetch``,
+which files.py's ``locate`` asks for).
 """
 
 import asyncio

@@ -1,33 +1,28 @@
 """
 /evidence: signed, hash-chained records of web pages a browser extension
-captures (see evidence/), kept by workspace: the /db workspaces, each holding
-its ledger in kept tables (evidence_cases, evidence_captures...).
+captures (evidence/), kept by workspace: each /db workspace may hold a ledger,
+in kept tables.
 
-The routes about cases and captures act in one workspace: ``?workspace=``
-its /db name (POST /db makes one), the default one when left out (as the
-browser extension does). A capture is found only in its own workspace. A
-workspace's ledger is made on its first evidence write; until then it reads as
-an empty one, with only the inbox. A workspace that holds a ledger can never be
-dropped, so in a workspace other than the default one that first write takes
-the admin key (403 with the client key): a client key writes evidence in the
-default workspace and in those that hold their ledger already, never making
+The routes about cases and captures act in one workspace: ``?workspace=`` names
+it by its /db name (POST /db makes one), and the default one is used when it is
+left out, as the browser extension does. A capture is found only in its own
+workspace.
+
+A workspace's ledger is made on its first evidence write; until then it reads
+as an empty one, with only the inbox. A workspace that holds a ledger can never
+be dropped, so in a workspace other than the default one that first write takes
+the admin key (403 with a client key). So a client key writes evidence in the
+default workspace and in those that hold their ledger already, and never makes
 an admin's workspace one that cannot be dropped.
 
-Annotations (tags and analyst notes added after a capture was taken) and a
-case's todos are mutable and kept apart from the records: they never enter
-the signed record, its hash, the chain or /evidence/verify.
-
-Every route needs the API key, like the rest of the API. A request that
-carries an Origin header must come from a browser extension
+A request that carries an Origin header must come from a browser extension
 (chrome-extension:// or moz-extension://), or from one of
-EVIDENCE_ALLOWED_ORIGINS exactly; web pages are refused even with the key.
-Requests without an Origin (curl, tests) pass. Refusals are answered as every
-route's are (``{"detail": message, "error": message}``); a body that does not
-validate is FastAPI's 422.
+EVIDENCE_ALLOWED_ORIGINS exactly: web pages are refused even with a key.
+Requests without an Origin (curl, tests) pass.
 
 Upload sizes: full-page screenshots and MHTML snapshots run to tens of
-megabytes; nothing here caps the body, only ``MAX_METADATA_BYTES`` the
-metadata field.
+megabytes. Nothing here caps the body, only the metadata field
+(``MAX_METADATA_BYTES``).
 """
 
 import json

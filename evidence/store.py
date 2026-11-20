@@ -1,52 +1,48 @@
 """
-The capture ledgers in the embedded DuckDB database every store shares
+The capture ledgers, in the embedded DuckDB database every store shares
 (db/engine.py), plus the files on disk (files.py).
 
-Evidence is kept by workspace, the /db workspaces (db/tables.py): the unit
-that is isolated, verified, exported and, one day, deleted whole. Each
-workspace has its own ledger (``Ledger``): its own five tables (``TABLES``),
-its own hash chain and its own files. The tables are evidence_cases,
-evidence_captures, evidence_annotations, evidence_todos and evidence_search,
-kept for the ledger in every workspace (``TableStore.keep``): browsable in
-/admin's Data section with the admin key, read-only there, written only here.
-They are made on the workspace's first evidence write (a capture, a case,
-todos), never by a read: until then the workspace answers as an empty ledger
-(the inbox and nothing else), since a workspace that holds kept tables cannot
-be dropped and looking at one must not keep it. For the same reason only the
-admin key makes them in a workspace other than the default one, by such a
-write; a client key writes in workspaces that hold their ledger already
-(api/evidence_routes.py).
+Evidence is kept by workspace, the /db workspaces (db/tables.py): the unit that
+is isolated, verified, exported and, one day, deleted whole. Each workspace has
+its own ledger (``Ledger``): its own tables (``TABLES``), its own hash chain
+and its own files. The tables are kept for the ledger in every workspace
+(``TableStore.keep``): /admin's Data section shows them with the admin key,
+read-only, and only this module writes them.
 
-A workspace is named by its /db name, everywhere: a request names it so
-(``EvidenceStore.ledger``), its records name it so as their workspace, which
+They are made on the workspace's first evidence write (a capture, a case,
+todos), never by a read. Until then the workspace answers as an empty ledger
+(the inbox and nothing else), since a workspace that holds kept tables cannot
+be dropped, and looking at one must not keep it.
+
+A workspace is named by its /db name everywhere: a request names it so
+(``EvidenceStore.ledger``), its records name it as their workspace, which
 ``verify`` checks them against, and its files are under
 DATA_DIR/evidence/workspaces/<name>/ (the default workspace's are
-DATA_DIR/evidence's own). /db refuses two names that differ only by case, so
-no two workspaces share a folder, even on a disk that ignores case.
+DATA_DIR/evidence's own). /db refuses two names that differ only by case, so no
+two workspaces share a folder, even on a disk that ignores case.
 
 Annotations (``evidence_annotations``: tags and analyst notes added to a
-capture after it was taken) and todos (``evidence_todos``: a case's to-do
-list) are the mutable tables: a row per annotated capture, keyed by its
-capture id, and a row per case with a list, keyed by its case id, apart from
-the signed records. They are never part of a record, its hash, the chain or
-``verify``.
+capture after it was taken) and todos (``evidence_todos``: a case's to-do list)
+are the mutable tables. They hold a row per annotated capture, keyed by its
+capture id, and a row per case with a list, keyed by its case id. They are kept
+apart from the signed records, and are never part of a record, its hash, the
+chain or ``verify``.
 
 ``evidence_search`` is what the workspace's search reads: a row per capture
-with the words of its pages (text.py), its address and title, and its tags
-and notes, in one full-text index (db/tables.py), written with the capture
-and again with each change of its annotations. It is derived, never part of a
-record either.
+with the words of its pages (text.py), its address and title, and its tags and
+notes, in one full-text index. It is written with the capture, and again with
+each change of its annotations. It is derived, never part of a record either.
 
 Each capture row keeps the record's canonical bytes verbatim (``record_json``),
 their hash, the signature and the time stamp token. A workspace's records form
 a hash chain: each one names the hash of the previous, so editing, reordering
 or deleting an earlier record breaks every link after it. Appends take the
 workspace's lock across reading the chain head, writing the files and
-committing the row, so two uploads can never build on the same head; the
-unique index on ``seq`` is the backstop. Workspaces append side by side.
+committing the row, so two uploads never build on the same head; the unique
+index on ``seq`` is the backstop. Workspaces append side by side.
 
-Every method here blocks: the ``async`` ones run the sync ones on the
-database's thread pool, never on the event loop.
+The ``async`` methods run the blocking ones on the database's thread pool,
+never on the event loop.
 """
 
 import base64

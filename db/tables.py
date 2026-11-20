@@ -1,120 +1,74 @@
 """
 Tables of JSON rows grouped in workspaces, in the embedded DuckDB database
-every store shares (see engine.py; one process can open it).
+every store shares (engine.py; one process can open it). This module tells the
+model as a whole. TableStore is made of parts, its base classes, each in a
+module of its own that tells its detail; graph.py's GraphStore, the store the
+service runs, adds edges.
 
-A workspace is a DuckDB schema of its name and a record in
-``main.tk_workspace``, maybe with a ``label`` (free text);
-names the database keeps (main, toolkit, fts_...: schema.RESERVED) and its
-own name (its file's, which SQL could not tell from a schema's) are
-refused, and two that differ only by case are one to DuckDB. Only the admin makes
-or drops one. ``default`` always exists: it is made when the workspaces are
-first loaded, and cannot be dropped (its tables can, one by one). The
-service's own workspaces (evals, tasks, enrichers, the playground:
-``manage``) are managed: the list leaves them out unless asked.
+A workspace is a DuckDB schema of its name, plus a record in
+``main.tk_workspace`` that may hold a ``label`` (free text). Only the admin
+makes or drops one. ``default`` always exists: it is made when the workspaces
+are first loaded, and cannot be dropped, though its tables can. The names the
+database keeps (main, toolkit, fts_...: schema.RESERVED) are refused, and so is
+the database's own name (its file's), which SQL could not tell from a schema's.
+Two names that differ only by case are one to DuckDB. The workspaces of the
+service's own stores are *managed* (``manage``): the list leaves them out
+unless asked.
 
 What the service keeps is written only by the part of it that keeps it. A
-*managed* workspace (``manage``) is its store's, every table of it. A *kept*
-table (``keep``) is one whose name starts with a prefix its owner declared
-(evidence's ``evidence_``), in any workspace, and is made by that owner
-(``ensure_tables``); an edge type so named is the owner's too, since tables
-and edge types share a workspace's names. Every write here (rows, edges, a
-table, a schema, a label, a drop) takes the writer as ``owner`` and is
-refused (Forbidden, naming the keeper) when it touches either and ``owner``
-is not its keeper; dropping a workspace that holds kept tables or edge types
-is refused too, whole, before anything is dropped. /db passes no owner, so
-there they are read-only, and reading them needs the admin key
-(api/table_routes.py).
-Stores that write their own types in SQL (DocumentStore) are not checked.
+managed workspace is its store's, every table of it. A *kept* table (``keep``)
+is one whose name starts with a prefix its owner declared (evidence's
+``evidence_``), in any workspace; its owner makes it (``ensure_tables``). An
+edge type of such a name is the owner's too, since tables and edge types share
+a workspace's names. Every write here (rows, edges, a table, a schema, a label,
+a drop) takes the writer as ``owner``, and is refused (Forbidden, naming the
+keeper) when it touches what another keeps. Dropping a workspace that holds
+kept tables or edge types is refused whole, before anything is dropped. /db
+passes no owner, so there they are read-only. Stores that write their own types
+in SQL (DocumentStore) are not checked.
 
-A table is a DuckDB table ``"<workspace>"."<table>"`` with a unique
-``id``, made by an admin or on its first write (ddl.py says its columns).
-Names are letters, digits and single underscores (never two in a row, at
-either end); a table and an edge type of a workspace never share a name,
-case aside, and no two tables share the name DuckDB gives their full-text
-index (fts_<workspace>_<table>: a_b/c and a/b_c would).
+A *bucket* is a table of files (schema.py) whose rows only its file routes
+write (buckets/, as ``owner=FILES``), so each row has its bytes on disk.
+Through /db its rows are read as any table's, but a row or edge write is
+refused (Forbidden) as for a kept table, and so is a schema put (TableError).
+Unlike a kept table, a bucket is the admin's to drop, alone or with its
+workspace. Its bytes are in a folder named after its workspace and itself, kept
+by ``files`` (buckets/, which api/app.py gives, since db/ cannot import it).
+``files`` is asked before a bucket is made: Unavailable when the store was
+given none, Conflict when the folder already holds files. It is told when
+buckets are dropped, and removes their folders. A bucket whose folder would be
+another bucket's on a disk that ignores case is refused too.
 
-A table is a plain one unless it is a *graph* table (``graph`` in its
-schema, chosen when it is created and never changed): its rows can then be
-linked by edges. The workspace's edges, of every type, are rows of its
-``_edges`` table; an edge type is recorded when it is made, or with its
-first edge; at most one edge of a type joins a given pair of rows, so
-putting an edge again replaces its properties. Edges go with the rows they
-join: deleting a row deletes its edges, and so does dropping a table.
-Neighbors, traversals and read-only SQL queries read the graph; see graph.py
-(GraphStore).
+A table is the DuckDB table ``"<workspace>"."<table>"``, with a unique ``id``
+(ddl.py tells its columns). An admin makes it, or its first write does. Names
+are letters, digits and single underscores (never two in a row, nor one at
+either end). A table and an edge type of a workspace never share a name, case
+aside, and no two tables share the name DuckDB gives their full-text index
+(fts_<workspace>_<table>: a_b/c and a/b_c would).
 
-Each table has a schema, empty unless an admin declares one: fields with a
-type (a list of it, if ``list``), maybe required, indexed or unique, and
-``strict`` to refuse fields not declared. A field of type ``ref`` holds row
-ids of a table of the workspace, checked on every write, followed by a
-delete (restrict, unset, cascade) and by a read's ``_expand``: refs.py. Rows are checked against it here,
-on every write; DuckDB would quietly convert (2.7 into an integer column is
-3). The schema is a record in ``main.tk_table``; a declared field is a typed
-column, and an indexed one has an index on it too (but a list: DuckDB indexes
-none, so its filters scan). Changing the schema checks the rows already
-there first.
+Each table has a schema, empty unless an admin declares one: fields with a type
+(a list of it, if ``list``), maybe required, indexed or unique, and ``strict``
+to refuse fields not declared. Rows are checked against it here, on every
+write, since DuckDB would quietly convert (2.7 into an integer column is 3).
+The schema is a record in ``main.tk_table``. A declared field is a typed
+column, and an indexed one has an index too, but for a list: DuckDB indexes
+none, so its filters scan. Changing the schema checks the rows already there
+first.
 
-Filters are equality on top-level fields. On a declared field the value is
-read as the field's type and the filter is the one predicate it needs
-(``=``, or ``list_contains`` for a list), which its index serves when it has
-one. On any other field (a JSON value in ``_rest``) a list matches when it
-holds the value, else the value must equal it. Field
-names and sort keys are checked against FIELD before they reach SQL, and
-values always go in as parameters.
+Some fields and tables do more, each told in its own module:
 
-A string field can be ``fulltext`` instead of indexed: the table's full-text
-fields share one index (DuckDB's fts, BM25), and a search (``_search``, read
-by schema.search_query) finds the rows that hold its words in any of them,
-the best match first unless sorted otherwise; rows.py tells how the index,
-which does not follow writes, and the rows written since it was built are
-read together. The index does not keep where words are, so a phrase of
-several words is checked in the rows, as written (case aside).
-
-A table may have one vector field (schema.py): a FLOAT[dimensions] column,
-made when the field is made (a schema put or a new table) and never on a
-write; removing the field drops the column and the rows' vectors.
-``search`` finds the ``k`` rows nearest a vector, or a text embedded with
-the field's model, among those the filters and the full-text words select,
-nearest first, by computing every such row's distance; ranked by the
-text's words too (hybrid), or read again with a reranker (``rerank``, also
-built on the model manager), best first. A field with a
-``model`` is embedded from its ``from`` text by the async writes, before
-their blocking part runs on the pool: one batch per write (``embed``, which
-api/app.py builds on the model manager, since db/ cannot import models/),
-once the owner, the rows and the table's room are checked, so a write
-refused for any of those spends no model time (``_embedded``); a model
-outside ALLOWED_MODELS is refused there, as when the field is made and its
-dimensions are found by embedding a probe text. The field's document prompt
-goes before each row's text and its query prompt before a search's; made
-without them, it takes the model's own (``prompts``, which api/app.py also
-builds on the model manager). A table with a vector field holds
-``vector_max_rows`` rows at most (VECTOR_MAX_ROWS: a search computes every
-row's distance, so its time grows with them), past which a write is refused
-(TooLarge). Row lists, searches, bulk reads and the graph view leave the
-vectors out (hundreds of numbers a row); reading one row gives it whole.
-
-A *bucket* is a table of files (schema.py's ``BUCKET``: ``bucket`` set when
-an admin makes it, its fields fixed, a plain table). Its rows are read as
-any table's, with the client key, but only the file routes write them
-(buckets/, passing ``owner=FILES``), so each row has its bytes on disk: a
-row write through /db (a row, a bulk write, a transaction's puts or
-deletes, an edge at one) is refused (Forbidden), as for a kept table, and a
-schema put is refused (TableError). Unlike a kept table, a bucket is the
-admin's to drop, alone or with its workspace. Its bytes are in a folder
-named after its workspace and itself, kept by ``files`` (buckets/; db/
-cannot import it, so api/app.py gives it, as it gives ``embed``): asked
-before a bucket is made (Unavailable when the store was given none;
-Conflict when the folder already holds files), and told after the
-async drops have dropped buckets, which removes their folders. A bucket
-whose folder would be another bucket's when case is ignored (on a disk that
-ignores it) is refused too.
-
-Which remote a bucket names, and which of its files are copied there, is
-buckets/'s (naming.py), not this store's.
+- a string field marked ``fulltext`` is searched by its words (``_search``),
+  with one index per table: rows.py;
+- a ``ref`` field holds ids of rows of a table of the workspace, checked on
+  every write and followed by deletes and reads: refs.py;
+- a table may have one ``vector`` field, embedded by a model from a text field
+  and searched for the nearest rows: vectors.py;
+- the rows of a *graph* table (``graph``, chosen when it is made) can be joined
+  by edges: graph.py.
 
 What is kept beside a workspace rather than in it (views/'s views and
-dashboards) goes when it is dropped: ``on_drop`` holds what to tell, as
-``files`` is for buckets, since db/ cannot import those packages.
+dashboards) goes when the workspace is dropped. ``on_drop`` holds whom to tell,
+as ``files`` does for buckets, since db/ cannot import those packages.
 """
 
 import threading

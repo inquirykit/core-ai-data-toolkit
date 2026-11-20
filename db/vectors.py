@@ -1,19 +1,34 @@
 """
-Vector fields: a part of TableStore (tables.py, where the model is told). A
-field with a model is embedded from its text by the async writes, before
-their blocking part (``_embedded``), once the owner, the rows and the
-table's room are checked; its dimensions are found by embedding a probe
-text when it is made (``_probed``); ``search`` finds the nearest rows,
-ranked by the text's words too (hybrid, ``fused``), or read again by a
-rerank model (``_reranked``).
+Vector fields: a part of TableStore (tables.py, where the model is told).
 
-The field's prompts go before the texts its model embeds: the document
-prompt before a row's, the query prompt before a search's. Left out when
-the field is made, they are the model's own prompts named ``query`` and
-``document`` (``prompts``: sentence-transformers' config, through the
-model manager), or none; a model whose prompts have other names (Harrier's
-web_search_query) is refused, its prompts listed, since which one a search
-wants is the admin's to say.
+A vector field is a FLOAT[dimensions] column, made with the field (a schema put
+or a new table, never a write) and dropped with it, vectors and all. A field
+with a model has its dimensions found when it is made, by embedding a probe
+text (``_probed``).
+
+A field with a model is embedded from its text by the async writes, one batch
+per write, before their blocking part (``_embedded``). That comes after the
+owner, the rows and the table's room are checked, so a write refused for any of
+them spends no model time. The model runs through ``embed``, which api/app.py
+builds on the model manager, since db/ cannot import models/ (``prompts`` and
+``rerank`` too). A model outside ALLOWED_MODELS is refused there.
+
+``search`` finds the ``k`` rows nearest a vector, or a text embedded by the
+field's model, among those the filters and full-text words select. It computes
+every such row's distance, so a table with a vector field holds at most
+``vector_max_rows`` rows (VECTOR_MAX_ROWS), past which a write is refused
+(TooLarge). A search can rank by the text's words too (hybrid, ``fused``), and
+read its results again with a rerank model (``_reranked``). Row lists,
+searches, bulk reads and the graph view leave the vectors out (hundreds of
+numbers a row); reading one row gives it whole.
+
+The field's prompts go before the texts its model embeds: the document prompt
+before a row's, the query prompt before a search's. Left out when the field is
+made, they are the model's own prompts named ``query`` and ``document``
+(``prompts``: sentence-transformers' config, through the model manager), or
+none. A model whose prompts have other names (Harrier's web_search_query) is
+refused, its prompts listed, since which one a search wants is the admin's to
+say.
 """
 
 import logging

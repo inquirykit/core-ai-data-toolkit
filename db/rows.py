@@ -1,28 +1,38 @@
 """
-Reading and writing a table's rows: a part of TableStore (tables.py, where
-the model is told). Filters, sorts, full-text search and pages for the
-lists; inserts, upserts, patches, deletes and transactions, each checked
-against the table's schema and its owner, with unique-key clashes answered
-as Conflicts (``_writing``).
+Reading and writing a table's rows: a part of TableStore (tables.py, where the
+model is told). Filters, sorts, full-text search and pages for the lists;
+inserts, upserts, patches, deletes and transactions, each checked against the
+table's schema and its owner, with unique-key clashes answered as Conflicts
+(``_writing``).
 
 A row is stored as its columns: a declared field's in its own, the others
 together in ``_rest`` (a JSON object), and ``_seq``, the number of the write
 that last changed it (from one sequence, so it grows with every write). Read
 back, a row holds the fields it has a value for, as it was written.
 
-The full-text index (DuckDB's fts, one per table over its full-text fields)
-does not follow writes: it holds the rows as they were when it was built,
-and beside it (HELD) the ``_seq`` each one had then: a number no other
-row, nor the row's next write, has, so a row with one of them is as the
-index holds it. A search reads the index for those rows, and scans the
-others for the same words, split as the index splits them
-(schema.words_of, IGNORE), so a row is found as soon as its write commits,
-even a write that took its number before the build and committed after it
-(a sequence is not part of a transaction); those rows have no score yet,
-and come first. A search rebuilds the index when a row was written since
-it was built (a ``_seq`` past the newest it saw), unless it was rebuilt a
-moment ago (within REBUILD_SPACING times what the last build took), so a
-table written all the time is rebuilt about a twentieth of the time at most.
+Filters are equality on top-level fields. On a declared field the value is read
+as the field's type, and the filter is the one predicate it needs (``=``, or
+``list_contains`` for a list), which the field's index serves when it has one.
+On a field kept in ``_rest``, a list matches when it holds the value, and any
+other value must equal it. Field names and sort keys are checked against FIELD
+before they reach SQL, and values always go in as parameters.
+
+A table's ``fulltext`` fields share one index (DuckDB's fts, BM25). A search
+(``_search``, read by schema.search_query) finds the rows that hold its words
+in any of them, the best match first unless sorted otherwise.
+
+The index does not follow writes: it holds the rows as they were when it was
+built, and beside it (HELD) the ``_seq`` each one had then. No other row has
+that number, nor the row's next write, so a row with one of them is as the
+index holds it. A search reads the index for those rows, and scans the others
+for the same words, split as the index splits them (schema.words_of, IGNORE).
+So a row is found as soon as its write commits, even a write that took its
+number before the build and committed after it (a sequence is not part of a
+transaction). Those rows have no score yet, and come first. A search rebuilds
+the index when a row was written since it was built (a ``_seq`` past the newest
+it saw), unless it was rebuilt a moment ago (within REBUILD_SPACING times what
+the last build took). So a table written all the time is rebuilt about a
+twentieth of the time at most.
 """
 
 import functools

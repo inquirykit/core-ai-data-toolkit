@@ -1,12 +1,12 @@
 """
 Graph tables: the rows of a /db table made with ``graph`` can be joined by
 edges. A workspace's edges, of every type, are rows of its ``_edges`` table
-(type, from_table, from_id, to_table, to_id, props); at most one edge of a type
-joins a given pair of rows, so putting an edge again replaces its
-properties. Edges go with the rows they join: deleting a row deletes its
-edges, and so does dropping a table. Neighbors, traversals and the view a
-graph is drawn from read the graph, giving rows without their vector, as
-lists do.
+(type, from_table, from_id, to_table, to_id, props). An edge type is recorded
+when it is made, or with its first edge. At most one edge of a type joins a
+given pair of rows, so putting an edge again replaces its properties. Edges go
+with the rows they join: deleting a row deletes its edges, and so does dropping
+a table. Neighbors, traversals and the view a graph is drawn from read the
+graph, giving rows without their vector, as lists do.
 
 A read-only SQL query (``sql_query``, and ``timed_read``, what a view's SQL
 runs as) is one SELECT in DuckDB's SQL, over the workspace's tables by their

@@ -61,6 +61,8 @@ The service checks both sides: a request that does not fit is refused before `pr
 | `operator_chose(model_id)` | no | A classmethod: True for an ID the operator chose here, which clients may then use whatever `ALLOWED_MODELS` says. The model servers say it of their entries' IDs, and the AutoGluon and trained classes of the models a job trained. The default is False. |
 
 Set the class attribute `max_concurrency` to let one loaded instance run several requests at once (default 1).
+Set `on_device = False` on a class that runs on the CPU whatever the device (rules, a process of its own): beside a
+CUDA GPU the cache then counts it in RAM, not against the GPU's memory.
 
 Write these as plain blocking methods. They run in a worker thread, so they never block the server. `async def` also works.
 

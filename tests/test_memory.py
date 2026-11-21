@@ -34,9 +34,7 @@ def test_local_weights_of_a_model_directory(tmp_path):
 def test_a_gpu_holds_nothing_before_torch_is_imported(monkeypatch):
     """DEFAULT_DEVICE=cuda or mps names the device without importing torch: a model loaded with no estimate is
     measured from 0 on the device, not from this process's RAM."""
-    import sys
-
-    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.setattr(memory, "_torch", lambda: None)
     assert memory.device_bytes("cuda") == memory.device_bytes("mps") == 0
     assert memory.free_bytes("cuda") is None
 

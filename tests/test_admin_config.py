@@ -47,7 +47,7 @@ def test_each_setting_says_whether_admin_may_change_it(client):
     assert fields["ALLOWED_MODELS"]["applies"] == "now" and fields["ALLOWED_MODELS"]["kind"] == "list"
     assert fields["EVIDENCE_ENRICH"]["kind"] == "flag"
     # Keys, folders, the address and the host's guards stay the host's.
-    for name in ("API_KEY", "ADMIN_API_KEY", "DATA_DIR", "PORT", "MODEL_SERVERS_ALLOW_COMMANDS", "TRUST_REMOTE_CODE_MODELS",
+    for name in ("API_KEY", "ADMIN_API_KEY", "DATA_DIR", "PORT", "MODEL_SERVERS_ALLOW_COMMANDS", "WORKFLOW_SCRIPTS", "TRUST_REMOTE_CODE_MODELS",
                  "ENRICH_ALLOW_PRIVATE", "DEBUG"):
         assert fields[name]["applies"] is None, name
         assert "default" not in fields[name]

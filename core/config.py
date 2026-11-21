@@ -315,7 +315,7 @@ class Config:
     # unless turned on here: it lets the admin key run code on this host, inside that sandbox. SCRIPT_PROCESSES caps the
     # scripts' processes at once (on macOS the only bound on their memory).
     WORKFLOW_SCRIPTS = setting(flag, False)
-    SCRIPT_PROCESSES = setting(int, 4, minimum=1)
+    SCRIPT_PROCESSES = setting(int, 4, minimum=1, admin="restart")
 
     # Days a workflow's finished runs are kept (workflows/): each run's task, its
     # counts and the spec it ran, which the rows it wrote name in _run; deleted

@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 import uvicorn
-from core.config import Config
+from core.config import Config, launch_environment
 
 
 def _lock_holder(path: str):
@@ -40,6 +40,29 @@ def _warn_running(path: str) -> None:
     print(f"\n{box}\n", file=sys.stderr)
 
 
+def serve() -> int:
+    """Run the server in this process until it stops; when /admin asked for a restart (POST /admin/restart, which
+    calls ``app.state.restart``), start the service again in its place, once it has shut down whole (the database
+    closed), from the environment it was launched with, so the .env file and the saved keys are read afresh."""
+    from api.app import app
+
+    server = uvicorn.Server(uvicorn.Config(app, host=Config.HOST, port=Config.PORT, log_level=Config.LOG_LEVEL.lower()))
+    restarting = []
+
+    def restart() -> None:
+        restarting.append(True)
+        server.should_exit = True
+
+    app.state.restart = restart
+    server.run()
+    if not server.started:
+        return 3  # as uvicorn.run: it did not start
+    if restarting:
+        print("Restarting the service, as /admin asked", file=sys.stderr, flush=True)
+        os.execve(sys.executable, [sys.executable, *sys.argv], launch_environment())
+    return 0
+
+
 if __name__ == "__main__":
     # Before anything starts: a second copy would only fail once its startup reached the database.
     from db.engine import open_elsewhere
@@ -50,11 +73,9 @@ if __name__ == "__main__":
     # The same setup code for the reloader's child, which inherits the environment; see api.app.
     if Config.needs_setup():
         os.environ.setdefault("SETUP_CODE", secrets.token_urlsafe(12))
-    # One process: it alone opens the database (the reloader, RELOAD=true, is for development only).
-    uvicorn.run(
-        "api.app:app",
-        host=Config.HOST,
-        port=Config.PORT,
-        reload=Config.RELOAD,
-        log_level=Config.LOG_LEVEL.lower(),
-    )
+    # One process: it alone opens the database (the reloader, RELOAD=true, is for development only, and cannot be
+    # restarted from /admin).
+    if Config.RELOAD:
+        uvicorn.run("api.app:app", host=Config.HOST, port=Config.PORT, reload=True, log_level=Config.LOG_LEVEL.lower())
+    else:
+        sys.exit(serve())

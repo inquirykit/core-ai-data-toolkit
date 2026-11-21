@@ -29,7 +29,7 @@ KNOWN_BUGS: dict = {}
 # (method, path regex): operations not called, and why.
 EXCLUDED = [
     # Writes the .env file and changes Config for every later test.
-    ("PUT", r"^/admin/limits$"),
+    ("PUT", r"^/admin/(limits|config)$"),
     ("POST", r"^/admin/setup"),
     ("PUT", r"^/enrichers/[^/]+/secret$"),
     # Probes reach the network; edits write the saved servers file and may start a model server.

@@ -40,6 +40,17 @@
       },
       "AdminConfig": {
         "properties": {
+          "fields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SettingField"
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "restart": {
+            "title": "Restart",
+            "type": "boolean"
+          },
           "settings": {
             "additionalProperties": true,
             "title": "Settings",
@@ -55,7 +66,9 @@
         },
         "required": [
           "settings",
-          "warnings"
+          "warnings",
+          "fields",
+          "restart"
         ],
         "title": "AdminConfig",
         "type": "object"
@@ -2062,6 +2075,83 @@
           "model"
         ],
         "title": "CompletionRequest",
+        "type": "object"
+      },
+      "ConfigChanged": {
+        "properties": {
+          "applied": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Applied",
+            "type": "array"
+          },
+          "env_file": {
+            "title": "Env File",
+            "type": "string"
+          },
+          "evicted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evicted",
+            "type": "array"
+          },
+          "on_restart": {
+            "items": {
+              "type": "string"
+            },
+            "title": "On Restart",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "on_restart",
+          "evicted",
+          "env_file"
+        ],
+        "title": "ConfigChanged",
+        "type": "object"
+      },
+      "ConfigRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "Settings by name, each a flag, number, text or list as GET /admin/config gives its kind",
+            "minProperties": 1,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "ConfigRequest",
         "type": "object"
       },
       "Conversation": {
@@ -9630,6 +9720,19 @@
         "title": "ResponseFormat",
         "type": "object"
       },
+      "Restarting": {
+        "properties": {
+          "restarting": {
+            "title": "Restarting",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restarting"
+        ],
+        "title": "Restarting",
+        "type": "object"
+      },
       "Row": {
         "additionalProperties": true,
         "description": "A table's row: any JSON object, whose id is a string (every write checks it). Its schema stays open.",
@@ -11382,6 +11485,69 @@
           "remote"
         ],
         "title": "SetRemote",
+        "type": "object"
+      },
+      "SettingField": {
+        "properties": {
+          "about": {
+            "title": "About",
+            "type": "string"
+          },
+          "applies": {
+            "anyOf": [
+              {
+                "enum": [
+                  "now",
+                  "restart"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies"
+          },
+          "default": {
+            "title": "Default"
+          },
+          "environment": {
+            "default": false,
+            "title": "Environment",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "flag",
+              "integer",
+              "number",
+              "list",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "saved": {
+            "title": "Saved"
+          }
+        },
+        "required": [
+          "applies",
+          "kind",
+          "about"
+        ],
+        "title": "SettingField",
         "type": "object"
       },
       "SetupCode": {
@@ -17085,7 +17251,7 @@
     },
     "/admin/config": {
       "get": {
-        "description": "Every setting's effective value, with keys and secrets reduced to whether they are set.",
+        "description": "Every setting's effective value, with keys and secrets reduced to whether they are set, and what /admin needs to\nchange them (``fields``): those it may change apply \"now\" or on \"restart\", and one whose saved value waits for a\nrestart says it (``saved``). ``restart``: whether POST /admin/restart can restart this process.",
         "operationId": "config_admin_config_get",
         "responses": {
           "200": {
@@ -17128,6 +17294,61 @@
           }
         ],
         "summary": "Config"
+      },
+      "put": {
+        "description": "Change settings /admin may change (``applies`` in GET /admin/config) and save them to the .env file. Those that\napply \"now\" take effect at once; the others once the service restarts (POST /admin/restart). Refused whole when\none is not a setting /admin may change or not a value it takes (400), or is set by a real environment variable,\nwhich would win over the file (409).",
+        "operationId": "change_config_admin_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Change Config"
       }
     },
     "/admin/datasets": {
@@ -19325,6 +19546,53 @@
           }
         ],
         "summary": "Recent Requests"
+      }
+    },
+    "/admin/restart": {
+      "post": {
+        "description": "Restart the service, so the settings saved for a restart take effect: it stops as it does on Ctrl-C (running\ntasks resume after, models unload, the database closes) and starts again in the same process, the pages reconnect\nwhen it is back. 409 when it was not started by main.py without RELOAD: restart it the way it was started.",
+        "operationId": "restart_admin_restart_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restarting"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Restart"
       }
     },
     "/admin/runs": {

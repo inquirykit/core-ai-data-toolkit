@@ -13,7 +13,7 @@ import { CollapsibleCard } from "../../shared/components";
 import { fmtCompact, fmtGB, fmtInt, fmtMs, fmtPct } from "../../shared/format";
 import type { AdminConfig, Stats } from "../../shared/types";
 import { CHART_H, ChartLegend, LatencyChart, RequestsChart, TimelineTable } from "../charts";
-import { Warnings } from "../SettingsSection";
+import { Warnings } from "../settings/SettingsSection";
 import { QueuesCard } from "./QueuesCard";
 
 /** Two cards side by side on a wide screen: the charts, the activity. */

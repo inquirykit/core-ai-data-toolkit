@@ -43,7 +43,7 @@ ai_toolkit/
 │       │   ├── styles/       # The styles besides modern (globals.css), one CSS file each
 │       │   └── task-io/      # A task's inputs and outputs, for trying a model
 │       ├── admin/            # The dashboard: each section's view (sections.tsx), the layout they share (layout.tsx), the one-file sections; a section with parts has a folder:
-│       │   ├── activity/, audit/, autogluon/, data/, enrichers/, evals/, evidence/, jobs/, keys/, overview/, playground/, remotes/, servers/, workflows/   # its view <Name>Section.tsx, its parts, and its logic in <name>.ts beside its test
+│       │   ├── activity/, audit/, autogluon/, data/, enrichers/, evals/, evidence/, jobs/, keys/, overview/, playground/, remotes/, servers/, settings/, workflows/   # its view <Name>Section.tsx, its parts, and its logic in <name>.ts beside its test
 │       │   └── data/tables/, data/graph/, data/views/, data/query/, data/buckets/, data/diagram/   # the Data section's areas, each with its own logic; what they share stays in data/ (data.ts, DataRows.tsx)
 │       ├── setup/            # The first-run wizard
 │       ├── components/ui/    # shadcn/ui components (Tailwind v4 + Radix), owned and edited here
@@ -147,7 +147,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/inference`, `/inference/batch`, `/tasks`, `/models/...` | `inference_routes.py` | client; admin to load, unload and pin, and for `/models/status` and `/models/estimate` |
 | `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions` | `openai_routes.py` | client |
 | `/v1/decisions` (Perplexity's Decisions API, below) | `decision_routes.py` | client |
-| `/admin/stats`, `timeline`, `events`, `requests`, `traces/{id}`, `logs`, `config`, `limits`, `audit` | `admin_routes.py` | admin |
+| `/admin/stats`, `timeline`, `events`, `requests`, `traces/{id}`, `logs`, `config`, `limits`, `restart`, `audit` | `admin_routes.py` | admin |
 | `/admin/setup` | `setup_routes.py` | none; saving needs the setup code from the server log |
 | `/admin/keys` (the client keys: make, list, change their grants, revoke; each one's usage by route) | `key_routes.py` | admin; making one needs `ADMIN_API_KEY` set |
 | `/playground/limits`, `conversations`, `presets` | `playground_routes.py` | admin |

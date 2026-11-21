@@ -1,19 +1,21 @@
 // /admin#/settings: the warnings about exposing the service (on the Overview
-// too), how the pages look, and the configuration and the process, folded on
-// the Overview.
+// too), how the pages look, the settings /admin may change, and the
+// configuration and the process, folded on the Overview.
 import { TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CollapsibleCard, Facts, StylePicker, ThemeToggle } from "../shared/components";
-import { fmtDuration, fmtGB } from "../shared/format";
-import type { AdminConfig, Stats } from "../shared/types";
+import { CollapsibleCard, Facts, StylePicker, ThemeToggle } from "../../shared/components";
+import { fmtDuration, fmtGB } from "../../shared/format";
+import type { AdminConfig, Stats } from "../../shared/types";
+import { SettingsEditor } from "./SettingsEditor";
 
 export function SettingsSection({ config, stats }: { config: AdminConfig; stats: Stats | null }) {
   return (
     <>
       <Warnings warnings={config.warnings} />
       <Appearance />
-      <ConfigAndProcess config={config} stats={stats} open />
+      <SettingsEditor />
+      <ConfigAndProcess config={config} stats={stats} />
     </>
   );
 }

@@ -4,7 +4,11 @@ Settings, read from environment variables and the .env file.
 Each setting is one line in ``Config``: ``NAME = setting(parse, default)``,
 read from the environment variable NAME. ``SETTINGS`` holds them all, so
 /admin can list every one (secrets as set or not), ``Config.apply`` can
-re-read any, and a test checks env.example mentions each.
+re-read any, and a test checks env.example mentions each. ``admin=`` says
+whether /admin may change it and when the change takes effect: "now", or on
+"restart" (what create_app() hands the services is read once). Left out, only
+the host's operator can: keys, folders, the address, and the guards that keep
+the admin key from running code on the host or reaching its network.
 """
 
 import os
@@ -13,7 +17,7 @@ import shutil
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, Literal, TypeVar, cast
 from collections.abc import Callable
 
 from . import PROJECT_ROOT, envfile
@@ -82,16 +86,27 @@ class Setting:
     secret: bool = False
     # The least a number may be; None leaves it unchecked.
     minimum: float | None = None
+    # Whether /admin may change it and when that takes effect: "now", on "restart", or None: not from /admin.
+    admin: Literal["now", "restart"] | None = None
     name: str = ""
 
     def read(self) -> Any:
         """The value, or a ValueError naming the variable and what is wrong with it (at startup, or when
         ``Config.apply`` re-reads it): not a bare parse error at first use."""
         raw = os.environ.get(self.name)
+        if raw is None:
+            return self.default_value()
+        return self.check(raw)
+
+    def default_value(self) -> Any:
+        default = self.default() if callable(self.default) else self.default
+        return self.parse(default) if isinstance(default, str) else default
+
+    def check(self, raw: str) -> Any:
+        """The value ``raw`` gives, or a ValueError naming the setting and what is wrong with it."""
         # An empty number counts as unset (compose passes "${MAX_MEMORY_GB:-}"); an empty list is none.
-        if raw is None or (raw == "" and self.parse in (int, float)):
-            default = self.default() if callable(self.default) else self.default
-            return self.parse(default) if isinstance(default, str) else default
+        if raw == "" and self.parse in (int, float):
+            return self.default_value()
         try:
             value = self.parse(raw)
         except (TypeError, ValueError) as e:
@@ -105,9 +120,10 @@ class Setting:
 SETTINGS: dict[str, Setting] = {}
 
 
-def setting(parse: Callable[[str], T], default: Any, secret: bool = False, minimum: float | None = None) -> T:
+def setting(parse: Callable[[str], T], default: Any, secret: bool = False, minimum: float | None = None,
+            admin: Literal["now", "restart"] | None = None) -> T:
     """Declare a setting; ``_from_environment`` replaces it with its value. Typed as the value for editors."""
-    return cast(T, Setting(parse, default, secret, minimum))
+    return cast(T, Setting(parse, default, secret, minimum, admin))
 
 
 def _from_environment(cls: type) -> type:
@@ -134,24 +150,24 @@ class Config:
 
     # Model cache settings. MAX_MEMORY_GB budgets the loaded models' sizes
     # (estimated before loading); 0 means no budget, only the memory free.
-    MAX_MEMORY_GB = setting(float, 8.0, minimum=0)
+    MAX_MEMORY_GB = setting(float, 8.0, minimum=0, admin="now")
     # Seconds a request may wait for its model, for room to load it or behind the requests ahead of it, before a 503.
-    MODEL_WAIT_TIMEOUT = setting(float, 120.0, minimum=0)
+    MODEL_WAIT_TIMEOUT = setting(float, 120.0, minimum=0, admin="restart")
     # Unload a model nobody used for this many seconds; 0 keeps it until evicted.
-    MODEL_IDLE_TIMEOUT = setting(float, 0.0, minimum=0)
+    MODEL_IDLE_TIMEOUT = setting(float, 0.0, minimum=0, admin="restart")
     # Seconds an idle model keeps its place before another model may take it: its client's next request is usually
     # on the way, and swapping models on every request costs a load each time. 0 lets an idle model go at once.
-    MODEL_KEEP_S = setting(float, 3.0, minimum=0)
+    MODEL_KEEP_S = setting(float, 3.0, minimum=0, admin="restart")
     # Seconds a load waits before it may take a busy model's place from work of the same priority (X-Priority): the
     # busy model's requests finish, new ones wait, and it is unloaded. Keep it well above a load time and below
     # MODEL_WAIT_TIMEOUT. 0: a busy model keeps its place from work of the same priority.
-    MODEL_TURN_S = setting(float, 15.0, minimum=0)
+    MODEL_TURN_S = setting(float, 15.0, minimum=0, admin="restart")
     # Models to load at startup, as "model_id:task" (or "model_id" for the
     # task a model file claims it for, else text-generation), comma-separated.
     # PINNED_MODELS are loaded too and never evicted; only an explicit unload
     # removes them.
-    PRELOAD_MODELS = setting(items, "")
-    PINNED_MODELS = setting(items, "")
+    PRELOAD_MODELS = setting(items, "", admin="restart")
+    PINNED_MODELS = setting(items, "", admin="restart")
     # Models served by OpenAI-compatible servers (Ollama, LM Studio, mlx-vlm,
     # vLLM, llama-server, ...), each with backends tried in order; see
     # model_servers.example.toml. Missing: none.
@@ -168,34 +184,34 @@ class Config:
     DEBUG = setting(flag, False)   # include exception text in error responses
 
     # Request limits
-    MAX_INPUT_CHARS = setting(int, 20000, minimum=1)
-    MAX_GENERATION_LENGTH = setting(int, 1024, minimum=1)
+    MAX_INPUT_CHARS = setting(int, 20000, minimum=1, admin="restart")
+    MAX_GENERATION_LENGTH = setting(int, 1024, minimum=1, admin="restart")
     # Images and audio in chat messages: per item, and items per request.
-    MAX_MEDIA_BYTES = setting(int, 10 * 1024 * 1024, minimum=1)
-    MAX_MEDIA_PARTS = setting(int, 8, minimum=0)
+    MAX_MEDIA_BYTES = setting(int, 10 * 1024 * 1024, minimum=1, admin="restart")
+    MAX_MEDIA_PARTS = setting(int, 8, minimum=0, admin="restart")
     # /v1/audio/transcriptions uploads (OpenAI's own limit is 25 MB).
-    MAX_AUDIO_BYTES = setting(int, 25 * 1024 * 1024, minimum=1)
+    MAX_AUDIO_BYTES = setting(int, 25 * 1024 * 1024, minimum=1, admin="restart")
     # Texts per /v1/embeddings request.
-    MAX_EMBEDDING_INPUTS = setting(int, 256, minimum=1)
+    MAX_EMBEDDING_INPUTS = setting(int, 256, minimum=1, admin="restart")
     # Inputs per POST /inference/batch request.
-    MAX_BATCH_INPUTS = setting(int, 256, minimum=1)
+    MAX_BATCH_INPUTS = setting(int, 256, minimum=1, admin="restart")
     # Milliseconds a single request to an idle model waits for others to share a forward pass with, on a model that
     # answers several in one call (the generic classifiers and question-answering models); requests waiting for a busy
     # model are batched without it. 0 answers each request alone.
-    BATCH_WAIT_MS = setting(float, 2.0, minimum=0)
+    BATCH_WAIT_MS = setting(float, 2.0, minimum=0, admin="restart")
     # Token IDs a prompt given as tokens may hold, and prompts per /v1/completions request.
-    MAX_PROMPT_TOKENS = setting(int, 32768, minimum=1)
-    MAX_COMPLETION_PROMPTS = setting(int, 64, minimum=1)
+    MAX_PROMPT_TOKENS = setting(int, 32768, minimum=1, admin="restart")
+    MAX_COMPLETION_PROMPTS = setting(int, 64, minimum=1, admin="restart")
 
     # CORS settings
-    CORS_ORIGINS = setting(items, "*")
+    CORS_ORIGINS = setting(items, "*", admin="restart")
 
     # Access control. When API_KEY is set (or a client key was made in /admin:
     # access/keys.py), every endpoint except / and /health requires
     # "Authorization: Bearer <key>" or "X-API-Key: <key>".
     API_KEY = setting(optional, None, secret=True)
     # Model IDs clients may load. Empty means any Hugging Face Hub model.
-    ALLOWED_MODELS = setting(items, "")
+    ALLOWED_MODELS = setting(items, "", admin="now")
     # Key for administration: the /admin dashboard and its API, loading and
     # unloading models, and /models/status. Unset means API_KEY guards those
     # too. The admin key is also accepted wherever API_KEY is.
@@ -205,7 +221,7 @@ class Config:
     SECRETS_MASTER_KEY = setting(optional, None, secret=True)
 
     # Model settings
-    DEFAULT_DEVICE = setting(str, "auto")  # auto, cpu, cuda, mps
+    DEFAULT_DEVICE = setting(str, "auto", admin="restart")  # auto, cpu, cuda, mps
     # Hub repos allowed to run their own Python code (FastVLM needs this, as do some embedding and rerank models).
     # TRUST_REMOTE_CODE=false disables it for all of them.
     TRUST_REMOTE_CODE = setting(flag, True)
@@ -216,88 +232,88 @@ class Config:
 
     # Most memory DuckDB may use for its work (it shares the process with the models): its memory_limit, as 1GB, 512MB,
     # 50%.
-    DATABASE_MEMORY = setting(memory, "1GB")
+    DATABASE_MEMORY = setting(memory, "1GB", admin="restart")
     # Rows a /db table with a vector field holds at most (413 past it): a vector search compares every row, so its
     # time grows with them (about 50 ms per 50,000 vectors of 384 numbers).
-    VECTOR_MAX_ROWS = setting(int, 100_000, minimum=1)
+    VECTOR_MAX_ROWS = setting(int, 100_000, minimum=1, admin="restart")
     # Largest file a bucket takes (413 past it): 1 GiB. Uploads stream to disk, never into memory, so this guards
     # the disk, not the process: room for a long recording or a dataset, not for a client to fill the disk at once.
-    MAX_FILE_BYTES = setting(int, 1024 ** 3, minimum=1)
+    MAX_FILE_BYTES = setting(int, 1024 ** 3, minimum=1, admin="restart")
     # Views (views/: saved reads a client key runs): the rows one answers at most, which a view may lower, and how long
     # its SQL may run, in milliseconds, which a view may lower too (past it the read is stopped: 503).
-    VIEW_MAX_ROWS = setting(int, 1000, minimum=1)
-    VIEW_TIME_LIMIT_MS = setting(int, 5000, minimum=1)
+    VIEW_MAX_ROWS = setting(int, 1000, minimum=1, admin="restart")
+    VIEW_TIME_LIMIT_MS = setting(int, 5000, minimum=1, admin="restart")
 
     # Traces: each request's inputs and outputs, kept in the request log
     # (monitoring/) for debugging and for building benchmark datasets, deleted
     # once older than this many days (hourly), and never kept longer than
     # their request (MONITORING_RETENTION_DAYS); 0 records none, and deletes
     # those kept before.
-    TRACE_RETENTION_DAYS = setting(float, 3.0, minimum=0)
+    TRACE_RETENTION_DAYS = setting(float, 3.0, minimum=0, admin="restart")
     # Longest string a trace keeps per field; longer ones are cut.
-    TRACE_MAX_CHARS = setting(int, 8000, minimum=0)
+    TRACE_MAX_CHARS = setting(int, 8000, minimum=0, admin="restart")
     # The LLM judge for benchmark runs (/admin Evals): a model ID, asked through this service's own /v1 (one on
     # another server is a model server entry). Each judging can name another.
-    JUDGE_MODEL = setting(str, "")
+    JUDGE_MODEL = setting(str, "", admin="now")
 
     # Jobs (jobs/): long-running scripts such as AutoGluon training, each run
     # in its own process and environment:
     # JOB_ENVS_DIR/<env>/bin/python, installed by the setup-env job (scripts/setup_job_env.sh).
     JOB_ENVS_DIR = setting(folder, "envs")
     # Jobs run at once; more wait in a queue.
-    MAX_RUNNING_JOBS = setting(int, 1, minimum=1)
+    MAX_RUNNING_JOBS = setting(int, 1, minimum=1, admin="restart")
     # CPU cores a job may use; 0 is every core but one, which stays with the service.
-    JOB_NUM_CPUS = setting(int, 0, minimum=0)
+    JOB_NUM_CPUS = setting(int, 0, minimum=0, admin="restart")
     # cpu, cuda, mps or auto. Jobs get their own process, so on an Apple GPU
     # they do not take turns with the models; cpu keeps them off it.
-    JOB_DEVICE = setting(str, "cpu")
+    JOB_DEVICE = setting(str, "cpu", admin="restart")
     # Webhooks: URLs POSTed to when a job, an eval run or a workflow run finishes, and the secret the
     # X-Toolkit-Signature header signs the body with (empty: no signature).
-    WEBHOOK_URLS = setting(items, "")
+    WEBHOOK_URLS = setting(items, "", admin="restart")
     WEBHOOK_SECRET = setting(optional, None, secret=True)
     # Largest file POST /jobs/data accepts.
-    JOB_MAX_UPLOAD_BYTES = setting(int, 2 * 1024 ** 3, minimum=1)
+    JOB_MAX_UPLOAD_BYTES = setting(int, 2 * 1024 ** 3, minimum=1, admin="restart")
 
     # Enrichers (enrichers/): look a value up in outside services.
     # Which sources may run, by what their terms allow: open, attribution,
     # non_commercial, paid. A commercial deployment drops non_commercial.
-    ENRICHER_TERMS = setting(items, "open,attribution,non_commercial,paid")
+    ENRICHER_TERMS = setting(items, "open,attribution,non_commercial,paid", admin="restart")
     # Let enrichers call private and local addresses (a source on the LAN).
     ENRICH_ALLOW_PRIVATE = setting(flag, False)
     # Enrichers running at once across all lookups.
-    ENRICH_CONCURRENCY = setting(int, 8, minimum=1)
+    ENRICH_CONCURRENCY = setting(int, 8, minimum=1, admin="restart")
 
     # Evidence capture (evidence/): signed, hash-chained records of web pages a
     # browser extension captures, with their files.
     # RFC 3161 time stamping authority each record's hash is sent to; empty disables it.
-    EVIDENCE_TSA_URL = setting(str.strip, "https://freetsa.org/tsr")
+    EVIDENCE_TSA_URL = setting(str.strip, "https://freetsa.org/tsr", admin="restart")
     # Browser origins allowed on /evidence, exactly; empty means any chrome-extension:// or moz-extension://.
-    EVIDENCE_ALLOWED_ORIGINS = setting(items, "")
+    EVIDENCE_ALLOWED_ORIGINS = setting(items, "", admin="now")
     # Look the captured page's address and hosts up with the enrichers and keep what they
     # said inside the signed record, within this many seconds in all.
-    EVIDENCE_ENRICH = setting(flag, True)
-    EVIDENCE_ENRICH_TIMEOUT = setting(float, 20.0, minimum=0)
+    EVIDENCE_ENRICH = setting(flag, True, admin="now")
+    EVIDENCE_ENRICH_TIMEOUT = setting(float, 20.0, minimum=0, admin="now")
 
     # Logging
-    LOG_LEVEL = setting(str, "INFO")
+    LOG_LEVEL = setting(str, "INFO", admin="restart")
 
     # Days of the request log and model events kept for the /admin dashboard,
     # in the database (a request's inputs and outputs, its traces, are kept
     # TRACE_RETENTION_DAYS, above, at most as long). 0 records none.
-    MONITORING_RETENTION_DAYS = setting(float, 7.0, minimum=0)
+    MONITORING_RETENTION_DAYS = setting(float, 7.0, minimum=0, admin="restart")
 
     # Days of the audit log (api/audit.py: every change an admin makes, and every
     # delete), in the database. 0 keeps none.
-    AUDIT_RETENTION_DAYS = setting(float, 365.0, minimum=0)
+    AUDIT_RETENTION_DAYS = setting(float, 365.0, minimum=0, admin="restart")
 
     # Days the client keys' usage is kept (access/usage.py: each key's requests
     # by route and hour, how they went and their time), in the database.
-    KEY_USAGE_RETENTION_DAYS = setting(float, 90.0, minimum=1)
+    KEY_USAGE_RETENTION_DAYS = setting(float, 90.0, minimum=1, admin="restart")
 
     # Days a workflow's finished runs are kept (workflows/): each run's task, its
     # counts and the spec it ran, which the rows it wrote name in _run; deleted
     # hourly once older. 0 keeps them until their workflow is deleted.
-    WORKFLOW_RUN_DAYS = setting(float, 30.0, minimum=0)
+    WORKFLOW_RUN_DAYS = setting(float, 30.0, minimum=0, admin="restart")
 
     @classmethod
     def needs_setup(cls) -> bool:
@@ -359,6 +375,42 @@ class Config:
             found.append("torch is the CPU build, but this machine has an NVIDIA GPU: models run on the CPU. Install the"
                          " CUDA build (TORCH=cuda make up, or UV_NO_GROUP=cpu; docs/GUIDE.md), or set DEFAULT_DEVICE=cpu")
         return found
+
+
+# Where the settings are documented, one comment per setting or block of them.
+EXAMPLE_FILE = PROJECT_ROOT / "env.example"
+_ASSIGNED = re.compile(r"^#?\s*([A-Z][A-Z0-9_]*)=")
+
+
+def documented(path: Path = EXAMPLE_FILE) -> dict[str, str]:
+    """Each setting's comment in env.example, for /admin: the comment lines above its line (``NAME=``, or ``# NAME=``
+    for one left at its default), which the settings of one block share. Empty when the file is missing."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return {}
+    found: dict[str, str] = {}
+    comment: list[str] = []
+    assigned = False
+    for line in lines:
+        match = _ASSIGNED.match(line.strip())
+        if not line.strip():
+            comment, assigned = [], False
+        elif match:
+            if match.group(1) in SETTINGS:
+                found[match.group(1)] = " ".join(comment)
+            assigned = True
+        elif line.lstrip().startswith("#"):
+            if assigned:
+                comment, assigned = [], False
+            comment.append(line.lstrip("# ").strip())
+    return found
+
+
+def launch_environment() -> dict[str, str]:
+    """This process's environment without what the .env file and the keys saved in /admin put there: what the service
+    starts again from when /admin restarts it (main.py), so it reads those afresh, telling them from real variables."""
+    return {name: value for name, value in os.environ.items() if name not in _FROM_FILE}
 
 
 def _cpu_torch_beside_a_gpu() -> bool:

@@ -156,7 +156,10 @@ frontend    React pages, typed from the API's schema                          th
 
 ### Settings
 - A setting is one line in `core/config.py`, `NAME = setting(parse, default, ...)`, and an entry in `env.example`
-  (`tests/test_config.py` fails without it). Mark keys `secret=True`. A value the service cannot run with is refused
+  (`tests/test_config.py` fails without it), whose comment `/admin` shows beside it. Mark keys `secret=True`. `admin="now"`
+  or `"restart"` lets `/admin` change it (PUT /admin/config): "now" only when everything that uses it reads `Config` at
+  the time, not a value `create_app()` handed a service. Leave it out for keys, folders, the address, and the guards
+  that keep the admin key from running code on the host or reaching its network. A value the service cannot run with is refused
   by the setting's `parse` (startup stops, naming it); a risky one goes in `Config.warnings()`.
 - A key typed into `/admin` goes through `save_secret` (`api/settings.py`) to the encrypted `KeyStore`
   (`core/keystore.py`), never to `.env`. Tests never reach the developer's credential store: they set a master key.

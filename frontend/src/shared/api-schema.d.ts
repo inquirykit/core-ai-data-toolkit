@@ -55,10 +55,19 @@ export interface paths {
         };
         /**
          * Config
-         * @description Every setting's effective value, with keys and secrets reduced to whether they are set.
+         * @description Every setting's effective value, with keys and secrets reduced to whether they are set, and what /admin needs to
+         *     change them (``fields``): those it may change apply "now" or on "restart", and one whose saved value waits for a
+         *     restart says it (``saved``). ``restart``: whether POST /admin/restart can restart this process.
          */
         get: operations["config_admin_config_get"];
-        put?: never;
+        /**
+         * Change Config
+         * @description Change settings /admin may change (``applies`` in GET /admin/config) and save them to the .env file. Those that
+         *     apply "now" take effect at once; the others once the service restarts (POST /admin/restart). Refused whole when
+         *     one is not a setting /admin may change or not a value it takes (400), or is set by a real environment variable,
+         *     which would win over the file (409).
+         */
+        put: operations["change_config_admin_config_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -539,6 +548,28 @@ export interface paths {
         get: operations["recent_requests_admin_requests_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart
+         * @description Restart the service, so the settings saved for a restart take effect: it stops as it does on Ctrl-C (running
+         *     tasks resume after, models unload, the database closes) and starts again in the same process, the pages reconnect
+         *     when it is back. 409 when it was not started by main.py without RELOAD: restart it the way it was started.
+         */
+        post: operations["restart_admin_restart_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3271,6 +3302,12 @@ export interface components {
         };
         /** AdminConfig */
         AdminConfig: {
+            /** Fields */
+            fields: {
+                [key: string]: components["schemas"]["SettingField"];
+            };
+            /** Restart */
+            restart: boolean;
             /** Settings */
             settings: {
                 [key: string]: unknown;
@@ -3977,6 +4014,27 @@ export interface components {
             temperature?: number | null;
             /** Top P */
             top_p?: number | null;
+        };
+        /** ConfigChanged */
+        ConfigChanged: {
+            /** Applied */
+            applied: string[];
+            /** Env File */
+            env_file: string;
+            /** Evicted */
+            evicted: string[];
+            /** On Restart */
+            on_restart: string[];
+        };
+        /** ConfigRequest */
+        ConfigRequest: {
+            /**
+             * Values
+             * @description Settings by name, each a flag, number, text or list as GET /admin/config gives its kind
+             */
+            values: {
+                [key: string]: boolean | number | string | string[];
+            };
         };
         /**
          * Conversation
@@ -7135,6 +7193,11 @@ export interface components {
              */
             type: "text" | "json_object" | "json_schema";
         };
+        /** Restarting */
+        Restarting: {
+            /** Restarting */
+            restarting: boolean;
+        };
         /**
          * Row
          * @description A table's row: any JSON object, whose id is a string (every write checks it). Its schema stays open.
@@ -7800,6 +7863,29 @@ export interface components {
              * @description A remote's name (GET /remotes), or null for none
              */
             remote: string | null;
+        };
+        /** SettingField */
+        SettingField: {
+            /** About */
+            about: string;
+            /** Applies */
+            applies: ("now" | "restart") | null;
+            /** Default */
+            default?: unknown;
+            /**
+             * Environment
+             * @default false
+             */
+            environment?: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flag" | "integer" | "number" | "list" | "text";
+            /** Minimum */
+            minimum?: number | null;
+            /** Saved */
+            saved?: unknown;
         };
         /** SetupCode */
         SetupCode: {
@@ -10162,6 +10248,48 @@ export interface operations {
             };
         };
     };
+    change_config_admin_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigChanged"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     list_datasets_admin_datasets_get: {
         parameters: {
             query?: never;
@@ -11372,6 +11500,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequestRows"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    restart_admin_restart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restarting"];
                 };
             };
             /** @description The body or a parameter does not fit */

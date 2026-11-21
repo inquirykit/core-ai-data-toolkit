@@ -23,7 +23,7 @@ import { OverviewSection } from "./overview/OverviewSection";
 import { RemotesSection } from "./remotes/RemotesSection";
 import { RunningSection } from "./RunningSection";
 import { ServersSection } from "./servers/ServersSection";
-import { SettingsSection } from "./SettingsSection";
+import { SettingsSection } from "./settings/SettingsSection";
 import { WorkflowsSection } from "./workflows/WorkflowsSection";
 
 /** What the dashboard loads for every section. */

@@ -1,11 +1,13 @@
 """
 Writing settings and keys, as the routes that change them do: a setting to the .env file (``write_settings``: setup,
-PUT /admin/config), a key typed into /admin to the encrypted KeyStore (``save_secret``: a provider's, an enricher's,
-a remote's), and which variables an admin may name to hold a secret (``check_secret_name``).
+PUT /admin/config, which checks its values with ``settings_text`` first), a key typed into /admin to the encrypted
+KeyStore (``save_secret``: a provider's, an enricher's, a remote's), and which variables an admin may name to hold a
+secret (``check_secret_name``).
 """
 
 import asyncio
 import logging
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -16,6 +18,37 @@ from core.keystore import KeyStore
 from models.servers import is_key_variable
 
 logger = logging.getLogger(__name__)
+
+
+def settings_text(values: dict[str, Any]) -> dict[str, str]:
+    """``values`` as the .env file keeps them (a flag true or false, a list comma-separated), each checked: a setting
+    /admin may change (``admin=`` in core/config.py), not set by a real environment variable, which would win over
+    the file (409), and a value it takes. Refused whole on the first that is not (400)."""
+    texts = {}
+    for name, value in values.items():
+        spec = SETTINGS.get(name)
+        if spec is None or spec.admin is None:
+            raise Refused(f"{name} is not a setting /admin may change")
+        if Config.set_by_environment(name):
+            raise Conflict(f"{name} is set in the server's environment, which wins over the .env file")
+        if isinstance(value, bool):
+            text = "true" if value else "false"
+        elif isinstance(value, list):
+            if any("," in item for item in value):
+                raise Refused(f"{name}: an item cannot hold a comma, which separates them")
+            text = ",".join(item.strip() for item in value if item.strip())
+        else:
+            text = str(value).strip()
+        # Read back as the file is read: a line break would start a setting of its own, and quotes or " #" change it.
+        if "\x00" in text or envfile.parse(f"{name}={text}").get(name) != text:
+            raise Refused(f"{name}: the .env file cannot keep this value as it is (a line break, quotes around it, "
+                          "or ' #')")
+        try:
+            spec.check(text)
+        except ValueError as e:
+            raise Refused(str(e)) from None
+        texts[name] = text
+    return texts
 
 
 async def write_settings(values: dict) -> None:

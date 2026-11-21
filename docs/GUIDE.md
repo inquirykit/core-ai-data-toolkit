@@ -546,6 +546,25 @@ Settings are environment variables, read from the `.env` file too (a non-empty e
 wizard at `/admin/setup` write the keys. `GET /admin/config` (admin key) shows the values in effect, with keys reduced to
 whether they are set, and the dashboard's Settings section shows the same with the warnings.
 
+Most settings can be changed from `/admin` too (Settings, Service settings), which saves them to the `.env` file. A few
+take effect at once (`ALLOWED_MODELS`, `MAX_MEMORY_GB`, `JUDGE_MODEL`, the evidence ones); the rest when the service
+restarts, and the card offers the restart once one waits for it. The keys, the folders, the address and port, and the
+guards that keep the admin key from running code on the host or reaching its network (`MODEL_SERVERS_ALLOW_COMMANDS`,
+`TRUST_REMOTE_CODE*`, `ENRICH_ALLOW_PRIVATE`, `DEBUG`) are set on the host only, and so is any setting a real environment
+variable gives, since it wins over the file:
+
+```bash
+curl -X PUT http://localhost:8000/admin/config -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"values": {"ALLOWED_MODELS": ["BAAI/bge-small-en-v1.5"], "MAX_INPUT_CHARS": 50000}}'
+# {"applied": ["ALLOWED_MODELS"], "on_restart": ["MAX_INPUT_CHARS"], "evicted": [], "env_file": "..."}
+curl -X POST http://localhost:8000/admin/restart -H "Authorization: Bearer $ADMIN_API_KEY"
+```
+
+The restart stops the service as Ctrl-C does (running tasks resume after it, models unload, the database closes) and
+starts it again in the same process. It works when the service was started by `python main.py` (as `make up`'s
+container is) without `RELOAD`; otherwise restart it the way it was started.
+
 ### Backups
 
 Everything the service keeps is in one folder, `DATA_DIR` (`data/` by default, the `data` volume in the containers):

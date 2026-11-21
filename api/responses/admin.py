@@ -262,9 +262,40 @@ class Logs(Out):
     level: str
 
 
+class SettingField(Out):
+    # Whether /admin may change it and when that takes effect: "now", on "restart", or null: only on the host
+    applies: Literal["now", "restart"] | None
+    kind: Literal["flag", "integer", "number", "list", "text"]
+    # Its comment in env.example
+    about: str
+    minimum: float | None = None
+    # Set by a real environment variable, which wins over the .env file: not changed from /admin
+    environment: bool = False
+    default: Any = None
+    # The value the .env file holds when the running one is not yet it: it waits for a restart
+    saved: Any = None
+
+
 class AdminConfig(Out):
     settings: dict[str, Any]
     warnings: list[str]
+    fields: dict[str, SettingField]
+    # Whether POST /admin/restart can restart this process
+    restart: bool
+
+
+class ConfigChanged(Out):
+    # Taken effect now
+    applied: list[str]
+    # Saved, taking effect when the service restarts
+    on_restart: list[str]
+    # Models unloaded to fit a lower MAX_MEMORY_GB
+    evicted: list[str]
+    env_file: str
+
+
+class Restarting(Out):
+    restarting: bool
 
 
 class LimitsResult(Out):

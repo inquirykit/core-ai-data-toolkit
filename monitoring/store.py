@@ -61,7 +61,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
             "backend": "VARCHAR",          # which of a model server's backends answered
             "source": "VARCHAR",           # where it came from: api, admin, data, workflow, eval (models/events.py)
             "key_id": "VARCHAR",           # the client key that sent it (access/keys.py), when one did
-            "inputs": "INTEGER",           # how many inputs it held: a batch's several
+            "inputs": "INTEGER",           # what its model worked through: an embedding's texts, a batch's inputs
         },
         "indexes": [("id", True), ("ts", False)],
     },

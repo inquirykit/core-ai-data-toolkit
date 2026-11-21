@@ -62,7 +62,7 @@ async def key_usage(
     keys: deps.ClientKeys,
     usage: deps.KeyUsage,
     since: float | None = Query(None, description="From the hour of this Unix time; unset: the last 24 hours"),
-    until: float | None = Query(None, description="Up to this Unix time"),
+    until: float | None = Query(None, description="To the hour of this Unix time"),
     key_id: str | None = Query(None, max_length=64, description="Only this key's: an id, api_key or unknown"),
 ):
     """How many requests each client key sent to each route, and how they went: ok, refused (4xx), throttled (429)
@@ -87,8 +87,9 @@ async def make_key(keys: deps.ClientKeys, body: NewKey):
 
 @router.patch("/{key_id}", **responses.answering(responses.ClientKeyInfo))
 async def change_key(keys: deps.ClientKeys, key_id: str, body: KeyChange):
-    """Replace a client key's grants: the tables and models it reaches, and whether it manages models. They hold from
-    its next request on, under the same token. 404 for an unknown id."""
+    """Replace a client key's grants: the tables and models it reaches, whether it manages models, and its limits.
+    They hold from its next request on, under the same token; changed limits start its counts afresh. 404 for an
+    unknown id."""
     return (await keys.grant(key_id, body.grants)).public()
 
 

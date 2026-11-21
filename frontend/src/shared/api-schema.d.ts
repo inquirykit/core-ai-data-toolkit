@@ -336,8 +336,9 @@ export interface paths {
         head?: never;
         /**
          * Change Key
-         * @description Replace a client key's grants: the tables and models it reaches, and whether it manages models. They hold from
-         *     its next request on, under the same token. 404 for an unknown id.
+         * @description Replace a client key's grants: the tables and models it reaches, whether it manages models, and its limits.
+         *     They hold from its next request on, under the same token; changed limits start its counts afresh. 404 for an
+         *     unknown id.
          */
         patch: operations["change_key_admin_keys__key_id__patch"];
         trace?: never;
@@ -5736,7 +5737,7 @@ export interface components {
             in_flight?: number | null;
             /**
              * Inputs Per Minute
-             * @description Inputs its requests give models a minute, a batch's each: taken once a request was answered. Null: no limit
+             * @description What its requests have models work through a minute: an embedding's texts, a reranker's documents and a batch's inputs each, taken once a request was answered. Null: no limit
              */
             inputs_per_minute?: number | null;
             /**
@@ -10838,7 +10839,7 @@ export interface operations {
             query?: {
                 /** @description From the hour of this Unix time; unset: the last 24 hours */
                 since?: number | null;
-                /** @description Up to this Unix time */
+                /** @description To the hour of this Unix time */
                 until?: number | null;
                 /** @description Only this key's: an id, api_key or unknown */
                 key_id?: string | null;

@@ -123,6 +123,9 @@ class RequestEvent:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     context: RequestContext = field(default_factory=RequestContext)
+    # What the model worked through, as a forward pass counts it (BaseModel.items_in): an embedding's texts and a
+    # reranker's documents each, and each input of a batch; None for a request that failed
+    items: int | None = None
 
 
 Sink = Callable[[RequestEvent], None]

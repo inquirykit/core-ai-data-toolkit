@@ -88,9 +88,10 @@ class Limiter:
         key.inputs -= inputs
 
     def on_request(self, event: "RequestEvent") -> None:
-        """The model manager's sink (models/events.py): a client key's answered request's inputs."""
-        if event.context.key is not None and event.status == "ok":
-            self.charge(event.context.key, len(event.calls))
+        """The model manager's sink (models/events.py): what a client key's answered request had its model work
+        through."""
+        if event.context.key is not None and event.items is not None:
+            self.charge(event.context.key, event.items)
 
 
 def limited(limits: KeyLimits) -> bool:

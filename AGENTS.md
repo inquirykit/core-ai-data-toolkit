@@ -81,8 +81,8 @@ frontend    React pages, typed from the API's schema                          th
   `/db/{workspace}/_query` is not taken for a table). The keys are security schemes, so the schema says which each
   route takes. Only `api/public_routes.py` and `api/setup_routes.py` have routes without a key. `tests/test_access.py`
   fails on any other, on a client route not in `access/grants.py`'s `ROUTES`, and on a route another one takes.
-- Only `api/app.py`'s `Requests` (one ASGI middleware: a request's tags and priority, internal errors, the audit log)
-  wraps every request, inside CORS. Not `@app.middleware("http")`, whose each costs about 0.25 ms a request. A
+- Only `api/app.py`'s `Requests` (one ASGI middleware: a request's tags and priority, a client key's limits, internal
+  errors, the audit log, the keys' usage) wraps every request, inside CORS. Not `@app.middleware("http")`, whose each costs about 0.25 ms a request. A
   dependency that does no blocking work is `async def`, or FastAPI runs it on a thread.
 - `ALLOWED_MODELS` is checked by `ModelManager` on every load, run and estimate (`deps.model_allowed`), so routes
   don't check it. Use `deps.check_model_allowed` only to refuse before other work. `tests/test_allowed_models.py`

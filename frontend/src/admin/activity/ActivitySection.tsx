@@ -349,6 +349,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
                   type="search"
                   aria-label="Filter by client key id"
                   placeholder="Key id"
+                  maxLength={64}
                   className="h-8 w-28 font-mono text-sm"
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}

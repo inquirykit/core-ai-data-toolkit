@@ -48,7 +48,7 @@ def test_counts_add_up_in_their_hour_and_a_failed_write_gives_them_back(own_db, 
     asyncio.run(usage.flush())
     tasks = [r for r in usage._select(f"SELECT * FROM {TABLE} ORDER BY hour, route")]
     assert [(r["hour"], r["route"], r["ok"], r["refused"], r["throttled"], r["failed"], r["duration_ms"]) for r in tasks] == [
-        (10 * HOUR, "GET /tasks", 1, 1, 1, 0, 6.0), (11 * HOUR, "POST /inference", 0, 0, 0, 1, 4.0)]
+        (10 * HOUR, "GET /tasks", 1, 1, 1, 0, 5.0), (11 * HOUR, "POST /inference", 0, 0, 0, 1, 4.0)]
 
     def broken(counts):
         raise RuntimeError("disk full")
@@ -60,8 +60,13 @@ def test_counts_add_up_in_their_hour_and_a_failed_write_gives_them_back(own_db, 
     usage.count("k1", "GET /tasks", 200, 1.0, at)
     assert usage._counts == {(10 * HOUR, "k1", "GET /tasks"): [2, 0, 0, 0, 2.0]}
 
-    # Hours older than the retention go.
+    # Hours older than the retention go, this one stays.
+    monkeypatch.undo()
+    usage.count("k1", "GET /tasks", 200, 1.0, time.time())
+    usage._counts.pop((10 * HOUR, "k1", "GET /tasks"))
+    asyncio.run(usage.flush())
     assert usage._prune() == 2
+    assert [r["route"] for r in usage._select(f"SELECT * FROM {TABLE}")] == ["GET /tasks"]
 
 
 def test_each_client_counts_under_its_key_and_the_admin_not_at_all(client, stores):
@@ -74,13 +79,15 @@ def test_each_client_counts_under_its_key_and_the_admin_not_at_all(client, store
     assert client.get("/tasks", headers={"Authorization": f"Bearer {revoked_token}"}).status_code == 401
     assert client.get("/tasks", headers={"X-API-Key": "aitk_00000000_nope"}).status_code == 401
     assert client.get("/no/such/path", headers={"X-API-Key": live_token}).status_code == 404
+    # A method the route does not take names no route: the client makes it up.
+    assert client.request("FOO", "/tasks", headers={"X-API-Key": live_token}).status_code == 405
     assert client.get("/tasks", headers=ADMIN).status_code == 200
     assert client.get("/tasks").status_code == 401
     asyncio.run(usage.flush())
 
     counted = {k: (r["ok"], r["refused"]) for k, r in rows(usage).items()}
     assert counted == {(live.id, "GET /tasks"): (2, 0), (revoked.id, "GET /tasks"): (0, 1),
-                       ("unknown", "GET /tasks"): (0, 1), (live.id, "(no route)"): (0, 1)}
+                       ("unknown", "GET /tasks"): (0, 1), (live.id, "(no route)"): (0, 2)}
 
 
 def test_api_key_counts_as_its_own(client, stores, monkeypatch):

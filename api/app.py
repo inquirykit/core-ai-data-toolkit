@@ -23,8 +23,8 @@ from . import (public_routes, inference_routes, openai_routes, decision_routes, 
                eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes)
 from . import audit
 from .pages import STATIC_DIR
-from access import ClientKeys, KeyUsage, usage
-from access.limits import Limiter, limited
+from access import ClientKeys, KeyUsage, Limiter, usage
+from access.limits import limited
 from buckets import BucketFiles, Copies, Namings, Remotes
 from buckets.copies import CHECK_S as COPY_CHECK_S
 from core.keystore import KeyStore
@@ -206,8 +206,10 @@ def _count_usage(request: Request, status: int, started: float) -> None:
     key = deps.caller(request).usage_key
     if key is None:
         return
-    route = getattr(request.scope.get("route"), "path", None)
-    request.app.state.key_usage.count(key, f"{request.method} {route}" if route else usage.NO_ROUTE, status,
+    # A route the method is not one of (a 405) is none: the method is the client's to make up.
+    route = request.scope.get("route")
+    path = getattr(route, "path", None) if request.method in (getattr(route, "methods", None) or ()) else None
+    request.app.state.key_usage.count(key, f"{request.method} {path}" if path else usage.NO_ROUTE, status,
                                       (time.time() - started) * 1000, started)
 
 
@@ -215,15 +217,17 @@ def _route_asked(request: Request) -> None:
     """For a request answered before it was routed (a bad X-Priority, a 429): the route the router would have
     matched, which the audit log and the usage read."""
     found = next((ctx for regex, ctx in _templates(request.app)
-                  if request.method in (ctx.methods or ()) and regex.match(request.url.path)), None)
+                  if request.method in (ctx.methods or ()) and regex.match(request.scope["path"])), None)
     if found is not None:
         request.scope["route"] = found
 
 
 @functools.cache
 def _templates(app: FastAPI) -> list[tuple[Any, Any]]:
-    """Each route's path pattern and context, in the order the router tries them."""
-    return [(compile_path(ctx.path)[0], ctx) for ctx in iter_route_contexts(app.routes) if ctx.path and ctx.methods]
+    """Each API route's path pattern and context, in the order the router tries them (not /docs and the schema,
+    which never name their route)."""
+    return [(compile_path(ctx.path)[0], ctx) for ctx in iter_route_contexts(app.routes)
+            if ctx.path and ctx.methods and getattr(ctx, "dependant", None) is not None]
 
 
 def _context(request: Request) -> RequestContext | None:

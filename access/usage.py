@@ -23,7 +23,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
             "ok": "INTEGER", "refused": "INTEGER", "throttled": "INTEGER", "failed": "INTEGER",
             "duration_ms": "DOUBLE",
         },
-        "indexes": [("hour, key_id, route", True), ("hour", False)],
+        "indexes": [("hour, key_id, route", True)],
     },
 }
 # What a request's status counts as: 429 is throttled, any other 4xx refused, 5xx failed.
@@ -53,8 +53,10 @@ class KeyUsage(DocumentStore):
     def count(self, key_id: str, route: str, status: int, duration_ms: float, at: float) -> None:
         """Count one answered request (on the event loop, as the flush takes them)."""
         counts = self._counts.setdefault((int(at // 3600 * 3600), key_id, route), [0, 0, 0, 0, 0.0])
-        counts[OUTCOMES.index(outcome(status))] += 1
-        counts[4] += duration_ms
+        kind = outcome(status)
+        counts[OUTCOMES.index(kind)] += 1
+        if kind != "throttled":  # its time is the refusal's, not the route's
+            counts[4] += duration_ms
 
     async def flush(self) -> None:
         """Add the counts made since the last flush to their hours' rows. A write that fails gives them back."""
@@ -88,8 +90,8 @@ class KeyUsage(DocumentStore):
 
     @on_pool
     def totals(self, since: float, until: float | None = None, key_id: str | None = None) -> list[dict[str, Any]]:
-        """Each key's counts by route over the hours from the one ``since`` falls in to ``until``, the busiest route
-        of each key first."""
+        """Each key's counts by route over the hours from the one ``since`` falls in to the one ``until`` does, the
+        busiest route of each key first."""
         where = (Where().add("hour", ">=", since // 3600 * 3600).add("hour", "<=", until)
                  .add("key_id", "=", key_id))
         sums = ", ".join(f"sum({c})::BIGINT AS {c}" for c in OUTCOMES)

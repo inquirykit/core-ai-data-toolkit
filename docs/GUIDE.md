@@ -428,18 +428,19 @@ whose list leaves out a table's embedding model gets 403 writing rows there or s
 key invokes runs the models the admin chose for it.
 
 #### How much each key may send: limits
-A key's `grants` can also hold `limits`: `requests_per_minute`, `inputs_per_minute` (each input its requests give a
-model, a batch's each) and `in_flight` (its requests under way at once). The first two hold a minute's worth at once
-and refill as the minute goes. Inputs are taken once a request was answered, so one request may go over, and the
-key's next ones wait until the minute's worth has made them up. Past a limit, the key's requests get `429` with
-`Retry-After` in seconds, before their body is read; the OpenAI SDKs wait and retry on it by themselves. The admin's
-key and `API_KEY` are never limited. The counts are held in memory: changing a key's limits starts it afresh, and so
-does a restart for every key.
+A key's `grants` can also hold `limits`: `requests_per_minute`, `inputs_per_minute` (what its requests have models
+work through: an embedding's texts, a reranker's documents and a batch's inputs each) and `in_flight` (its requests
+under way at once). The first two hold a minute's worth at once and refill as the minute goes. Inputs are taken once a
+request was answered, so one request may go over, and the key's next ones wait until the minute's worth has made them
+up. Past a limit, the key's requests get `429` with `Retry-After` in seconds, before their body is read; the OpenAI
+SDKs wait and retry on it by themselves. The admin's key and `API_KEY` are never limited. The counts are held in
+memory: changing a key's limits starts it afresh, and so does a restart for every key.
 
 ```bash
-# The indexer above, at most 600 requests and 20,000 inputs a minute, 8 at once. PATCH replaces the key's whole
-# grants, so its tables and models go with the limits (left out, they would open every table and model).
-curl -X PATCH localhost:8000/admin/keys/3f2a9c1e -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" -d '{
+# The indexer above (its id 7c41d0b2): at most 600 requests and 20,000 texts to embed a minute, 8 at once. PATCH
+# replaces the key's whole grants, so its tables and models go with the limits (left out, they would open every
+# table and model).
+curl -X PATCH localhost:8000/admin/keys/7c41d0b2 -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" -d '{
   "grants": {
     "tables": {"docs.*": ["read", "write"], "docs.chunks": ["delete"], "default._evidence": ["read"]},
     "models": ["BAAI/bge-small-en-v1.5"],
@@ -461,9 +462,6 @@ curl "localhost:8000/admin/keys/usage?key_id=3f2a9c1e" -H "X-API-Key: $ADMIN_API
 # -> {"usage": [{"key_id": "3f2a9c1e", "name": "worker-3", "route": "POST /v1/embeddings", "ok": 1840,
 #                "refused": 2, "throttled": 0, "failed": 0, "duration_ms": 51230.5}, ...], "retention_days": 90.0}
 ```
-
-A model request also names its key in the request log (`GET /admin/requests?key_id=3f2a9c1e`), and the audit log
-lists one key's changes and deletes (`GET /admin/audit?key_id=3f2a9c1e`).
 
 ### Audit log
 ```bash
@@ -1727,7 +1725,8 @@ marked `non_commercial`, so a commercial deployment sets
 
 ## Traces and evals: debug requests, benchmark models
 
-Every request leaves a trace: its input and output, kept `TRACE_RETENTION_DAYS` days (default 3; those older are deleted hourly) in the database beside its request's model, task, timing and outcome, which are kept `MONITORING_RETENTION_DAYS` (a trace never longer than its request). The admin's Activity & logs section lists the requests of any time range; click one for its input and output, or search the words in them (`GET /admin/requests?q=...`). Long strings are cut and media is kept as its size and hash only. Tag requests with an `X-Trace-Tag` header (comma-separated) and group them with `X-Session-Id` to find them again; the playground tags its own. Each request also says where it came from (`source`): `api` for an app's (a client key), `admin` for the admin key's (the playground, the admin's pages), `data` for a table's vectors and searches, `workflow` and `eval` for their runs; the Overview's router counts them so. A request a client key sent names the key (`key_id`, and `GET /admin/requests?key_id=3f2a9c1e` lists that key's), a workflow it invokes too, and each request says how many inputs it held (`inputs`: a batch's several). Set `TRACE_RETENTION_DAYS=0` to keep no traces at all (those kept before are dropped too).
+Every request leaves a trace: its input and output, kept `TRACE_RETENTION_DAYS` days (default 3; those older are deleted hourly) in the database beside its request's model, task, timing and outcome, which are kept `MONITORING_RETENTION_DAYS` (a trace never longer than its request). The admin's Activity & logs section lists the requests of any time range; click one for its input and output, or search the words in them (`GET /admin/requests?q=...`). Long strings are cut and media is kept as its size and hash only. Tag requests with an `X-Trace-Tag` header (comma-separated) and group them with `X-Session-Id` to find them again; the playground tags its own. Each request also says where it came from (`source`): `api` for an app's (a client key), `admin` for the admin key's (the playground, the admin's pages), `data` for a table's vectors and searches, `workflow` and `eval` for their runs; the Overview's router counts them so. A request a client key sent names the key (`key_id`, and `GET /admin/requests?key_id=3f2a9c1e` lists that key's), a workflow it invokes too, and each request says how many inputs its model worked through (`inputs`: an embedding's texts, a reranker's documents,
+a batch's inputs). Set `TRACE_RETENTION_DAYS=0` to keep no traces at all (those kept before are dropped too).
 
 To compare models, save traces (or add examples by hand, or import JSON Lines) to a dataset in the Evals section, then run any model the service can load over it. A run sends its examples as many at once as the model takes: 32 to a classifier, which answers them in one forward pass instead of 32 (about nine times cheaper per text), as many as a model server runs at once, and one at a time to a model that answers one at a time, so a live request never waits behind a pile of the run's. An example is kept as given, so a run sends the model exactly that; a trace whose input was cut cannot become one. A run the service stopped under resumes by itself when it is back; one that failed or was cancelled resumes where it stopped when you ask. Score the outputs with metrics that need no model (exact match, contains, valid JSON; word error rate for transcripts; MRR and nDCG@10 for rerank outputs, whose reference lists the relevant documents' indexes, `[0, 3]`), or let an LLM judge score them against a rubric or pick the better of two runs' answers (asked in both orders, so position bias cancels). Scoring runs on [Pydantic Evals](https://pydantic.dev/docs/ai/evals/): the judge is any chat model the service serves, asked through its own `/v1`: one it runs, or one on another server (Ollama, vLLM, a provider) through a model server entry, so its key stays in the key store; it answers with a structured verdict, is retried while its endpoint fails, and an output it could not grade is marked so, not the whole run. A run of a classifier (text or zero-shot classification) also shows its classification report over the examples with a reference, with nothing to start: accuracy, macro F1, each label's precision, recall and F1, and the confusion matrix. Two runs compare example by example. Everything is also reachable as JSON under `/admin/datasets` and `/admin/runs` (see [STRUCTURE.md](../STRUCTURE.md)).
 

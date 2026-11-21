@@ -323,7 +323,7 @@ class ModelManager:
             model_id=model_id, task=task, status="ok", duration_ms=_ms_since(started), cold=cold,
             calls=[Call(t, r, out) for t, r, out in zip(trace_ids, requests, results)], backend=backend,
             prompt_tokens=_total(results, "prompt_tokens"), completion_tokens=_total(results, "completion_tokens"),
-            context=context,
+            context=context, items=sum(max(1, entry.model.items_in(r)) for r in requests),
         ))
         return results, trace_ids, {
             "model_used": model_key,

@@ -14,7 +14,7 @@ from api import app as app_module
 from core.config import Config
 from models.events import Call, RequestContext, RequestEvent
 from models.families.generic.transformers_model import TransformersModel
-from tests.fakes import FakeModel, swapped
+from tests.fakes import FakeModel, registered, swapped
 
 
 def test_requests_a_minute_allow_a_burst_then_their_rate():
@@ -44,8 +44,8 @@ def test_inputs_are_taken_once_a_request_was_answered_and_the_next_waits_for_the
     assert other.admit("k", limits) is None
 
     def answered(status, inputs):
-        other.on_request(RequestEvent("m", "t", status, 1.0, False, [Call("t", {})] * inputs,
-                                      context=RequestContext(key="k")))
+        other.on_request(RequestEvent("m", "t", status, 1.0, False, [Call("t", {})], context=RequestContext(key="k"),
+                                      items=inputs if status == "ok" else None))
 
     answered("error", 4)
     assert other._keys["k"].inputs == 10
@@ -133,6 +133,25 @@ def test_a_request_refused_before_routing_names_its_route(client, keys):
     asyncio.run(usage.flush())
     counted = {r["route"]: (r["ok"], r["refused"], r["throttled"]) for r in usage._select("SELECT * FROM tk_key_usage_hour")}
     assert counted == {"GET /tasks": (1, 1, 0), "DELETE /db/{workspace}/{table}/{row_id}": (0, 0, 1)}
+
+
+class Embedder(FakeModel):
+    items_field = "texts"
+
+    async def predict(self, request):
+        return {"embeddings": [[0.5, 0.5] for _ in request.texts], "tokens": 1}
+
+
+def test_an_embedding_counts_each_text_against_the_keys_inputs_a_minute(client, keys):
+    key, token = keys._make("worker", grants=Grants(limits=KeyLimits(inputs_per_minute=3)))
+    mine = {"Authorization": f"Bearer {token}"}
+    with registered(Embedder, task="embedding", match="embed:*"):
+        r = client.post("/v1/embeddings", json={"model": "embed:m", "input": ["a", "b", "c"]}, headers=mine)
+        assert r.status_code == 200, r.text
+        assert client.post("/v1/embeddings", json={"model": "embed:m", "input": "d"}, headers=mine).status_code == 429
+    app_module.app.state.monitoring.flush()
+    rows = client.get("/admin/requests", params={"key_id": key.id}, headers=ADMIN).json()["requests"]
+    assert [r["inputs"] for r in rows] == [3]
 
 
 def test_limits_are_changed_with_the_keys_grants_and_start_afresh(client, keys):

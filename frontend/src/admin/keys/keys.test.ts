@@ -9,6 +9,8 @@ import {
   keyStatus,
   newKeyBody,
   NO_GRANTS,
+  averageMs,
+  limitsText,
   requestsOf,
   toggled,
   usageKeys,
@@ -112,7 +114,12 @@ describe("the usage", () => {
   it("counts a row's requests and offers each key once", () => {
     expect(requestsOf(row("a", "worker", "GET /tasks"))).toBe(7);
     const rows = [row("a", "worker", "GET /tasks"), row("a", "worker", "POST /inference"), row("unknown", null, "GET /tasks")];
-    expect(usageKeys(rows)).toEqual([{ value: "a", label: "worker" }, { value: "unknown", label: "unknown" }]);
+    expect(usageKeys(rows)).toEqual([{ value: "a", label: "worker · a" }, { value: "unknown", label: "unknown" }]);
+  });
+
+  it("averages the time of the requests not throttled", () => {
+    expect(averageMs(row("a", null, "GET /tasks"))).toBe(14);
+    expect(averageMs({ ...row("a", null, "GET /tasks"), ok: 0, refused: 0, failed: 0, duration_ms: 0 })).toBeNull();
   });
 });
 
@@ -122,6 +129,14 @@ describe("a key's limits", () => {
     const grants = grantsBody(form);
     expect(grants.limits).toEqual({ requests_per_minute: 600, inputs_per_minute: null, in_flight: 4 });
     expect(grantsForm(grants)).toMatchObject({ requestsPerMinute: "600", inputsPerMinute: "", inFlight: "4" });
-    expect(grantsText(grants)).toBe("Every table and model · 600 requests/min · 4 at once");
+    expect(grantsText(grants)).toBe("Every table and model");
+    expect(limitsText(grants.limits)).toBe("600 requests/min · 4 at once");
+    expect(limitsText(undefined)).toBe("");
+  });
+
+  it("are refused unless whole numbers of at least 1", () => {
+    for (const typed of ["1.5", "0", "-1", "1e", "abc"]) {
+      expect(() => grantsBody({ ...NO_GRANTS, inFlight: typed })).toThrow(/whole number of at least 1/);
+    }
   });
 });

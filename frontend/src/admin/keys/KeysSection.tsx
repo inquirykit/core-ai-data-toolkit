@@ -29,6 +29,8 @@ import {
   keysQuery,
   KEYS_PAGE,
   keyStatus,
+  averageMs,
+  limitsText,
   newKeyBody,
   NO_GRANTS,
   requestsOf,
@@ -178,7 +180,10 @@ function KeysCard() {
       title: (k) => grantsDetail(k.grants),
       render: (k) => (
         <div className="flex items-center gap-1">
-          <span className="truncate text-muted-foreground">{grantsText(k.grants)}</span>
+          <div className="min-w-0">
+            <div className="truncate text-muted-foreground">{grantsText(k.grants)}</div>
+            {limitsText(k.grants.limits) && <div className="truncate text-xs text-muted-foreground">{limitsText(k.grants.limits)}</div>}
+          </div>
           {k.state !== "revoked" && (
             <Button type="button" variant="ghost" size="icon-sm" aria-label={`Change what ${k.name} may reach`} onClick={() => setEditing(k)}>
               <Pencil aria-hidden="true" />
@@ -314,7 +319,10 @@ const USAGE_COLUMNS: GridColumn<KeyUsageRow>[] = [
     align: "right",
     className: "whitespace-nowrap tabular-nums text-muted-foreground",
     title: () => "Of the requests that were not throttled",
-    render: (r) => (requestsOf(r) > r.throttled ? fmtMs(r.duration_ms / (requestsOf(r) - r.throttled)) : "–"),
+    render: (r) => {
+      const ms = averageMs(r);
+      return ms == null ? "–" : fmtMs(ms);
+    },
   },
 ];
 
@@ -324,6 +332,9 @@ function UsageCard() {
   const [key, setKey] = useState("");
   const query = client.useQuery("get", "/admin/keys/usage", { params: { query: usageQuery(range) } });
   const rows = query.data?.usage ?? null;
+  const keys = usageKeys(rows ?? []);
+  // A key no longer among the range's (its hours slid out) is every key again.
+  const shown = keys.some((k) => k.value === key) ? key : "";
   return (
     <LoadedCard
       title="Usage"
@@ -334,7 +345,7 @@ function UsageCard() {
           {query.data ? `${query.data.retention_days} days` : "…"}.
         </>
       }
-      data={rows && (key ? rows.filter((r) => r.key_id === key) : rows)}
+      data={rows && (shown ? rows.filter((r) => r.key_id === shown) : rows)}
       error={errorText(query.error)}
       onRefresh={() => void query.refetch()}
       skeleton="h-32"
@@ -351,7 +362,7 @@ function UsageCard() {
             }}
             options={USAGE_RANGES}
           />
-          <SelectInput size="sm" className="w-40" aria-label="Key" value={key} none="Every key" onChange={setKey} options={usageKeys(rows ?? [])} />
+          <SelectInput size="sm" className="w-48" aria-label="Key" value={shown} none="Every key" onChange={setKey} options={keys} />
         </div>
       }
     >

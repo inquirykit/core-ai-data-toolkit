@@ -6237,7 +6237,7 @@
                 "type": "null"
               }
             ],
-            "description": "Inputs its requests give models a minute, a batch's each: taken once a request was answered. Null: no limit",
+            "description": "What its requests have models work through a minute: an embedding's texts, a reranker's documents and a batch's inputs each, taken once a request was answered. Null: no limit",
             "title": "Inputs Per Minute"
           },
           "requests_per_minute": {
@@ -18305,7 +18305,7 @@
             }
           },
           {
-            "description": "Up to this Unix time",
+            "description": "To the hour of this Unix time",
             "in": "query",
             "name": "until",
             "required": false,
@@ -18318,7 +18318,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Up to this Unix time",
+              "description": "To the hour of this Unix time",
               "title": "Until"
             }
           },
@@ -18390,7 +18390,7 @@
     },
     "/admin/keys/{key_id}": {
       "patch": {
-        "description": "Replace a client key's grants: the tables and models it reaches, and whether it manages models. They hold from\nits next request on, under the same token. 404 for an unknown id.",
+        "description": "Replace a client key's grants: the tables and models it reaches, whether it manages models, and its limits.\nThey hold from its next request on, under the same token; changed limits start its counts afresh. 404 for an\nunknown id.",
         "operationId": "change_key_admin_keys__key_id__patch",
         "parameters": [
           {

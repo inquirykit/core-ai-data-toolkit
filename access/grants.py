@@ -49,8 +49,9 @@ class KeyLimits(BaseModel):
 
     requests_per_minute: int | None = Field(None, ge=1, le=1_000_000, description="Requests a minute, a minute's "
                                                                                   "worth at once. Null: no limit")
-    inputs_per_minute: int | None = Field(None, ge=1, le=100_000_000, description="Inputs its requests give models a "
-                                          "minute, a batch's each: taken once a request was answered. Null: no limit")
+    inputs_per_minute: int | None = Field(None, ge=1, le=100_000_000, description="What its requests have models work "
+                                          "through a minute: an embedding's texts, a reranker's documents and a "
+                                          "batch's inputs each, taken once a request was answered. Null: no limit")
     in_flight: int | None = Field(None, ge=1, le=10_000, description="Its requests under way at once. Null: no limit")
 
 

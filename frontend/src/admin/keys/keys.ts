@@ -90,7 +90,14 @@ export function grantsForm(grants: KeyGrants): GrantsForm {
   };
 }
 
-const limit = (typed: string): number | null => (typed.trim() ? Number(typed) : null);
+/** A limit as typed: null when empty; a whole number of at least 1, or the form says what is wrong. */
+function limit(typed: string): number | null {
+  const text = typed.trim();
+  if (!text) return null;
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`A limit is a whole number of at least 1, not "${text}"`);
+  return n;
+}
 
 /** The grants the form says, as the API takes them. Entries add up, so a table named on two lines gets both lines'
  * actions. */
@@ -114,29 +121,31 @@ export function toggled(actions: GrantAction[], action: GrantAction, on: boolean
   return ACTIONS.map((a) => a.value).filter((a) => (a === action ? on : actions.includes(a)));
 }
 
-/** A key's grants in a few words, for the list: "Every table and model", "2 table entries · 1 model · 600 requests/min". */
+/** What a key may reach in a few words, for the list: "Every table and model", "2 table entries · 1 model". */
 export function grantsText(grants: KeyGrants): string {
-  const limits = limitsText(grants.limits);
-  if (grants.tables == null && grants.models == null && !grants.manage_models) return ["Every table and model", ...limits].join(" · ");
+  if (grants.tables == null && grants.models == null && !grants.manage_models) return "Every table and model";
   const tables = grants.tables == null ? "every table" : plural(Object.keys(grants.tables).length, "table entry", "table entries");
   const models = grants.models == null ? "every model" : plural(grants.models.length, "model", "models");
-  return [tables, models, ...(grants.manage_models ? ["manages models"] : []), ...limits].join(" · ");
+  return [tables, models, ...(grants.manage_models ? ["manages models"] : [])].join(" · ");
 }
 
-/** A key's limits in words, one for each it has. */
-function limitsText(limits: KeyGrants["limits"]): string[] {
+/** A key's limits in words, for the list: "600 requests/min · 4 at once"; "" for none. */
+export function limitsText(limits: KeyGrants["limits"]): string {
   const words: [number | null | undefined, string][] = [
     [limits?.requests_per_minute, "requests/min"],
     [limits?.inputs_per_minute, "inputs/min"],
     [limits?.in_flight, "at once"],
   ];
-  return words.filter(([n]) => n != null).map(([n, unit]) => `${n} ${unit}`);
+  return words
+    .filter(([n]) => n != null)
+    .map(([n, unit]) => `${n} ${unit}`)
+    .join(" · ");
 }
 
 /** Every entry of a key's grants, one a line, for the list's tooltip. */
 export function grantsDetail(grants: KeyGrants): string | undefined {
   const tables = Object.entries(grants.tables ?? {}).map(([entry, actions]) => `${entry}: ${actions.join(", ") || "none"}`);
-  return [...tables, ...(grants.models ?? []), ...limitsText(grants.limits)].join("\n") || undefined;
+  return [...tables, ...(grants.models ?? []), limitsText(grants.limits)].filter(Boolean).join("\n") || undefined;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -181,8 +190,15 @@ export const usageQuery = (range: string, now = Date.now() / 1000) => ({ since: 
 /** A usage row's requests, whatever their outcome. */
 export const requestsOf = (r: KeyUsageRow): number => r.ok + r.refused + r.throttled + r.failed;
 
-/** The keys a range's rows count, once each, as the key filter offers them: by name, or by id (api_key, unknown). */
+/** A usage row's average time, of the requests not throttled (whose time is not counted); null when all were. */
+export function averageMs(r: KeyUsageRow): number | null {
+  const timed = r.ok + r.refused + r.failed;
+  return timed ? r.duration_ms / timed : null;
+}
+
+/** The keys a range's rows count, once each, as the key filter offers them: by name and id (names may repeat after a
+ * rotation), or by id alone (api_key, unknown). */
 export function usageKeys(rows: KeyUsageRow[]): { value: string; label: string }[] {
-  const keys = new Map(rows.map((r) => [r.key_id, r.name ?? r.key_id]));
+  const keys = new Map(rows.map((r) => [r.key_id, r.name ? `${r.name} · ${r.key_id}` : r.key_id]));
   return [...keys].map(([value, label]) => ({ value, label }));
 }

@@ -45,7 +45,7 @@ class KeyUsageRow(Out):
     throttled: int
     # 5xx
     failed: int
-    # Their time added up, in milliseconds
+    # The time of those not throttled, added up, in milliseconds
     duration_ms: float
 
 

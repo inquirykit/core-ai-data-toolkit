@@ -53,8 +53,9 @@ async def list_workflows(workflows: deps.Workflows, limit: int = Query(100, ge=1
 @admin_router.post("", **responses.answering(responses.WorkflowInfo), status_code=201)
 async def create_workflow(workflows: deps.Workflows, spec: WorkflowSpec):
     """Make a workflow. 400, saying what, for a spec whose nodes, edges or JMESPaths are wrong, a task that is not
-    known or inputs it does not take; 403 for a model outside ALLOWED_MODELS; 404 for a workspace that is not there.
-    A trigger makes its schedule."""
+    known or inputs it does not take; 403 for a model outside ALLOWED_MODELS or a Script node while scripts are off; 404
+    for a workspace that is not there; 503 for a Script node whose environment is not set up. A trigger makes its
+    schedule."""
     return await workflows.create(spec)
 
 

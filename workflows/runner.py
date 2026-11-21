@@ -52,7 +52,8 @@ from tasks.runner import Kind, TaskFailed, TaskRunner
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
 from . import spec as specs
-from .nodes import NODE_TYPES, NodeFailed, Step
+from .nodes import NODE_TYPES, NodeFailed, Scope, Step
+from .scripts import ScriptHost
 from .spec import Graph, WorkflowSpec
 from .store import WorkflowStore
 import builtins
@@ -75,14 +76,16 @@ INVOKE_ROWS = 100
 class WorkflowRunner:
     """The workflows in ``store``, their runs on ``tasks`` and schedules on ``scheduler``. Rows are read from and
     written to ``tables`` (the TableStore, as an admin writes through /db: never a table the service keeps), models
-    run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich``, and ``read_file`` the buckets'
-    ``BucketFiles.read`` (a File node's; None: none can run)."""
+    run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich``, ``read_file`` the buckets'
+    ``BucketFiles.read`` (a File node's; None: none can run), and ``scripts`` runs Script nodes' code (off unless the
+    operator turned them on)."""
 
     def __init__(self, store: WorkflowStore, tables: GraphStore, manager: ModelManager, tasks: TaskRunner,
                  scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]], debug: bool = False,
-                 keep_days: float = 0, read_file: ReadFile | None = None):
+                 keep_days: float = 0, read_file: ReadFile | None = None, scripts: ScriptHost | None = None):
         self.store = store
         self.read_file = read_file
+        self.scripts = scripts or ScriptHost()
         # DEBUG: an invoke's rows say the text of an error nobody expected, as the service's answers do.
         self.debug = debug
         self.tables = tables
@@ -245,22 +248,28 @@ class WorkflowRunner:
         else:
             graph = specs.check(WorkflowSpec.model_validate(state["spec"]))
             source = graph.settings[graph.source]
-        while True:
-            rows, last = await self.tables.written_after(source.workspace, source.table, state["cursor"],
-                                                         state["upto"], graph.spec.page_size)
-            if not rows:
-                break
-            try:
-                counts = await self.tasks.stoppable(task, self._page(graph, _keyed(rows), write=True, run=run_id))
-            except NodeFailed as e:
-                raise TaskFailed(f"{e}; the run stopped after {state['rows']} rows") from e
-            except Unavailable as e:
-                raise TaskFailed(f"The service was too busy for a model ({e}); the run stopped after "
-                                 f"{state['rows']} rows") from e
-            _add_counts(state, counts)
-            state.update(cursor=last, rows=state["rows"] + len(rows), pages=state["pages"] + 1)
-            await self.tasks.checkpoint(run_id, state)
-            await self.tasks.progress(run_id, None, f"{state['rows']} rows")
+        # What its nodes keep from page to page (a Script node's process), ended with the run however it ends.
+        scope = Scope()
+        try:
+            while True:
+                rows, last = await self.tables.written_after(source.workspace, source.table, state["cursor"],
+                                                             state["upto"], graph.spec.page_size)
+                if not rows:
+                    break
+                try:
+                    counts = await self.tasks.stoppable(task, self._page(graph, _keyed(rows), write=True, run=run_id,
+                                                                         scope=scope))
+                except NodeFailed as e:
+                    raise TaskFailed(f"{e}; the run stopped after {state['rows']} rows") from e
+                except Unavailable as e:
+                    raise TaskFailed(f"The service could not go on ({e}); the run stopped after {state['rows']} "
+                                     "rows") from e
+                _add_counts(state, counts)
+                state.update(cursor=last, rows=state["rows"] + len(rows), pages=state["pages"] + 1)
+                await self.tasks.checkpoint(run_id, state)
+                await self.tasks.progress(run_id, None, f"{state['rows']} rows")
+        finally:
+            await scope.close()
         if source.only_new:
             await self.store.set_last_read(workflow_id, state["upto"])
         return {"rows": state["rows"], "pages": state["pages"]}
@@ -275,7 +284,11 @@ class WorkflowRunner:
         # Someone waits for it: its requests go first, and leave no traces.
         request_context.set(RequestContext(skip=True, priority=HIGH, source="workflow"))
         rows, _ = await self.tables.written_after(source.workspace, source.table, 0, None, min(limit, DRY_RUN_ROWS))
-        counts = await self._page(graph, _keyed(rows), write=False, samples=SAMPLES)
+        scope = Scope()
+        try:
+            counts = await self._page(graph, _keyed(rows), write=False, samples=SAMPLES, scope=scope)
+        finally:
+            await scope.close()
         return {"rows": len(rows), **counts}
 
     async def invoke(self, id: str, rows: builtins.list[dict[str, Any]]) -> dict[str, Any]:
@@ -294,27 +307,32 @@ class WorkflowRunner:
         request_context.set(RequestContext(skip=True, priority=HIGH, source="workflow", key=calling and calling.key))
         graph = await self.check(spec)
         ended: dict[Any, dict[str, Any]] = {i: {} for i in range(len(rows))}
-        counts = await self._page(graph, [{**row, "_row": i} for i, row in enumerate(rows)], write=False, ended=ended,
-                                  client=True)
+        scope = Scope()
+        try:
+            counts = await self._page(graph, [{**row, "_row": i} for i, row in enumerate(rows)], write=False,
+                                      ended=ended, client=True, scope=scope)
+        finally:
+            await scope.close()
         out = [{k: v for k, v in row.items() if k != "_row"} for row in ended.values()]
         return {"rows": out, **counts}
 
     # --------------------------------------------------------------- a page
-    async def _page(self, graph: Graph, rows: builtins.list[dict[str, Any]], *, write: bool, samples: int = 0,
-                    ended: dict[Any, dict[str, Any]] | None = None, run: str | None = None,
+    async def _page(self, graph: Graph, rows: builtins.list[dict[str, Any]], *, write: bool, scope: Scope,
+                    samples: int = 0, ended: dict[Any, dict[str, Any]] | None = None, run: str | None = None,
                     client: bool = False) -> dict[str, Any]:
         """``rows`` (each with its key in ``_row``) through the graph: the rows along each edge, and each node's
         counts (and ``samples`` rows as they left it). Without ``write`` (a dry run, an invoke) nothing is written and
         the rows a node failed are shown instead of raising NodeFailed. ``ended`` gets each row by its key, every
         node's result it got gathered from all the ways it took. ``run`` is the run the page is of, which a Table write
-        stamps on the rows it writes. ``client``: the rows go back to a client (``Step.told``)."""
+        stamps on the rows it writes. ``client``: the rows go back to a client (``Step.told``). ``scope`` keeps what
+        nodes keep across the run's pages; the caller closes it."""
         inbox: dict[str, list[dict[str, Any]]] = {id: [] for id in graph.nodes}
         inbox[graph.source] = rows
         nodes: dict[str, dict[str, Any]] = {}
         edges: list[dict[str, Any]] = []
         for id in graph.order:
             items = inbox[id]
-            outputs, more = await self._node(graph, id, items, write, run, client)
+            outputs, more = await self._node(graph, id, items, write, run, client, scope)
             failed = outputs.get("error", [])
             stats = {"rows_in": len(items), "rows_out": sum(len(v) for k, v in outputs.items() if k != "error"),
                      "failed": len(failed), "error": failed[0]["_error"]["message"] if failed else None}
@@ -339,10 +357,10 @@ class WorkflowRunner:
         return {"edges": edges, "nodes": nodes}
 
     async def _node(self, graph: Graph, id: str, items: builtins.list[dict[str, Any]], write: bool, run: str | None,
-                    client: bool = False) -> tuple[dict[str, builtins.list[dict[str, Any]]], dict[str, Any]]:
+                    client: bool, scope: Scope) -> tuple[dict[str, builtins.list[dict[str, Any]]], dict[str, Any]]:
         """What node ``id`` makes of ``items``: its rows by output, and the counts its type keeps (a Table write's rows
         written, or that a dry run would write; a Task's model revisions)."""
-        step = Step(id, graph.settings[id], graph, self, write, run=run, client=client)
+        step = Step(id, graph.settings[id], graph, self, write, run=run, client=client, scope=scope)
         outputs = await NODE_TYPES[graph.nodes[id].type].run(step, items)
         return outputs, step.stats
 

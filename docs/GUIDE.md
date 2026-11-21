@@ -1668,6 +1668,51 @@ it has (`B.lable` of a classifier is refused, saying it gives `label`,
 cannot write into its own table: each run would read back what the last one
 wrote. A node's panel in the editor lists what it can read.
 
+#### Scripts in workflows
+
+A Script node runs Python you write on each page of rows: a polars transform,
+a parser, a rule too long for a JMESPath. It is off until the operator sets
+`WORKFLOW_SCRIPTS=true` and restarts, and it imports what a job environment
+holds, `scripts` by default (polars), installed once by the setup-env job
+with `{"name": "scripts"}` (or `scripts/setup_job_env.sh scripts`). The code
+defines `run(rows)`. In `map` mode, the default, it gets the fields the node
+names (`fields`; none: every field not starting with `_`) and gives one result
+per row, in order, which goes under the node's id as a Task's does. A node
+`L` with `"fields": ["body"]` and this code gives each row `L.words` and
+`L.shouting`:
+
+```python
+import polars as pl
+
+
+def run(rows):
+    df = pl.DataFrame(rows)
+    return df.select(
+        words=pl.col("body").str.split(" ").list.len(),
+        shouting=pl.col("body") == pl.col("body").str.to_uppercase(),
+    )
+```
+
+`run` may give a list or, as here, a polars DataFrame. In `page` mode the
+rows it gives go on in place of the page's, as a SQL node's do (a row keeps its
+place by keeping `_row`). One process runs the node's code for a whole run, a
+dry run or an invoke: it starts at the first page, in about half a second with
+polars, and ends with the run, so what the code keeps in a global lasts the run
+and no longer. An exception fails the node, naming the line of the code; so
+does a page that takes longer than `timeout_s` (60), whose process is stopped.
+
+The process is sandboxed before it reads the code (nono: Seatbelt on macOS,
+Landlock on Linux). It may read its environment's Python and packages and a
+folder of its own, which it may also write and which goes with the process,
+and nothing else; it has no network, not even this host; a program it starts
+(the system's own) is held the same way. It gets none of the service's
+environment, so no key. Where the sandbox cannot be applied (no `nono-py` in
+the environment, a Linux kernel without Landlock) the node answers 503 and the
+code never runs. The sandbox does not bound memory or CPU: `SCRIPT_PROCESSES`
+(4) caps the processes at once, and on macOS nothing else bounds what they
+use. On Linux the sandbox depends on the kernel's Landlock (its network rules
+from 6.7, signals from 6.12), and has not been tested there yet.
+
 A run reads its table a page at a time, oldest write first, up to the newest
 write when it started, and takes each page through the graph in memory. A
 Task node sends each row as its own request, as many at once as the model

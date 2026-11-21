@@ -7785,6 +7785,7 @@
               "set",
               "merge",
               "sql",
+              "script",
               "table.write"
             ],
             "title": "Type",
@@ -30258,7 +30259,7 @@
         ]
       },
       "post": {
-        "description": "Make a workflow. 400, saying what, for a spec whose nodes, edges or JMESPaths are wrong, a task that is not\nknown or inputs it does not take; 403 for a model outside ALLOWED_MODELS; 404 for a workspace that is not there.\nA trigger makes its schedule.",
+        "description": "Make a workflow. 400, saying what, for a spec whose nodes, edges or JMESPaths are wrong, a task that is not\nknown or inputs it does not take; 403 for a model outside ALLOWED_MODELS or a Script node while scripts are off; 404\nfor a workspace that is not there; 503 for a Script node whose environment is not set up. A trigger makes its\nschedule.",
         "operationId": "create_workflow_workflows_post",
         "requestBody": {
           "content": {

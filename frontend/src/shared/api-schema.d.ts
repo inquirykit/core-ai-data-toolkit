@@ -3117,8 +3117,9 @@ export interface paths {
         /**
          * Create Workflow
          * @description Make a workflow. 400, saying what, for a spec whose nodes, edges or JMESPaths are wrong, a task that is not
-         *     known or inputs it does not take; 403 for a model outside ALLOWED_MODELS; 404 for a workspace that is not there.
-         *     A trigger makes its schedule.
+         *     known or inputs it does not take; 403 for a model outside ALLOWED_MODELS or a Script node while scripts are off; 404
+         *     for a workspace that is not there; 503 for a Script node whose environment is not set up. A trigger makes its
+         *     schedule.
          */
         post: operations["create_workflow_workflows_post"];
         delete?: never;
@@ -6351,7 +6352,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "table.read" | "task" | "enrich" | "file" | "if" | "switch" | "set" | "merge" | "sql" | "table.write";
+            type: "table.read" | "task" | "enrich" | "file" | "if" | "switch" | "set" | "merge" | "sql" | "script" | "table.write";
             /**
              * Ui
              * @description The editor's: where the node is drawn

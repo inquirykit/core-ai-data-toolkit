@@ -1,0 +1,7 @@
+# The "scripts" job environment (see jobs/README.md): what a workflow's Script
+# node may import (workflows/scripts.py), separate from the service's. nono-py
+# is the sandbox the node's process applies to itself before it runs the code:
+# without it the node refuses to run. Create it with the setup-env job, or:
+# scripts/setup_job_env.sh scripts
+nono-py==0.16.0
+polars==2.1.0

@@ -1,0 +1,229 @@
+"""Script nodes (workflows/scripts.py): off unless turned on, one process per run, map and page modes, timeouts, and
+never a line of code run without the sandbox. Most tests run the harness in a fake environment whose nono_py applies
+nothing; the last runs the real sandbox where the scripts environment is set up (scripts/setup_job_env.sh scripts)."""
+
+import asyncio
+import os
+import socket
+import sys
+import venv
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api import app as app_module
+from core import PROJECT_ROOT, procs
+from tests.waits import until
+from workflows import ScriptHost
+from core.errors import Unavailable
+
+FAKE_NONO = '''
+class AccessMode:
+    READ, READ_WRITE = "read", "read_write"
+
+class CapabilitySet:
+    def allow_path(self, path, mode): pass
+    def block_network(self): pass
+
+def is_supported(): return True
+def support_info(): return "fake"
+def apply(caps): pass
+'''
+
+
+def _environment(envs: Path, name: str, nono: bool) -> None:
+    """A job environment of the service's own Python, ready, with a nono_py that applies nothing (or none)."""
+    venv.EnvBuilder(symlinks=True, with_pip=False).create(envs / name)
+    if nono:
+        version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+        (envs / name / "lib" / version / "site-packages" / "nono_py.py").write_text(FAKE_NONO)
+    (envs / name / ".ready").write_text("")
+
+
+@pytest.fixture(scope="module")
+def envs(tmp_path_factory):
+    envs = tmp_path_factory.mktemp("envs")
+    _environment(envs, "scripts", nono=True)
+    _environment(envs, "bare", nono=False)
+    return envs
+
+
+@pytest.fixture
+def client():
+    with TestClient(app_module.app) as c:
+        yield c
+
+
+@pytest.fixture
+def host(client, envs, monkeypatch):
+    host = ScriptHost(True, envs, processes=2)
+    monkeypatch.setattr(client.app.state.workflows, "scripts", host)
+    return host
+
+
+@pytest.fixture
+def tickets(client):
+    client.delete("/db/sc?confirm=sc")
+    assert client.post("/db", json={"name": "sc"}).status_code == 201
+    for i, body in enumerate(["great", "bad", "fine thanks", "spam offer", "ok"], 1):
+        assert client.put(f"/db/sc/tickets/{i}", json={"id": str(i), "body": body}).status_code == 201
+    yield "sc"
+    client.delete("/db/sc?confirm=sc")
+
+
+def spec(code, mode="map", page_size=100, more=(), edges=(), **settings):
+    nodes = [{"id": "A", "type": "table.read", "settings": {"workspace": "sc", "table": "tickets"}},
+             {"id": "S", "type": "script", "settings": {"code": code, "mode": mode, **settings}}, *more]
+    return {"name": "Script", "page_size": page_size, "nodes": nodes,
+            "edges": [{"source": "A", "output": "out", "target": "S"}, *edges]}
+
+
+def dry_run(client, body):
+    return client.post("/workflows/dry-run", json={"spec": body, "limit": 10})
+
+
+def test_script_nodes_are_off_unless_the_operator_turns_them_on(client, tickets):
+    r = client.post("/workflows", json=spec("def run(rows):\n    return rows"))
+    assert r.status_code == 403 and "WORKFLOW_SCRIPTS" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("code, detail", [("def run(rows):\n  return [", "line 2"),
+                                          ("def go(rows):\n  return rows", "defines no run(rows)")])
+def test_code_that_cannot_run_is_refused_before_it_is_saved(client, host, tickets, code, detail):
+    r = client.post("/workflows", json=spec(code))
+    assert r.status_code == 400 and detail in r.json()["detail"]
+
+
+def test_an_environment_not_set_up_is_refused_saying_how_to(client, host, tickets):
+    r = client.post("/workflows", json=spec("def run(rows):\n  return rows", env="missing"))
+    assert r.status_code == 503 and "setup-env" in r.json()["detail"]
+
+
+def test_map_mode_gives_each_row_its_result_from_one_process_for_the_whole_run(client, host, tickets):
+    # A count kept by the code: one process for the run's three pages, so the pages see 1, 2, 3.
+    code = "pages = 0\ndef run(rows):\n    global pages\n    pages += 1\n    return [[pages, len(r['body'])] for r in rows]"
+    body = spec(code, page_size=2, fields=["body"],
+                more=[{"id": "W", "type": "table.write",
+                       "settings": {"workspace": "sc", "table": "out", "fields": {"page": "S[0]", "n": "S[1]"}}}],
+                edges=[{"source": "S", "output": "out", "target": "W"}])
+    workflow = client.post("/workflows", json=body).json()
+    run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    done = until(lambda: (r := client.get(f"/workflows/runs/{run['id']}").json())["status"]
+                 in ("succeeded", "failed") and r, what="the run")
+    assert done["status"] == "succeeded", done
+    rows = {r["id"]: (r["page"], r["n"]) for r in client.get("/db/sc/out").json()["rows"]}
+    assert rows == {"1": (1, 5), "2": (1, 3), "3": (2, 11), "4": (2, 10), "5": (3, 2)}
+    # Its process ended with the run, and gave back its place.
+    assert not host.live and host.slots._value == 2
+
+
+def test_map_mode_takes_only_the_fields_named_and_wants_a_result_per_row(client, host, tickets):
+    out = dry_run(client, spec("def run(rows):\n    return [sorted(r) for r in rows]", fields=["body"])).json()
+    assert out["nodes"]["S"]["samples"][0]["S"] == ["body"]
+    r = dry_run(client, spec("def run(rows):\n    return rows[:1]"))
+    assert r.status_code == 400 and "gave 1 results for 5 rows" in r.json()["detail"]
+    assert not host.live
+
+
+def test_page_mode_rows_go_on_in_place_of_the_pages(client, host, tickets):
+    code = ("def run(rows):\n    kept = [r for r in rows if 'spam' not in r['body']]\n"
+            "    return kept + [{'body': 'made', 'count': len(rows)}]")
+    out = dry_run(client, spec(code, mode="page")).json()
+    assert out["nodes"]["S"]["rows_in"] == 5 and out["nodes"]["S"]["rows_out"] == 5
+    assert out["nodes"]["S"]["samples"][0]["_row"] == "1"  # a row it kept keeps its place
+    assert not host.live
+
+
+def test_an_error_says_the_line_of_the_code(client, host, tickets):
+    r = dry_run(client, spec("def run(rows):\n    return [1 / 0 for r in rows]"))
+    assert r.status_code == 400 and "line 2: ZeroDivisionError" in r.json()["detail"]
+
+
+def test_a_page_past_its_timeout_stops_the_process(client, host, tickets):
+    r = dry_run(client, spec("import time\ndef run(rows):\n    time.sleep(30)", timeout_s=0.5))
+    assert r.status_code == 400 and "No answer after 0.5 s" in r.json()["detail"]
+    assert not host.live and host.slots._value == 2
+
+
+def test_without_the_sandbox_the_code_never_runs(client, host, tickets, tmp_path):
+    marker = tmp_path / "ran"
+    r = dry_run(client, spec(f"open({str(marker)!r}, 'w').write('x')\ndef run(rows):\n    return rows", env="bare"))
+    assert r.status_code == 503 and "sandbox could not be applied" in r.json()["detail"]
+    assert not marker.exists() and not host.live
+
+
+def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs):
+    async def go():
+        host = ScriptHost(True, envs, processes=1)
+        harness = await host.start("import time\ndef run(rows):\n    time.sleep(30)", "scripts", 10)
+        page = asyncio.ensure_future(harness.page([{}], 10))
+        await asyncio.sleep(0.2)
+        page.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await page
+        assert await harness.process.wait() < 0  # killed
+        await harness.close()
+        assert host.slots._value == 1 and not harness.workdir.exists()
+
+    asyncio.run(go())
+
+
+# ------------------------------------------------------------- the real sandbox
+REAL = procs.env_python(PROJECT_ROOT / "envs", "scripts")
+
+
+@pytest.mark.skipif(REAL is None, reason="the scripts environment is not set up (scripts/setup_job_env.sh scripts)")
+def test_the_sandbox_keeps_the_code_and_what_it_starts_off_files_and_the_network(tmp_path):
+    secret = tmp_path / ".env"
+    secret.write_text("API_KEY=secret")
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = listener.getsockname()[1]
+    code = f"""
+import os, socket, subprocess, sys
+import polars
+
+def attempt(work):
+    try:
+        work()
+        return "allowed"
+    except Exception as e:
+        return type(e).__name__
+
+def run(rows):
+    return [{{
+        "read a file outside": attempt(lambda: open({str(secret)!r}).read()),
+        "read the service's code": attempt(lambda: open({str(PROJECT_ROOT / "workflows" / "scripts.py")!r}).read()),
+        "list the home folder": attempt(lambda: os.listdir({os.path.expanduser("~")!r})),
+        "write outside": attempt(lambda: open({str(tmp_path / "written")!r}, "w").write("x")),
+        "connect to this host": attempt(lambda: socket.create_connection(("127.0.0.1", {port}), timeout=2)),
+        "connect out": attempt(lambda: socket.create_connection(("1.1.1.1", 80), timeout=2)),
+        "a program it starts reads a file outside":
+            attempt(lambda: subprocess.run(["/bin/cat", {str(secret)!r}], check=True, capture_output=True)),
+        "write its own folder": attempt(lambda: open("mine", "w").write("x")),
+        "environment": sorted(os.environ),
+    }}]
+"""
+
+    async def go():
+        host = ScriptHost(True, PROJECT_ROOT / "envs", processes=1)
+        try:
+            harness = await host.start(code, "scripts", 60)
+        except Unavailable as e:
+            pytest.skip(f"no sandbox here: {e}")
+        try:
+            return (await harness.page([{}], 30))[0]
+        finally:
+            await harness.close()
+
+    try:
+        found = asyncio.run(go())
+    finally:
+        listener.close()
+    environment = found.pop("environment")
+    assert found.pop("write its own folder") == "allowed"
+    assert all(outcome != "allowed" for outcome in found.values()), found
+    assert not (tmp_path / "written").exists()
+    assert "API_KEY" not in environment and not any(name.startswith("HF_") for name in environment)

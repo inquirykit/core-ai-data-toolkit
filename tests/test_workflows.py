@@ -73,7 +73,7 @@ def edge(source, target, output="out"):
 # ------------------------------------------------------------------- the spec
 def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     nodes = {n["type"]: n for n in client.get("/workflows/nodes").json()["nodes"]}
-    assert set(nodes) == {"table.read", "task", "file", "enrich", "if", "switch", "set", "merge", "sql",
+    assert set(nodes) == {"table.read", "task", "file", "enrich", "if", "switch", "set", "merge", "sql", "script",
                           "table.write"}
     assert nodes["if"]["outputs"] == ["true", "false"] and nodes["switch"]["outputs"] is None
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]

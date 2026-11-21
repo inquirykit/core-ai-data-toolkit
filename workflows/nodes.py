@@ -17,8 +17,10 @@ the row (``B.score > `0.8```). ``run`` answers the rows by output name:
 for the rows it could not do, each with ``_error`` saying why.
 """
 
+import ast
 import asyncio
 import base64
+import contextlib
 import functools
 import logging
 from dataclasses import dataclass, field
@@ -32,6 +34,8 @@ from core.bodies import NoExtra
 from core.errors import Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
 from core.text import file_text
 from models import contracts, registry
+
+from .scripts import ScriptFailed
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +131,26 @@ class Settings(NoExtra):
 
 
 @dataclass
+class Scope:
+    """What nodes keep from one page to the next of a run, a dry run or an invoke (a Script node's process, by the
+    node's id), ended with it: the runner closes it however the run ends."""
+
+    kept: dict[str, Any] = field(default_factory=dict)
+
+    async def keep(self, key: str, start: Callable[[], Awaitable[Any]]) -> Any:
+        """What is kept under ``key``, started by ``start`` the first time."""
+        if key not in self.kept:
+            self.kept[key] = await start()
+        return self.kept[key]
+
+    async def close(self) -> None:
+        kept, self.kept = list(self.kept.values()), {}
+        for thing in reversed(kept):
+            with contextlib.suppress(Exception):
+                await thing.close()
+
+
+@dataclass
 class Step:
     """A node at work: its id and checked settings, the graph it is in, the runner whose services it uses (``manager``,
     ``enrich``, ``read_file``, ``tables``, ``store``), whether the run writes (a dry run does not), the run's id, whether its rows go
@@ -142,6 +166,8 @@ class Step:
     run: str | None = None
     client: bool = False
     stats: dict[str, Any] = field(default_factory=dict)
+    # What its run keeps from page to page.
+    scope: Scope = field(default_factory=Scope)
 
     def told(self, e: BaseException) -> str:
         """What a row says of ``e``, the error it met here: its type and text, but to a client the type alone of one
@@ -425,6 +451,65 @@ async def _sql(step: Step, items: list[Row]) -> Outputs:
     return {"out": rows}
 
 
+# Script --------------------------------------------------------------
+class ScriptNode(Settings):
+    code: str = Field(..., min_length=1, max_length=100_000, json_schema_extra={"contentMediaType": "text/x-python"},
+                      description="Python that defines run(rows): it gets the page's rows, a list of objects, and gives "
+                                  "a list (or a polars DataFrame). It runs sandboxed: no network, no files but a folder "
+                                  "of its own; it imports what its environment holds")
+    mode: Literal["map", "page"] = Field("map", description="map: run gives one result per row, in order, put under "
+                                                            "the node's id; page: the rows it gives go on in place of "
+                                                            "those (a row keeps its place, for a Merge or an invoke, by "
+                                                            "keeping _row)")
+    fields: list[str] = Field(default_factory=list, description="The fields of the row the code gets; none: every "
+                                                                "field not starting with _")
+    env: str = Field("scripts", pattern=r"^[a-z0-9-]{1,64}$",
+                     description="The job environment it runs in, whose packages it may import: requirements-<env>.txt, "
+                                 "installed by the setup-env job")
+    timeout_s: float = Field(60, gt=0, le=3600, description="Seconds its start and each page may take; past them its "
+                                                            "process is stopped and the node fails")
+
+
+async def _check_script(step: Step) -> None:
+    s, host = step.settings, step.runner.scripts
+    host.allowed()
+    try:
+        tree = ast.parse(s.code)
+    except SyntaxError as e:
+        raise Refused(f"Node {step.id!r}: line {e.lineno}: {e.msg}") from None
+    if not any(isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == "run" for n in tree.body):
+        raise Refused(f"Node {step.id!r}: the code defines no run(rows)")
+    host.check(s.env)
+
+
+async def _script(step: Step, items: list[Row]) -> Outputs:
+    if not items:
+        return {"out": []}
+    s, host = step.settings, step.runner.scripts
+    keep = s.mode == "page"
+    sent = [{**({f: row.get(f) for f in s.fields} if s.fields else fields_of(row)),
+             **({"_row": row["_row"]} if keep else {})} for row in items]
+    try:
+        harness = await step.scope.keep(step.id, lambda: host.start(s.code, s.env, s.timeout_s))
+        out = await harness.page(sent, s.timeout_s)
+    except ScriptFailed as e:
+        raise NodeFailed(step.id, str(e)) from None
+    if s.mode == "map":
+        if not isinstance(out, list) or len(out) != len(items):
+            given = f"{len(out)} results" if isinstance(out, list) else type(out).__name__
+            raise NodeFailed(step.id, f"run gave {given} for {len(items)} rows: in map mode it gives one result per "
+                                      "row, in order")
+        for row, result in zip(items, out):
+            row[step.id] = result
+        return {"out": items}
+    if not isinstance(out, list) or not all(isinstance(row, dict) for row in out):
+        raise NodeFailed(step.id, "run gave something other than a list of rows (objects): in page mode its rows go on")
+    for i, row in enumerate(out):
+        if row.get("_row") is None:  # a row it made: one of its own
+            row["_row"] = f"{step.id}#{i}"
+    return {"out": out}
+
+
 # Table write ---------------------------------------------------------
 class TableWrite(Settings):
     workspace: str = Field(..., min_length=1, description="The workspace the table is in")
@@ -485,6 +570,9 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              description="Put back together the rows of one source row that took different ways"),
     NodeType(type="sql", label="SQL", settings=SqlNode, run=_sql, check=_check_sql,
              description="A SELECT over the rows and the workspace's tables: filter, join, reshape, count"),
+    NodeType(type="script", label="Script", settings=ScriptNode, run=_script, check=_check_script, result=True,
+             description="Python on each page of rows, sandboxed: a result per row under the node's id, or rows in "
+                         "place of the page's"),
     NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_workspace_there,
              outputs=lambda s: [], expressions=lambda s: [s.id, *s.fields.values()],
              description="Write the rows to a table"),
@@ -498,5 +586,5 @@ def node_types() -> list[dict[str, Any]]:
             for t in NODE_TYPES.values()]
 
 
-__all__ = ["NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Settings", "Step", "each", "fields_of", "node_types",
+__all__ = ["NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "Settings", "Step", "each", "fields_of", "node_types",
            "reads", "search", "truthy"]

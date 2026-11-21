@@ -1,0 +1,189 @@
+"""
+The processes Script nodes run in (nodes.py, the Script node): Python an admin wrote, run on each page of a
+workflow's rows in a process of its own, sandboxed before the code is read (script_harness.py says how, and what the
+sandbox allows).
+
+A Script node has one process for a run (a run, a dry run, an invoke: nodes.Scope), started at its first page and
+ended with the run. So a run's pages pay the start (Python, the sandbox, the code's imports: about half a second with
+polars) once, and nothing the code keeps reaches another run. A page that takes longer than the node's timeout, or a
+run cancelled while a page is under way, ends the process at once: an answer it still owes would be out of step.
+
+The process runs a job environment's Python (JOB_ENVS_DIR/<env>, made by the setup-env job), never the service's,
+with an environment of its own: none of the service's variables, so no key or proxy reaches it. If the sandbox cannot
+be applied there (no nono_py in the environment, a system without Landlock or Seatbelt), the code does not run: 503.
+Scripts are off unless the operator turns them on (WORKFLOW_SCRIPTS), and SCRIPT_PROCESSES caps the processes at once,
+the only bound on their memory on macOS. This module never reads the settings: api/app.py passes them (``ScriptHost``).
+"""
+
+import asyncio
+import contextlib
+import json
+import shutil
+import signal
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from core import procs
+from core.errors import Forbidden, Refused, Unavailable
+
+HARNESS = Path(__file__).with_name("script_harness.py")
+# Seconds a process waits for a place among SCRIPT_PROCESSES before it gives up: 503.
+SLOT_WAIT_S = 30
+# The process's stderr: the code's prints and its tracebacks, kept in its folder; the end of it says why it died.
+LOG = "stderr.log"
+LOG_CHARS = 2000
+# The longest line a page's answer may be.
+LINE_LIMIT = 256 * 1024 * 1024
+
+
+class ScriptFailed(Refused):
+    """The code failed (an exception, a timeout, its process gone), saying why in the words its author needs."""
+
+
+class ScriptHost:
+    """Scripts as the service lets them run, from api/app.py: at all (``enabled``, WORKFLOW_SCRIPTS), in the job
+    environments of ``envs_dir`` (JOB_ENVS_DIR), ``processes`` at once (SCRIPT_PROCESSES)."""
+
+    def __init__(self, enabled: bool = False, envs_dir: Path | None = None, processes: int = 4):
+        self.enabled = enabled
+        self.envs_dir = envs_dir
+        self.processes = processes
+        self.slots = asyncio.Semaphore(processes)
+        self.live: set[Harness] = set()
+
+    def allowed(self) -> None:
+        """Forbidden while scripts are off."""
+        if not self.enabled:
+            raise Forbidden("Script nodes are off: the service's operator turns them on (WORKFLOW_SCRIPTS=true)")
+
+    def check(self, env: str) -> Path:
+        """The Python of environment ``env``; Forbidden while scripts are off, Unavailable until it is set up."""
+        self.allowed()
+        python = procs.env_python(self.envs_dir, env) if self.envs_dir else None
+        if python is None:
+            raise Unavailable(f"The {env} environment is not set up: run the setup-env job with name {env} (/admin, "
+                              f"Jobs), or scripts/setup_job_env.sh {env}")
+        # Absolute, as the process starts in its own folder; not resolved, as a link names the environment's Python.
+        return python.absolute()
+
+    async def start(self, code: str, env: str, timeout: float) -> "Harness":
+        """A process running ``code``, ready for pages, once one of the places is free."""
+        python = self.check(env)
+        try:
+            await asyncio.wait_for(self.slots.acquire(), SLOT_WAIT_S)
+        except TimeoutError:
+            raise Unavailable(f"{self.processes} scripts are running already (SCRIPT_PROCESSES): try again when one "
+                              "ends") from None
+        try:
+            return await Harness.start(self, python, code, timeout)
+        except BaseException:
+            self.slots.release()
+            raise
+
+
+class Harness:
+    """One Script node's process for one run: ``page`` sends it rows, ``close`` ends it and deletes its folder."""
+
+    def __init__(self, host: ScriptHost, process: asyncio.subprocess.Process, workdir: Path):
+        self.host = host
+        self.process = process
+        self.workdir = workdir
+
+    @classmethod
+    async def start(cls, host: ScriptHost, python: Path, code: str, timeout: float) -> "Harness":
+        workdir = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix="script-"))
+        try:
+            with open(workdir / LOG, "wb") as log:
+                # -I: none of PYTHON*'s variables, no user packages, not the harness's folder (the service's code) on
+                # its path; -B: no bytecode written beside what it imports.
+                process = procs.track(await asyncio.create_subprocess_exec(
+                    str(python), "-I", "-B", str(HARNESS), str(workdir), cwd=str(workdir), env=_environment(workdir),
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=log,
+                    start_new_session=True, limit=LINE_LIMIT,
+                ))
+        except BaseException:
+            shutil.rmtree(workdir, ignore_errors=True)
+            raise
+        harness = cls(host, process, workdir)
+        try:
+            reply = await harness._ask({"code": code}, timeout, "starting")
+            if reply.get("sandbox") is False:
+                raise Unavailable(f"Scripts cannot run on this service: {reply.get('error')}")
+            if not reply.get("ready"):
+                raise ScriptFailed(str(reply.get("error")))
+        except BaseException:
+            await harness._end()
+            raise
+        host.live.add(harness)
+        return harness
+
+    async def page(self, rows: list[dict[str, Any]], timeout: float) -> Any:
+        """What the code's ``run`` gave for ``rows``; ScriptFailed when it raised, took too long or its process ended."""
+        reply = await self._ask({"rows": rows}, timeout, "on a page")
+        if "error" in reply:
+            raise ScriptFailed(str(reply["error"]))
+        return reply.get("rows")
+
+    async def _ask(self, message: dict[str, Any], timeout: float, doing: str) -> dict[str, Any]:
+        if self.process.returncode is not None:
+            raise ScriptFailed(f"Its process has ended{await self._why()}")
+
+        async def exchange() -> bytes:
+            self.process.stdin.write(json.dumps(message, default=str).encode() + b"\n")
+            await self.process.stdin.drain()
+            return await self.process.stdout.readline()
+
+        try:
+            line = await asyncio.wait_for(exchange(), timeout)
+        except TimeoutError:
+            self._kill()
+            raise ScriptFailed(f"No answer after {timeout:g} s {doing}: its process was stopped") from None
+        except (BrokenPipeError, ConnectionResetError):
+            line = b""
+        except BaseException:
+            # Cancelled (the run stopped) between the question and its answer: the process is out of step.
+            self._kill()
+            raise
+        if not line:
+            await self.process.wait()
+            raise ScriptFailed(f"Its process ended (exit {self.process.returncode}) {doing}{await self._why()}")
+        return json.loads(line)
+
+    async def _why(self) -> str:
+        """The end of what the process wrote to stderr, which says why it died (a crash, out of memory)."""
+        try:
+            text = await asyncio.to_thread((self.workdir / LOG).read_text, errors="replace")
+        except OSError:
+            return ""
+        return f": {text.strip()[-LOG_CHARS:]}" if text.strip() else ""
+
+    def _kill(self) -> None:
+        if self.process.returncode is None:
+            procs.signal_group(self.process.pid, signal.SIGKILL)
+
+    async def close(self) -> None:
+        """End the process and give back its place; once."""
+        if self not in self.host.live:
+            return
+        self.host.live.discard(self)
+        self.host.slots.release()
+        await self._end()
+
+    async def _end(self) -> None:
+        """End the process (its whole group: anything it started) and delete its folder."""
+        self._kill()
+        procs.untrack(self.process)
+        with contextlib.suppress(ProcessLookupError):
+            await asyncio.shield(self.process.wait())
+        await asyncio.shield(asyncio.to_thread(shutil.rmtree, self.workdir, True))
+
+
+def _environment(workdir: Path) -> dict[str, str]:
+    """What the process gets of an environment: its folder as home and temp, UTF-8. Not core.procs.child_env, which
+    passes on the Hub token, the proxies and the PYTHON* variables a model's process needs: a script needs none."""
+    return {"HOME": str(workdir), "TMPDIR": str(workdir), "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8",
+            "PATH": "/usr/bin:/bin"}
+
+
+__all__ = ["Harness", "ScriptFailed", "ScriptHost"]

@@ -2000,6 +2000,22 @@ curl -X POST localhost:8000/jobs -H "X-API-Key: $ADMIN_API_KEY" -H 'Content-Type
   -d '{"job": "text-classifier", "params": {"train_file": "evals/'$DATASET'.jsonl", "epochs": 3}}'
 ```
 
+Each training gives a new model ID, but what names a classifier (a workflow's Task node, a vector field, a client key's
+models, `ALLOWED_MODELS`) should not change with every retrain. So serve it under a name of your own: a
+[model server](#model-servers) entry whose in-process backend is the trained model. Under the job in the Jobs section,
+type a name and press Serve as; or PUT the entry. When the next training is better, point the same name at it: the old
+model unloads once its requests finish, and the next request loads the new one under the name everything already holds.
+
+```bash
+curl -X PUT localhost:8000/admin/model-servers/models/support-intent -H "X-API-Key: $ADMIN_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"task": "text-classification", "backends": [{"hub": "trained:3f2a9c1e"}]}'
+curl -X POST localhost:8000/inference -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model_id": "support-intent", "task": "text-classification", "input": {"text": "my card was charged twice"}}'
+# ... "backend": "in-process: trained:3f2a9c1e" ...
+# Retrained as job 7b01d4aa and it measured better: the same PUT with "hub": "trained:7b01d4aa".
+```
+
 ## Model servers
 
 Generative models are best served by a tool built for them. A model ID can
@@ -2056,8 +2072,8 @@ given by `url` can be on other machines, which is how to spread models over
 several GPUs or hosts behind this one gateway.
 
 **Another toolkit.** One toolkit can be another's provider, for chat,
-completions, embeddings, rerank and transcriptions (the five tasks an entry
-takes). On the toolkit with the GPU, make a client key; on this one, add a
+completions, embeddings, rerank and transcriptions (the five tasks a server
+elsewhere answers; an entry for another task, a classifier, runs its model here). On the toolkit with the GPU, make a client key; on this one, add a
 provider with that toolkit's URL and paste the key, then a model on it:
 
 ```toml

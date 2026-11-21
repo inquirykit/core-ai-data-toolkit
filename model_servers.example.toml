@@ -37,8 +37,11 @@
 # A model's keys:
 #   task             "text-generation", "vision-language" (images, audio),
 #                    "embedding" (/v1/embeddings), "rerank" (/v1/rerank) or
-#                    "speech-to-text" (/v1/audio/transcriptions). Chat tasks
-#                    get tools and response_format passed through.
+#                    "speech-to-text" (/v1/audio/transcriptions), which a server
+#                    elsewhere can answer. Chat tasks get tools and
+#                    response_format passed through. Any other task GET /tasks
+#                    lists ("text-classification", "token-classification"...)
+#                    runs here: its backends are hub ones.
 #   backends         the list of backends, in order. Without it, the model's
 #                    own backend keys (cmd or url beside task) are its one backend.
 #   description      one line the model browser in /admin shows
@@ -50,7 +53,8 @@
 #                    or stopped here, and counts as 0 GB unless memory_gb says
 #   cmd              command to start the server; {port} is replaced by a free port.
 #                    A string (split like a shell would) or a list.
-#   hub              a Hub model ID run in this process
+#   hub              a model ID run in this process: a Hub model, or one a job
+#                    trained ("trained:<job id>"), so the entry is its alias
 #   revision         the hub model's branch, tag or commit (default: main)
 #   max_length       tokens the hub model reads of each text or pair, the rest
 #                    cut (default: its own; embedding and rerank models)
@@ -229,3 +233,12 @@ tags = ["chat", "image", "audio", "mlx"]
 # task = "text-generation"
 # url = "http://gpu-box:8000"
 # upstream_model = "meta-llama/Llama-3.1-70B-Instruct"
+
+# --- A stable name for a classifier --------------------------------------------
+# Workflows, vector fields, client keys and ALLOWED_MODELS name support-intent,
+# not the job that trained it. After a retrain, point hub at the new
+# trained:<job id> (or press Serve as under the job in /admin): the old model
+# is unloaded once its requests finish, and the next request loads the new one.
+# [models."support-intent"]
+# task = "text-classification"
+# hub = "trained:3f2a9c1e"

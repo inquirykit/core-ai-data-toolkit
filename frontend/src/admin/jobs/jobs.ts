@@ -1,14 +1,14 @@
 // What the Jobs section (JobsSection.tsx, Jobs*.tsx) needs that is not drawing: where
-// the model a job trained opens, its result's facts, the environments to set up,
+// the model a job trained opens and the entry that serves it under a name, its result's facts, the environments to set up,
 // how long a job took, the retry and schedule forms to and from a schedule, and the
 // outcome of a webhook test and a delivery's tries in words. What every section that
 // lists tasks shares (statuses, polling, progress, cadence, priorities) is in
 // shared/tasks.ts. A job's params are edited by a form made from its params schema
 // (JobFields, shared/schema-form.tsx).
 
-import { AUTOGLUON_PREFIX, modelHref } from "../../shared/model-browser/catalog";
+import { AUTOGLUON_PREFIX, modelHref, TRAINED_PREFIX } from "../../shared/model-browser/catalog";
 import { intervalParts, intervalSeconds, type IntervalUnit } from "../../shared/tasks";
-import type { Job, JobType, Priority, Schedule, ScheduleBody, WebhookDelivery, WebhookTest } from "../../shared/types";
+import type { Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule, ScheduleBody, WebhookDelivery, WebhookTest } from "../../shared/types";
 
 // ------------------------------------------------------------------- jobs
 /** The latest jobs the Jobs section lists; the menu counts the active ones among the same list (one request). */
@@ -27,6 +27,31 @@ export function trainedModelHref(job: Pick<Job, "id" | "status" | "result">): st
   const r = job.result as { model_id?: unknown; task?: unknown } | null;
   if (job.status !== "succeeded" || !r || typeof r.model_id !== "string" || typeof r.task !== "string") return null;
   return r.model_id.startsWith(AUTOGLUON_PREFIX) ? `#/autogluon/${job.id}` : modelHref(r.model_id, r.task);
+}
+
+/**
+ * The model a job fine-tuned (trained:<job id>) and its task, which a model server entry can serve under a name of the
+ * operator's. Null for a job that trained none, or has not succeeded.
+ */
+export function servable(job: Pick<Job, "status" | "result">): { model_id: string; task: string } | null {
+  const r = job.result as { model_id?: unknown; task?: unknown } | null;
+  if (job.status !== "succeeded" || !r || typeof r.model_id !== "string" || typeof r.task !== "string") return null;
+  return r.model_id.startsWith(TRAINED_PREFIX) ? { model_id: r.model_id, task: r.task } : null;
+}
+
+/**
+ * The entry that serves ``trained`` under a name: the entry of that name pointed at it (its description and tags kept),
+ * or a new one. So the next model trained can take over the name clients, workflows and grants already hold. Throws
+ * when the name's entry is for another task.
+ */
+export function servingEntry(trained: { model_id: string; task: string }, existing?: ModelServerInfo): ModelEntry {
+  if (existing && existing.task !== trained.task) throw new Error(`${existing.model_id} is for ${existing.task}, not ${trained.task}: pick another name`);
+  return {
+    task: trained.task,
+    backends: [{ hub: trained.model_id }],
+    ...(existing?.description ? { description: existing.description } : {}),
+    ...(existing?.tags?.length ? { tags: existing.tags } : {}),
+  };
 }
 
 /** A result's plain fields (text, numbers, yes or no) as label and value; lists and objects are in its JSON. */

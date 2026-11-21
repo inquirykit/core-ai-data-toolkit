@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Job, TaskStatus, Schedule } from "../../shared/types";
+import type { Job, ModelServerInfo, TaskStatus, Schedule } from "../../shared/types";
 import {
   envsToSetUp,
   resultFacts,
+  servable,
+  servingEntry,
   trainedModelHref,
   EMPTY_SCHEDULE_FORM,
   fmtDeliveryTries,
@@ -231,6 +233,17 @@ describe("what a job made", () => {
     expect(trainedModelHref(done({ model_id: "trained:ab12cd34", task: "text-classification" }))).toBe("#/models?model=trained%3Aab12cd34&task=text-classification");
     expect(trainedModelHref(done({ file: "predictions.csv", rows: 3 }))).toBeNull();
     expect(trainedModelHref(done({ model_id: "trained:x", task: "t" }, "failed"))).toBeNull();
+  });
+
+  it("serves a fine-tuned model under a name: a new entry, or the one there pointed at it", () => {
+    const trained = { model_id: "trained:ab12cd34", task: "text-classification" };
+    expect(servable(done(trained))).toEqual(trained);
+    expect(servable(done({ model_id: "autogluon:ab12cd34", task: "tabular-prediction" }))).toBeNull();
+    expect(servable(done(trained, "failed"))).toBeNull();
+    expect(servingEntry(trained)).toEqual({ task: "text-classification", backends: [{ hub: "trained:ab12cd34" }] });
+    const existing = { model_id: "intent", task: "text-classification", backends: [{ hub: "trained:00ff00ff" }], description: "Support intents", tags: ["support"] } as ModelServerInfo;
+    expect(servingEntry(trained, existing)).toEqual({ task: "text-classification", backends: [{ hub: "trained:ab12cd34" }], description: "Support intents", tags: ["support"] });
+    expect(() => servingEntry(trained, { ...existing, task: "embedding" })).toThrow("intent is for embedding, not text-classification");
   });
 
   it("lists a result's plain fields", () => {

@@ -1,7 +1,7 @@
 """A trained model is an agreement between the job that trains it (jobs/) and the family that serves it
 (models/families/): the model ID the job writes in its result.json, the task, the folder it saves to, and for
 AutoGluon the module its process runs. Neither side may import the other (AGENTS.md), so each keeps its own copy, and
-this ties them; the pages' copy of the AutoGluon prefix too.
+this ties them; the pages' copies of the prefixes too.
 """
 
 import importlib.util
@@ -44,7 +44,10 @@ def test_the_predictor_process_runs_a_module_that_is_there():
     assert importlib.util.find_spec(predictor.AutoGluonPredictor.serve_module) is not None
 
 
-def test_the_pages_know_the_autogluon_prefix():
+@pytest.mark.parametrize("name, prefix", [
+    ("AUTOGLUON_PREFIX", autogluon_job.MODEL_ID_PREFIX), ("TRAINED_PREFIX", classifier_job.MODEL_ID_PREFIX),
+])
+def test_the_pages_know_the_prefixes(name, prefix):
     source = (ROOT / "frontend/src/shared/model-browser/catalog.ts").read_text()
-    found = re.search(r'export const AUTOGLUON_PREFIX = "([^"]*)";', source)
-    assert found and found.group(1) == autogluon_job.MODEL_ID_PREFIX
+    found = re.search(rf'export const {name} = "([^"]*)";', source)
+    assert found and found.group(1) == prefix

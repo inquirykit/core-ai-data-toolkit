@@ -1,12 +1,14 @@
 // What a finished job made, opened under its row of the jobs list: its
-// result's fields, the files in its folder to download, and Open for the
-// model it trained. And the notice that offers to set up an environment
-// jobs need (the setup-env job).
+// result's fields, the files in its folder to download, Open for the
+// model it trained, and Serve as to give a fine-tuned one a name of the
+// operator's. And the notice that offers to set up an environment jobs need
+// (the setup-env job).
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Download, ExternalLink, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { downloadResponse } from "../../shared/browser";
@@ -14,7 +16,8 @@ import { CodeBlock, Disclosure, Facts, SubmitButton } from "../../shared/compone
 import { fmtBytes } from "../../shared/format";
 import { errorText } from "../../shared/query";
 import type { Job, JobType } from "../../shared/types";
-import { envsToSetUp, JOBS, resultFacts, trainedModelHref } from "./jobs";
+import { MODEL_SERVERS, serversHash } from "../servers/servers";
+import { envsToSetUp, JOBS, resultFacts, servable, servingEntry, trainedModelHref } from "./jobs";
 
 /** Files past these are not listed here (GET /jobs/{id}/files lists them all). */
 const SHOWN_FILES = 30;
@@ -44,6 +47,7 @@ export function JobResult({ job }: { job: Job }) {
             </Button>
           )}
         </div>
+        {servable(job) && <ServeAs trained={servable(job)!} />}
         {facts.length ? <Facts size="xs" mono rows={facts} /> : <p className="text-sm text-muted-foreground">{job.result == null ? "No result" : "Only lists and objects: see its JSON"}</p>}
         {job.result != null && (
           <Disclosure label="Its JSON" size="xs">
@@ -68,6 +72,51 @@ export function JobResult({ job }: { job: Job }) {
         {files.data && files.data.length > listed.length && <p className="text-xs text-muted-foreground">The model's own files ({files.data.length - listed.length}) are not listed.</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * Serve a fine-tuned model under a name of the operator's: a model server entry whose in-process backend is it. A name
+ * already taken is pointed at it, so a model trained again takes over the name clients, workflows and grants hold.
+ */
+function ServeAs({ trained }: { trained: { model_id: string; task: string } }) {
+  const client = useApi();
+  const listing = client.useQuery("get", "/admin/model-servers");
+  const [name, setName] = useState("");
+  const serving = (listing.data?.models ?? []).filter((m) => m.backends.some((b) => b.hub === trained.model_id));
+  const serve = useAction(
+    async (event: FormEvent) => {
+      event.preventDefault();
+      const id = name.trim();
+      const entry = servingEntry(trained, listing.data?.models.find((m) => m.model_id === id));
+      await client.put("/admin/model-servers/models/{model_id}", { params: { path: { model_id: id } }, body: entry });
+      toast.success(`${id} is now served by ${trained.model_id}.`);
+      setName("");
+    },
+    { failed: () => `Could not serve it as ${name.trim()}`, invalidates: [MODEL_SERVERS, ["get", "/models/catalog"], ["get", "/models/list"]] },
+  );
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void serve.run(e)}>
+      <Input aria-label="Serve it as" autoComplete="off" spellCheck={false} className="h-8 w-56 font-mono text-xs" placeholder="a name, e.g. support-intent" value={name} onChange={(e) => setName(e.target.value)} />
+      <SubmitButton size="sm" variant="outline" busy={serve.busy} disabled={!name.trim()}>
+        Serve as
+      </SubmitButton>
+      <span className="text-xs text-muted-foreground">
+        {serving.length ? (
+          <>
+            Served as{" "}
+            {serving.map((m, i) => (
+              <span key={m.model_id}>
+                {i > 0 && ", "}
+                <a className="font-mono underline" href={serversHash({ view: "model", id: m.model_id })}>{m.model_id}</a>
+              </span>
+            ))}
+          </>
+        ) : (
+          "A name that is taken is pointed at this model"
+        )}
+      </span>
+    </form>
   );
 }
 

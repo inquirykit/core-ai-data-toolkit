@@ -127,6 +127,8 @@ export const CHAT_TASKS = ["text-generation", "vision-language"];
 /** The start of a model ID that names a predictor an AutoGluon job trained: "autogluon:<job id>" (jobs/autogluon/_common.py;
  * tests/test_trained_models.py ties the two). */
 export const AUTOGLUON_PREFIX = "autogluon:";
+/** The start of a model ID that names a model a job fine-tuned: "trained:<job id>" (jobs/train/; the same test ties it). */
+export const TRAINED_PREFIX = "trained:";
 
 /** The Models section opened on one model's details (its Load and Try): ``#/models?model=<id>&task=<task>``. */
 export const modelHref = (id: string, task: string): string => `#/models?${new URLSearchParams({ model: id, task })}`;

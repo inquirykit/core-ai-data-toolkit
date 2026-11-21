@@ -239,6 +239,8 @@ export function nodeSummary(type: NodeKind, settings: Settings): string {
       return text("model") || text("task");
     case "file":
       return [text("workspace"), text("bucket")].filter(Boolean).join(" / ");
+    case "split":
+      return text("text");
     case "enrich":
       return text("value");
     case "if":

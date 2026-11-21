@@ -1719,7 +1719,7 @@ GET  /workflows/runs/{run}                               # its status, rows alon
 
 The node types, with each one's settings as a JSON Schema, are
 `GET /workflows/nodes`: Table read, Task (any task of `GET /tasks`, its inputs
-JMESPaths on the row), File (below), Enrich, IF (outputs `true` and `false`), Switch (a
+JMESPaths on the row), File and Split (below), Enrich, IF (outputs `true` and `false`), Switch (a
 case's number each, and `default`), Set, Merge (puts back together the rows
 of one source row that went different ways), SQL and Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
@@ -1774,6 +1774,22 @@ data URL: `"inputs": {"text": "'Describe it'", "messages": "[{role: 'user',
 content: [{type: 'text', text: 'Describe it'}, {type: 'image_url', image_url:
 {url: F.content}}]}]"}`. An invokable workflow with a File node reads its
 bucket's files for whoever invokes it, by the ids they send.
+
+A Split node cuts a text (`text`, a JMESPath) into chunks of at most `size`
+characters (1,000 unless said), each a row of its own: the row's fields, and
+under the node's id the chunk's `id` (the row's key, `#` and its place:
+`d1#0`), `index`, `start` (where in the text it starts) and `text`. A chunk
+ends in its second half, at the last paragraph's end there, else a sentence's,
+else a space (`boundary`: `paragraph`, `sentence` or `word`), and the next
+repeats the `overlap`'s words before it (100 characters unless said, less than
+half the size). A text that is empty, not a text, or gives more than
+`max_chunks` (1,000 unless said) goes to the `error` output; a page whose
+texts give more than 10,000 chunks fails the node, so a workflow of long
+documents takes a small `page_size`. Since a chunk is a row of its own, a Merge
+does not put a text's chunks back together, and an invoke answers them after
+the rows it was given. Written by `S.id`, a text split again writes its chunks
+in place; one that got shorter keeps its old last chunks. The Table write after
+a Split names its fields, or every chunk writes the whole text again.
 
 Saving checks the graph: one Table read, no cycle, every node reached, every
 JMESPath, each task known, given every input it needs and its model in

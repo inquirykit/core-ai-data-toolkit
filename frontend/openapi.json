@@ -7985,6 +7985,7 @@
               "task",
               "enrich",
               "file",
+              "split",
               "if",
               "switch",
               "set",

@@ -6659,7 +6659,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "table.read" | "task" | "enrich" | "file" | "if" | "switch" | "set" | "merge" | "sql" | "script" | "table.write";
+            type: "table.read" | "task" | "enrich" | "file" | "split" | "if" | "switch" | "set" | "merge" | "sql" | "script" | "table.write";
             /**
              * Ui
              * @description The editor's: where the node is drawn

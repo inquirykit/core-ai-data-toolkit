@@ -23,12 +23,13 @@ import base64
 import contextlib
 import functools
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from collections.abc import Awaitable, Callable
 
 import jmespath
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from core.bodies import NoExtra
 from core.errors import Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
@@ -368,6 +369,112 @@ async def _file(step: Step, items: list[Row]) -> Outputs:
     return await each(step, items, one)
 
 
+# Split ---------------------------------------------------------------
+# The chunk rows a Split node makes of one page at most: past them, the page's texts are too long for one page.
+SPLIT_ROWS = 10_000
+# Where a chunk may end, best first, by the node's boundary: a paragraph's end (a blank line, then a line's end), a
+# sentence's, a space.
+_SENTENCE = re.compile(r"[.!?\u3002\uff01\uff1f\u2026][\"'\u201d\u2019)\]]*\s")
+_SPACE = re.compile(r"\s")
+BREAKS: dict[str, tuple[str | re.Pattern[str], ...]] = {
+    "paragraph": ("\n\n", "\n", _SENTENCE, _SPACE), "sentence": (_SENTENCE, "\n", _SPACE), "word": (_SPACE,)}
+
+
+class SplitNode(Settings):
+    text: str = Path
+    size: int = Field(1000, ge=50, le=100_000, description="The most characters a chunk holds")
+    overlap: int = Field(100, ge=0, description="Characters a chunk repeats of the one before it, from a word's "
+                                                "start: less than half the size")
+    boundary: Literal["paragraph", "sentence", "word"] = Field(
+        "paragraph", description="Where a chunk ends, in its second half: at the last paragraph's end there, else a "
+                                 "sentence's, else a space (paragraph); a sentence's, else a space (sentence); a "
+                                 "space (word). A text with none there is cut at the size")
+    max_chunks: int = Field(1000, ge=1, le=SPLIT_ROWS, description="A row whose text gives more goes to the error "
+                                                                   "output")
+
+    @model_validator(mode="after")
+    def _overlap(self) -> "SplitNode":
+        if self.overlap * 2 >= self.size:
+            raise ValueError("overlap is less than half the size")
+        return self
+
+
+def _break(text: str, low: int, high: int, breaks: tuple[str | re.Pattern[str], ...]) -> int | None:
+    """Where in ``text[low:high]`` a chunk ends: after the last of the first of ``breaks`` found there."""
+    for mark in breaks:
+        if isinstance(mark, str):
+            at = text.rfind(mark, low, high)
+            if at >= 0:
+                return at + len(mark)
+        else:
+            last = None
+            for last in mark.finditer(text, low, high):
+                pass
+            if last is not None:
+                return last.end()
+    return None
+
+
+def chunks(text: str, size: int, overlap: int, boundary: str, most: int) -> list[tuple[int, str]]:
+    """``text`` in chunks of at most ``size`` characters, each where it starts and its text, stripped, the empty
+    ones left out: at most ``most`` + 1, so the caller sees there are more. A chunk ends in its second half where
+    ``boundary`` says (``BREAKS``) and the next starts ``overlap`` before that, at a word; since the overlap is less
+    than half the size, each starts past the last."""
+    found: list[tuple[int, str]] = []
+    start, length = 0, len(text)
+    while start < length and len(found) <= most:
+        end = min(start + size, length)
+        if end < length:
+            end = _break(text, start + size // 2, end, BREAKS[boundary]) or end
+        piece = text[start:end]
+        if piece.strip():
+            found.append((start + len(piece) - len(piece.lstrip()), piece.strip()))
+        if end >= length:
+            break
+        start = end
+        if overlap:
+            start = end - overlap
+            if not text[start - 1].isspace():
+                space = _SPACE.search(text, start, end)
+                start = space.end() if space else start
+    return found
+
+
+def _split_page(step: Step, items: list[Row]) -> Outputs:
+    s = step.settings
+    out: list[Row] = []
+    failed: list[Row] = []
+    for row in items:
+        try:
+            text = search(s.text, row)
+            if not isinstance(text, str):
+                raise RowFailed(f"{s.text} is not a text on this row")
+            if not text.strip():
+                raise RowFailed(f"{s.text} is empty on this row: there is nothing to split")
+            found = chunks(text, s.size, s.overlap, s.boundary, s.max_chunks)
+            if len(found) > s.max_chunks:
+                raise RowFailed(f"{s.text} gives more than {s.max_chunks} chunks of {s.size} characters: raise "
+                                "max_chunks or the size")
+        except RowFailed as e:
+            row["_error"] = {"node": step.id, "message": step.told(e)}
+            failed.append(row)
+            continue
+        for index, (at, piece) in enumerate(found):
+            # A row of its own (for a Merge, an invoke's answer), keyed by its parent's key and its place, so a
+            # Table write by that id writes each chunk again in place when the text is split again.
+            key = f"{row['_row']}#{index}"
+            out.append({**row, step.id: {"id": key, "index": index, "start": at, "text": piece}, "_row": key})
+        if len(out) > SPLIT_ROWS:
+            raise NodeFailed(step.id, f"The page's texts give more than {SPLIT_ROWS:,} chunks: lower the workflow's "
+                                      "page_size")
+    return {"out": out, "error": failed}
+
+
+async def _split(step: Step, items: list[Row]) -> Outputs:
+    # A page of long texts is seconds of work: off the event loop.
+    return await asyncio.to_thread(_split_page, step, items)
+
+
 # IF and Switch -------------------------------------------------------
 class IfNode(Settings):
     condition: str = Path
@@ -558,6 +665,12 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              gives=lambda s: ["content", "name", "content_type", "size"], outputs=lambda s: ["out", "error"],
              expressions=lambda s: [s.file],
              description="Read the bucket file the row names; its content goes under the node's id"),
+    NodeType(type="split", label="Split", settings=SplitNode, run=_split, result=True,
+             gives=lambda s: ["id", "index", "start", "text"], outputs=lambda s: ["out", "error"],
+             expressions=lambda s: [s.text],
+             description="Cut a text into chunks, each a row of its own: the row's fields, and under the node's id "
+                         "the chunk's id, index, start and text. Give the Table write after it its fields, or each "
+                         "chunk writes the whole text again"),
     NodeType(type="if", label="IF", settings=IfNode, run=_if, outputs=lambda s: ["true", "false"],
              expressions=lambda s: [s.condition],
              description="Rows the condition holds for go one way, the rest the other"),
@@ -586,5 +699,5 @@ def node_types() -> list[dict[str, Any]]:
             for t in NODE_TYPES.values()]
 
 
-__all__ = ["NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "Settings", "Step", "each", "fields_of", "node_types",
-           "reads", "search", "truthy"]
+__all__ = ["NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "Settings", "Step", "chunks", "each", "fields_of",
+           "node_types", "reads", "search", "truthy"]

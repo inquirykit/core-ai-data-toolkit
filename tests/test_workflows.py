@@ -73,8 +73,8 @@ def edge(source, target, output="out"):
 # ------------------------------------------------------------------- the spec
 def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     nodes = {n["type"]: n for n in client.get("/workflows/nodes").json()["nodes"]}
-    assert set(nodes) == {"table.read", "task", "file", "enrich", "if", "switch", "set", "merge", "sql", "script",
-                          "table.write"}
+    assert set(nodes) == {"table.read", "task", "file", "split", "enrich", "if", "switch", "set", "merge", "sql",
+                          "script", "table.write"}
     assert nodes["if"]["outputs"] == ["true", "false"] and nodes["switch"]["outputs"] is None
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
 
@@ -515,6 +515,66 @@ def test_a_file_node_reads_a_pdfs_text_and_sends_a_locked_one_the_error_way(clie
     out = client.post("/workflows/dry-run", json={"spec": spec(nodes, edges)}).json()["nodes"]["F"]
     assert [s["F"]["content"] for s in out["samples"] if "F" in s] == ["Quarterly numbers"]
     assert out["failed"] == 1 and "locked.pdf is encrypted with a password" in out["error"]
+
+
+def test_a_text_is_cut_at_paragraph_sentence_and_word_ends_within_the_size_with_its_overlap():
+    from workflows.nodes import chunks
+
+    text = "First paragraph here.\n\nThe second one says more. It has two sentences.\n\nEnd."
+    # A paragraph's end in a chunk's second half, else a sentence's.
+    assert chunks(text, 40, 0, "paragraph", 100) == [
+        (0, "First paragraph here."), (23, "The second one says more."), (49, "It has two sentences.\n\nEnd.")]
+    assert chunks(text, 60, 0, "paragraph", 100) == [
+        (0, "First paragraph here.\n\nThe second one says more."), (49, "It has two sentences.\n\nEnd.")]
+    # The next chunk repeats the overlap's words before it.
+    assert chunks(text, 60, 12, "sentence", 100) == [
+        (0, "First paragraph here.\n\nThe second one says more."), (38, "says more. It has two sentences.\n\nEnd.")]
+    # With no break there, a word's end; with none at all, the size.
+    assert chunks("aaaa bbbb cccc dddd", 12, 0, "word", 100) == [(0, "aaaa bbbb"), (10, "cccc dddd")]
+    assert chunks("x" * 25, 10, 0, "paragraph", 100) == [(0, "x" * 10), (10, "x" * 10), (20, "x" * 5)]
+    # One past the most, so a caller knows there were more.
+    assert len(chunks("x" * 1000, 10, 4, "word", 3)) == 4
+
+
+def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(client, tickets):
+    long = " ".join(f"Sentence number {i}." for i in range(30))
+    for row in ({"id": "d1", "text": long, "lang": "en"}, {"id": "d2", "text": "Short one.", "lang": "fr"},
+                {"id": "d3", "text": "   ", "lang": "en"}, {"id": "d4", "lang": "en"}):
+        assert client.put(f"/db/wf/texts/{row['id']}", json=row).status_code == 201
+    split = {"id": "S", "type": "split", "settings": {"text": "text", "size": 100, "overlap": 20, "boundary": "sentence"}}
+    nodes = [{"id": "A", "type": "table.read", "settings": {"workspace": "wf", "table": "texts"}}, split,
+             {"id": "K", "type": "table.write", "settings": {"workspace": "wf", "table": "chunks", "id": "S.id", "fields": {
+                 "doc": "id", "lang": "lang", "n": "S.index", "text": "S.text"}}},
+             write("E", "unsplit", fields={"why": "_error.message"})]
+    edges = [edge("A", "S"), edge("S", "K"), edge("S", "E", "error")]
+    out = client.post("/workflows/dry-run", json={"spec": spec(nodes, edges)}).json()
+    made = out["nodes"]["S"]
+    assert made["rows_in"] == 4 and made["failed"] == 2 and made["rows_out"] == out["nodes"]["K"]["written"]
+    first = made["samples"][0]
+    assert first["id"] == "d1" and first["lang"] == "en" and first["S"]["id"] == "d1#0" and first["_row"] == "d1#0"
+    assert first["S"]["index"] == 0 and first["S"]["start"] == 0 and len(first["S"]["text"]) <= 100
+
+    workflow = client.post("/workflows", json=spec(nodes, edges)).json()
+    for _ in range(2):
+        run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+        assert run["status"] == "succeeded", run
+        rows = client.get("/db/wf/chunks", params={"_limit": 100}).json()["rows"]
+        # The same chunks, written again in place: as many after the second run as after the first.
+        assert len(rows) == made["rows_out"]
+    assert {r["id"] for r in rows if r["doc"] == "d2"} == {"d2#0"}
+    whys = sorted(r["why"] for r in client.get("/db/wf/unsplit").json()["rows"])
+    assert "is empty on this row" in whys[0] and "is not a text" in whys[1]
+
+
+def test_a_split_refuses_an_overlap_too_long_and_a_text_of_too_many_chunks(client, tickets):
+    split = {"id": "S", "type": "split", "settings": {"text": "body", "size": 100, "overlap": 50}}
+    r = client.post("/workflows", json=spec([read(), split], [edge("A", "S")]))
+    assert r.status_code == 400 and "less than half the size" in r.text
+    split["settings"] = {"text": "body", "size": 50, "overlap": 0, "max_chunks": 1}
+    assert client.put("/db/wf/tickets/9", json={"body": "word " * 30}).status_code == 201
+    out = client.post("/workflows/dry-run", json={"spec": spec([read(), split, write("E", "e")],
+                                                                [edge("A", "S"), edge("S", "E", "error")])}).json()
+    assert out["nodes"]["S"]["failed"] == 1 and "more than 1 chunks" in out["nodes"]["S"]["error"]
 
 
 def test_a_sql_that_fails_says_which_node(client, tickets):

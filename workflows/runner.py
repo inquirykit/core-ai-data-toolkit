@@ -299,8 +299,9 @@ class WorkflowRunner:
 
     async def invoke(self, id: str, rows: builtins.list[dict[str, Any]]) -> dict[str, Any]:
         """``rows`` through the saved workflow at once, in place of its table's, writing nothing. It answers each row as
-        it came out, in the order given (then any a SQL node made), with the result of every node it went through
-        under the node's id (and ``_error`` where one failed it), and the counts along each edge and through each node.
+        it came out, in the order given (then any a node made: a SQL node's, a Split's chunks), with the result of
+        every node it went through under the node's id (and ``_error`` where one failed it), and the counts along each
+        edge and through each node.
         Only a workflow the admin made ``invokable`` (Forbidden otherwise), since its SQL nodes read tables a client key
         may not, the service's own among them. Checked as a run is (400, 403, 404); its requests go first, as someone
         waits, and leave no traces."""

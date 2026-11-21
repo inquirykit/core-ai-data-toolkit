@@ -627,7 +627,7 @@ def test_a_record_moved_to_another_workspace_is_found(client):
 
 # ------------------------------------------------------------------ search
 def test_the_words_of_a_page_are_its_visible_text():
-    from evidence.text import capture_text, html_text, mhtml_text, snippet
+    from core.text import capture_text, html_text, mhtml_text, snippet
 
     html = ("<html><head><title>Not this</title><style>p {color: red}</style></head><body><h1>Login&nbsp;page</h1>"
             "<p>Enter your <b>pass</b>word</p><script>var hidden = 1;</script><div>site.example.com</div></body></html>")

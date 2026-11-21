@@ -1,9 +1,11 @@
 """
-The words of a capture, for its workspace's search (store.py's ``search``
-table): the visible text of its HTML and MHTML artifacts and the content of its
-plain text ones, as one text, at most MAX_TEXT characters. Screenshots and
-other files have no words to give. Only the standard library: an artifact
-that does not parse gives what it can, never an error.
+The words of files: the visible text of HTML and MHTML pages and the content of
+plain text. ``capture_text`` gives an evidence capture's, for its workspace's
+search (evidence/store.py's ``search`` table): its artifacts' text as one, at
+most MAX_TEXT characters, screenshots and other files having none to give.
+``file_text`` gives one file's, for a workflow's File node (workflows/). Only
+the standard library: a page that does not parse gives what it can, never an
+error.
 
 ``snippet`` cuts the part of a text around the first word a search looks for.
 """
@@ -124,6 +126,17 @@ def capture_text(artifacts: Iterable[tuple[str, str, bytes]]) -> str:
         elif kind == "text":
             texts.append(_tidy(_decode(data)))
     return "\n".join(t for t in texts if t)[:MAX_TEXT]
+
+
+def file_text(name: str, media_type: str, data: bytes) -> str:
+    """The words of one file: an HTML or MHTML page's visible text, else its bytes as UTF-8 text
+    (UnicodeDecodeError when they are not)."""
+    kind = _kind(name, media_type)
+    if kind == "html":
+        return html_text(_decode(data))
+    if kind == "mhtml":
+        return mhtml_text(data)
+    return data.decode("utf-8")
 
 
 def snippet(text: str | None, terms: Sequence[str], width: int = SNIPPET) -> str | None:

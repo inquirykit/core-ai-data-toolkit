@@ -29,7 +29,7 @@ apart from the signed records, and are never part of a record, its hash, the
 chain or ``verify``.
 
 ``evidence_search`` is what the workspace's search reads: a row per capture
-with the words of its pages (text.py), its address and title, and its tags and
+with the words of its pages (core/text.py), its address and title, and its tags and
 notes, in one full-text index. It is written with the capture, and again with
 each change of its annotations. It is derived, never part of a record either.
 
@@ -69,7 +69,7 @@ from .record import (
     sha256_hex,
 )
 from .signing import Signer
-from .text import capture_text, snippet
+from core.text import capture_text, snippet
 
 logger = logging.getLogger(__name__)
 

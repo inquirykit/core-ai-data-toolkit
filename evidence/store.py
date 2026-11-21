@@ -45,6 +45,7 @@ The ``async`` methods run the blocking ones on the database's thread pool,
 never on the event loop.
 """
 
+import asyncio
 import base64
 import json
 import logging
@@ -485,20 +486,24 @@ class Ledger(DocumentStore):
 
         return self._todo_list(case_id, self._commit(db, write))
 
-    @on_long_pool
-    def export_case(self, case_id: str, path: Path) -> None:
-        """Write the case to ``path`` as a ZIP that can be checked without this service (export.py); 404 for an
-        unknown case."""
-        if not self._case_exists(case_id):
-            raise NotFound("unknown case")
+    @on_pool
+    def _export_parts(self, case_id: str) -> dict[str, Any]:
+        """What export_case writes besides the files: the case, its captures' rows in the ledger's order, their
+        annotations and its to-dos; 404 for an unknown case."""
+        todos = self._todos_of(case_id)["todos"]
         found = self._one(f"SELECT id, name, created_at FROM {self._cases} WHERE id = $id",
                           {"id": case_id}) if self._made else None
-        case = self._case(found) if found else {"id": case_id, "name": DEFAULT_CASE_NAME, "createdAt": None}
-        rows = self._select(f"SELECT {CAPTURE_COLUMNS} FROM {self._captures} WHERE case_id = $c ORDER BY seq",
-                            {"c": case_id}) if self._made else []
-        write_case(path, workspace=self.workspace, case=case, rows=rows, files=self.files,
-                   annotations=self._annotations_by_case(case_id), todos=self._todos_of(case_id)["todos"],
-                   public_pem=self.signer.public_pem)
+        rows = self._select(f"SELECT seq, capture_id, received_at, url, title, record_hash, signature, tsa_gen_time "
+                            f"FROM {self._captures} WHERE case_id = $c ORDER BY seq", {"c": case_id}) if self._made else []
+        return {"case": self._case(found) if found else {"id": case_id, "name": DEFAULT_CASE_NAME, "createdAt": None},
+                "rows": rows, "annotations": self._annotations_by_case(case_id), "todos": todos,
+                "public_pem": self.signer.public_pem}
+
+    async def export_case(self, case_id: str, path: Path) -> None:
+        """Write the case to ``path`` as a ZIP that can be checked without this service (export.py); 404 for an
+        unknown case. The database is read on its pool; the files are compressed on a thread of their own."""
+        parts = await self._export_parts(case_id)
+        await asyncio.to_thread(write_case, path, workspace=self.workspace, files=self.files, **parts)
 
     def _all_records(self) -> list[dict[str, Any]]:
         if not self._opened():

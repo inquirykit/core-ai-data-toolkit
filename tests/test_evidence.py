@@ -459,6 +459,23 @@ def test_a_case_exports_as_a_zip_that_checks_without_the_service(client):
     client.delete("/db/export_empty?confirm=export_empty")
 
 
+def test_an_export_names_the_files_a_capture_lacks_on_disk(tmp_path):
+    import zipfile
+
+    from evidence.export import write_case
+    from evidence.files import CaptureFiles
+
+    files = CaptureFiles(tmp_path / "evidence")
+    folder = files.capture_dir("c1")
+    folder.mkdir(parents=True)
+    (folder / "record.json").write_text(json.dumps({"artifacts": [{"name": "page.html", "sha256": "x"}]}))
+    row = {"seq": 1, "capture_id": "c1", "received_at": "t", "record_hash": "h", "signature": "s", "tsa_gen_time": "t"}
+    write_case(tmp_path / "case.zip", workspace="default", case={"id": "inbox", "name": "Inbox", "createdAt": None},
+               rows=[row], files=files, annotations=[], todos=[], public_pem="")
+    about = json.loads(zipfile.ZipFile(tmp_path / "case.zip").read("case.json"))
+    assert about["captures"][0]["missing"] == ["record.sig", "record.tsr", "artifacts/page.html"]
+
+
 def test_todos_belong_to_the_case(client):
     case_id = client.post("/evidence/cases", json={"name": "Todo case"}).json()["case"]["id"]
     a = upload(client, metadata(case_id)).json()

@@ -4,7 +4,9 @@ without this service. Each capture's files are copied as they are kept
 (files.py): the exact bytes that were hashed and signed, the signature, the
 time stamp token once granted, and the captured files. ``case.json`` lists the
 captures in the ledger's order with their hashes, and the case's tags, notes
-and to-dos, which are never part of a record. README.txt says how to check it.
+and to-dos, which are never part of a record; a file a capture should have
+that is not on disk is named in its ``missing``. README.txt says how to check
+it.
 """
 
 import json
@@ -13,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .files import CaptureFiles
-from .record import now_iso
+from .record import is_valid_artifact_name, now_iso
 
 README = """Evidence: case {name} of workspace {workspace}, exported {exported}.
 
@@ -38,8 +40,18 @@ To check a capture without the service that made it:
 Each record names the hash of the workspace's record before it
 (prevRecordHash), which may be in another case: the service's GET
 /evidence/verify checks the whole chain. Tags, notes and to-dos (case.json)
-were added after the captures and are not signed.
+were added after the captures and are not signed. A capture's "missing" in
+case.json names a file it should have that was not on the service's disk.
 """
+
+
+def _artifacts_of(record: Path) -> list[str]:
+    """The names of the files a record lists (none when it cannot be read: its own absence is noted)."""
+    try:
+        listed = json.loads(record.read_bytes()).get("artifacts") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [a["name"] for a in listed if isinstance(a, dict) and is_valid_artifact_name(a.get("name"))]
 
 
 def write_case(path: Path, *, workspace: str, case: dict[str, Any], rows: list[dict[str, Any]], files: CaptureFiles,
@@ -52,16 +64,19 @@ def write_case(path: Path, *, workspace: str, case: dict[str, Any], rows: list[d
         for row in rows:
             folder = f"captures/{int(row['seq']):06d}-{row['capture_id']}"
             directory = files.capture_dir(row["capture_id"])
-            for name in ("record.json", "record.sig", "record.tsr"):
+            expected = ["record.json", "record.sig"] + (["record.tsr"] if row.get("tsa_gen_time") else [])
+            listed = _artifacts_of(directory / "record.json")
+            missing = []
+            for name in expected + [f"artifacts/{a}" for a in listed]:
                 if (directory / name).is_file():
                     bundle.write(directory / name, f"{folder}/{name}")
-            artifacts = directory / "artifacts"
-            for item in sorted(artifacts.iterdir()) if artifacts.is_dir() else []:
-                bundle.write(item, f"{folder}/artifacts/{item.name}")
-            captures.append({"folder": folder, "seq": int(row["seq"]), "captureId": row["capture_id"],
-                             "receivedAt": row["received_at"], "url": row.get("url"), "title": row.get("title"),
-                             "recordHash": row["record_hash"], "signature": row["signature"],
-                             "timestampedAt": row.get("tsa_gen_time")})
+                else:
+                    missing.append(name)
+            entry = {"folder": folder, "seq": int(row["seq"]), "captureId": row["capture_id"],
+                     "receivedAt": row["received_at"], "url": row.get("url"), "title": row.get("title"),
+                     "recordHash": row["record_hash"], "signature": row["signature"],
+                     "timestampedAt": row.get("tsa_gen_time")}
+            captures.append({**entry, "missing": missing} if missing else entry)
         about = {"workspace": workspace, "case": case, "exportedAt": exported, "captures": captures,
                  "annotations": annotations, "todos": todos}
         bundle.writestr("case.json", json.dumps(about, ensure_ascii=False, indent=2))

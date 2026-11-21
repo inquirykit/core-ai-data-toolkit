@@ -12,8 +12,8 @@ export interface Category {
   label: string;
   blurb: string;
   icon: LucideIcon;
-  /** Not offered in the playground yet: not shown there */
-  disabled?: boolean;
+  /** Where a model for the tab comes from, said while it has none */
+  source?: { text: string; href: string };
 }
 
 const TABS: Record<CategoryKey, Omit<Category, "key">> = {
@@ -22,8 +22,12 @@ const TABS: Record<CategoryKey, Omit<Category, "key">> = {
   text: { label: "Text", blurb: "Classify text, answer questions from a passage, embed and rerank text", icon: Type },
   audio: { label: "Audio", blurb: "Transcribe speech", icon: AudioLines },
   decision: { label: "Decision", blurb: "Weigh options against questions", icon: Scale },
-  // The AutoGluon tasks need a trained predictor first; the playground does not offer them yet.
-  prediction: { label: "Prediction", blurb: "Tabular and time-series predictors", icon: TrendingUp, disabled: true },
+  prediction: {
+    label: "Prediction",
+    blurb: "Tabular and time-series predictors",
+    icon: TrendingUp,
+    source: { text: "Train a predictor in the ML section: it is served here as autogluon:<job id>.", href: "#/autogluon" },
+  },
   other: { label: "Other", blurb: "Custom tasks", icon: Puzzle },
 };
 

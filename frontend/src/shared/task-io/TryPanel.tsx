@@ -32,6 +32,7 @@ const IO: Record<string, TaskIO> = {
   "speech-to-text": { Input: inputs.SpeechInput, Output: outputs.TranscriptOutput },
   decision: { Input: inputs.DecisionInput, Output: outputs.DecisionOutput },
   "tabular-prediction": { Input: inputs.TabularInput, Output: outputs.PredictionOutput },
+  "timeseries-forecast": { Input: inputs.ForecastInput, Output: outputs.GenericOutput },
 };
 
 function ioFor(task: string, hasContract: boolean): TaskIO {

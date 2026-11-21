@@ -262,3 +262,35 @@ export function tabularInput(fields: { name: string; kind: TabularKind }[], valu
 /** A training row's values as the fields hold them, as text. */
 export const tabularValues = (sample: Record<string, unknown> | null | undefined): Record<string, string> =>
   Object.fromEntries(Object.entries(sample ?? {}).map(([k, v]) => [k, v == null ? "" : String(v)]));
+
+// ------------------------------------------------------ time-series forecast
+interface SeriesReport {
+  target?: string;
+  series?: { id?: string | null; history?: { t: string; y: number | null }[] }[];
+}
+
+/**
+ * A forecast's input to start from: the first series' recent history in its predictor's report.json, as rows of the
+ * ID, timestamp and target columns its job was trained with (``params``); no rows without them.
+ */
+export function forecastStart(params: Record<string, unknown> | undefined, report: unknown): { rows: Record<string, unknown>[] } {
+  const r = (report ?? {}) as SeriesReport;
+  const series = r.series?.[0];
+  if (!params || !r.target || !series?.history?.length) return { rows: [] };
+  const timestamp = typeof params.timestamp_column === "string" ? params.timestamp_column : "timestamp";
+  const id = typeof params.id_column === "string" ? params.id_column : null;
+  return { rows: series.history.map((h) => ({ ...(id ? { [id]: series.id } : {}), [timestamp]: h.t, [r.target!]: h.y })) };
+}
+
+/** A forecast's input typed as JSON: an object with its history's ``rows``. */
+export function forecastInput(text: string): Built {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return fail("The input is not valid JSON.");
+  }
+  const rows = (value as { rows?: unknown } | null)?.rows;
+  if (!Array.isArray(rows) || !rows.length) return fail("Give the series' history as rows: one object per time step.");
+  return { input: value, problem: "" };
+}

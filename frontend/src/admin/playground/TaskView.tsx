@@ -2,6 +2,7 @@ import { MousePointerClick } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState, Segmented } from "../../shared/components";
 import { TryPanel } from "../../shared/task-io/TryPanel";
+import type { Category } from "../../shared/categories";
 import { choicesOf, entryFor, type Choice, type TaskGroup } from "./categories";
 import { ModelPicker } from "./ModelPicker";
 
@@ -10,6 +11,7 @@ import { ModelPicker } from "./ModelPicker";
  * one of a variant's (the badge says so; its task decides the form), and the task's form and result (TryPanel).
  */
 export function TaskView(props: {
+  category: Category;
   groups: TaskGroup[];
   group: TaskGroup;
   onGroup(key: string): void;
@@ -57,6 +59,11 @@ export function TaskView(props: {
         ) : (
           <EmptyState icon={MousePointerClick}>
             <p>Choose a model to try {group.label.toLowerCase()}.</p>
+            {choicesOf(group).length === 0 && props.category.source && (
+              <a href={props.category.source.href} className="text-sm underline underline-offset-4">
+                {props.category.source.text}
+              </a>
+            )}
           </EmptyState>
         )}
       </CardContent>

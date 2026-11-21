@@ -62,9 +62,9 @@ describe("tasksIn", () => {
 });
 
 describe("shownCategories", () => {
-  it("shows tabs with tasks, never a disabled one", () => {
+  it("shows the tabs with tasks", () => {
     const shown = shownCategories(catalog);
-    expect(shown.map((c) => c.key)).toEqual(["chat", "vision", "text", "other"]);
+    expect(shown.map((c) => c.key)).toEqual(["chat", "vision", "text", "prediction", "other"]);
     expect(shownCategories([])).toEqual([]);
   });
 });
@@ -76,8 +76,8 @@ describe("categoryOf", () => {
     expect(categoryOf("my-task", catalog)).toBe("other");
   });
 
-  it("opens no disabled tab, and nothing for a task the catalog lacks", () => {
-    expect(categoryOf("tabular-prediction", catalog)).toBeNull();
+  it("opens nothing for a task the catalog lacks", () => {
+    expect(categoryOf("tabular-prediction", catalog)).toBe("prediction");
     expect(categoryOf("gone", catalog)).toBeNull();
   });
 });
@@ -101,8 +101,7 @@ describe("withLink", () => {
     expect(opened.models["zero-shot-classification"]).toBe("org/zs");
   });
 
-  it("leaves the tabs as they were when the catalog has no tab for the task", () => {
-    expect(withLink(prefs, { model: "m", task: "tabular-prediction" }, catalog)).toBe(prefs);
+  it("leaves the tabs as they were when the catalog lacks the task", () => {
     expect(withLink(prefs, { model: "m", task: "gone" }, catalog)).toBe(prefs);
   });
 });

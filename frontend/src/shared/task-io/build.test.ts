@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  forecastInput,
+  forecastStart,
   answerSpan,
   cosine,
   decisionInput,
@@ -193,5 +195,21 @@ describe("tabular prediction", () => {
 
   it("fills the fields from a training row", () => {
     expect(tabularValues({ age: 70, income: null, city: "oslo" })).toEqual({ age: "70", income: "", city: "oslo" });
+  });
+});
+
+describe("forecastStart and forecastInput", () => {
+  const report = { target: "sold", series: [{ id: "A", history: [{ t: "2026-01-01T00:00:00", y: 3 }] }] };
+
+  it("starts from the predictor's own history, in its columns", () => {
+    expect(forecastStart({ id_column: "store", timestamp_column: "day" }, report)).toEqual({ rows: [{ store: "A", day: "2026-01-01T00:00:00", sold: 3 }] });
+    expect(forecastStart({}, { ...report, series: [{ id: null, history: report.series[0].history }] })).toEqual({ rows: [{ timestamp: "2026-01-01T00:00:00", sold: 3 }] });
+    expect(forecastStart(undefined, report)).toEqual({ rows: [] });
+  });
+
+  it("needs rows of history", () => {
+    expect(forecastInput('{"rows": [{"t": 1}]}')).toEqual({ input: { rows: [{ t: 1 }] }, problem: "" });
+    expect(forecastInput('{"rows": []}').problem).toMatch(/history/);
+    expect(forecastInput("{").problem).toMatch(/JSON/);
   });
 });

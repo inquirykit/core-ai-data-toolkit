@@ -19,6 +19,8 @@ import {
   decisionInput,
   defaultGeneration,
   embeddingInput,
+  forecastInput,
+  forecastStart,
   imageProblem,
   questionAnsweringInput,
   speechInput,
@@ -444,6 +446,29 @@ function TabularFields(props: { columns: Record<string, string>; sample: Record<
         Each class's probability (classification)
       </Check>
     </FieldGroup>
+  );
+}
+
+/**
+ * A time-series predictor's input, as JSON: the series' history (``rows``) and, for one trained with them, the
+ * future values of its known covariates. It starts from the predictor's own recent history (its job's report.json).
+ */
+export function ForecastInput({ ctx, onChange }: InputProps) {
+  const client = useApi();
+  const job = ctx.modelId.startsWith(AUTOGLUON_PREFIX) ? ctx.modelId.slice(AUTOGLUON_PREFIX.length) : "";
+  const info = client.useQuery("get", "/jobs/{id}", { params: { path: { id: job } } }, { enabled: Boolean(job), retry: false });
+  const report = client.useQuery("get", "/jobs/{id}/files/{path}", { params: { path: { id: job, path: "report.json" } } }, { enabled: Boolean(job), retry: false });
+  if (info.isLoading || report.isLoading) return <p className="text-sm text-muted-foreground">Loading the predictor's history…</p>;
+  return <ForecastJson start={forecastStart(info.data?.params, report.data)} onChange={onChange} />;
+}
+
+function ForecastJson(props: { start: object; onChange(built: Built): void }) {
+  const [text, setText] = useState(() => JSON.stringify(props.start, null, 2));
+  useEffect(() => props.onChange(forecastInput(text)), [text]);
+  return (
+    <Field label="Input (JSON)" hint="rows: the history, one object per time step with the columns it was trained on; known_covariates: their future values, if it has any">
+      <CodeEditor aria-label="Input (JSON)" language="json" minHeight="12rem" value={text} onChange={setText} />
+    </Field>
   );
 }
 

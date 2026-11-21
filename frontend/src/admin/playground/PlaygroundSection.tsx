@@ -172,6 +172,7 @@ function CategoryView(props: {
   const group = groupFor(groups, prefs.tasks[category.key]);
   return (
     <TaskView
+      category={category}
       groups={groups}
       group={group}
       onGroup={(key) => setPrefs((p) => ({ ...p, tasks: { ...p.tasks, [category.key]: key } }))}

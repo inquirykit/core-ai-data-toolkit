@@ -9,16 +9,15 @@ export function tasksIn(category: Category, catalog: CatalogTask[]): CatalogTask
   return catalog.filter((t) => t.category === category.key);
 }
 
-/** The tabs to show: every one the server has a task for, except the disabled ones. */
+/** The tabs to show: every one the server has a task for. */
 export function shownCategories(catalog: CatalogTask[]): Category[] {
-  return CATEGORIES.filter((c) => !c.disabled && tasksIn(c, catalog).length > 0);
+  return CATEGORIES.filter((c) => tasksIn(c, catalog).length > 0);
 }
 
-/** The tab a link to ``task`` opens: Chat for a chat task, else the task's own; null when the catalog lacks the task or its tab is disabled. */
+/** The tab a link to ``task`` opens: Chat for a chat task, else the task's own; null when the catalog lacks the task. */
 export function categoryOf(task: string, catalog: CatalogTask[]): CategoryKey | null {
   if (CHAT_TASKS.includes(task)) return "chat";
-  const home = catalog.find((t) => t.task === task)?.category;
-  return home && !CATEGORIES.find((c) => c.key === home)?.disabled ? home : null;
+  return catalog.find((t) => t.task === task)?.category ?? null;
 }
 
 /** An entry of a tab's task switch: a task with its variants (the same job, done by another kind of model). */

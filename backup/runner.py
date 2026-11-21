@@ -68,7 +68,8 @@ class Backups:
             if NAME.fullmatch(path.name) and path.is_file():
                 stat = path.stat()
                 found.append({"name": path.name, "size": stat.st_size, "created": stat.st_mtime})
-        return sorted(found, key=lambda b: b["name"], reverse=True)
+        # By time: names of one second sort -2 before the first.
+        return sorted(found, key=lambda b: (b["created"], b["name"]), reverse=True)
 
     def path(self, name: str) -> Path:
         """The file of the backup ``name``; 404 when there is none."""
@@ -134,7 +135,7 @@ class Backups:
             except archive.Stopped:
                 raise TaskCancelled() from None
             os.replace(partial, self.folder / name)
-            deleted = await asyncio.to_thread(self._prune)
+            deleted = await asyncio.to_thread(self._prune, name)
             return {"name": name, "size": (self.folder / name).stat().st_size, "files": len(manifest["files"]),
                     "skipped": manifest["skipped"], "deleted": deleted,
                     "seconds": round(time.monotonic() - started, 1)}
@@ -167,11 +168,11 @@ class Backups:
             name = f"{base}-{n}.tar"
         return name
 
-    def _prune(self) -> builtins.list[str]:
-        """Delete all but the newest ``keep`` backups; their names."""
+    def _prune(self, made: str) -> builtins.list[str]:
+        """Delete all but the newest ``keep`` backups, never the one just ``made``; their names."""
         if self.keep <= 0:
             return []
-        old = [b["name"] for b in self._list()[self.keep:]]
+        old = [b["name"] for b in self._list()[self.keep:] if b["name"] != made]
         for name in old:
             (self.folder / name).unlink(missing_ok=True)
         return old

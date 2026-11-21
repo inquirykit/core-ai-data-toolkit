@@ -254,16 +254,20 @@ class BucketFiles:
         if self.copies is not None:
             await self.copies.changed(workspace, bucket)
 
-    async def locate(self, workspace: str, bucket: str, file_id: str) -> tuple[Row, Path, os.stat_result]:
+    async def locate(self, workspace: str, bucket: str, file_id: str,
+                     max_bytes: int | None = None) -> tuple[Row, Path, os.stat_result]:
         """The file's row, the path of its bytes and their stat, for a download. Bytes missing from disk are read
         back from the bucket's remote when they were copied there (copies.py's ``fetch``: Unavailable when that
         fails). NotFound when the bucket has no such row, or the row's bytes are missing from disk and from any
-        remote (which the message says), or the file was deleted, or its bucket dropped, while they came back."""
+        remote (which the message says), or the file was deleted, or its bucket dropped, while they came back.
+        TooLarge, before any is read back, for a file its row says is past ``max_bytes``."""
         file_id = check_file_id(file_id)
         await self.tables.check_bucket(workspace, bucket)
         rows = await self.tables.bulk_get(workspace, bucket, [file_id])
         if not rows:
             raise NotFound(f"No file {file_id!r} in {workspace}/{bucket}")
+        if max_bytes is not None and (rows[0].get("size") or 0) > max_bytes:
+            raise TooLarge(f"The file {file_id} is {rows[0]['size']} bytes, past the {max_bytes} it may be read at")
         try:
             path, found = await asyncio.to_thread(self._stat, workspace, bucket, file_id)
         except NotFound:
@@ -275,7 +279,7 @@ class BucketFiles:
     async def read(self, workspace: str, bucket: str, file_id: str, max_bytes: int) -> tuple[Row, bytes]:
         """The file's row and its bytes, whole, for work that reads a file at once (a workflow's File node, which
         api/app.py gives this): TooLarge past ``max_bytes``, else as ``locate``."""
-        row, path, found = await self.locate(workspace, bucket, file_id)
+        row, path, found = await self.locate(workspace, bucket, file_id, max_bytes)
         if found.st_size > max_bytes:
             raise TooLarge(f"The file {file_id} is {found.st_size} bytes, past the {max_bytes} it may be read at")
         return row, await asyncio.to_thread(path.read_bytes)

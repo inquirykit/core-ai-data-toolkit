@@ -196,3 +196,36 @@ def test_a_json_array_is_read_a_window_at_a_time_across_its_edges(tmp_path):
         read += [row for _, row in batch]
     reader.close()
     assert read == data
+
+
+def test_a_csv_cell_longer_than_pythons_default_limit_is_read(client):
+    text = "y" * 200_000
+    task = imported(client, "long", f"word\n{text}\n")
+    assert task["result"]["written"] == 1 and rows(client, "long")[0]["word"] == text
+
+
+def test_a_table_dropped_while_it_is_imported_is_not_made_again(own_db, tmp_path, monkeypatch):
+    from tasks.runner import TaskFailed
+
+    monkeypatch.setattr(imports_module, "BATCH", 2)
+    tables = TableStore(own_db)
+    (tmp_path / "imports").mkdir()
+    (tmp_path / "imports" / "t2").write_text("word\n" + "".join(f"w{i}\n" for i in range(5)))
+    task = {"id": "t2", "created": 1_700_000_000.0, "params": {"workspace": "default", "table": "gone",
+                                                               "format": "csv"}}
+
+    async def scenario():
+        imports = Imports(tables, Tasks(), tmp_path / "imports", 10_000)
+        put = imports._put
+
+        async def put_then_drop(*args):
+            refused = await put(*args)
+            await tables.drop_table("default", "gone")  # an admin stopping a bad import
+            return refused
+
+        imports._put = put_then_drop
+        with pytest.raises(TaskFailed, match="was dropped while it was imported"):
+            await imports._run(task)
+        return await tables.table_there("default", "gone")
+
+    assert asyncio.run(scenario()) is False

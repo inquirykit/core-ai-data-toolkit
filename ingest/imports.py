@@ -139,6 +139,8 @@ class Reader:
         self.raw: BinaryIO = open(path, "rb")
         self.size = max(1, os.fstat(self.raw.fileno()).st_size)
         self.text: TextIO = io.TextIOWrapper(self.raw, encoding="utf-8-sig", newline="")
+        # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB by default.
+        csv.field_size_limit(max(csv.field_size_limit(), self.size))
         self.rows = {"csv": self._csv, "tsv": self._csv, "jsonl": self._lines, "json": self._array}[format](
             fields, "\t" if format == "tsv" else ",")
 
@@ -336,6 +338,9 @@ class Imports:
             raise TaskFailed("The file to import is gone (deleted from DATA_DIR/imports)", retry=False)
         done = state.get("done", 0)
         counts = {k: state.get(k, 0) for k in ("written", "skipped")}
+        # Once a batch is written the table is there; gone after, it was dropped to stop the import, which would
+        # otherwise make it again with the next batch.
+        made = bool(counts["written"])
         errors: list[str] = state.get("errors", [])
         try:
             await self.check(workspace, table)
@@ -349,6 +354,9 @@ class Imports:
         try:
             await asyncio.to_thread(reader.skip, done)
             while batch := await asyncio.to_thread(reader.batch, BATCH):
+                if made and not await self._there(workspace, table):
+                    raise TaskFailed(f"{workspace}/{table} was dropped while it was imported ({counts['written']} rows "
+                                     "written before)", retry=False)
                 rows = []
                 for n, (where, row) in enumerate(batch, done):
                     if isinstance(row, str):
@@ -358,6 +366,7 @@ class Imports:
                         rows.append((where, {"id": row_id(started_ms, salt, n), **row} if "id" not in row else row))
                 refused = await self.tasks.stoppable(task, self._put(workspace, table, rows))
                 counts["written"] += len(rows) - len(refused)
+                made = made or bool(counts["written"])
                 counts["skipped"] += len(refused)
                 for line in refused:
                     _note(errors, line)
@@ -370,6 +379,12 @@ class Imports:
         finally:
             await asyncio.to_thread(reader.close)
         return {**counts, "errors": errors}
+
+    async def _there(self, workspace: str, table: str) -> bool:
+        try:
+            return await self.tables.table_there(workspace, table)
+        except NotFound:  # the workspace went
+            return False
 
     async def _put(self, workspace: str, table: str, rows: list[tuple[str, Row]]) -> list[str]:
         """Write the rows, all at once when they fit, else halves of them down to the rows that do not: what each

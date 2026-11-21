@@ -402,6 +402,7 @@ class Ddl:
     async def set_schema(self, workspace: str, table: str, new: TableSchema, *,
                          owner: str | None = None) -> TableSchema:
         new = await self._probed(workspace, table, new, owner)
+        await self._loaded_now()  # the schemas, read below on the event loop
         was = self._tables(workspace).get(table, EMPTY).vector
         # It checks every row against the new schema (``_check_rows``): a long call.
         made = await self._run(functools.partial(self._set_schema, workspace, table, new, owner=owner), long=True)

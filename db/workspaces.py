@@ -149,6 +149,8 @@ class Workspaces:
         """Whether the workspace holds the table; NotFound for a workspace that is not there. Blocking."""
         return self._has(workspace, table)
 
+    table_there = on_pool(has_table)
+
     def names(self) -> list[str]:
         """The workspaces' names, by name, not the service's own workspaces: from memory once loaded. Blocking."""
         return [n for n in sorted(self._load()) if self.owner_of(n) is None]

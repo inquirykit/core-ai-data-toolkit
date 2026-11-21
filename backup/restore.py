@@ -64,6 +64,10 @@ def restore(archive: Path, data_dir: Path, keep: list[Path]) -> tuple[dict[str, 
     """Restore ``archive`` into ``data_dir`` once ``check`` passes, after moving what is there aside; ``keep`` (the
     backups' folder) stays in place. The manifest and where the old data went."""
     manifest = check(archive)
+    where = archive.resolve()
+    if where.is_relative_to(data_dir.resolve()) and not any(where.is_relative_to(p.resolve()) for p in keep):
+        # It would be moved aside with the rest before it is unpacked.
+        raise RestoreError(f"{archive} is inside {data_dir}: move it out, or into the backups' folder, first")
     data_dir.mkdir(parents=True, exist_ok=True)
     aside = data_dir / time.strftime("before-restore-%Y%m%d-%H%M%S")
     aside.mkdir()

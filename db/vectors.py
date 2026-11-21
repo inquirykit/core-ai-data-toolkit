@@ -40,7 +40,7 @@ from collections.abc import Awaitable, Callable, Sequence
 
 from core.errors import TooLarge, Unavailable
 
-from .engine import quote
+from .engine import quote, retried
 from .schema import (row_type, any_words,
     check_name, check_row, EMPTY,
     Field, MAX_K, NotFound, TableError, TableSchema)
@@ -354,10 +354,12 @@ class Vectors:
         return self._query(f"SELECT id, {quote(field.from_)} AS text FROM {row_type(workspace, table)} WHERE "
                            f"{_unembedded(field)} AND id > $after ORDER BY id LIMIT $n", {"after": after, "n": limit})
 
+    @retried
     def _set_vectors(self, workspace: str, table: str, field: Field, ids: list[str], texts: list[str],
                      vectors: list[list[float]]) -> int:
         """Set the vectors of the rows that still have no vector and still have the text each was embedded from, under
-        the table's gate, so its schema cannot change meanwhile; how many."""
+        the table's gate, so its schema cannot change meanwhile; how many. Again after a write that held one of the
+        rows: what it changed, the WHERE leaves."""
         with self._writing(workspace, [table]) as db:
             if not self._has(workspace, table) or self._schema(workspace, table).vector != field:
                 raise TableError(f"The vector field of {workspace}/{table} changed while its rows were embedded")

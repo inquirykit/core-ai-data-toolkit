@@ -41,6 +41,10 @@ class Progress:
         return self.done / self.total if self.total else None
 
 
+# Files up to this size are read whole before they are packed; larger ones (a bucket's, written once) are streamed.
+WHOLE = 64 * 1024 * 1024
+
+
 class _Hashing:
     """A file read into the archive, hashed as it is read, and stopped between reads when asked."""
 
@@ -92,7 +96,14 @@ def write(out: Path, database: tuple[str, Path], files: list[tuple[str, Path]], 
                 continue
             with f:
                 info = tar.gettarinfo(fileobj=f, arcname=name)
-                reader = _Hashing(f, progress)
+                if info.size <= WHOLE:
+                    # Read before it is packed: one rewritten meanwhile (a running job's) goes in as it was then, where
+                    # streamed it would end short of the size its header gave, failing the backup.
+                    data = f.read()
+                    info.size = len(data)
+                    reader = _Hashing(io.BytesIO(data), progress)
+                else:
+                    reader = _Hashing(f, progress)
                 tar.addfile(info, reader)
             entries.append({"path": name, "size": info.size, "sha256": reader.sha.hexdigest()})
         manifest = {"format": FORMAT, "version": version, "created": time.time(), "database": database[0],

@@ -157,6 +157,18 @@ def test_a_restore_sets_aside_what_was_there_and_keeps_the_backups(tmp_path):
     assert sorted(p.name for p in data.iterdir()) == ["backups", aside.name, "files", "secrets.json", "toolkit.duckdb"]
 
 
+def test_an_archive_inside_the_data_folder_is_refused_before_anything_moves(tmp_path):
+    data = tmp_path / "data"
+    archive = _archive(tmp_path, {"secrets.json": b"{}"})
+    inside = data / "downloaded.tar"
+    inside.parent.mkdir()
+    inside.write_bytes(archive.read_bytes())
+    (data / "toolkit.duckdb").write_bytes(b"before")
+    with pytest.raises(RestoreError, match="is inside"):
+        restore(inside, data, keep=[data / "backups"])
+    assert (data / "toolkit.duckdb").read_bytes() == b"before" and not list(data.glob("before-restore-*"))
+
+
 def _rewritten(archive: Path, change) -> None:
     """The archive with its members passed through ``change(name, data)``: None drops one."""
     with tarfile.open(archive) as tar:
@@ -196,12 +208,33 @@ def test_only_the_newest_are_kept(client):
     try:
         backups.keep = 2
         newest = [b["name"] for b in backups._list()[:2]]
-        deleted = backups._prune()
+        deleted = backups._prune("")
         assert [b["name"] for b in backups._list()] == newest and set(deleted) >= set(names[:2])
     finally:
         backups.keep = keep
         for name in names:
             (Config.BACKUP_DIR / name).unlink(missing_ok=True)
+
+
+def test_backups_of_one_second_go_by_time_and_the_one_made_is_never_deleted(client):
+    import os
+
+    backups = client.app.state.backups
+    keep = backups.keep
+    Config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    first, second = Config.BACKUP_DIR / "backup-29990101-000000.tar", Config.BACKUP_DIR / "backup-29990101-000000-2.tar"
+    first.write_bytes(b"")
+    second.write_bytes(b"")
+    os.utime(first, (4_000_000_000, 4_000_000_000))
+    os.utime(second, (4_000_000_001, 4_000_000_001))
+    try:
+        assert [b["name"] for b in backups._list()[:2]] == [second.name, first.name]
+        backups.keep = 1
+        assert second.name not in backups._prune(second.name) and second.exists() and not first.exists()
+    finally:
+        backups.keep = keep
+        first.unlink(missing_ok=True)
+        second.unlink(missing_ok=True)
 
 
 @pytest.mark.parametrize("name", ["..%2Fsecrets.json", "secrets.json", "backup-20000101-000000.tar", ".snapshot"])

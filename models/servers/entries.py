@@ -2,7 +2,8 @@
 What MODEL_SERVERS_FILE and /admin say about model servers: providers, models
 and their backends.
 
-A model ID is served by one or more backends, tried in order when the model
+An entry is a name the operator chooses for a model, and what serves it. A
+model ID is served by one or more backends, tried in order when the model
 loads (models/servers/model.py). Each backend says where with one of:
 
 - ``provider``: a server named once under [providers], such as Ollama or LM
@@ -11,6 +12,15 @@ loads (models/servers/model.py). Each backend says where with one of:
 - ``cmd``: a server this service starts, ``{port}`` replaced by a free port;
 - ``hub``: a Hugging Face model run in this process by the model file that
   serves it.
+
+An entry may be for any task with a contract (models/contracts.py, or a
+model file's ``define_task``). A server elsewhere answers only the tasks the
+OpenAI API has (``REMOTE_TASKS``); an entry for any other task, a classifier
+say, runs its model here, so its backends are ``hub`` ones. A ``hub`` backend
+may name any model this service runs, a classifier a job trained
+(``trained:<job id>``) too: so an entry is also an alias, and pointing its
+``hub`` at the next model trained keeps the name that clients, workflows,
+grants and vector fields hold.
 
 A ``hub`` backend can say how its model loads: ``revision`` and ``max_length``,
 for the model files that read them (their ``load_settings``; the embedding and
@@ -44,8 +54,11 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-TASKS = ("text-generation", "vision-language", "embedding", "rerank", "speech-to-text")
-Task = Literal["text-generation", "vision-language", "embedding", "rerank", "speech-to-text"]
+from .. import contracts
+
+# The tasks a server elsewhere answers, through the OpenAI API (openai_client.py: chat, embeddings, rerank,
+# transcriptions). An entry for another task runs its model in this process.
+REMOTE_TASKS = ("text-generation", "vision-language", "embedding", "rerank", "speech-to-text")
 
 PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$")
@@ -118,7 +131,7 @@ class Backend(BaseModel):
     provider: str | None = Field(None, description="A server named under [providers]")
     url: str | None = Field(None, description="A server that already runs: its base URL")
     cmd: tuple[str, ...] = Field((), description="A server to start here; {port} is replaced by a free port")
-    hub: str | None = Field(None, description="A Hub model run in this process (Transformers)")
+    hub: str | None = Field(None, description="A model run in this process: a Hub ID, or trained:<job id>")
     revision: str | None = Field(
         None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$",
         description="The hub model's branch, tag or commit to load (default: main)",
@@ -195,10 +208,25 @@ class ModelEntry(BaseModel):
 
     model_config = FROZEN
 
-    task: Task
+    task: str = Field(..., min_length=1, max_length=100, description="A task with a contract (GET /tasks)")
     backends: tuple[Backend, ...] = Field(..., min_length=1, max_length=16)
     description: str = Field("", max_length=500, description="One line the model browser shows")
     tags: tuple[str, ...] = Field((), max_length=20, description="Labels to filter by in the model browser")
+
+    @model_validator(mode="after")
+    def served_here_or_elsewhere(self) -> "ModelEntry":
+        if self.task not in tasks():
+            raise ValueError(f"no task named {self.task!r}; the tasks are {', '.join(tasks())}")
+        elsewhere = [b.label() for b in self.backends if not b.hub]
+        if self.task not in REMOTE_TASKS and elsewhere:
+            raise ValueError(f"{self.task} runs in this process, so its backends are hub ones, not "
+                             f"{', '.join(elsewhere)} (a server elsewhere answers {', '.join(REMOTE_TASKS)})")
+        return self
+
+
+def tasks() -> list[str]:
+    """The tasks an entry may be for: every task with a contract, the model files' own once they are imported."""
+    return list(contracts.defined())
 
 
 class ServerSpec(ModelEntry):

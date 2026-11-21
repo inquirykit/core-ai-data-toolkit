@@ -3707,7 +3707,7 @@ export interface components {
             health_path?: string;
             /**
              * Hub
-             * @description A Hub model run in this process (Transformers)
+             * @description A model run in this process: a Hub ID, or trained:<job id>
              */
             hub?: string | null;
             /**
@@ -6414,9 +6414,9 @@ export interface components {
             tags?: string[];
             /**
              * Task
-             * @enum {string}
+             * @description A task with a contract (GET /tasks)
              */
-            task: "text-generation" | "vision-language" | "embedding" | "rerank" | "speech-to-text";
+            task: string;
         };
         /** ModelEvent */
         ModelEvent: {
@@ -6507,9 +6507,9 @@ export interface components {
             tags?: string[];
             /**
              * Task
-             * @enum {string}
+             * @description A task with a contract (GET /tasks)
              */
-            task: "text-generation" | "vision-language" | "embedding" | "rerank" | "speech-to-text";
+            task: string;
         };
         /** ModelServerProbe */
         ModelServerProbe: {
@@ -6543,6 +6543,8 @@ export interface components {
             problems: components["schemas"]["ModelServerProblem"][];
             /** Providers */
             providers: components["schemas"]["ProviderInfo"][];
+            /** Remote Tasks */
+            remote_tasks: string[];
             /** Saved File */
             saved_file: string;
             /** Tasks */

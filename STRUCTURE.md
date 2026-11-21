@@ -205,7 +205,7 @@ A job is a long-running script, submitted and then followed (`api/job_routes.py`
 
 ## Model servers
 
-A model server entry maps a model ID to a task and its backends, tried in order when it loads: a server that already runs (`url`, or a `provider` such as Ollama), one this service starts (`cmd`), or a Hub model run in this process (`hub`). `models/servers/__init__.py` tells how a backend is chosen and how a failure moves on to the next one; `entries.py` reads `MODEL_SERVERS_FILE` and the file `/admin` saves, `model.py` probes the backends, `processes.py` starts, sleeps and stops servers, `registry.py` keeps the entries in effect, and `openai_client.py` makes the requests. The Model servers section (`frontend/src/admin/servers/`) edits entries and providers through `api/model_server_routes.py`, which applies them at once.
+A model server entry maps a model ID to a task and its backends, tried in order when it loads: a server that already runs (`url`, or a `provider` such as Ollama), one this service starts (`cmd`), or a model run in this process (`hub`: a Hub model, or one a job trained, so the entry is a stable name for it; a task the OpenAI API lacks takes only these). `models/servers/__init__.py` tells how a backend is chosen and how a failure moves on to the next one; `entries.py` reads `MODEL_SERVERS_FILE` and the file `/admin` saves, `model.py` probes the backends, `processes.py` starts, sleeps and stops servers, `registry.py` keeps the entries in effect, and `openai_client.py` makes the requests. The Model servers section (`frontend/src/admin/servers/`) edits entries and providers through `api/model_server_routes.py`, which applies them at once.
 
 ## Enrichers (`/enrich`)
 

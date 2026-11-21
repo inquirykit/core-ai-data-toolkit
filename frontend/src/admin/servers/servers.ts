@@ -238,15 +238,17 @@ const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * What stops the form being saved that only the page can tell (a command's quoting, the extra JSON, a provider that
- * exists, a part left empty); empty when nothing does. ``providers``: the names that exist. What the Backend schema
+ * exists, a part left empty, a server elsewhere for a task only this service runs); empty when nothing does.
+ * ``providers``: the names that exist; ``remoteTasks``: the tasks a server elsewhere answers. What the Backend schema
  * holds (numbers' bounds, the revision, the health path, the URL, on_evict) the server's answer says.
  */
-export function validateEntry(form: EntryForm, providers: string[]): string[] {
+export function validateEntry(form: EntryForm, providers: string[], remoteTasks?: string[]): string[] {
   const errors: string[] = [];
   if (!MODEL_ID_RE.test(form.model_id.trim())) errors.push("The model ID is letters, digits and ._:/@+-, up to 200");
   if (!form.backends.length) errors.push("Add at least one backend");
   form.backends.forEach((b, i) => {
     const at = `Backend ${i + 1}`;
+    if (remoteTasks && !remoteTasks.includes(form.task) && b.kind !== "hub") errors.push(`${at}: ${form.task} runs in this process, so make it in-process (Hub)`);
     if (b.kind === "provider" && !b.provider) errors.push(`${at}: pick a provider`);
     if (b.kind === "provider" && b.provider && !providers.includes(b.provider)) errors.push(`${at}: there is no provider named ${b.provider}`);
     if (b.kind === "url" && !b.url.trim()) errors.push(`${at}: give the URL`);

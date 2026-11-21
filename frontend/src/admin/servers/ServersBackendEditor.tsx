@@ -115,7 +115,7 @@ export function BackendEditor(props: {
           </Field>
         )}
         {form.kind === "hub" && (
-          <Field label="Hub model" hint="Run here by the model file that serves it; often too big unquantized">
+          <Field label="Hub model" hint="Run here by the model file that serves it: a Hub ID, or trained:<job id> for one a job trained">
             <Input autoComplete="off" spellCheck={false} className="font-mono text-[13px]" placeholder="Qwen/Qwen3.5-4B" value={form.hub} onChange={(e) => props.onChange({ hub: e.target.value })} />
           </Field>
         )}

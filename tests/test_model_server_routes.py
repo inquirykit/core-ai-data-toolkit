@@ -1,6 +1,8 @@
 import json
 import os
+import shutil
 import sys
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +12,9 @@ from core import envfile, procs
 from core.config import Config
 from core.keystore import KeyStore
 from models import servers
+from models.servers import ServerModel
 from models.servers.entries import ServerStore, is_key_variable, key_variable, new_commands, parse_entry
+from tests.fakes import FakeModel, registered, sample_result
 from tests.test_model_server import CMD, clean_registry, start_fake  # noqa: F401  (clean_registry: autouse)
 
 FILE = f"""
@@ -122,6 +126,68 @@ def test_unknown_provider_and_file_only_entries_are_refused(client):
     assert client.delete("/admin/model-servers/models/local/chat").status_code == 400
     assert client.delete("/admin/model-servers/providers/ollama").status_code == 400
     assert client.put("/admin/model-servers/models/m", json={"task": "text-generation", "backends": []}).status_code == 422
+
+
+class BatchingClassifier(FakeModel):
+    """A classifier run in this process that answers a batch's texts in one pass."""
+
+    batch_size = 8
+    sizes = []
+
+    def predict_batch(self, requests):
+        BatchingClassifier.sizes.append(len(requests))
+        return [sample_result(self.task, r) for r in requests]
+
+
+def test_an_entry_names_a_classifier_run_here_and_serves_it_batched(client):
+    """An entry is a stable name for a model of any task, here a classifier: served by POST /inference and
+    /inference/batch under that name, batched as it would be alone."""
+    BatchingClassifier.sizes = []
+    with registered(BatchingClassifier, task="text-classification", ids=["org/clf"]):
+        r = client.put("/admin/model-servers/models/support-intent", json={
+            "task": "text-classification", "backends": [{"hub": "org/clf"}],
+        })
+        assert r.status_code == 200, r.text
+        assert "text-classification" in r.json()["tasks"] and "text-classification" not in r.json()["remote_tasks"]
+        assert "support-intent" in client.get("/models/list").json()["text-classification"]
+        one = {"model_id": "support-intent", "task": "text-classification", "input": {"text": "great"}}
+        r = client.post("/inference", json=one)
+        assert r.status_code == 200, r.text
+        assert r.json()["result"]["label"] == "POSITIVE" and r.json()["backend"] == "in-process: org/clf"
+        BatchingClassifier.sizes = []
+        r = client.post("/inference/batch", json={"model_id": "support-intent", "task": "text-classification",
+                                                  "inputs": [{"text": t} for t in ("a", "b", "c")]})
+        assert r.status_code == 200, r.text
+        assert len(r.json()["results"]) == 3 and BatchingClassifier.sizes == [3]
+        assert client.delete("/admin/model-servers/models/support-intent").status_code == 200
+
+
+def test_a_task_the_openai_api_lacks_takes_hub_backends_only(client):
+    with pytest.raises(ValueError, match="text-classification runs in this process, so its backends are hub ones"):
+        parse_entry("m", {"task": "text-classification", "url": "http://127.0.0.1:9"})
+    with pytest.raises(ValueError, match="no task named 'nope'"):
+        parse_entry("m", {"task": "nope", "hub": "org/m"})
+    r = client.put("/admin/model-servers/models/m", json={
+        "task": "token-classification", "backends": [{"hub": "org/ner"}, {"provider": "ollama"}],
+    })
+    assert r.status_code == 422 and "its backends are hub ones, not ollama" in r.text
+
+
+def test_an_entry_can_name_a_classifier_a_job_trained(client):
+    """So retraining, then pointing the entry's hub at the new model, keeps the name clients and workflows hold."""
+    id = "ab" * 8
+    workdir = Path(Config.JOBS_DIR) / id
+    (workdir / "model").mkdir(parents=True)
+    (workdir / "result.json").write_text(json.dumps({"model_id": f"trained:{id}", "task": "text-classification"}))
+    try:
+        entry = {"task": "text-classification", "backends": [{"hub": f"trained:{id}"}]}
+        r = client.post("/admin/model-servers/probe", json={"model_id": "intent", "entry": entry})
+        assert r.status_code == 200, r.text
+        assert r.json()["chosen"] == 0 and "TrainedClassifier" in r.json()["backends"][0]["detail"]
+        servers.register_specs({"intent": parse_entry("intent", entry)})
+        assert ServerModel.weights_source("intent") == str(workdir / "model")
+    finally:
+        shutil.rmtree(workdir)
 
 
 def test_an_edit_unloads_the_model_so_it_loads_from_the_new_entry(client):

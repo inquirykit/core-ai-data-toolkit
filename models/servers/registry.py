@@ -18,7 +18,7 @@ from typing import Any
 from collections.abc import Iterator
 
 from . import processes
-from .entries import TASKS, Provider, ServerSpec, ServerStore
+from .entries import Provider, ServerSpec, ServerStore
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +50,9 @@ def _register() -> None:
     from ..registry import ModelCard, register, unregister
 
     unregister(ServerModel)
-    for task in TASKS:
-        cards = [ModelCard(s.model_id, s.description, s.tags) for s in _specs.values() if s.task == task]
-        if cards:
-            register(task=task, ids=cards)(ServerModel)
+    for task in dict.fromkeys(s.task for s in _specs.values()):
+        register(task=task, ids=[ModelCard(s.model_id, s.description, s.tags) for s in _specs.values()
+                                 if s.task == task])(ServerModel)
 
 
 def register_specs(specs: dict[str, ServerSpec], providers: dict[str, Provider] | None = None) -> None:

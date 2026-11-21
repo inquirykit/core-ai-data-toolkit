@@ -271,13 +271,20 @@ class ServerModel(BaseModel):
 
     @classmethod
     def weights_source(cls, model_id: str) -> str | None:
-        """The weights of the first backend that loads files on this machine; None if all run elsewhere."""
+        """The weights of the first backend that loads files on this machine, as the model that runs a hub backend
+        finds them (a trained classifier's folder); None if all run elsewhere."""
+        from .. import registry
+
         spec = _specs.get(model_id)
         for backend in spec.backends if spec else ():
             if backend.cmd:
                 return backend.upstream_model or model_id
             if backend.hub:
-                return backend.hub
+                try:
+                    inner = registry.resolve(backend.hub, spec.task)
+                except registry.UnsupportedModel:
+                    return backend.hub
+                return backend.hub if inner is ServerModel else inner.weights_source(backend.hub)
         return None
 
     def find_revision(self) -> str | None:

@@ -398,7 +398,7 @@
                 "type": "null"
               }
             ],
-            "description": "A Hub model run in this process (Transformers)",
+            "description": "A model run in this process: a Hub ID, or trained:<job id>",
             "title": "Hub"
           },
           "max_concurrency": {
@@ -7278,13 +7278,9 @@
             "type": "array"
           },
           "task": {
-            "enum": [
-              "text-generation",
-              "vision-language",
-              "embedding",
-              "rerank",
-              "speech-to-text"
-            ],
+            "description": "A task with a contract (GET /tasks)",
+            "maxLength": 100,
+            "minLength": 1,
             "title": "Task",
             "type": "string"
           }
@@ -7513,13 +7509,9 @@
             "type": "array"
           },
           "task": {
-            "enum": [
-              "text-generation",
-              "vision-language",
-              "embedding",
-              "rerank",
-              "speech-to-text"
-            ],
+            "description": "A task with a contract (GET /tasks)",
+            "maxLength": 100,
+            "minLength": 1,
             "title": "Task",
             "type": "string"
           }
@@ -7629,6 +7621,13 @@
             "title": "Providers",
             "type": "array"
           },
+          "remote_tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Remote Tasks",
+            "type": "array"
+          },
           "saved_file": {
             "title": "Saved File",
             "type": "string"
@@ -7647,6 +7646,7 @@
           "saved_file",
           "commands_allowed",
           "tasks",
+          "remote_tasks",
           "providers",
           "models",
           "problems",

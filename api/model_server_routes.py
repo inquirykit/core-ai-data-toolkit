@@ -23,8 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.config import Config
 from models import ModelManager, servers
 from models.servers import (
-    MODEL_ID, PROVIDER_NAME, TASKS, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, key_variable,
-    new_commands, provider_key,
+    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, key_variable,
+    new_commands, provider_key, tasks,
 )
 from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError
 from . import audit, deps, responses
@@ -72,7 +72,8 @@ def _listing(manager: ModelManager, store: ServerStore, notes: list[str] = ()) -
         "file_exists": store.file.is_file(),
         "saved_file": str(store.saved),
         "commands_allowed": Config.MODEL_SERVERS_ALLOW_COMMANDS,
-        "tasks": list(TASKS),
+        "tasks": tasks(),
+        "remote_tasks": list(REMOTE_TASKS),
         "providers": providers,
         "models": models,
         "problems": [{"where": where, "message": message} for where, message in effective.problems.items()],

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { ConfirmButton, Field, Heading, Notice, SelectField, SubmitButton } from "../../shared/components";
-import type { ModelServerInfo, ModelServerProbe, ModelServers, ModelTask } from "../../shared/types";
+import type { ModelServerInfo, ModelServerProbe, ModelServers } from "../../shared/types";
 import { emptyBackend, entryForm, entryFromForm, formKey, MODEL_SERVERS, ORIGIN, serversHash, validateEntry, type BackendForm, type EntryForm } from "./servers";
 import { BackendEditor } from "./ServersBackendEditor";
 
@@ -40,7 +40,7 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
 
   /** The entry the form describes; throws what is wrong with it, which the action shows. */
   const checked = () => {
-    const errors = validateEntry(form, providers);
+    const errors = validateEntry(form, providers, data.remote_tasks);
     if (errors.length) throw new Error(errors.join(" · "));
     return entryFromForm(form);
   };
@@ -89,7 +89,9 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
     { failed: () => `Could not ${loaded?.origin === "replaced" ? "revert" : "delete"} ${loaded?.model_id}`, invalidates: [MODEL_SERVERS] },
   );
 
-  const addBackend = () => set({ backends: [...form.backends, emptyBackend(providers.length ? "provider" : "url", providers[0])] });
+  // A task no server elsewhere answers (a classifier) runs here: its backends are in-process ones.
+  const local = !data.remote_tasks.includes(form.task);
+  const addBackend = () => set({ backends: [...form.backends, local ? emptyBackend("hub") : emptyBackend(providers.length ? "provider" : "url", providers[0])] });
   const summary = probe && (probe.result.chosen === null ? "No backend can serve it now." : `A load now would use backend ${probe.result.chosen + 1}.`);
 
   return (
@@ -125,11 +127,11 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
                 </Field>
                 <SelectField
                   label="Task"
-                  hint="Vision-language takes images; the others text, audio or documents"
+                  hint={local ? "Runs in this process: a Hub model, or one a job trained (trained:<job id>)" : "Vision-language takes images; the others text, audio or documents"}
                   triggerClassName="font-mono text-xs"
                   value={form.task}
-                  onChange={(v) => set({ task: v as ModelTask })}
-                  options={(data.tasks as ModelTask[]).map((t) => ({ value: t, label: t, className: "font-mono text-xs" }))}
+                  onChange={(v) => set({ task: v })}
+                  options={data.tasks.map((t) => ({ value: t, label: t, className: "font-mono text-xs" }))}
                 />
               </div>
               <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

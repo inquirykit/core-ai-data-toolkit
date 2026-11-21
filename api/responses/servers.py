@@ -54,7 +54,9 @@ class ModelServers(Out):
     saved_file: str
     # MODEL_SERVERS_ALLOW_COMMANDS: /admin may add cmd and env
     commands_allowed: bool
+    # The tasks an entry may be for, and those a server elsewhere answers (the others take hub backends only)
     tasks: list[str]
+    remote_tasks: list[str]
     providers: list[ProviderInfo]
     models: list[ModelServerInfo]
     # Entries that could not be read, and backends on missing providers

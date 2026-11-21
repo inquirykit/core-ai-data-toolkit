@@ -107,6 +107,13 @@ describe("the entry form", () => {
     form.backends[0].hub = " ";
     expect(validateEntry(form, [])).toEqual(["Backend 1: give the Hub model ID"]);
   });
+
+  it("gives a task no server elsewhere answers only in-process backends", () => {
+    const remote = ["text-generation", "embedding"];
+    const form = entryForm({ task: "text-classification", backends: [{ hub: "trained:ab12cd34" }, { url: "http://gpu:8000" }] }, "intent");
+    expect(validateEntry(form, [], remote)).toEqual(["Backend 2: text-classification runs in this process, so make it in-process (Hub)"]);
+    expect(validateEntry({ ...form, task: "embedding" }, [], remote)).toEqual([]);
+  });
 });
 
 describe("the provider's name", () => {

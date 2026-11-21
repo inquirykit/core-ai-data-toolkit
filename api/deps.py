@@ -27,6 +27,7 @@ from typing import Annotated, Any, NamedTuple
 from fastapi import Depends, Query, Request, Security
 from fastapi.security import APIKeyHeader, HTTPBearer
 
+import backup
 import buckets
 import ingest
 import tasks.webhooks
@@ -223,6 +224,7 @@ def _state(name: str) -> Any:
 
 
 Jobs = Annotated[JobRunner, _state("jobs")]
+Backups = Annotated[backup.Backups, _state("backups")]
 Tasks = Annotated[TaskRunner, _state("tasks")]
 Tables = Annotated[GraphStore, _state("tables")]
 Buckets = Annotated[BucketFiles, _state("buckets")]

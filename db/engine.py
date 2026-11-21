@@ -15,7 +15,9 @@ thread's: it begins, commits or rolls back on that cursor.
 At open, the database loads its full-text extension (``fts``; downloaded the
 first time) and then turns off DuckDB's access to files outside the database,
 so SQL an admin sends cannot read or write files, attach databases or install
-extensions.
+extensions. One folder stays in reach, ``snapshot_dir``, where a backup's copy
+of the database is written (``snapshot``) and which holds it only until the
+backup has packed it.
 
 A store declares its tables on ``DocumentStore`` (``SCHEMA``, or ``TABLES`` for
 /db tables), or records in the background as a QueuedStore. There are no
@@ -50,6 +52,8 @@ logger = logging.getLogger(__name__)
 # The sequence every /db table's rows take their write number (_seq) from: the full-text index knows what it holds by
 # the number it was built at (rows.py).
 SEQUENCE = "main.tk_seq"
+# What a snapshot's file is attached as while the database is copied into it (Database.snapshot).
+SNAPSHOT = "tk_snapshot"
 # A named parameter in a statement's text ($name). DuckDB refuses a value for a parameter the statement does not name,
 # so a call passes only those it names.
 PARAM = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
@@ -60,6 +64,11 @@ class Index(NamedTuple):
     name: str
     columns: tuple[str, ...]
     unique: bool
+
+
+def _literal(text: str) -> str:
+    """Text inside a SQL string literal ('...'), for the statements that take no parameter (SET, ATTACH)."""
+    return text.replace("'", "''")
 
 
 def quote(name: str) -> str:
@@ -168,10 +177,12 @@ class Database:
     so however many of them run, a row's read or write still finds a thread (four slow reads held every thread before,
     and a get by id waited seconds behind them)."""
 
-    def __init__(self, path: str, memory: str = "1GB", threads: int = 4):
+    def __init__(self, path: str, memory: str = "1GB", threads: int = 4, snapshot_dir: str | None = None):
         self.path = path
         self.memory = memory
         self.threads = threads
+        # The one folder DuckDB may still write to once its file access is off: where ``snapshot`` puts its copies.
+        self.snapshot_dir = os.path.abspath(snapshot_dir) if snapshot_dir else None
         self._con: Any | None = None
         self._generation = 0
         self._local = threading.local()
@@ -217,8 +228,10 @@ class Database:
             raise Unavailable(f"The database needs DuckDB's full-text extension (fts), which could not be loaded: "
                               f"{e}. It is downloaded the first time; offline, install it once with network "
                               "(python -c \"import duckdb; duckdb.connect().execute('INSTALL fts')\")") from None
-        # Last: once off, DuckDB's access to other files cannot be turned on again while the database is open (a folder
-        # it should still reach, for backups say, is named before: SET allowed_directories).
+        # Last: once off, DuckDB's access to other files cannot be turned on again while the database is open. The
+        # snapshots' folder is named before, the one it still reaches; it holds a copy only while a backup takes it.
+        if self.snapshot_dir:
+            con.execute(f"SET allowed_directories = ['{_literal(self.snapshot_dir + os.sep)}']")
         con.execute("SET enable_external_access = false")
         con.execute(f"CREATE SEQUENCE IF NOT EXISTS {SEQUENCE}")
         if made:
@@ -243,6 +256,25 @@ class Database:
         rows = self.open().rows("SELECT index_name AS n, expressions AS e, is_unique AS u FROM duckdb_indexes() "
                                 "WHERE schema_name = $s AND table_name = $t", {"s": schema, "t": table})
         return [Index(r["n"], tuple(_index_columns(r["e"])), bool(r["u"])) for r in rows]
+
+    def snapshot(self, name: str) -> str:
+        """Copy the whole database, as one transaction sees it, into a new database file ``name`` in ``snapshot_dir``,
+        while the service goes on reading and writing: every schema, table, index, sequence and macro (the full-text
+        indexes are tables and macros). Its path. Blocking, and long for a large database (``run(..., long=True)``)."""
+        if not self.snapshot_dir:
+            raise RuntimeError("This database was opened without a snapshot folder")
+        if os.sep in name or name.startswith("."):
+            raise ValueError(f"A snapshot's name is a plain file name: {name!r}")
+        os.makedirs(self.snapshot_dir, exist_ok=True)
+        path = os.path.join(self.snapshot_dir, name)
+        db = self.open()
+        source = db.rows("SELECT current_database() AS d")[0]["d"]
+        db.execute(f"ATTACH '{_literal(path)}' AS {quote(SNAPSHOT)}")
+        try:
+            db.execute(f"COPY FROM DATABASE {quote(source)} TO {quote(SNAPSHOT)}")
+        finally:
+            db.execute(f"DETACH {quote(SNAPSHOT)}")
+        return path
 
     def close(self) -> None:
         """Close the database (it reopens on next use), once the calls running on its pool have finished; those

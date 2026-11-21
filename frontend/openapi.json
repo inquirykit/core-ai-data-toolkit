@@ -554,6 +554,97 @@
         "title": "BackendProbe",
         "type": "object"
       },
+      "Backup": {
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "created"
+        ],
+        "title": "Backup",
+        "type": "object"
+      },
+      "BackupSchedule": {
+        "properties": {
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "schedule"
+        ],
+        "title": "BackupSchedule",
+        "type": "object"
+      },
+      "Backups": {
+        "description": "Every backup, newest first, where they are kept and how many, the schedule that takes them and the newest\nbackup task (running, or how the last one went).",
+        "properties": {
+          "backups": {
+            "items": {
+              "$ref": "#/components/schemas/Backup"
+            },
+            "title": "Backups",
+            "type": "array"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "keep": {
+            "title": "Keep",
+            "type": "integer"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "backups",
+          "folder",
+          "keep",
+          "schedule",
+          "task"
+        ],
+        "title": "Backups",
+        "type": "object"
+      },
       "BarDisplay": {
         "additionalProperties": false,
         "description": "Bars per x: one per y field, or with ``series`` one per value of that field; side by side, or stacked.",
@@ -10817,6 +10908,39 @@
         "title": "Schedule",
         "type": "object"
       },
+      "ScheduleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cron": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Five fields, server local time; or interval_s",
+            "title": "Cron"
+          },
+          "interval_s": {
+            "anyOf": [
+              {
+                "minimum": 60.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds between backups, at least 60",
+            "title": "Interval S"
+          }
+        },
+        "title": "ScheduleRequest",
+        "type": "object"
+      },
       "ScheduleSpec": {
         "additionalProperties": false,
         "description": "A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), on a\ncron expression or every ``interval_s`` seconds, and the priority, webhook, retries and timeout of what it submits.\nIts kind says the rest (Schedulable.check).",
@@ -17274,6 +17398,278 @@
           }
         ],
         "summary": "Audit Log"
+      }
+    },
+    "/admin/backups": {
+      "get": {
+        "description": "Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), with the schedule that takes them and\nthe newest backup task.",
+        "operationId": "list_backups_admin_backups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backups"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Backups",
+        "tags": [
+          "backups"
+        ]
+      },
+      "post": {
+        "description": "Take a backup now, as a task (``kind`` backup); the one queued already, if one is.",
+        "operationId": "start_backup_admin_backups_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Start Backup",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/admin/backups/schedule": {
+      "put": {
+        "description": "Take backups on a cron expression or every ``interval_s`` seconds; neither stops the schedule.",
+        "operationId": "set_schedule_admin_backups_schedule_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupSchedule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Set Schedule",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/admin/backups/{name}": {
+      "delete": {
+        "description": "Delete a backup.",
+        "operationId": "delete_backup_admin_backups__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Backup",
+        "tags": [
+          "backups"
+        ]
+      },
+      "get": {
+        "description": "The backup's archive (a tar file). It holds the evidence's signing key and the keys typed into /admin\n(encrypted with the master key): keep it as safe as the service.",
+        "operationId": "download_backup_admin_backups__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-tar": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The archive"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Download Backup",
+        "tags": [
+          "backups"
+        ]
       }
     },
     "/admin/config": {

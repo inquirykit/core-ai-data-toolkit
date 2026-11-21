@@ -1,0 +1,198 @@
+"""
+Backups, taken while the service runs: a kind of task (``backup``) that
+copies the database as one transaction sees it and packs it with every other
+file of the data folder into one archive in the backups' folder (archive.py),
+then deletes all but the newest ``keep``. A schedule of the ``backup`` kind
+takes one on a cron or an interval (at most one such schedule: ``set_schedule``).
+
+The database is copied first and the files after, so a file deleted between
+the two (a bucket's, with its row) can be missing beside a row that names it:
+the backup of a service at rest has none. Restoring is offline (restore.py).
+"""
+
+import asyncio
+import builtins
+import contextlib
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from core.errors import NotFound, Refused
+from db import Database
+from tasks.runner import Kind, TaskCancelled, TaskRunner
+from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
+
+from . import archive
+
+KIND = "backup"
+# Every backup task works on this one ref, so two are never queued or run at once (Kind.one_per_ref).
+REF = "data"
+# A backup's file name: when it was begun, in UTC; a second one in the same second gets -2, -3...
+NAME = re.compile(r"backup-\d{8}-\d{6}(-\d+)?\.tar")
+# The folder of the backups' folder a snapshot of the database is written to, then packed (Database.snapshot_dir).
+SNAPSHOTS = ".snapshot"
+# A backup's ended task is kept this long (its archive is kept by ``keep``, not by it).
+KEEP_TASK_S = 30 * 86400
+# How often a running backup reports how far it has got.
+PROGRESS_S = 2.0
+
+
+class Backups:
+    """The backups in ``folder`` of ``data_dir`` and its ``database``, taken as tasks on ``tasks``, the newest ``keep``
+    kept (0 keeps every one)."""
+
+    def __init__(self, database: Database, tasks: TaskRunner, scheduler: Scheduler, data_dir: Path, folder: Path,
+                 keep: int, version: str):
+        if not database.snapshot_dir:
+            raise ValueError("The database must be opened with a snapshot folder to take backups")
+        self.database, self.tasks, self.scheduler = database, tasks, scheduler
+        self.data_dir, self.folder, self.keep, self.version = data_dir, folder, keep, version
+        self._running: dict[str, archive.Progress] = {}
+        # A backup the service stopped under is taken again when it starts, unless its archive was made (_run).
+        tasks.add(Kind(KIND, run=self._run, stop=self._stop, one_per_ref=True, keep_s=KEEP_TASK_S,
+                       event="backup.finished", on_interrupt="resume"))
+        scheduler.add(Schedulable(KIND, check=lambda name, params: (KIND, {}), submit=self._scheduled))
+
+    # ---------------------------------------------------------------- the list
+    async def list(self) -> list[dict[str, Any]]:
+        """Every backup, newest first: its name, size and when it was made."""
+        return await asyncio.to_thread(self._list)
+
+    def _list(self) -> builtins.list[dict[str, Any]]:
+        if not self.folder.is_dir():
+            return []
+        found = []
+        for path in self.folder.iterdir():
+            if NAME.fullmatch(path.name) and path.is_file():
+                stat = path.stat()
+                found.append({"name": path.name, "size": stat.st_size, "created": stat.st_mtime})
+        return sorted(found, key=lambda b: b["name"], reverse=True)
+
+    def path(self, name: str) -> Path:
+        """The file of the backup ``name``; 404 when there is none."""
+        if not NAME.fullmatch(name) or not (self.folder / name).is_file():
+            raise NotFound(f"No backup named {name!r}")
+        return self.folder / name
+
+    async def delete(self, name: str) -> None:
+        """Delete a backup; 404 when there is none."""
+        path = self.path(name)
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+
+    # ------------------------------------------------------------ taking one
+    async def start(self, priority: str = "normal") -> dict[str, Any]:
+        """Queue a backup; the one queued already, if one is."""
+        return await self.tasks.submit(KIND, ref=REF, priority=priority)
+
+    async def latest(self) -> dict[str, Any] | None:
+        """The newest backup task, whatever its status."""
+        return await self.tasks.find(KIND, REF)
+
+    async def _scheduled(self, name: str, params: dict[str, Any], **fields: Any) -> dict[str, Any]:
+        return await self.tasks.submit(KIND, ref=REF, **fields)
+
+    async def _stop(self, task: dict[str, Any]) -> None:
+        progress = self._running.get(task["id"])
+        if progress is not None:
+            progress.stop.set()
+
+    async def _run(self, task: dict[str, Any]) -> dict[str, Any]:
+        made = (task.get("state") or {}).get("name")
+        if made and (self.folder / made).is_file():
+            # Resumed, and the archive it was making is there: the database is one restored from that archive, whose
+            # snapshot caught this task as it ran, or the service stopped between the archive and the task's end.
+            return {"name": made, "size": (self.folder / made).stat().st_size}
+        started = time.monotonic()
+        name = await asyncio.to_thread(self._new_name)
+        # Before the snapshot, so the copy's row of this task names its archive.
+        await self.tasks.checkpoint(task["id"], {"name": name})
+        progress = self._running[task["id"]] = archive.Progress()
+        partial = self.folder / f".{name}.partial"
+        snapshot: Path | None = None
+        work: asyncio.Future | None = None
+        try:
+            await self.tasks.progress(task["id"], None, "Copying the database")
+            snapshot = Path(await self.database.run(self.database.snapshot, name.removesuffix(".tar") + ".duckdb",
+                                                    long=True))
+            if progress.stop.is_set():
+                raise TaskCancelled()
+            await self.tasks.progress(task["id"], 0.0, "Packing the files")
+            files = await asyncio.to_thread(archive.data_files, self.data_dir, self._left_out())
+            database = (Path(self.database.path).relative_to(self.data_dir).as_posix(), snapshot)
+            work = asyncio.ensure_future(asyncio.to_thread(archive.write, partial, database, files, self.version,
+                                                           progress))
+            try:
+                while not (await asyncio.wait({work}, timeout=PROGRESS_S))[0]:
+                    await self.tasks.progress(task["id"], progress.fraction(), "Packing the files")
+            except asyncio.CancelledError:
+                progress.stop.set()  # the service is stopping: the thread stops at its next read
+                raise
+            try:
+                manifest = work.result()
+            except archive.Stopped:
+                raise TaskCancelled() from None
+            os.replace(partial, self.folder / name)
+            deleted = await asyncio.to_thread(self._prune)
+            return {"name": name, "size": (self.folder / name).stat().st_size, "files": len(manifest["files"]),
+                    "skipped": manifest["skipped"], "deleted": deleted,
+                    "seconds": round(time.monotonic() - started, 1)}
+        finally:
+            self._running.pop(task["id"], None)
+            # Not while the thread may still write it (the service stopping): the next backup clears it then.
+            if work is None or work.done():
+                partial.unlink(missing_ok=True)
+            if snapshot is not None:
+                snapshot.unlink(missing_ok=True)
+
+    def _left_out(self) -> builtins.list[Path]:
+        """What of the data folder a backup does not pack: the backups, the live database and its write-ahead log
+        (the snapshot stands for them), and what restores set aside."""
+        database = Path(self.database.path)
+        return [self.folder, database, database.with_name(database.name + ".wal"),
+                *self.data_dir.glob("before-restore-*")]
+
+    def _new_name(self) -> str:
+        """A name no backup has, and the folders made, with what an earlier backup left behind cleared: a partial
+        archive or snapshot of one the service stopped under."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for left in (*self.folder.glob(".backup-*.partial"), *Path(str(self.database.snapshot_dir)).glob("*")):
+            with contextlib.suppress(OSError):
+                left.unlink()
+        base = time.strftime("backup-%Y%m%d-%H%M%S", time.gmtime())
+        name, n = f"{base}.tar", 1
+        while (self.folder / name).exists():
+            n += 1
+            name = f"{base}-{n}.tar"
+        return name
+
+    def _prune(self) -> builtins.list[str]:
+        """Delete all but the newest ``keep`` backups; their names."""
+        if self.keep <= 0:
+            return []
+        old = [b["name"] for b in self._list()[self.keep:]]
+        for name in old:
+            (self.folder / name).unlink(missing_ok=True)
+        return old
+
+    # -------------------------------------------------------------- schedule
+    async def schedule(self) -> dict[str, Any] | None:
+        """The schedule that takes backups, if one does."""
+        found = await self.scheduler.list(kind=KIND)
+        return found[0] if found else None
+
+    async def set_schedule(self, cron: str | None, interval_s: float | None) -> dict[str, Any] | None:
+        """Take backups on ``cron`` or every ``interval_s`` seconds, or on neither (both None: the schedule goes)."""
+        current = await self.schedule()
+        if not cron and not interval_s:
+            if current is not None:
+                await self.scheduler.delete(current["id"])
+            return None
+        if cron and interval_s:
+            raise Refused("Give cron or interval_s, not both")
+        spec = ScheduleSpec(job=KIND, name="Backup", cron=cron, interval_s=interval_s, priority="low", keep_last=None)
+        if current is not None:
+            return await self.scheduler.update(current["id"], spec)
+        return await self.scheduler.create(spec, KIND)
+

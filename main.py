@@ -1,11 +1,13 @@
 """
-Main entry point for the Core AI & Data toolkit service
+Main entry point for the Core AI & Data toolkit service: ``python main.py`` serves it, and ``python main.py restore
+<archive>`` restores a backup (backup/restore.py) while it is stopped.
 """
 
 import os
 import secrets
 import subprocess
 import sys
+from pathlib import Path
 
 import uvicorn
 from core.config import Config, launch_environment
@@ -63,7 +65,39 @@ def serve() -> int:
     return 0
 
 
+def _restore(args: list[str]) -> int:
+    """Restore the backup ``args`` names (a path, or a name in BACKUP_DIR) into DATA_DIR; the exit status."""
+    from backup import RestoreError, restore
+    from db.engine import open_elsewhere
+
+    if len(args) != 1:
+        print("Usage: python main.py restore <archive>  (a path, or a backup's name in BACKUP_DIR)", file=sys.stderr)
+        return 2
+    archive = Path(args[0])
+    if not archive.exists() and (Config.BACKUP_DIR / args[0]).exists():
+        archive = Config.BACKUP_DIR / args[0]
+    if not archive.is_file():
+        print(f"No backup at {archive}", file=sys.stderr)
+        return 1
+    if open_elsewhere(str(Config.DATABASE_PATH)):
+        _warn_running(str(Config.DATABASE_PATH))
+        print("Stop the service before restoring a backup.", file=sys.stderr)
+        return 1
+    print(f"Checking {archive}...")
+    try:
+        manifest, aside = restore(archive, Config.DATA_DIR, keep=[Config.BACKUP_DIR])
+    except RestoreError as e:
+        print(f"Not restored: {e}", file=sys.stderr)
+        return 1
+    n = len(manifest["files"])
+    print(f"Restored {n} file{'' if n == 1 else 's'} from {archive} (version {manifest['version']}) into "
+          f"{Config.DATA_DIR}.\nWhat was there before is in {aside}: delete it once the service runs as it should.")
+    return 0
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["restore"]:
+        sys.exit(_restore(sys.argv[2:]))
     # Before anything starts: a second copy would only fail once its startup reached the database.
     from db.engine import open_elsewhere
 

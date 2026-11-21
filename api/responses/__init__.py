@@ -30,3 +30,4 @@ from .keys import *  # noqa: F401,F403
 from .remotes import *  # noqa: F401,F403
 from .views import *  # noqa: F401,F403
 from .workflows import *  # noqa: F401,F403
+from .backups import *  # noqa: F401,F403

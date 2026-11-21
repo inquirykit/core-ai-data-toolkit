@@ -20,11 +20,13 @@ from starlette.routing import compile_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
                key_routes, playground_routes, table_routes, view_routes, file_routes, remote_routes, job_routes,
-               eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes)
+               eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes,
+               backup_routes)
 from . import audit
 from .pages import STATIC_DIR
 from access import ClientKeys, KeyUsage, Limiter, usage
 from access.limits import limited
+from backup import SNAPSHOTS, Backups
 from buckets import BucketFiles, Copies, Namings, Remotes
 from buckets.copies import CHECK_S as COPY_CHECK_S
 from ingest import Imports
@@ -259,7 +261,9 @@ def create_app() -> FastAPI:
     """Create and configure the FastAPI application"""
     # One DuckDB database in DATA_DIR holds everything the service stores, and every store below shares it; opened
     # on first use (see db/engine.py).
-    database = Database(str(Config.DATABASE_PATH), Config.DATABASE_MEMORY)
+    # Its snapshots for backups go to a folder of BACKUP_DIR, the one place DuckDB may still write to.
+    database = Database(str(Config.DATABASE_PATH), Config.DATABASE_MEMORY,
+                        snapshot_dir=str(Config.BACKUP_DIR / SNAPSHOTS))
     # The request log, with each input and output kept TRACE_RETENTION_DAYS (its traces), and the audit log, unless
     # their retention is 0.
     monitoring = (MonitoringStore(database, Config.MONITORING_RETENTION_DAYS, Config.TRACE_RETENTION_DAYS,
@@ -308,9 +312,9 @@ def create_app() -> FastAPI:
     # Datasets, runs and scores; a run's outputs are cut to TRACE_MAX_CHARS, as traces are.
     evals = EvalStore(database, tables, Config.TRACE_MAX_CHARS)
     # Background work waits in one task table, each kind with its limit: jobs, eval runs, judging, webhook deliveries,
-    # copies of buckets' files, imports of rows, workflow runs, fills of vectors (tasks/runner.py).
+    # copies of buckets' files, imports of rows, workflow runs, fills of vectors, backups (tasks/runner.py).
     tasks = TaskRunner(TaskStore(database, tables), loaded=model_manager.is_loaded)
-    # Schedules submit tasks of the kinds that declare themselves to it (tasks/schedule.py): jobs, workflows.
+    # Schedules submit tasks of the kinds that declare themselves to it (tasks/schedule.py): jobs, workflows, backups.
     scheduler = Scheduler(tasks.store)
     # Places outside the service that the buckets' files are copied to (S3, R2, B2, a folder...: buckets/remotes.py),
     # their specs in the database, and the copying, a kind of task (buckets/copies.py).
@@ -332,6 +336,9 @@ def create_app() -> FastAPI:
     # added (ingest/vectors.py).
     vector_fill = VectorFill(tables, tasks)
     tables.on_vector_added.append(vector_fill.vector_added)
+    # Backups of the database and DATA_DIR's files, a kind of task, on demand or on a schedule; the newest BACKUP_KEEP
+    # are kept, the older deleted as each new one is made.
+    backups = Backups(database, tasks, scheduler, Config.DATA_DIR, Config.BACKUP_DIR, Config.BACKUP_KEEP, APP_VERSION)
     jobs = JobRunner(
         tasks,
         scheduler,
@@ -510,6 +517,7 @@ def create_app() -> FastAPI:
     app.state.views = views
     app.state.playground = playground
     app.state.jobs = jobs
+    app.state.backups = backups
     app.state.tasks = tasks
     app.state.webhooks = webhooks
     app.state.enrichers = enrichers
@@ -534,7 +542,7 @@ def create_app() -> FastAPI:
     for module in (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
                    key_routes, playground_routes, view_routes, file_routes, remote_routes, table_routes, job_routes,
                    eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes,
-                   queue_routes):
+                   queue_routes, backup_routes):
         # A module with routes of both levels has a router for each (api/deps.py): the admin's first, as its paths
         # (/db/{workspace}/_query) would otherwise go to the client's (/db/{workspace}/{table}).
         for r in (getattr(module, "admin_router", None), module.router):

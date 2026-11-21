@@ -12,6 +12,7 @@ SMALL = {
     "/enrichers/{name}", "/jobs/types", "/jobs/schedules", "/queue/webhooks", "/models/catalog", "/models/estimate",
     "/models/types", "/v1/models", "/remotes", "/workflows/nodes", "/workflows/{id}", "/workflows/runs/{run_id}",
     "/admin/datasets",
+    "/admin/backups",  # the newest BACKUP_KEEP archives
     # A workspace's or a table's schema, a dashboard's items, a file's columns and first rows.
     "/db/{workspace}", "/db/{workspace}/_edges", "/db/{workspace}/{table}/_schema", "/db/{workspace}/_dashboards/{name}",
     "/jobs/data/{path}/summary", "/playground/conversations/{conversation_id}",

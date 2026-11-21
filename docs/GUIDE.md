@@ -315,8 +315,8 @@ pauses it) and run at once with `POST /jobs/schedules/{id}/run`. The dashboard's
 progress and logs, and tests webhooks (`POST /queue/webhooks/test` sends a test
 event to a receiver and reports its answer).
 
-Webhooks: every finished job (`job.finished`), eval run (`run.finished`) and
-workflow run (`workflow.finished`) is POSTed as `{"event", "time", "data"}` to
+Webhooks: every finished job (`job.finished`), eval run (`run.finished`),
+workflow run (`workflow.finished`) and backup (`backup.finished`) is POSTed as `{"event", "time", "data"}` to
 the URLs in `WEBHOOK_URLS` and to the `webhook_url` the job, schedule or run
 names itself (`POST /jobs`, `POST /jobs/schedules` and `POST /admin/runs` take
 one). `X-Toolkit-Event`
@@ -569,11 +569,42 @@ container is) without `RELOAD`; otherwise restart it the way it was started.
 
 Everything the service keeps is in one folder, `DATA_DIR` (`data/` by default, the `data` volume in the containers):
 the database `toolkit.duckdb`, the buckets' files, the jobs' folders and inputs, what `/admin` saves (enrichers,
-model servers, the API keys typed into it, encrypted) and the evidence captures with their signing key. To back it up,
-stop the service and copy the folder; to restore, copy it back before the service starts. A copy taken while the
-service runs may catch the database between writes. Three things live outside it and go with a backup: the settings
-file (`.env`, or `ENV_FILE`), `model_servers.toml` (`MODEL_SERVERS_FILE`), and the master key that opens the saved API
-keys (`SECRETS_MASTER_KEY`, or the operating system's credential store on a desktop).
+model servers, the API keys typed into it, encrypted) and the evidence captures with their signing key. A backup is
+one archive of all of it, taken while the service runs: the database is copied as one transaction sees it, so writes
+go on meanwhile and the copy holds none of them half-done. Take one from Settings > Backups in `/admin`, or:
+
+```bash
+curl -X POST localhost:8000/admin/backups -H "Authorization: Bearer $ADMIN_KEY"     # a task of kind "backup"
+curl localhost:8000/admin/backups -H "Authorization: Bearer $ADMIN_KEY"             # the list, the schedule, the last task
+curl -O localhost:8000/admin/backups/backup-20261121-030000.tar -H "Authorization: Bearer $ADMIN_KEY"
+curl -X PUT localhost:8000/admin/backups/schedule -H "Authorization: Bearer $ADMIN_KEY" \
+  -H "Content-Type: application/json" -d '{"cron": "0 3 * * *"}'                 # daily at 03:00; {} stops it
+```
+
+Backups go to `BACKUP_DIR` (`DATA_DIR/backups` by default, which no backup holds), and only the newest `BACKUP_KEEP`
+(7) are kept. That folder is on the same disk as the data: copy the archives somewhere else (a remote, another
+machine) for a backup that outlives the disk. An archive holds the evidence's signing key and the encrypted API keys,
+so keep it as safe as the service. A finished backup is a `backup.finished` webhook event, so a failed one can alert
+you. The database is copied before the files, so a bucket's file deleted in between can be missing beside its row.
+
+Three things live outside `DATA_DIR` and are not in a backup: the settings file (`.env`, or `ENV_FILE`, which holds
+keys in plain text), `model_servers.toml` (`MODEL_SERVERS_FILE`), and the master key that opens the saved API keys
+(`SECRETS_MASTER_KEY`, or the operating system's credential store on a desktop). Keep them apart: restored without
+the same master key, the saved API keys cannot be opened and must be typed in again.
+
+To restore, stop the service, then:
+
+```bash
+make restore FILE=data/backups/backup-20261121-030000.tar    # or: uv run main.py restore <archive>
+# In the container, with the service stopped (make down):
+docker compose run --rm core-ai-data-toolkit python main.py restore backup-20261121-030000.tar
+```
+
+A name alone is looked for in `BACKUP_DIR`. The archive is checked first (each file against the size and SHA-256 its
+manifest lists), and refused, with nothing changed, when it does not match. What `DATA_DIR` held is moved into
+`DATA_DIR/before-restore-<time>/`, never deleted; delete it once the restored service runs as it should. The
+backups' folder stays in place. Restoring needs the service stopped: it refuses while another process has the
+database open.
 
 ## Example usage
 

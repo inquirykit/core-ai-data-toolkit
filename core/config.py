@@ -54,7 +54,7 @@ def folder(text: str) -> Path:
 
 
 # Where DATA_DIR keeps each thing: Config.<name> is DATA_DIR/<place>. These are not settings of their own: the folder
-# is moved and backed up as one (docs/GUIDE.md, Backups).
+# is moved and backed up as one (backup/; docs/GUIDE.md, Backups).
 LAYOUT = {
     "DATABASE_PATH": "toolkit.duckdb",       # everything stored: /db, traces, evals, tasks, metrics, the audit log
     "FILES_DIR": "files",                    # the /db buckets' files: files/<workspace>/<bucket>/<row id>
@@ -234,6 +234,11 @@ class Config:
     # Most memory DuckDB may use for its work (it shares the process with the models): its memory_limit, as 1GB, 512MB,
     # 50%.
     DATABASE_MEMORY = setting(memory, "1GB", admin="restart")
+    # Backups (backup/): each one archive of the database and every other file of DATA_DIR, taken while the service
+    # runs, from /admin or on a schedule, kept in BACKUP_DIR (DATA_DIR/backups unless set; never inside a backup). The
+    # newest BACKUP_KEEP are kept, the older deleted after each new one; 0 keeps every one.
+    BACKUP_DIR = setting(folder, lambda: str(SETTINGS["DATA_DIR"].read() / "backups"))
+    BACKUP_KEEP = setting(int, 7, minimum=0, admin="restart")
     # Rows a /db table with a vector field holds at most (413 past it): a vector search compares every row, so its
     # time grows with them (about 50 ms per 50,000 vectors of 384 numbers).
     VECTOR_MAX_ROWS = setting(int, 100_000, minimum=1, admin="restart")
@@ -268,7 +273,7 @@ class Config:
     # cpu, cuda, mps or auto. Jobs get their own process, so on an Apple GPU
     # they do not take turns with the models; cpu keeps them off it.
     JOB_DEVICE = setting(str, "cpu", admin="restart")
-    # Webhooks: URLs POSTed to when a job, an eval run or a workflow run finishes, and the secret the
+    # Webhooks: URLs POSTed to when a job, an eval run, a workflow run or a backup finishes, and the secret the
     # X-Toolkit-Signature header signs the body with (empty: no signature).
     WEBHOOK_URLS = setting(items, "", admin="restart")
     WEBHOOK_SECRET = setting(optional, None, secret=True)

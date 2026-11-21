@@ -19,7 +19,7 @@ LAYERS = [
     {"tasks"},
     {"models"},
     {"jobs", "evals", "evidence", "enrichers", "monitoring", "playground", "buckets", "views", "workflows", "access",
-     "ingest"},
+     "ingest", "backup"},
     {"api"},
 ]
 LAYER = {package: level for level, packages in enumerate(LAYERS) for package in packages}

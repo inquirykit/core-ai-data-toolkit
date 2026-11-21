@@ -12112,6 +12112,19 @@
             ],
             "title": "Priority",
             "type": "string"
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "POSTed to when the run finishes, besides WEBHOOK_URLS",
+            "title": "Webhook Url"
           }
         },
         "title": "StartRun",
@@ -31497,7 +31510,7 @@
     },
     "/workflows/{id}/run": {
       "post": {
-        "description": "Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never\noverlap: one may wait while one runs, and while one waits, this answers with it. Checked again first (a model may have left ALLOWED_MODELS since:\n403).",
+        "description": "Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never\noverlap: one may wait while one runs, and while one waits, this answers with it (409 when it was asked for with\nanother ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403).",
         "operationId": "start_run_workflows__id__run_post",
         "parameters": [
           {

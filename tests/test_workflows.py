@@ -273,6 +273,20 @@ def test_a_run_waiting_takes_the_workflow_as_saved_when_it_starts(client, ticket
     assert finished(client, going["id"])["spec"]["nodes"][2]["settings"]["table"] == "v1"
 
 
+def test_a_run_takes_a_webhook_url_and_a_run_waiting_keeps_its_own(client, tickets, monkeypatch):
+    monkeypatch.setattr(Classifier, "predict", _slowly)
+    workflow = client.post("/workflows", json=spec([read(), CLASSIFY, write("K", "hooked")],
+                                                   [edge("A", "B"), edge("B", "K")], page_size=1)).json()
+    start = lambda hook=None: client.post(f"/workflows/{workflow['id']}/run", json={"webhook_url": hook} if hook else {})
+    going = start("http://127.0.0.1:9/a").json()
+    assert client.portal.call(client.app.state.tasks.lookup, going["id"])["webhook_url"] == "http://127.0.0.1:9/a"
+    until(lambda: client.get(f"/workflows/runs/{going['id']}").json()["status"] == "running")
+    waiting = start("http://127.0.0.1:9/b").json()
+    assert start("http://127.0.0.1:9/b").json()["id"] == start().json()["id"] == waiting["id"]
+    assert start("http://127.0.0.1:9/c").status_code == 409
+    assert finished(client, waiting["id"])["status"] == "succeeded"
+
+
 def test_deleting_a_workflow_cancels_its_run_waiting_and_its_run_going(client, tickets, monkeypatch):
     """One run may wait while one runs: both go with the workflow, and their tasks (which hold what they stored)."""
     monkeypatch.setattr(Classifier, "predict", _slowly)

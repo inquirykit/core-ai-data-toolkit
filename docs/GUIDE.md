@@ -320,8 +320,8 @@ event to a receiver and reports its answer).
 Webhooks: every finished job (`job.finished`), eval run (`run.finished`),
 workflow run (`workflow.finished`) and backup (`backup.finished`) is POSTed as `{"event", "time", "data"}` to
 the URLs in `WEBHOOK_URLS` and to the `webhook_url` the job, schedule or run
-names itself (`POST /jobs`, `POST /jobs/schedules` and `POST /admin/runs` take
-one). `X-Toolkit-Event`
+names itself (`POST /jobs`, `POST /jobs/schedules`, `POST /admin/runs` and
+`POST /workflows/{id}/run` take one). `X-Toolkit-Event`
 names the event. Each message carries the [Standard Webhooks](https://www.standardwebhooks.com)
 headers: `webhook-id` (the same across its retries, so a receiver can drop a
 duplicate), `webhook-timestamp` (when that attempt was sent, so each retry is
@@ -1680,7 +1680,7 @@ POST /workflows {"name": "Tag tickets", "page_size": 100, "trigger": {"interval_
   "edges": [{"source": "A", "target": "B"}, {"source": "B", "target": "S"}, {"source": "B", "output": "error", "target": "F"},
             {"source": "S", "output": "0", "target": "T"}, {"source": "S", "output": "default", "target": "K"}]}
 POST /workflows/dry-run {"spec": {...}, "limit": 20}   # the first rows through it, nothing written
-POST /workflows/{id}/run {}                              # 202 with the run
+POST /workflows/{id}/run {}                              # 202 with the run (webhook_url: told when it ends)
 GET  /workflows/runs/{run}                               # its status, rows along each edge, each node's counts
 ```
 

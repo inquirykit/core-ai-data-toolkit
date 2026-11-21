@@ -43,7 +43,7 @@ import logging
 from typing import Any
 from collections.abc import Awaitable, Callable
 
-from core.errors import Forbidden, NotFound, Refused, Unavailable
+from core.errors import Conflict, Forbidden, NotFound, Refused, Unavailable
 from db.graph import GraphStore
 from models import ModelManager
 from models.events import RequestContext, request_context
@@ -180,14 +180,20 @@ class WorkflowRunner:
             await self.scheduler.delete(made["id"])
 
     # ---------------------------------------------------------------- runs
-    async def start(self, id: str, priority: str = "low", schedule_id: str | None = None) -> dict[str, Any]:
+    async def start(self, id: str, priority: str = "low", schedule_id: str | None = None,
+                    webhook_url: str | None = None) -> dict[str, Any]:
         """Queue a run of the workflow; the one queued already, if one is. A run takes the workflow as it is saved
         when it starts, and keeps that copy. Checked again first: a model may have left ALLOWED_MODELS since it was
-        saved."""
+        saved. ``webhook_url`` hears of the run as it ends (workflow.finished); Conflict when the run queued
+        already was asked for with another, rather than lose it."""
         await self.check(await self._saved(id))
         if priority not in PRIORITIES:
             raise Refused("priority must be high, normal or low")
-        task = await self.tasks.submit(KIND, ref=id, params={}, priority=priority, schedule_id=schedule_id)
+        task = await self.tasks.submit(KIND, ref=id, params={}, priority=priority, schedule_id=schedule_id,
+                                       webhook_url=webhook_url)
+        if webhook_url and task["webhook_url"] != webhook_url:
+            raise Conflict(f"A run of this workflow is queued already (run {task['id']}), with another webhook_url: "
+                           "ask again once it has started")
         return await self.run(task["id"])
 
     async def _saved(self, id: str) -> WorkflowSpec:

@@ -3424,8 +3424,8 @@ export interface paths {
         /**
          * Start Run
          * @description Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never
-         *     overlap: one may wait while one runs, and while one waits, this answers with it. Checked again first (a model may have left ALLOWED_MODELS since:
-         *     403).
+         *     overlap: one may wait while one runs, and while one waits, this answers with it (409 when it was asked for with
+         *     another ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403).
          */
         post: operations["start_run_workflows__id__run_post"];
         delete?: never;
@@ -8306,6 +8306,11 @@ export interface components {
              * @enum {string}
              */
             priority?: "high" | "normal" | "low";
+            /**
+             * Webhook Url
+             * @description POSTed to when the run finishes, besides WEBHOOK_URLS
+             */
+            webhook_url?: string | null;
         };
         /**
          * Stats

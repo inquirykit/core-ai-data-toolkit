@@ -41,6 +41,8 @@ class Invoke(NoExtra):
 class StartRun(NoExtra):
     priority: Priority = Field("low", description="Among the other work for the models: a "
                                                                           "request someone waits on is high")
+    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when the run finishes, besides "
+                                                                       "WEBHOOK_URLS")
 
 
 @admin_router.get("", **responses.answering(responses.WorkflowList))
@@ -109,9 +111,9 @@ async def delete_workflow(workflows: deps.Workflows, id: str = WorkflowId):
 @admin_router.post("/{id}/run", **responses.answering(responses.WorkflowRun), status_code=202)
 async def start_run(workflows: deps.Workflows, body: StartRun, id: str = WorkflowId):
     """Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never
-    overlap: one may wait while one runs, and while one waits, this answers with it. Checked again first (a model may have left ALLOWED_MODELS since:
-    403)."""
-    return await workflows.start(id, body.priority)
+    overlap: one may wait while one runs, and while one waits, this answers with it (409 when it was asked for with
+    another ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403)."""
+    return await workflows.start(id, body.priority, webhook_url=body.webhook_url)
 
 
 @admin_router.get("/{id}/runs", **responses.answering(responses.WorkflowRuns))

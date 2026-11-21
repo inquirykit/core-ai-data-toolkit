@@ -277,7 +277,7 @@ class Imports:
         self.folder = Path(folder)
         self.max_bytes = max_bytes
         tasks.add(Kind(KIND, run=self._run, concurrency=CONCURRENCY, finished=self._ended, on_interrupt="resume",
-                       keep_s=KEEP_DAYS * 86400))
+                       keep_s=KEEP_DAYS * 86400, event="import.finished"))
 
     def _path(self, task_id: str) -> Path:
         return self.folder / task_id

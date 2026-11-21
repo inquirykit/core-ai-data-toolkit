@@ -103,7 +103,7 @@ class Copies:
         # A running copy's task id -> set to stop it, between two pieces of a file.
         self._stops: dict[str, threading.Event] = {}
         tasks.add(Kind(KIND, run=self._run, stop=self._stop, concurrency=CONCURRENCY, on_interrupt="resume",
-                       keep_s=KEEP_DAYS * 86400, one_per_ref=True))
+                       keep_s=KEEP_DAYS * 86400, one_per_ref=True, event="copy.finished"))
 
     # ------------------------------------------------------------ queueing
     async def submit(self, workspace: str, bucket: str, now: bool = False) -> None:

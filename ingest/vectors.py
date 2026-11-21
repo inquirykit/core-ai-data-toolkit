@@ -41,7 +41,8 @@ class VectorFill:
     def __init__(self, tables: TableStore, tasks: TaskRunner):
         self.tables = tables
         self.tasks = tasks
-        tasks.add(Kind(KIND, run=self._run, on_interrupt="resume", one_per_ref=True, keep_s=KEEP_DAYS * 86400))
+        tasks.add(Kind(KIND, run=self._run, on_interrupt="resume", one_per_ref=True, keep_s=KEEP_DAYS * 86400,
+                       event="vectors.finished"))
 
     async def fill(self, workspace: str, table: str) -> dict[str, Any]:
         """Queue the table's fill (or find the one queued already), then ``state``. NotFound for a table that is not

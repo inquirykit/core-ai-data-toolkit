@@ -107,8 +107,10 @@ class Metrics:
             self.store.record_event(kind=kind, model_key=model_key, duration_ms=duration_ms, detail=detail)
 
     # -------------------------------------------------------------- rendering
-    def render(self, cache: dict[str, Any], system: dict[str, Any], version: str = "") -> str:
-        """The metrics in Prometheus' text exposition format (version 0.0.4)."""
+    def render(self, cache: dict[str, Any], system: dict[str, Any], version: str = "",
+               tasks: dict[tuple[str, str], int] | None = None, disk: Any = None) -> str:
+        """The metrics in Prometheus' text exposition format (version 0.0.4); with ``tasks``, the background tasks by
+        (kind, status) now, and with ``disk`` (shutil.disk_usage of DATA_DIR), its disk's free and total bytes."""
         lines: list[str] = []
 
         def metric(name: str, kind: str, help_text: str, samples: Iterable[tuple[dict[str, Any], float]], suffix: str = "") -> None:
@@ -180,6 +182,12 @@ class Metrics:
                 ({"index": g["index"], "name": g["name"], "state": state}, g[f"{state}_gb"] * GB)
                 for g in gpus for state in ("allocated", "reserved", "total")
             ])
+        if tasks is not None:
+            metric("tasks", "gauge", "Background tasks by kind and status, now: queued and running.",
+                   [({"kind": kind, "status": status}, n) for (kind, status), n in sorted(tasks.items())])
+        if disk is not None:
+            metric("data_disk_bytes", "gauge", "The disk of the data folder (DATA_DIR): free and total.",
+                   [({"state": "free"}, disk.free), ({"state": "total"}, disk.total)])
         metric("monitoring_dropped_total", "counter", "Monitoring rows dropped because the write queue was full.",
                [({}, self.dropped)])
         return "\n".join(lines) + "\n"

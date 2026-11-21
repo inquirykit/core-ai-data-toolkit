@@ -2675,8 +2675,9 @@ export interface paths {
         };
         /**
          * Metrics
-         * @description Request counts, latency histogram, token counts, model and memory gauges, in Prometheus format. Counters run from
-         *     the process's start; gauges are read from the cache and host at each scrape.
+         * @description Request counts, latency histogram, token counts, model and memory gauges, the background tasks queued and
+         *     running by kind, and the data folder's free disk, in Prometheus format. Counters run from the process's start;
+         *     gauges are read from the cache, the queue and the host at each scrape.
          */
         get: operations["metrics_metrics_get"];
         put?: never;

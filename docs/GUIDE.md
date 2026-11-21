@@ -538,7 +538,9 @@ prompt and completion, `ai_toolkit_model_events_total`), a latency histogram
 per task (`ai_toolkit_request_duration_seconds`), and gauges read when
 scraped: loaded models and their budgeted memory, requests in flight and
 queued, the budget and the device's free memory, process and host memory,
-GPU memory. The dashboard's own history stays in the database.
+GPU memory, the background tasks queued and running by kind
+(`ai_toolkit_tasks`), and the data folder's free disk
+(`ai_toolkit_data_disk_bytes`). The dashboard's own history stays in the database.
 
 ### Evidence capture
 

@@ -96,6 +96,10 @@ def test_metrics_endpoint(client, monkeypatch):
     assert 'ai_toolkit_requests_total{model="metrics/m",task="text-generation",status="ok"} 1' in r.text
     assert 'ai_toolkit_model_in_use{model="metrics/m",task="text-generation"} 0' in r.text
     assert "# TYPE ai_toolkit_request_duration_seconds histogram" in r.text
+    # The queue by kind, each kind's series there at 0, and the data folder's disk.
+    assert 'ai_toolkit_tasks{kind="backup",status="queued"} ' in r.text
+    assert 'ai_toolkit_tasks{kind="webhook",status="running"} ' in r.text
+    assert 'ai_toolkit_data_disk_bytes{state="free"} ' in r.text
 
     monkeypatch.setattr(Config, "API_KEY", "secret")
     assert client.get("/metrics").status_code == 401

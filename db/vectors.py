@@ -20,9 +20,11 @@ field's model, among those the filters and full-text words select. It computes
 every such row's distance, so a table with a vector field holds at most
 ``vector_max_rows`` rows (VECTOR_MAX_ROWS), past which a write is refused
 (TooLarge). A search can rank by the text's words too (hybrid, ``fused``), and
-read its results again with a rerank model (``_reranked``). Row lists,
-searches, bulk reads and the graph view leave the vectors out (hundreds of
-numbers a row); reading one row gives it whole.
+read its results again with a rerank model (``_reranked``). A caller that
+will search a table by many texts (a workflow's Search node) checks it first
+with ``check_search``, which gives the model its texts are embedded with. Row
+lists, searches, bulk reads and the graph view leave the vectors out (hundreds
+of numbers a row); reading one row gives it whole.
 
 The field's prompts go before the texts its model embeds: the document prompt
 before a row's, the query prompt before a search's. Left out when the field is
@@ -158,28 +160,16 @@ class Vectors:
         With a ``rerank`` model, ``DEPTH`` times ``k`` rows found so are read by it, the text against each row's
         ``from`` text, and the ``k`` it scores best come back, best first, each with its score (``_reranked``)."""
         await self._loaded_now()
-        if not self._has(workspace, table):
-            raise NotFound(f"No table {table!r} in {workspace!r}")
-        field = self._schema(workspace, table).vector
-        if field is None:
-            raise TableError(f"{table} has no vector field to search: add one to its schema")
         if (vector is None) == (text is None):
             raise TableError("Search by a vector or by a text: one of them")
+        field = self._searched(workspace, table, text is not None, hybrid)
         if not 1 <= k <= MAX_K:
             raise TableError(f"k is 1 to {MAX_K}")
-        if hybrid and text is None:
-            raise TableError("hybrid ranks by a text's words as well as its meaning: search by a text")
-        if hybrid and not self._schema(workspace, table).fulltext:
-            raise TableError(f"{table} has no full-text field for hybrid to rank its words by: make a string field "
-                             "full-text in its schema")
         if rerank is not None and text is None:
             raise TableError("A reranker reads the text against each row's: search by a text")
         asked, ranking = text, text if hybrid else None
         tokens = None
         if text is not None:
-            if field.model is None:
-                raise TableError(f"{table}.{field.name} has no model to embed a text with: search by a vector of "
-                                 f"{field.dimensions} numbers")
             text = (field.query_prompt or "") + text
             if self.embed_max_chars is not None and len(text) > self.embed_max_chars:
                 raise TableError(f"The text with {field.name}'s query prompt is {len(text)} characters, past "
@@ -196,6 +186,31 @@ class Vectors:
             results, read = await self._reranked(rerank, asked, field, results, k)
             tokens += read
         return {"results": results, **({"tokens": tokens} if tokens is not None else {})}
+
+    async def check_search(self, workspace: str, table: str, hybrid: bool = False) -> str:
+        """The model a search of the table by a text embeds the text with, for a caller that will search it by texts
+        (a workflow's Search node) to check first, as ``search`` does: NotFound without the table, TableError without
+        a vector field with a model, or for ``hybrid``, without a full-text field."""
+        await self._loaded_now()
+        return self._searched(workspace, table, True, hybrid).model
+
+    def _searched(self, workspace: str, table: str, by_text: bool, hybrid: bool) -> Field:
+        """The vector field a search of the table goes by, checked for a search by a text and for ``hybrid``."""
+        if not self._has(workspace, table):
+            raise NotFound(f"No table {table!r} in {workspace!r}")
+        schema = self._schema(workspace, table)
+        field = schema.vector
+        if field is None:
+            raise TableError(f"{table} has no vector field to search: add one to its schema")
+        if hybrid and not by_text:
+            raise TableError("hybrid ranks by a text's words as well as its meaning: search by a text")
+        if hybrid and not schema.fulltext:
+            raise TableError(f"{table} has no full-text field for hybrid to rank its words by: make a string field "
+                             "full-text in its schema")
+        if by_text and field.model is None:
+            raise TableError(f"{table}.{field.name} has no model to embed a text with: search by a vector of "
+                             f"{field.dimensions} numbers")
+        return field
 
     def _search(self, workspace: str, table: str, field: Field, vector: list[float], keep: int, depth: int,
                 filters: Filters, words: str | None, ranking: str | None) -> list[dict[str, Any]]:

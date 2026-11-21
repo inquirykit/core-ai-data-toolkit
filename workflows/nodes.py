@@ -22,6 +22,7 @@ import asyncio
 import base64
 import contextlib
 import functools
+import json
 import logging
 import re
 from dataclasses import dataclass, field
@@ -34,6 +35,7 @@ from pydantic import Field, model_validator
 from core.bodies import NoExtra
 from core.errors import Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
 from core.text import file_text
+from db.tables import MAX_K
 from models import contracts, registry
 
 from .scripts import ScriptFailed
@@ -475,6 +477,72 @@ async def _split(step: Step, items: list[Row]) -> Outputs:
     return await asyncio.to_thread(_split_page, step, items)
 
 
+# Search --------------------------------------------------------------
+class SearchNode(Settings):
+    workspace: str = Field(..., min_length=1, description="The workspace the table is in")
+    table: str = Field(..., min_length=1, description="The table searched: one with a vector field whose model embeds "
+                                                      "the text")
+    text: str = Field(..., min_length=1, max_length=2000, description="The text to find the nearest rows to, from a "
+                                                                      "JMESPath on the row")
+    k: int = Field(5, ge=1, le=MAX_K, description="How many rows, nearest first")
+    filters: dict[str, str] = Field(default_factory=dict, max_length=64,
+                                    description="field: a JMESPath on the row whose value the rows found hold, as the "
+                                                "list's field=value ('en', in quotes, for the same on every row)")
+    hybrid: bool = Field(False, description="Rank by the text's words too, as a search's hybrid: the table needs a "
+                                            "full-text field")
+    rerank: str | None = Field(None, min_length=1, max_length=256,
+                               description="A rerank model that reads the text against four times k rows found, each "
+                                           "row's embedded text, and keeps the k it scores best")
+    fields: list[str] = Field(default_factory=list, max_length=64,
+                              description="The fields of each row found to give, and its id; none: every one but its "
+                                          "vector")
+
+
+async def _searched_model(step: Step) -> str:
+    """The model the table's vector field embeds the text with, the table checked as a search checks it."""
+    s = step.settings
+    try:
+        return await step.runner.tables.check_search(s.workspace, s.table, s.hybrid)
+    except (Refused, NotFound) as e:
+        raise type(e)(f"Node {step.id!r}: {e}") from None
+
+
+async def _check_search(step: Step) -> None:
+    await _workspace_there(step)
+    step.runner.manager.check_allowed(await _searched_model(step))
+    if step.settings.rerank:
+        step.runner.manager.check_allowed(step.settings.rerank)
+
+
+async def _nearest(step: Step, items: list[Row]) -> Outputs:
+    s, tables = step.settings, step.runner.tables
+    try:  # the table may have changed since the run started
+        model = await _searched_model(step)
+    except (Refused, NotFound) as e:
+        raise NodeFailed(step.id, str(e)) from None
+    # As many texts at once as the model takes, so the batcher embeds them in full batches.
+    width = step.runner.manager.width(model, "embedding")
+
+    async def one(row: Row) -> dict[str, Any]:
+        text = search(s.text, row)
+        if not isinstance(text, str) or not text.strip():
+            raise RowFailed(f"{s.text} is not a text on this row")
+        filters = []
+        for name, path in s.filters.items():
+            value = search(path, row)
+            # As the search route takes a filter's value: a string as it is, anything else as JSON.
+            filters.append((name, value if isinstance(value, str) else json.dumps(value)))
+        async with width:
+            found = await tables.search(s.workspace, s.table, text=text, k=s.k, filters=filters, hybrid=s.hybrid,
+                                        rerank=s.rerank)
+        if s.fields:
+            for hit in found["results"]:
+                hit["row"] = {name: value for name, value in hit["row"].items() if name == "id" or name in s.fields}
+        return {"results": found["results"]}
+
+    return await each(step, items, one)
+
+
 # IF and Switch -------------------------------------------------------
 class IfNode(Settings):
     condition: str = Path
@@ -671,6 +739,11 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              description="Cut a text into chunks, each a row of its own: the row's fields, and under the node's id "
                          "the chunk's id, index, start and text. Give the Table write after it its fields, or each "
                          "chunk writes the whole text again"),
+    NodeType(type="search", label="Search", settings=SearchNode, run=_nearest, check=_check_search, result=True,
+             gives=lambda s: ["results"], outputs=lambda s: ["out", "error"],
+             expressions=lambda s: [s.text, *s.filters.values()],
+             description="Find the rows of a table nearest the row's text, by the table's vector field: under the "
+                         "node's id its results, each the row found and its distance (and score), nearest first"),
     NodeType(type="if", label="IF", settings=IfNode, run=_if, outputs=lambda s: ["true", "false"],
              expressions=lambda s: [s.condition],
              description="Rows the condition holds for go one way, the rest the other"),

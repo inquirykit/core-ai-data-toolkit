@@ -73,8 +73,8 @@ def edge(source, target, output="out"):
 # ------------------------------------------------------------------- the spec
 def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     nodes = {n["type"]: n for n in client.get("/workflows/nodes").json()["nodes"]}
-    assert set(nodes) == {"table.read", "task", "file", "split", "enrich", "if", "switch", "set", "merge", "sql",
-                          "script", "table.write"}
+    assert set(nodes) == {"table.read", "task", "file", "split", "search", "enrich", "if", "switch", "set", "merge",
+                          "sql", "script", "table.write"}
     assert nodes["if"]["outputs"] == ["true", "false"] and nodes["switch"]["outputs"] is None
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
 
@@ -575,6 +575,92 @@ def test_a_split_refuses_an_overlap_too_long_and_a_text_of_too_many_chunks(clien
     out = client.post("/workflows/dry-run", json={"spec": spec([read(), split, write("E", "e")],
                                                                 [edge("A", "S"), edge("S", "E", "error")])}).json()
     assert out["nodes"]["S"]["failed"] == 1 and "more than 1 chunks" in out["nodes"]["S"]["error"]
+
+
+class Embedder(FakeModel):
+    """Embeds by which topics a text mentions (tests/test_vectors.py's keyword_vector), so nearness is predictable."""
+
+    async def predict(self, request):
+        from tests.test_vectors import keyword_vector
+
+        return {"embeddings": [keyword_vector(t) for t in request.texts], "tokens": len(request.texts)}
+
+
+class ShortFirst(FakeModel):
+    """A reranker that likes short documents best: 1 / (1 + its length)."""
+
+    async def predict(self, request):
+        scores = [1 / (1 + len(d)) for d in request.documents]
+        order = sorted(range(len(scores)), key=lambda i: -scores[i])
+        return {"results": [{"index": i, "score": scores[i]} for i in order], "tokens": 0}
+
+
+@pytest.fixture
+def kb(client, tickets):
+    """A table of the wf workspace with a vector field its model embeds, and a table of questions."""
+    with registered(Embedder, task="embedding", match="kwf:*"), registered(ShortFirst, task="rerank", match="rr:*"):
+        r = client.post("/db/wf", json={"name": "kb", "fields": [
+            {"name": "text", "type": "string", "fulltext": True}, {"name": "lang", "type": "string", "indexed": True},
+            {"name": "v", "type": "vector", "model": "kwf:embed", "from": "text"}]})
+        assert r.status_code == 201, r.text
+        rows = [{"id": "c1", "text": "A cat sleeps", "lang": "en"}, {"id": "c2", "text": "Cats and kittens", "lang": "fr"},
+                {"id": "s1", "text": "Stock markets fell", "lang": "en"}, {"id": "d1", "text": "A dog barks", "lang": "en"}]
+        assert client.put("/db/wf/kb/_bulk", json={"rows": rows}).status_code == 204
+        for row in ({"id": "q1", "q": "my cat", "lang": "en"}, {"id": "q2", "q": "stocks", "lang": "en"}, {"id": "q3"}):
+            assert client.put(f"/db/wf/questions/{row['id']}", json=row).status_code == 201
+        yield "kb"
+    client.delete("/models/clear")  # the fakes loaded go, so another module loads its own
+
+
+def ask(**settings):
+    return {"id": "S", "type": "search", "settings": {"workspace": "wf", "table": "kb", "text": "q", **settings}}
+
+
+def asked(client, *nodes):
+    questions = {"id": "A", "type": "table.read", "settings": {"workspace": "wf", "table": "questions"}}
+    ids = ["A", *(n["id"] for n in nodes)]
+    body = spec([questions, *nodes, write("E", "unasked")],
+                [*(edge(a, b) for a, b in zip(ids, ids[1:])), edge("S", "E", "error")])
+    r = client.post("/workflows/dry-run", json={"spec": body})
+    assert r.status_code == 200, r.text
+    return r.json()["nodes"]["S"]
+
+
+def test_a_search_node_finds_the_rows_nearest_each_rows_text_within_its_filters(client, kb):
+    out = asked(client, ask(k=2, filters={"lang": "lang"}, fields=["text"]))
+    found = {s["id"]: s["S"]["results"] for s in out["samples"] if "S" in s}
+    # The nearest English rows, each with its id and the fields asked for, nearest first.
+    assert [hit["row"] for hit in found["q1"]] == [{"id": "c1", "text": "A cat sleeps"},
+                                                   {"id": "d1", "text": "A dog barks"}]
+    assert found["q1"][0]["distance"] == pytest.approx(0, abs=1e-6)
+    assert found["q2"][0]["row"]["id"] == "s1"
+    # A row without a text takes the error way.
+    assert out["failed"] == 1 and "q is not a text" in out["error"]
+    # Without the filter, the French row is near too; every field but the vector comes back.
+    near = {s["id"]: s["S"]["results"] for s in asked(client, ask(k=2))["samples"] if "S" in s}["q1"]
+    assert [hit["row"]["id"] for hit in near] == ["c1", "c2"] and "v" not in near[0]["row"]
+    assert near[0]["row"]["lang"] == "en"
+
+
+def test_a_search_node_reranks_what_it_found(client, kb):
+    out = asked(client, ask(k=1, rerank="rr:short"))
+    # The reranker likes the shortest text best, of four times k rows found.
+    [hit] = {s["id"]: s["S"]["results"] for s in out["samples"] if "S" in s}["q1"]
+    assert hit["row"]["id"] == "d1" and hit["score"] == pytest.approx(1 / 12)
+
+
+def test_a_search_node_on_a_table_it_cannot_search_or_with_a_model_not_allowed_is_refused(client, kb, monkeypatch):
+    for settings, status, detail in (({"table": "nowhere"}, 404, "No table 'nowhere'"),
+                                     ({"table": "questions"}, 400, "has no vector field"),
+                                     ({"hybrid": True, "table": "kb"}, None, None)):
+        r = client.post("/workflows", json=spec([read(), ask(**settings)], [edge("A", "S")]))
+        if status is None:
+            assert r.status_code == 201, r.text  # kb's text is full-text, so hybrid can rank its words
+            continue
+        assert r.status_code == status and r.json()["detail"].startswith("Node 'S': ") and detail in r.text
+    monkeypatch.setattr(Config, "ALLOWED_MODELS", ["kwf:embed"])
+    r = client.post("/workflows", json=spec([read(), ask(rerank="rr:short")], [edge("A", "S")]))
+    assert r.status_code == 403 and "ALLOWED_MODELS" in r.text
 
 
 def test_a_sql_that_fails_says_which_node(client, tickets):

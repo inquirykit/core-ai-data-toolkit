@@ -241,6 +241,8 @@ export function nodeSummary(type: NodeKind, settings: Settings): string {
       return [text("workspace"), text("bucket")].filter(Boolean).join(" / ");
     case "split":
       return text("text");
+    case "search":
+      return [text("workspace"), text("table")].filter(Boolean).join(" / ");
     case "enrich":
       return text("value");
     case "if":

@@ -1719,7 +1719,7 @@ GET  /workflows/runs/{run}                               # its status, rows alon
 
 The node types, with each one's settings as a JSON Schema, are
 `GET /workflows/nodes`: Table read, Task (any task of `GET /tasks`, its inputs
-JMESPaths on the row), File and Split (below), Enrich, IF (outputs `true` and `false`), Switch (a
+JMESPaths on the row), File, Split and Search (below), Enrich, IF (outputs `true` and `false`), Switch (a
 case's number each, and `default`), Set, Merge (puts back together the rows
 of one source row that went different ways), SQL and Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
@@ -1790,6 +1790,54 @@ does not put a text's chunks back together, and an invoke answers them after
 the rows it was given. Written by `S.id`, a text split again writes its chunks
 in place; one that got shorter keeps its old last chunks. The Table write after
 a Split names its fields, or every chunk writes the whole text again.
+
+A Search node finds, for each row, the `k` rows (5 unless said) of a table
+with a vector field nearest the row's `text` (a JMESPath), as the table's
+`_search` does: the field's model embeds the text, as many at once as the
+model takes. `filters` holds each field the rows found must hold a value of,
+from a JMESPath on the row (`"lang": "lang"` for a row's own language,
+`"lang": "'en'"` for the same on every row); `hybrid` ranks by the text's words
+too, `rerank` names a reranker that reads four times `k` rows found and keeps
+the `k` it scores best, and `fields` the fields of each row found to give (and
+its id; none: every one but its vector). Under the node's id go its `results`,
+nearest first, each `{row, distance}` (and `score` with `hybrid` or a
+reranker); a row without a text goes to the `error` output.
+
+So PDFs uploaded to a bucket become chunks a table embeds as it writes them,
+and each question asked in another table gets its three nearest chunks, read
+again by a reranker, and an answer a question-answering model finds in them:
+
+```bash
+POST /db/kb {"name": "chunks", "fields": [
+  {"name": "text", "type": "string", "fulltext": true}, {"name": "doc", "type": "string", "indexed": true},
+  {"name": "embedding", "type": "vector", "model": "ibm-granite/granite-embedding-small-english-r2", "from": "text"}]}
+POST /workflows {"name": "Chunk documents", "page_size": 5, "trigger": {"interval_s": 600},
+  "nodes": [
+    {"id": "A", "type": "table.read", "settings": {"workspace": "kb", "table": "docs", "only_new": true}},
+    {"id": "F", "type": "file", "settings": {"workspace": "kb", "bucket": "docs"}},
+    {"id": "S", "type": "split", "settings": {"text": "F.content", "size": 1000, "overlap": 100}},
+    {"id": "K", "type": "table.write", "settings": {"workspace": "kb", "table": "chunks", "id": "S.id",
+                                                    "fields": {"doc": "id", "name": "name", "text": "S.text"}}},
+    {"id": "E", "type": "table.write", "settings": {"workspace": "kb", "table": "unread", "fields": {"why": "_error.message"}}}],
+  "edges": [{"source": "A", "target": "F"}, {"source": "F", "target": "S"}, {"source": "S", "target": "K"},
+            {"source": "F", "output": "error", "target": "E"}, {"source": "S", "output": "error", "target": "E"}]}
+POST /workflows {"name": "Answer questions", "page_size": 50, "trigger": {"interval_s": 60},
+  "nodes": [
+    {"id": "A", "type": "table.read", "settings": {"workspace": "kb", "table": "questions", "only_new": true}},
+    {"id": "Q", "type": "search", "settings": {"workspace": "kb", "table": "chunks", "text": "question", "k": 3,
+                                               "rerank": "BAAI/bge-reranker-v2-m3", "fields": ["doc", "text"]}},
+    {"id": "R", "type": "task", "settings": {"task": "question-answering", "model": "deepset/tinyroberta-squad2",
+                                             "inputs": {"question": "question", "context": "join(' ', Q.results[*].row.text)"}}},
+    {"id": "K", "type": "table.write", "settings": {"workspace": "kb", "table": "answers",
+                                                    "fields": {"question": "question", "answer": "R.answer",
+                                                               "docs": "Q.results[*].row.doc"}}}],
+  "edges": [{"source": "A", "target": "Q"}, {"source": "Q", "target": "R"}, {"source": "R", "target": "K"}]}
+```
+
+Here the bucket `docs` of the workspace `kb` is the first workflow's table:
+its rows are its files, each `id` the file's. A file that is not text or a PDF
+that is locked, and a scanned PDF, which has no text to split, go to `unread`
+with why.
 
 Saving checks the graph: one Table read, no cycle, every node reached, every
 JMESPath, each task known, given every input it needs and its model in

@@ -239,6 +239,68 @@ export function matchingLabel(suggestion: Suggestion | null, labels: string[]): 
   return label ? (labels.find((l) => l.toLowerCase() === label) ?? null) : null;
 }
 
+// ---------------------------------------------------------------- entities
+/** An entity of a text, as token classification answers it and a reference keeps it: its label and where it is, in
+ * code points (as the API counts; the page's selections count UTF-16 units: toCodePoints, toUnits). */
+export interface Span {
+  label: string;
+  start: number;
+  end: number;
+}
+
+/** The entities of a token-classification output or reference ({entities: [...]}), in the text's order; null for a
+ * value of another shape. */
+export function entitiesOf(value: unknown): Span[] | null {
+  const entities = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>).entities : null;
+  if (!Array.isArray(entities)) return null;
+  return entities
+    .filter((e): e is Span => !!e && typeof e.label === "string" && Number.isInteger(e.start) && Number.isInteger(e.end) && e.start < e.end)
+    .map(({ label, start, end }) => ({ label, start, end }))
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/** A place in ``text`` counted in UTF-16 units, as code points; and back. */
+export const toCodePoints = (text: string, units: number): number => Array.from(text.slice(0, units)).length;
+export const toUnits = (text: string, points: number): number => Array.from(text).slice(0, points).join("").length;
+
+/** The span a selection of ``text`` (from ``start`` to ``end``, in UTF-16 units) marks, without the spaces at its
+ * ends, in code points; null for one of nothing but spaces. */
+export function selectedSpan(text: string, start: number, end: number): Omit<Span, "label"> | null {
+  const [from, to] = start <= end ? [start, end] : [end, start];
+  const picked = text.slice(from, to);
+  const lead = picked.length - picked.trimStart().length;
+  const kept = picked.trim();
+  if (!kept) return null;
+  const at = toCodePoints(text, from + lead);
+  return { start: at, end: at + Array.from(kept).length };
+}
+
+/** ``spans`` with ``span`` added in place of those it overlaps, in the text's order. */
+export function withSpan(spans: Span[], span: Span): Span[] {
+  return [...spans.filter((s) => s.end <= span.start || s.start >= span.end), span].sort((a, b) => a.start - b.start);
+}
+
+/** ``text`` cut at its entities, for drawing: each piece's text and the entity it is, if any. */
+export function entityPieces(text: string, spans: Span[]): { text: string; span: Span | null }[] {
+  const pieces: { text: string; span: Span | null }[] = [];
+  let at = 0;
+  for (const span of spans) {
+    const [start, end] = [toUnits(text, span.start), toUnits(text, span.end)];
+    if (start < at) continue;
+    if (start > at) pieces.push({ text: text.slice(at, start), span: null });
+    pieces.push({ text: text.slice(start, end), span });
+    at = end;
+  }
+  if (at < text.length) pieces.push({ text: text.slice(at), span: null });
+  return pieces;
+}
+
+/** The reference a text's entities are saved as: token classification's own shape, each with its text. */
+export function entityReference(text: string, spans: Span[]): { entities: (Span & { text: string })[] } {
+  const points = Array.from(text);
+  return { entities: spans.map((s) => ({ ...s, text: points.slice(s.start, s.end).join("") })) };
+}
+
 // ---------------------------------------------------------------- training
 /** The job's params the dataset gives itself: its training file, and the fields of each row in it. */
 export const TRAINING_FILE_FIELDS = ["train_file", "text_column", "label_column"];

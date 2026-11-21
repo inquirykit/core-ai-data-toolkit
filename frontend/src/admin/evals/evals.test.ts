@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  entitiesOf,
+  entityPieces,
+  entityReference,
+  selectedSpan,
+  toCodePoints,
+  toUnits,
+  withSpan,
   compareHref,
   evalsFromHash,
   evalsHref,
@@ -113,6 +120,39 @@ describe("labeling", () => {
   it("picks a choice by its number key", () => {
     expect(labelForKey("2", ["a", "b"])).toBe("b");
     expect([labelForKey("3", ["a", "b"]), labelForKey("0", ["a"]), labelForKey("x", ["a"])]).toEqual([null, null, null]);
+  });
+});
+
+describe("entities", () => {
+  it("reads an output's or a reference's entities, in order", () => {
+    const output = { entities: [{ label: "LOC", text: "Paris", start: 13, end: 18, score: 0.9 }, { label: "PER", start: 0, end: 3 }, { label: "X", start: 4, end: 4 }] };
+    expect(entitiesOf(output)).toEqual([{ label: "PER", start: 0, end: 3 }, { label: "LOC", start: 13, end: 18 }]);
+    expect(entitiesOf({ label: "positive" })).toBeNull();
+    expect(entitiesOf("PER")).toBeNull();
+    expect(entitiesOf({ entities: [] })).toEqual([]);
+  });
+
+  it("counts places in code points, as the API does, where the page counts UTF-16 units", () => {
+    const text = "😀 Ada";
+    expect(toCodePoints(text, 3)).toBe(2);
+    expect(toUnits(text, 2)).toBe(3);
+    // A selection of " Ada" (units 2 to 6) is Ada, at code points 2 to 5.
+    expect(selectedSpan(text, 6, 2)).toEqual({ start: 2, end: 5 });
+    expect(selectedSpan(text, 2, 3)).toBeNull();
+  });
+
+  it("adds an entity in place of those it overlaps, and cuts the text at them", () => {
+    const spans = [{ label: "PER", start: 0, end: 3 }, { label: "LOC", start: 13, end: 18 }];
+    expect(withSpan(spans, { label: "ORG", start: 2, end: 8 })).toEqual([{ label: "ORG", start: 2, end: 8 }, { label: "LOC", start: 13, end: 18 }]);
+    const text = "Ada lives in Paris";
+    expect(entityPieces(text, spans).map((p) => [p.text, p.span?.label ?? null])).toEqual([
+      ["Ada", "PER"],
+      [" lives in ", null],
+      ["Paris", "LOC"],
+    ]);
+    expect(entityReference(text, spans)).toEqual({
+      entities: [{ label: "PER", start: 0, end: 3, text: "Ada" }, { label: "LOC", start: 13, end: 18, text: "Paris" }],
+    });
   });
 });
 

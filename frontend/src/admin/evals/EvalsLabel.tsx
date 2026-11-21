@@ -2,10 +2,12 @@
 // reference one at a time, the least confident suggestion first (a run's
 // answer for the example, else what the traced model said). A key per choice
 // labels it, Enter takes the suggestion, S passes over it; with no choices the
-// reference is typed, starting from the suggestion.
+// reference is typed, starting from the suggestion. A token-classification
+// example's entities are marked in its text instead: select some text and pick
+// its label, starting from the entities the model found.
 
-import { useEffect, useState, type FormEvent } from "react";
-import { Check, RotateCcw, SkipForward } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Check, RotateCcw, SkipForward, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +18,22 @@ import { errorText } from "../../shared/query";
 import { Field, Notice, Pane, SelectField, SubmitButton } from "../../shared/components";
 import { fmtInt } from "../../shared/format";
 import type { Dataset, Run } from "../../shared/types";
-import { DATASETS, fmtShare, inputPreview, labelForKey, matchingLabel, parseLabels, parseReference, suggestionOf } from "./evals";
+import {
+  DATASETS,
+  entitiesOf,
+  entityPieces,
+  entityReference,
+  fmtShare,
+  inputPreview,
+  labelForKey,
+  matchingLabel,
+  parseLabels,
+  parseReference,
+  selectedSpan,
+  suggestionOf,
+  withSpan,
+  type Span,
+} from "./evals";
 
 export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
   const client = useApi();
@@ -35,6 +52,10 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
   const error = errorText(query.error);
   // Until the queue's answer for the last change is in, the example shown is the one before it: no key or button acts.
   const ready = Boolean(example) && !query.isPlaceholderData && !query.isFetching;
+  // A text whose entities are marked, rather than one label picked.
+  const text = typeof example?.input?.text === "string" ? example.input.text : null;
+  const found = entitiesOf(example?.suggestion);
+  const marking = text !== null && (example?.task === "token-classification" || found !== null);
 
   const label = useAction(
     async (reference: unknown) => {
@@ -52,7 +73,7 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (!ready || label.busy || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (marking || !ready || label.busy || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (target?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=listbox], [role=combobox]")) return;
       // Enter on a focused button is that button's.
       if (e.key === "Enter" && target?.closest("button, a")) return;
@@ -67,7 +88,7 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ready, labels, suggested, label]);
+  }, [marking, ready, labels, suggested, label]);
 
   const finished = props.runs.filter((r) => r.status === "succeeded");
   return (
@@ -94,7 +115,9 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
               Back to those
             </Button>
           )}
-          <span className="ml-auto text-xs text-muted-foreground">Least confident first · keys: 1–9 a label, Enter the suggestion, S pass over</span>
+          <span className="ml-auto text-xs text-muted-foreground">
+            Least confident first · keys: {marking ? "select text, then 1–9 its label, Enter save" : "1–9 a label, Enter the suggestion"}, S pass over
+          </span>
         </div>
         {error ? (
           <p className="p-4 text-sm text-critical-text">{error}</p>
@@ -102,6 +125,16 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
           <p className="p-4 text-sm text-muted-foreground">Loading…</p>
         ) : !example ? (
           <p className="p-4 text-sm text-muted-foreground">{left ? "You passed over the rest." : "Nothing to label: add examples without a reference, or take one away in Examples."}</p>
+        ) : marking ? (
+          <EntityMarks
+            key={example.id}
+            text={text}
+            start={found ?? []}
+            labels={labels}
+            busy={!ready || label.busy}
+            onSave={label.run}
+            onSkip={() => setSkip((n) => n + 1)}
+          />
         ) : (
           <div className="grid gap-4 p-4">
             <p className="max-h-72 overflow-y-auto whitespace-pre-wrap text-base [overflow-wrap:anywhere]">{inputPreview(example.input, 20_000)}</p>
@@ -192,6 +225,139 @@ function TypedReference(props: { start: string; busy: boolean; onSave(reference:
           Pass over
         </Button>
         <span className="self-center text-xs text-muted-foreground">⌘/Ctrl+Enter saves</span>
+      </div>
+    </div>
+  );
+}
+
+/** A text's entities, marked in it: a selection of the text is given a label (a choice's key or button, or one
+ * typed), an entity in place of those it overlaps; the model's entities are where it starts. */
+function EntityMarks(props: { text: string; start: Span[]; labels: string[]; busy: boolean; onSave(reference: unknown): unknown; onSkip(): void }) {
+  const { text, busy } = props;
+  const [spans, setSpans] = useState(props.start);
+  const [picked, setPicked] = useState<Omit<Span, "label"> | null>(null);
+  const [typed, setTyped] = useState("");
+  const box = useRef<HTMLParagraphElement>(null);
+  // The dataset's choices, else the labels the model and the labeler gave.
+  const labels = props.labels.length ? props.labels : [...new Set([...props.start, ...spans].map((s) => s.label))].sort();
+
+  const select = () => {
+    const selection = window.getSelection();
+    const root = box.current;
+    if (!selection || selection.isCollapsed || !root || !selection.rangeCount) return setPicked(null);
+    const range = selection.getRangeAt(0);
+    if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return setPicked(null);
+    // Where the selection starts, in the text's UTF-16 units: the text before it, whatever marks it crosses.
+    const before = document.createRange();
+    before.selectNodeContents(root);
+    before.setEnd(range.startContainer, range.startOffset);
+    const at = before.toString().length;
+    setPicked(selectedSpan(text, at, at + range.toString().length));
+  };
+  const mark = (label: string) => {
+    if (!picked || !label.trim()) return;
+    setSpans((s) => withSpan(s, { ...picked, label: label.trim() }));
+    setPicked(null);
+    window.getSelection()?.removeAllRanges();
+  };
+  const save = () => !busy && props.onSave(entityReference(text, spans));
+
+  // Keys: 1-9 label the selection, Enter saves, Escape lets the selection go, S passes over; not while typing.
+  const keys = useRef({ mark, save, picked, labels, skip: props.onSkip });
+  keys.current = { mark, save, picked, labels, skip: props.onSkip };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (busy || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (target?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=listbox], [role=combobox]")) return;
+      // Enter on a focused button is that button's.
+      if (e.key === "Enter" && target?.closest("button, a")) return;
+      const k = keys.current;
+      const label = labelForKey(e.key, k.labels);
+      if (label && k.picked) (e.preventDefault(), k.mark(label));
+      else if (e.key === "Enter") (e.preventDefault(), k.save());
+      else if (e.key === "Escape") setPicked(null);
+      else if (e.key === "s" || e.key === "S") (e.preventDefault(), k.skip());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy]);
+
+  return (
+    <div className="grid gap-4 p-4">
+      <p
+        ref={box}
+        onMouseUp={select}
+        onKeyUp={select}
+        className="max-h-72 overflow-y-auto whitespace-pre-wrap text-base leading-8 [overflow-wrap:anywhere]"
+        aria-label="Text: select an entity"
+      >
+        {entityPieces(text, spans).map((piece, i) =>
+          piece.span ? (
+            // The label is drawn after the entity, not written into the text, so a selection never counts it.
+            <mark
+              key={i}
+              data-label={piece.span.label}
+              className="rounded bg-primary/15 px-0.5 text-foreground after:ml-1 after:rounded after:bg-primary after:px-1 after:align-middle after:text-[10px] after:font-medium after:text-primary-foreground after:content-[attr(data-label)]"
+            >
+              {piece.text}
+            </mark>
+          ) : (
+            <span key={i}>{piece.text}</span>
+          ),
+        )}
+      </p>
+      <div className="flex min-h-9 flex-wrap items-center gap-2 text-sm">
+        {picked ? (
+          <>
+            <span className="text-muted-foreground">
+              Label <span className="font-medium text-foreground">“{Array.from(text).slice(picked.start, picked.end).join("")}”</span> as
+            </span>
+            {labels.map((l, i) => (
+              <Button key={l} type="button" size="sm" variant="outline" onClick={() => mark(l)}>
+                {i < 9 && <Badge variant="secondary" className="px-1 py-0 font-mono text-[11px]">{i + 1}</Badge>}
+                {l}
+              </Button>
+            ))}
+            <form className="flex gap-1" onSubmit={(e) => (e.preventDefault(), mark(typed))}>
+              <Input aria-label="New label" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="New label" className="h-8 w-32" />
+              <Button type="submit" size="sm" variant="ghost" disabled={!typed.trim()}>
+                Add
+              </Button>
+            </form>
+          </>
+        ) : (
+          <span className="text-muted-foreground">{props.start.length ? "Starting from the model's entities. " : ""}Select text to mark an entity.</span>
+        )}
+      </div>
+      {spans.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Entities">
+          {spans.map((s) => (
+            <li key={`${s.start}-${s.end}`}>
+              <Badge variant="outline" className="gap-1 pr-0.5">
+                <span className="font-medium">{s.label}</span>
+                <span className="max-w-48 truncate text-muted-foreground">{Array.from(text).slice(s.start, s.end).join("")}</span>
+                <button
+                  type="button"
+                  className="rounded p-0.5 hover:bg-muted"
+                  aria-label={`Remove ${s.label}`}
+                  onClick={() => setSpans((all) => all.filter((x) => x !== s))}
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <SubmitButton type="button" busy={busy} icon={<Check aria-hidden="true" />} onClick={save}>
+          {spans.length ? `Save ${spans.length} ${spans.length === 1 ? "entity" : "entities"}` : "Save: no entities"}
+        </SubmitButton>
+        <Button type="button" variant="ghost" onClick={props.onSkip} disabled={busy}>
+          <SkipForward aria-hidden="true" />
+          Pass over
+        </Button>
       </div>
     </div>
   );

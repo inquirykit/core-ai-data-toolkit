@@ -478,6 +478,60 @@ test("an eval run opens on its page", async ({ page, request }) => {
   expect(seen.problems).toEqual([]);
 });
 
+test("a text's entities are marked by selecting them in the Label tab", async ({ page, request }) => {
+  const headers = { "X-API-Key": ADMIN_KEY };
+  const made = await request.post("/admin/datasets", { headers, data: { name: "Smoke entities" } });
+  const dataset = (await made.json()) as { id: string };
+  await request.patch(`/admin/datasets/${dataset.id}`, { headers, data: { labels: ["PER", "LOC"] } });
+  // The emoji is two UTF-16 units and one code point: the places saved are code points, as the API counts.
+  const text = "😀 Ada lives in Paris";
+  await request.post(`/admin/datasets/${dataset.id}/examples`, { headers, data: { examples: [{ input: { text }, task: "token-classification" }] } });
+
+  await signIn(page);
+  const seen = watch(page);
+  await opens(seen, "the Label tab", async () => {
+    await page.goto(`/admin#/evals/${dataset.id}`);
+    await page.getByRole("tab", { name: "Label" }).click();
+    await expect(page.getByLabel("Text: select an entity")).toBeVisible();
+  });
+  const box = page.getByLabel("Text: select an entity");
+  /** Select ``word`` in the text, as a mouse would, wherever the marks have cut it. */
+  const select = (word: string) =>
+    box.evaluate((root, word) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent?.indexOf(word) ?? -1;
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + word.length);
+        getSelection()?.removeAllRanges();
+        getSelection()?.addRange(range);
+        root.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        return;
+      }
+    }, word);
+  // As a user does, into the text (off the tab, whose Enter is its own).
+  await box.click();
+  await select(" Paris"); // the space is not the entity's
+  await page.keyboard.press("2");
+  await select("Ada");
+  await page.keyboard.press("1");
+  await expect(page.getByRole("list", { name: "Entities" }).getByRole("listitem")).toHaveCount(2);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Every example has a reference")).toBeVisible();
+  const examples = (await (await request.get(`/admin/datasets/${dataset.id}/examples`, { headers })).json()) as {
+    examples: { reference: unknown }[];
+  };
+  expect(examples.examples[0].reference).toEqual({
+    entities: [
+      { label: "PER", start: 2, end: 5, text: "Ada" },
+      { label: "LOC", start: 15, end: 20, text: "Paris" },
+    ],
+  });
+  expect(seen.problems).toEqual([]);
+});
+
 test("every playground tab opens", async ({ page }) => {
   await signIn(page);
   const seen = watch(page);

@@ -229,3 +229,11 @@ def test_a_table_dropped_while_it_is_imported_is_not_made_again(own_db, tmp_path
         return await tables.table_there("default", "gone")
 
     assert asyncio.run(scenario()) is False
+
+
+def test_a_line_nested_too_deeply_is_skipped_not_the_import(client):
+    deep = "[" * 100_000 + "]" * 100_000
+    body = f'{{"id": "ok1", "word": "fine"}}\n{{"id": "deep", "word": {deep}}}\n'
+    task = imported(client, "deep", body, query="?_format=jsonl", content_type="application/jsonl")
+    assert (task["result"]["written"], task["result"]["skipped"]) == (1, 1)
+    assert "nested too deeply" in task["result"]["errors"][0]

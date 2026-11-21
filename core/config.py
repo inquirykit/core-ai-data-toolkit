@@ -11,6 +11,7 @@ the host's operator can: keys, folders, the address, and the guards that keep
 the admin key from running code on the host or reaching its network.
 """
 
+import math
 import os
 import re
 import shutil
@@ -25,6 +26,8 @@ from . import PROJECT_ROOT, envfile
 # Settings file, read before anything else here. A non-empty environment
 # variable wins over it. The setup wizard (/admin/setup) writes to it.
 ENV_FILE = Path(os.getenv("ENV_FILE") or PROJECT_ROOT / ".env")
+# The real environment, as the process was started with it, before the file is read into it.
+_LAUNCHED = dict(os.environ)
 # Settings that came from the file, as opposed to the real environment.
 _FROM_FILE = set(envfile.load(ENV_FILE))
 
@@ -61,6 +64,7 @@ LAYOUT = {
     "JOBS_DIR": "jobs",                      # each job's folder: its log, its files, the predictor it trained
     "JOB_DATA_DIR": "datasets",              # the input files jobs read (POST /jobs/data)
     "IMPORTS_DIR": "imports",                # the files of /db imports, each kept while its import runs
+    "SCRIPTS_DIR": ".scripts",               # workflows' Script nodes' folders while they run (a dot: never backed up)
     "EVIDENCE_DIR": "evidence",              # the evidence captures
     "EVIDENCE_KEY_FILE": "evidence/keys/ed25519.pem",  # the key that signs them (made on first use)
     "SECRETS_FILE": "secrets.json",          # the keys typed into /admin, encrypted (core/keystore.py)
@@ -72,11 +76,29 @@ LAYOUT = {
 MEMORY = re.compile(r"\s*\d+(\.\d+)?\s*([kmgt](i?b)?|b|%)\s*", re.IGNORECASE)
 
 
+UNITS = {"b": 1, "k": 1e3, "kb": 1e3, "kib": 2**10, "m": 1e6, "mb": 1e6, "mib": 2**20, "g": 1e9, "gb": 1e9,
+         "gib": 2**30, "t": 1e12, "tb": 1e12, "tib": 2**40}
+
+
 def memory(text: str) -> str:
-    """An amount of memory such as 1GB, 512MB, 1.5GiB or 50%, as DuckDB's memory_limit takes it."""
+    """An amount of memory such as 1GB, 512MB, 1.5GiB or 50%, as DuckDB's memory_limit takes it: at least 64 MB or 1%,
+    below which every statement fails for want of memory."""
     if not MEMORY.fullmatch(text):
         raise ValueError("give an amount such as 1GB, 512MB or 50%")
+    number, unit = re.fullmatch(r"\s*([\d.]+)\s*(\S+)\s*", text).groups()
+    if unit == "%" and float(number) < 1 or unit != "%" and float(number) * UNITS[unit.lower()] < 64e6:
+        raise ValueError("give at least 64MB (or 1%): the database cannot work in less")
     return text.strip()
+
+
+LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
+
+
+def level(text: str) -> str:
+    """A logging level, as both Python's logging and uvicorn know it."""
+    if text.strip().upper() not in LEVELS:
+        raise ValueError(f"give one of {', '.join(LEVELS)}")
+    return text.strip().upper()
 
 
 @dataclass
@@ -113,6 +135,8 @@ class Setting:
         except (TypeError, ValueError) as e:
             shown = "(hidden)" if self.secret else repr(raw)
             raise ValueError(f"{self.name}={shown} is not a valid value: {e}") from None
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"{self.name}={raw!r} is not a finite number")
         if self.minimum is not None and value < self.minimum:
             raise ValueError(f"{self.name}={raw!r} is below the least allowed, {self.minimum:g}")
         return value
@@ -301,7 +325,7 @@ class Config:
     EVIDENCE_ENRICH_TIMEOUT = setting(float, 20.0, minimum=0, admin="now")
 
     # Logging
-    LOG_LEVEL = setting(str, "INFO", admin="restart")
+    LOG_LEVEL = setting(level, "INFO", admin="restart")
 
     # Days of the request log and model events kept for the /admin dashboard,
     # in the database (a request's inputs and outputs, its traces, are kept
@@ -340,8 +364,9 @@ class Config:
         What is read per request (keys, allowed models, limits) changes at
         once; what was used at startup, such as CORS_ORIGINS, on restart.
         """
+        # One a real environment variable sets stays its: it wins again on the next start.
+        _FROM_FILE.update(name for name in values if not cls.set_by_environment(name))
         os.environ.update(values)
-        _FROM_FILE.update(values)
         for name in values:
             if name in SETTINGS:
                 setattr(cls, name, SETTINGS[name].read())
@@ -421,9 +446,11 @@ def documented(path: Path = EXAMPLE_FILE) -> dict[str, str]:
 
 
 def launch_environment() -> dict[str, str]:
-    """This process's environment without what the .env file and the keys saved in /admin put there: what the service
-    starts again from when /admin restarts it (main.py), so it reads those afresh, telling them from real variables."""
-    return {name: value for name, value in os.environ.items() if name not in _FROM_FILE}
+    """The environment the service starts again from when /admin restarts it (main.py): the real one it was launched
+    with, as it was then (a setting /admin changed for now does not become one), and the variables set since that came
+    from neither the .env file nor the keys saved in /admin (main.py's SETUP_CODE), so it reads those afresh."""
+    added = {name: value for name, value in os.environ.items() if name not in _LAUNCHED and name not in _FROM_FILE}
+    return {**_LAUNCHED, **added}
 
 
 def _cpu_torch_beside_a_gpu() -> bool:

@@ -1518,9 +1518,10 @@ export interface paths {
          * Export Rows
          * @description Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as
          *     a file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its JSON,
-         *     a field with no value empty) or JSON Lines (each row as the list gives it). Rows come without their vector field.
-         *     Read a page at a time as it is sent, so any number of rows takes little memory; rows written meanwhile may or may
-         *     not be in it.
+         *     a field with no value empty) or JSON Lines (each row as the list gives it). Rows come without their vector field,
+         *     and an import replaces rows whole, so importing an export again drops the vectors that were given rather than made
+         *     by the field's model (those are made again). Read a page at a time as it is sent, so any number of rows takes
+         *     little memory; rows written meanwhile may or may not be in it. 404 for a table that is not there.
          */
         get: operations["export_rows_db__workspace___table___export_get"];
         put?: never;

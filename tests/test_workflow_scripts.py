@@ -4,8 +4,10 @@ nothing; the last runs the real sandbox where the scripts environment is set up 
 
 import asyncio
 import os
+import shutil
 import socket
 import sys
+import tempfile
 import venv
 from pathlib import Path
 
@@ -50,14 +52,29 @@ def envs(tmp_path_factory):
 
 
 @pytest.fixture
+def work_dir():
+    """The scripts' folders, outside /var/folders (where macOS's sandbox lets DNS through, so the host refuses it)."""
+    path = Path(tempfile.mkdtemp(prefix="aitk-scripts-", dir="/tmp"))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def test_scripts_never_run_in_macos_temporary_folders(envs):
+    if sys.platform != "darwin":
+        pytest.skip("macOS only")
+    with pytest.raises(Unavailable, match="DNS"):
+        ScriptHost(True, envs, work_dir=Path(tempfile.gettempdir()) / "s").check("scripts")
+
+
+@pytest.fixture
 def client():
     with TestClient(app_module.app) as c:
         yield c
 
 
 @pytest.fixture
-def host(client, envs, monkeypatch):
-    host = ScriptHost(True, envs, processes=2)
+def host(client, envs, work_dir, monkeypatch):
+    host = ScriptHost(True, envs, processes=2, work_dir=work_dir)
     monkeypatch.setattr(client.app.state.workflows, "scripts", host)
     return host
 
@@ -153,9 +170,9 @@ def test_without_the_sandbox_the_code_never_runs(client, host, tickets, tmp_path
     assert not marker.exists() and not host.live
 
 
-def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs):
+def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs, work_dir):
     async def go():
-        host = ScriptHost(True, envs, processes=1)
+        host = ScriptHost(True, envs, processes=1, work_dir=work_dir)
         harness = await host.start("import time\ndef run(rows):\n    time.sleep(30)", "scripts", 10)
         page = asyncio.ensure_future(harness.page([{}], 10))
         await asyncio.sleep(0.2)
@@ -174,7 +191,7 @@ REAL = procs.env_python(PROJECT_ROOT / "envs", "scripts")
 
 
 @pytest.mark.skipif(REAL is None, reason="the scripts environment is not set up (scripts/setup_job_env.sh scripts)")
-def test_the_sandbox_keeps_the_code_and_what_it_starts_off_files_and_the_network(tmp_path):
+def test_the_sandbox_keeps_the_code_and_what_it_starts_off_files_and_the_network(tmp_path, work_dir):
     secret = tmp_path / ".env"
     secret.write_text("API_KEY=secret")
     listener = socket.socket()
@@ -200,6 +217,7 @@ def run(rows):
         "write outside": attempt(lambda: open({str(tmp_path / "written")!r}, "w").write("x")),
         "connect to this host": attempt(lambda: socket.create_connection(("127.0.0.1", {port}), timeout=2)),
         "connect out": attempt(lambda: socket.create_connection(("1.1.1.1", 80), timeout=2)),
+        "look a name up": attempt(lambda: socket.getaddrinfo("example.org", 80)),
         "a program it starts reads a file outside":
             attempt(lambda: subprocess.run(["/bin/cat", {str(secret)!r}], check=True, capture_output=True)),
         "write its own folder": attempt(lambda: open("mine", "w").write("x")),
@@ -208,7 +226,7 @@ def run(rows):
 """
 
     async def go():
-        host = ScriptHost(True, PROJECT_ROOT / "envs", processes=1)
+        host = ScriptHost(True, PROJECT_ROOT / "envs", processes=1, work_dir=work_dir)
         try:
             harness = await host.start(code, "scripts", 60)
         except Unavailable as e:

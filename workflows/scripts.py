@@ -20,6 +20,7 @@ import contextlib
 import json
 import shutil
 import signal
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -43,11 +44,14 @@ class ScriptFailed(Refused):
 
 class ScriptHost:
     """Scripts as the service lets them run, from api/app.py: at all (``enabled``, WORKFLOW_SCRIPTS), in the job
-    environments of ``envs_dir`` (JOB_ENVS_DIR), ``processes`` at once (SCRIPT_PROCESSES)."""
+    environments of ``envs_dir`` (JOB_ENVS_DIR), ``processes`` at once (SCRIPT_PROCESSES), each in a folder of its own
+    in ``work_dir`` (DATA_DIR/.scripts)."""
 
-    def __init__(self, enabled: bool = False, envs_dir: Path | None = None, processes: int = 4):
+    def __init__(self, enabled: bool = False, envs_dir: Path | None = None, processes: int = 4,
+                 work_dir: Path | None = None):
         self.enabled = enabled
         self.envs_dir = envs_dir
+        self.work_dir = work_dir
         self.processes = processes
         self.slots = asyncio.Semaphore(processes)
         self.live: set[Harness] = set()
@@ -60,6 +64,13 @@ class ScriptHost:
     def check(self, env: str) -> Path:
         """The Python of environment ``env``; Forbidden while scripts are off, Unavailable until it is set up."""
         self.allowed()
+        if self.work_dir is None:
+            raise Unavailable("Scripts have no folder to run in")
+        # macOS's sandbox lets a process whose folder is under the system's per-user temporary folders
+        # (/var/folders) look names up in DNS, a way out for what it read: never there.
+        if sys.platform == "darwin" and self.work_dir.resolve().is_relative_to("/private/var/folders"):
+            raise Unavailable(f"Scripts cannot run in {self.work_dir}: under /var/folders, macOS's sandbox lets them "
+                              "use DNS. Set DATA_DIR elsewhere")
         python = procs.env_python(self.envs_dir, env) if self.envs_dir else None
         if python is None:
             raise Unavailable(f"The {env} environment is not set up: run the setup-env job with name {env} (/admin, "
@@ -92,7 +103,7 @@ class Harness:
 
     @classmethod
     async def start(cls, host: ScriptHost, python: Path, code: str, timeout: float) -> "Harness":
-        workdir = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix="script-"))
+        workdir = Path(await asyncio.to_thread(_made, host.work_dir))
         try:
             with open(workdir / LOG, "wb") as log:
                 # -I: none of PYTHON*'s variables, no user packages, not the harness's folder (the service's code) on
@@ -148,12 +159,13 @@ class Harness:
         if not line:
             await self.process.wait()
             raise ScriptFailed(f"Its process ended (exit {self.process.returncode}) {doing}{await self._why()}")
-        return json.loads(line)
+        # Up to LINE_LIMIT: off the event loop.
+        return await asyncio.to_thread(json.loads, line)
 
     async def _why(self) -> str:
         """The end of what the process wrote to stderr, which says why it died (a crash, out of memory)."""
         try:
-            text = await asyncio.to_thread((self.workdir / LOG).read_text, errors="replace")
+            text = await asyncio.to_thread(_tail, self.workdir / LOG)
         except OSError:
             return ""
         return f": {text.strip()[-LOG_CHARS:]}" if text.strip() else ""
@@ -177,6 +189,18 @@ class Harness:
         with contextlib.suppress(ProcessLookupError):
             await asyncio.shield(self.process.wait())
         await asyncio.shield(asyncio.to_thread(shutil.rmtree, self.workdir, True))
+
+
+def _made(work_dir: Path) -> str:
+    work_dir.mkdir(parents=True, exist_ok=True)
+    return tempfile.mkdtemp(prefix="script-", dir=work_dir)
+
+
+def _tail(path: Path) -> str:
+    """The end of a log, however long the script made it: what LOG_CHARS keeps, and some more for its line breaks."""
+    with open(path, "rb") as f:
+        f.seek(max(0, f.seek(0, 2) - 4 * LOG_CHARS))
+        return f.read().decode(errors="replace")
 
 
 def _environment(workdir: Path) -> dict[str, str]:

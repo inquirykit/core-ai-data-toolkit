@@ -62,7 +62,8 @@ def check(archive: Path) -> dict[str, Any]:
 
 def restore(archive: Path, data_dir: Path, keep: list[Path]) -> tuple[dict[str, Any], Path]:
     """Restore ``archive`` into ``data_dir`` once ``check`` passes, after moving what is there aside; ``keep`` (the
-    backups' folder) stays in place. The manifest and where the old data went."""
+    backups' folder, the settings file) stays in place, and nothing of the archive is unpacked over it. The manifest
+    and where the old data went."""
     manifest = check(archive)
     where = archive.resolve()
     if where.is_relative_to(data_dir.resolve()) and not any(where.is_relative_to(p.resolve()) for p in keep):
@@ -80,6 +81,7 @@ def restore(archive: Path, data_dir: Path, keep: list[Path]) -> tuple[dict[str, 
             continue
         shutil.move(entry, aside / entry.name)
     with tarfile.open(archive, mode="r:") as tar:
-        members = [m for m in tar.getmembers() if m.name != MANIFEST and m.name.split("/", 1)[0] not in mounted]
+        members = [m for m in tar.getmembers() if m.name != MANIFEST and m.name.split("/", 1)[0] not in mounted
+                   and (data_dir / m.name).resolve() not in stay]
         tar.extractall(data_dir, members=members, filter="data")
     return manifest, aside

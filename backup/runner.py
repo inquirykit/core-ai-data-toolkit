@@ -44,11 +44,13 @@ class Backups:
     kept (0 keeps every one)."""
 
     def __init__(self, database: Database, tasks: TaskRunner, scheduler: Scheduler, data_dir: Path, folder: Path,
-                 keep: int, version: str):
+                 keep: int, version: str, settings_file: Path | None = None):
         if not database.snapshot_dir:
             raise ValueError("The database must be opened with a snapshot folder to take backups")
         self.database, self.tasks, self.scheduler = database, tasks, scheduler
         self.data_dir, self.folder, self.keep, self.version = data_dir, folder, keep, version
+        # The .env file, inside DATA_DIR in the image: its keys are in plain text, so it is never packed.
+        self.settings_file = settings_file
         self._running: dict[str, archive.Progress] = {}
         # A backup the service stopped under is taken again when it starts, unless its archive was made (_run).
         tasks.add(Kind(KIND, run=self._run, stop=self._stop, one_per_ref=True, keep_s=KEEP_TASK_S,
@@ -149,10 +151,10 @@ class Backups:
 
     def _left_out(self) -> builtins.list[Path]:
         """What of the data folder a backup does not pack: the backups, the live database and its write-ahead log
-        (the snapshot stands for them), and what restores set aside."""
+        (the snapshot stands for them), what restores set aside, and the settings file, should it be in it."""
         database = Path(self.database.path)
         return [self.folder, database, database.with_name(database.name + ".wal"),
-                *self.data_dir.glob("before-restore-*")]
+                *self.data_dir.glob("before-restore-*"), *([self.settings_file] if self.settings_file else [])]
 
     def _new_name(self) -> str:
         """A name no backup has, and the folders made, with what an earlier backup left behind cleared: a partial

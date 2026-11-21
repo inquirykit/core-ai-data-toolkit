@@ -101,6 +101,10 @@ def test_the_memory_budget_changes_the_cache_at_once(client, env_file):
     ({"JUDGE_MODEL": '"quoted"'}, 400),
     ({"JUDGE_MODEL": "a #b"}, 400),
     ({"ALLOWED_MODELS": ["a,b"]}, 400),
+    # Values the service would not start with, or not work with.
+    ({"LOG_LEVEL": "verbose"}, 400),
+    ({"DATABASE_MEMORY": "1kb"}, 400),
+    ({"MAX_MEMORY_GB": "nan"}, 400),
     ({}, 422),
 ])
 def test_values_it_cannot_take_are_refused_whole(client, env_file, values, status):
@@ -141,3 +145,11 @@ def test_a_restart_starts_from_the_environment_it_was_launched_with(env_file, mo
     monkeypatch.setenv("REAL_ONE", "1")
     launched = launch_environment()
     assert "JUDGE_MODEL" not in launched and launched["REAL_ONE"] == "1"
+
+
+def test_a_real_variable_changed_for_now_is_launched_again_as_it_was(env_file, monkeypatch):
+    monkeypatch.setitem(config_module._LAUNCHED, "MAX_MEMORY_GB", "6")
+    monkeypatch.setenv("MAX_MEMORY_GB", "6")
+    config_module._FROM_FILE.discard("MAX_MEMORY_GB")  # as an earlier test's PUT /admin/limits may have left it
+    Config.apply({"MAX_MEMORY_GB": "3"})  # PUT /admin/limits, for now
+    assert Config.set_by_environment("MAX_MEMORY_GB") and launch_environment()["MAX_MEMORY_GB"] == "6"

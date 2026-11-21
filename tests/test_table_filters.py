@@ -58,6 +58,8 @@ def test_the_count_takes_them_too(client):
     "loose:gt=true",        # nor a boolean
     "price:gt=cheap",       # not a number, on a number field
     "tags:gt=x",            # a list
+    "price:gte%0A=5",       # an operator with a line break after it
+    "price%0A=5",           # a field so
 ])
 def test_a_bad_filter_is_refused(client, query):
     assert client.get(f"/db/ops/items?{query}").status_code == 400

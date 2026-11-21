@@ -63,12 +63,13 @@ class _Hashing:
 def data_files(data_dir: Path, leave_out: list[Path]) -> list[tuple[str, Path]]:
     """Every file of ``data_dir`` that goes into a backup: (its path in the archive, its path on disk), sorted. Not those
     under ``leave_out`` (the backups' own folder, the database and its log, what a restore set aside), nor links, nor
-    files whose names start with a dot."""
+    files or folders whose names start with a dot (an upload under way, the scripts' folders)."""
     left = {p.resolve() for p in leave_out}
     found = []
     for root, dirs, files in os.walk(data_dir):
         here = Path(root)
-        dirs[:] = sorted(d for d in dirs if (here / d).resolve() not in left and not (here / d).is_symlink())
+        dirs[:] = sorted(d for d in dirs if (here / d).resolve() not in left and not (here / d).is_symlink()
+                         and not d.startswith("."))
         for name in sorted(files):
             path = here / name
             if name.startswith(".") or path.is_symlink() or path.resolve() in left or not path.is_file():

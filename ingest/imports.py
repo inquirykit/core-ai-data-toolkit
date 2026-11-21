@@ -114,7 +114,10 @@ def row_id(started_ms: int, salt: int, n: int) -> str:
 def _cell(text: str, field: dict[str, Any] | None) -> Any:
     """A CSV cell as its field's type (ValueError when it is not one), or as a filter reads it on an undeclared field."""
     if field is None:
-        return filter_value(text)
+        try:
+            return filter_value(text)
+        except RecursionError:
+            raise ValueError(f"{text[:100]!r} is nested too deeply") from None
     kind = field["type"]
     try:
         if field.get("list") or kind in ("object", "vector"):
@@ -125,7 +128,7 @@ def _cell(text: str, field: dict[str, Any] | None) -> Any:
             return float(text)
         if kind == "boolean":
             return BOOLEANS[text.strip().lower()]
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, RecursionError):
         what = f"a list of {kind}" if field.get("list") else kind
         raise ValueError(f"{field['name']}: {text[:100]!r} is not {what}") from None
     return filter_value(text) if kind == "any" else text
@@ -203,6 +206,9 @@ class Reader:
             except ValueError as e:
                 yield f"line {number}", f"not JSON: {e}"
                 continue
+            except RecursionError:
+                yield f"line {number}", "nested too deeply"
+                continue
             yield f"line {number}", row if isinstance(row, dict) else "not a JSON object"
 
     def _array(self, fields: dict[str, dict[str, Any]], _: str) -> Iterator[tuple[str, Row | str]]:
@@ -235,6 +241,8 @@ class Reader:
                 try:
                     value, end = decoder.raw_decode(text, at)
                     break
+                except RecursionError:
+                    raise Unreadable(f"The JSON cannot be read after row {number}: nested too deeply") from None
                 except ValueError as e:
                     if ended or not more():
                         raise Unreadable(f"The JSON cannot be read after row {number}: {e}") from None

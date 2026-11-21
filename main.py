@@ -42,13 +42,19 @@ def _warn_running(path: str) -> None:
     print(f"\n{box}\n", file=sys.stderr)
 
 
+# Seconds the requests still open when the service stops are given to end.
+STOP_S = 10
+
+
 def serve() -> int:
     """Run the server in this process until it stops; when /admin asked for a restart (POST /admin/restart, which
     calls ``app.state.restart``), start the service again in its place, once it has shut down whole (the database
     closed), from the environment it was launched with, so the .env file and the saved keys are read afresh."""
     from api.app import app
 
-    server = uvicorn.Server(uvicorn.Config(app, host=Config.HOST, port=Config.PORT, log_level=Config.LOG_LEVEL.lower()))
+    # A request still open when it stops (an event stream followed) is cut after STOP_S, so a restart never waits on it.
+    server = uvicorn.Server(uvicorn.Config(app, host=Config.HOST, port=Config.PORT, log_level=Config.LOG_LEVEL.lower(),
+                                           timeout_graceful_shutdown=STOP_S))
     restarting = []
 
     def restart() -> None:
@@ -56,7 +62,10 @@ def serve() -> int:
         server.should_exit = True
 
     app.state.restart = restart
-    server.run()
+    try:
+        server.run()
+    except KeyboardInterrupt:  # Ctrl-C: uvicorn has shut down, and raises it again
+        return 0
     if not server.started:
         return 3  # as uvicorn.run: it did not start
     if restarting:
@@ -85,7 +94,7 @@ def _restore(args: list[str]) -> int:
         return 1
     print(f"Checking {archive}...")
     try:
-        manifest, aside = restore(archive, Config.DATA_DIR, keep=[Config.BACKUP_DIR])
+        manifest, aside = restore(archive, Config.DATA_DIR, keep=[Config.BACKUP_DIR, Config.ENV_FILE])
     except RestoreError as e:
         print(f"Not restored: {e}", file=sys.stderr)
         return 1

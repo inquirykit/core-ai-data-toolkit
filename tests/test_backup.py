@@ -169,6 +169,15 @@ def test_an_archive_inside_the_data_folder_is_refused_before_anything_moves(tmp_
     assert (data / "toolkit.duckdb").read_bytes() == b"before" and not list(data.glob("before-restore-*"))
 
 
+def test_the_settings_file_inside_the_data_folder_is_neither_packed_nor_restored_over(tmp_path):
+    data = tmp_path / "data"
+    archive = _archive(tmp_path, {"settings.env": b"ADMIN_API_KEY=old", "secrets.json": b"{}"})
+    (data / "settings.env").parent.mkdir(parents=True)
+    (data / "settings.env").write_text("ADMIN_API_KEY=new")
+    restore(archive, data, keep=[data / "backups", data / "settings.env"])
+    assert (data / "settings.env").read_text() == "ADMIN_API_KEY=new" and (data / "secrets.json").exists()
+
+
 def _rewritten(archive: Path, change) -> None:
     """The archive with its members passed through ``change(name, data)``: None drops one."""
     with tarfile.open(archive) as tar:

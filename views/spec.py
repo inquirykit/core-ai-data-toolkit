@@ -383,7 +383,7 @@ class ViewSpec(NoExtra):
         if missing:
             raise ValueError(f"The source's $param {missing[0]!r} is not one of the params ({', '.join(names) or 'none'})")
         if isinstance(self.source, (SearchSource, RowsSource)):
-            bad = [f for f in self.source.filters if not FILTER.match(f)]
+            bad = [f for f in self.source.filters if not FILTER.fullmatch(f)]
             if bad:
                 raise ValueError(f"Bad filter {bad[0]!r}: a field's name, then maybe :gt, :gte, :lt, :lte or :ne")
         if isinstance(self.display, GraphDisplay) and not isinstance(self.source, SqlSource):

@@ -312,7 +312,7 @@ def column_type(f: Field) -> str:
 def check_field_spec(f: Field) -> Field:
     if f.name == "id":
         raise TableError("id is built in: a string, always indexed and unique")
-    if not DECLARED_FIELD.match(f.name):
+    if not DECLARED_FIELD.fullmatch(f.name):
         raise TableError(f"Bad field name {f.name!r}: letters, digits and underscores, starting with a letter")
     if f.type not in TYPES:
         raise TableError(f"{f.name}: type is one of {', '.join(TYPES)}")
@@ -340,7 +340,7 @@ def check_field_spec(f: Field) -> Field:
 def _check_ref_spec(f: Field) -> Field:
     """A ref field's spec, with its on_delete filled in (restrict), indexed unless it is a list (DuckDB indexes no
     list). Whether ``to`` is a table it may name is the table store's to say (refs.py)."""
-    if not isinstance(f.to, str) or len(f.to) > MAX_NAME or not NAME.match(f.to):
+    if not isinstance(f.to, str) or len(f.to) > MAX_NAME or not NAME.fullmatch(f.to):
         raise TableError(f"{f.name}: to names the table of the workspace whose row ids the field holds")
     f = replace(f, on_delete=f.on_delete or "restrict", indexed=not f.list)
     if f.on_delete not in ON_DELETE:
@@ -424,21 +424,21 @@ def schema_of(*specs: str) -> TableSchema:
 
 
 def check_name(kind: str, name: str) -> str:
-    if len(name) > MAX_NAME or not NAME.match(name):
+    if len(name) > MAX_NAME or not NAME.fullmatch(name):
         raise TableError(f"Bad {kind} name {name!r}: up to {MAX_NAME} letters, digits and single underscores "
                          "inside, starting with a letter")
     return name
 
 
 def check_field(name: str) -> str:
-    if not FIELD.match(name):
+    if not FIELD.fullmatch(name):
         raise TableError(f"Bad field name {name!r}: letters, digits and underscores, not starting with a digit")
     return name
 
 
 def check_filter(name: str) -> tuple[str, str | None]:
     """A filter's name as its field and its operator (None: equality): ``price:gte`` is (price, gte)."""
-    if not FILTER.match(name):
+    if not FILTER.fullmatch(name):
         raise TableError(f"Bad filter {name!r}: a field's name, then maybe a colon and one of "
                          f"{', '.join(OPERATORS)} (price:gte=10)")
     field, _, op = name.partition(":")

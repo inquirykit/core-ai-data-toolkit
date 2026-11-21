@@ -587,8 +587,8 @@ machine) for a backup that outlives the disk. An archive holds the evidence's si
 so keep it as safe as the service. A finished backup is a `backup.finished` webhook event, so a failed one can alert
 you. The database is copied before the files, so a bucket's file deleted in between can be missing beside its row.
 
-Three things live outside `DATA_DIR` and are not in a backup: the settings file (`.env`, or `ENV_FILE`, which holds
-keys in plain text), `model_servers.toml` (`MODEL_SERVERS_FILE`), and the master key that opens the saved API keys
+Three things are not in a backup: the settings file (`.env`, or `ENV_FILE`, which holds keys in plain text; in the
+image it is `DATA_DIR/settings.env`, left out all the same and left as it is by a restore), `model_servers.toml` (`MODEL_SERVERS_FILE`), and the master key that opens the saved API keys
 (`SECRETS_MASTER_KEY`, or the operating system's credential store on a desktop). Keep them apart: restored without
 the same master key, the saved API keys cannot be opened and must be typed in again.
 
@@ -1784,8 +1784,13 @@ environment, so no key. Where the sandbox cannot be applied (no `nono-py` in
 the environment, a Linux kernel without Landlock) the node answers 503 and the
 code never runs. The sandbox does not bound memory or CPU: `SCRIPT_PROCESSES`
 (4) caps the processes at once, and on macOS nothing else bounds what they
-use. On Linux the sandbox depends on the kernel's Landlock (its network rules
-from 6.7, signals from 6.12), and has not been tested there yet.
+use. The process is ended with its whole process group when the run ends, but a
+script that starts a session of its own (setsid) can leave a process behind,
+still sandboxed, that the cap no longer counts. Scripts' folders are
+`DATA_DIR/.scripts`, never under `/var/folders` on macOS, where its sandbox lets
+DNS through (the node answers 503 there). On Linux the sandbox depends on the
+kernel's Landlock (its network rules from 6.7, signals from 6.12), and has not
+been tested there yet.
 
 A run reads its table a page at a time, oldest write first, up to the newest
 write when it started, and takes each page through the graph in memory. A

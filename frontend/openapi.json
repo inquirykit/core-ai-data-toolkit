@@ -5233,6 +5233,43 @@
         "title": "ExamplesToLabel",
         "type": "object"
       },
+      "Feedback": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "correction": {
+            "description": "The output it should have had, in the task's output shape (a label, a text, a result object)",
+            "title": "Correction"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How right the answer was: 1 right, 0 wrong, or between",
+            "title": "Score"
+          }
+        },
+        "title": "Feedback",
+        "type": "object"
+      },
       "FieldInfo": {
         "description": "A declared field: rows hold ``type`` there (a list of it when ``list``), or leave it out unless ``required``.\nA vector field also has its options; ``model`` and ``from`` only when it is embedded. A ref field has ``to`` and\n``on_delete``.",
         "properties": {
@@ -9231,6 +9268,11 @@
             "title": "Cold",
             "type": "boolean"
           },
+          "corrected": {
+            "default": false,
+            "title": "Corrected",
+            "type": "boolean"
+          },
           "duration_ms": {
             "title": "Duration Ms",
             "type": "number"
@@ -9245,6 +9287,17 @@
               }
             ],
             "title": "Error"
+          },
+          "feedback_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Score"
           },
           "id": {
             "title": "Id",
@@ -14876,6 +14929,16 @@
             ],
             "title": "Error"
           },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceFeedback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -14997,6 +15060,64 @@
           "dropped"
         ],
         "title": "TraceCapture",
+        "type": "object"
+      },
+      "TraceFeedback": {
+        "description": "What a client made of a trace's answer: how right it was, what it should have been, and why.",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "correction": {
+            "title": "Correction"
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Id"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "number"
+          }
+        },
+        "required": [
+          "trace_id",
+          "ts",
+          "score",
+          "comment",
+          "key_id"
+        ],
+        "title": "TraceFeedback",
         "type": "object"
       },
       "TrainingFile": {
@@ -20458,7 +20579,7 @@
     },
     "/admin/requests": {
       "get": {
-        "description": "The latest requests, newest first, each with the first words of its input and output while they are kept:\nGET /admin/traces/{trace_id} has them whole. ``capture`` says how long they are kept.",
+        "description": "The latest requests, newest first, each with the first words of its input and output while they are kept, and\nthe feedback on its first input: GET /admin/traces/{trace_id} has them whole. ``capture`` says how long they are\nkept.",
         "operationId": "recent_requests_admin_requests_get",
         "parameters": [
           {
@@ -20623,6 +20744,30 @@
               ],
               "description": "The client key that sent it",
               "title": "Key Id"
+            }
+          },
+          {
+            "description": "Its first input's feedback: any, a good score (at least 0.5), a bad one, or a correction",
+            "in": "query",
+            "name": "feedback",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "any",
+                    "good",
+                    "bad",
+                    "corrected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Its first input's feedback: any, a good score (at least 0.5), a bad one, or a correction",
+              "title": "Feedback"
             }
           }
         ],
@@ -31222,6 +31367,77 @@
           }
         ],
         "summary": "List Tasks"
+      }
+    },
+    "/traces/{trace_id}/feedback": {
+      "post": {
+        "description": "Say how good a request's answer was (``score``), what it should have been (``correction``), or why\n(``comment``), by the trace its reply named in X-Trace-Id; it replaces any feedback the trace had. A client key\nreaches only the traces of its own requests; 404 for another's, and for a trace not kept (TRACE_RETENTION_DAYS).",
+        "operationId": "give_feedback_traces__trace_id__feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "title": "Trace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Feedback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceFeedback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "ClientKey": []
+          },
+          {
+            "ClientBearer": []
+          }
+        ],
+        "summary": "Give Feedback",
+        "tags": [
+          "monitoring"
+        ]
       }
     },
     "/v1/audio/transcriptions": {

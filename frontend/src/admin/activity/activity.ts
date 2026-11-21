@@ -122,6 +122,9 @@ export function clusterByX<T extends { x: number }>(items: T[], gap: number): T[
 }
 
 // --------------------------------------------------------------- requests
+/** A feedback score at least this is good, a lower one bad (models/capture.py's GOOD_FEEDBACK). */
+export const GOOD_FEEDBACK = 0.5;
+
 /** A row of the requests table: a request, with the first words of its kept input and output. */
 export interface RequestItem {
   key: string;
@@ -141,6 +144,9 @@ export interface RequestItem {
   key_id: string | null;
   /** How many inputs it held: a batch's several */
   inputs: number | null;
+  /** The feedback on its first input: its score, and whether it gave a correction */
+  feedback_score: number | null;
+  corrected: boolean;
 }
 
 export const fromRequestRow = (r: RequestRow): RequestItem => ({
@@ -157,6 +163,8 @@ export const fromRequestRow = (r: RequestRow): RequestItem => ({
   tags: r.tags,
   key_id: r.key_id ?? null,
   inputs: r.inputs ?? null,
+  feedback_score: r.feedback_score ?? null,
+  corrected: Boolean(r.corrected),
 });
 
 /** The trace #/activity/<id> opens, if any. */

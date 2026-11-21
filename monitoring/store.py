@@ -9,7 +9,9 @@ output, cut down to keep (models/capture.py), and their words, which a
 search scans (as the /db tables' index splits them: db/schema.py). A
 request's row is kept MONITORING_RETENTION_DAYS, its traces
 TRACE_RETENTION_DAYS (never longer than their request); requests whose
-context skips traces (an eval run's, a workflow's) have none. Recording
+context skips traces (an eval run's, a workflow's) have none. A trace can
+take feedback (tk_feedback: a score, the output it should have had, a
+comment) from whoever sent its request; it goes with its trace. Recording
 never blocks: rows go onto a queue that one background thread writes in
 batches (db.BatchWriter), where the inputs are cut down too.
 
@@ -27,13 +29,13 @@ import math
 import os
 import time
 from collections import Counter
-from typing import Any, get_args
+from typing import Any, Literal, get_args
 from collections.abc import Iterable
 
 from core.errors import NotFound
 from db import Database, QueuedStore, Where, on_pool
 from db.tables import words_held
-from models.capture import as_map, compact, input_text, output_text, storable, text_of
+from models.capture import GOOD_FEEDBACK, as_map, compact, input_text, output_text, storable, text_of
 from models.events import RequestStatus
 
 
@@ -43,6 +45,11 @@ REQUEST = "tk_request"
 TRACE = "tk_trace"
 HOUR = "tk_request_hour"
 EVENT = "tk_event"
+FEEDBACK = "tk_feedback"
+# What the request log's feedback filter takes: any feedback, a good or bad score, or a correction.
+FeedbackFilter = Literal["any", "good", "bad", "corrected"]
+FEEDBACK_WHERE: dict[str, str] = {"any": "f.trace_id IS NOT NULL", "good": f"f.score >= {GOOD_FEEDBACK}",
+                                  "bad": f"f.score < {GOOD_FEEDBACK}", "corrected": "f.correction IS NOT NULL"}
 # The first characters of a request's input and output a list shows.
 PREVIEW_CHARS = 240
 SCHEMA: dict[str, dict[str, Any]] = {
@@ -94,6 +101,16 @@ SCHEMA: dict[str, dict[str, Any]] = {
             "model_key": "VARCHAR", "duration_ms": "DOUBLE", "detail": "VARCHAR", "pid": "INTEGER",
         },
         "indexes": [("id", True), ("ts", False)],
+    },
+    # One per trace, the latest given: who gave it is the client key that sent the request (or the admin).
+    FEEDBACK: {
+        "props": {
+            "trace_id": "VARCHAR", "ts": "DOUBLE",
+            "score": "DOUBLE",              # 1 right, 0 wrong, or between
+            "correction": "JSON",           # the output it should have had
+            "comment": "VARCHAR", "key_id": "VARCHAR",
+        },
+        "indexes": [("trace_id", True)],
     },
 }
 # Ranges up to this long are summarized from their requests (when the request history still has them).
@@ -345,7 +362,10 @@ class MonitoringStore(QueuedStore):
         now = time.time()
         kept_days = max(self.retention_days, HOURS_KEPT_DAYS)
         traces = self._delete_older(TRACE, "ts", now - self.traces_kept_days * 86400)
-        return super()._prune() + traces + self._delete_older(HOUR, "hour", now - kept_days * 86400)
+        # Feedback goes with its trace.
+        feedback = self._command(f"DELETE FROM {FEEDBACK} f WHERE NOT EXISTS (SELECT 1 FROM {TRACE} t "
+                                 "WHERE t.id = f.trace_id)")
+        return super()._prune() + traces + feedback + self._delete_older(HOUR, "hour", now - kept_days * 86400)
 
     # --------------------------------------------------------------- reading
     @on_pool
@@ -395,20 +415,24 @@ class MonitoringStore(QueuedStore):
         session: str | None = None,
         q: str | None = None,
         key_id: str | None = None,
+        feedback: FeedbackFilter | None = None,
     ) -> list[dict[str, Any]]:
         """Newest first, each with the first words of its first trace (``preview``), or of the trace that holds the
-        words of ``q`` (and ``trace_id`` that one's). ``status``, ``tag``, ``session`` and ``key_id`` match exactly;
-        ``model`` is a case-insensitive substring of the model ID or task; ``q`` holds words one of its traces holds,
-        which only a request with traces can."""
-        where = (Where("r.id IS NOT NULL").add("r.ts", ">=", since).add("r.ts", "<=", until)
+        words of ``q`` (and ``trace_id`` that one's), and that trace's feedback (``feedback_score``, ``corrected``).
+        ``status``, ``tag``, ``session`` and ``key_id`` match exactly; ``model`` is a case-insensitive substring of the
+        model ID or task; ``q`` holds words one of its traces holds, which only a request with traces can;
+        ``feedback`` (FEEDBACK_WHERE) is that trace's."""
+        given = f"SELECT r.*, f.score AS feedback_score, f.correction IS NOT NULL AS corrected FROM {REQUEST} r"
+        where = (Where("r.id IS NOT NULL", *([FEEDBACK_WHERE[feedback]] if feedback else []))
+                 .add("r.ts", ">=", since).add("r.ts", "<=", until)
                  .add("r.status", "=", status).add("r.session", "=", session).add("r.key_id", "=", key_id)
                  .contains("r.tags", tag)
                  .like(["r.model_id", "r.task"], model))
         if not q:
             # The newest first, then their previews: a join of those alone.
-            return self._select(f"SELECT r.*, left(t.text, {PREVIEW_CHARS}) AS preview FROM (SELECT * FROM {REQUEST} r"
-                                f"{where} ORDER BY r.id DESC LIMIT {int(limit)}) r LEFT JOIN {TRACE} t ON t.id = r.trace_id "
-                                "ORDER BY r.id DESC", where.params)
+            return self._select(f"SELECT r.*, left(t.text, {PREVIEW_CHARS}) AS preview FROM ({given} LEFT JOIN "
+                                f"{FEEDBACK} f ON f.trace_id = r.trace_id{where} ORDER BY r.id DESC LIMIT {int(limit)}) r "
+                                f"LEFT JOIN {TRACE} t ON t.id = r.trace_id ORDER BY r.id DESC", where.params)
         # The traces that hold the words, within the range (a trace is its request's time), one per request (any one
         # of a batch's that match: nothing keeps their order).
         held, params = words_held("x.text", q)
@@ -416,9 +440,11 @@ class MonitoringStore(QueuedStore):
                   if value is not None]
         return self._select(f"WITH m AS (SELECT request_id, min(id) AS trace_id FROM {TRACE} x WHERE "
                             f"{' AND '.join([held, *bounds])} GROUP BY request_id) SELECT r.* EXCLUDE (trace_id), "
-                            f"m.trace_id, left(t.text, {PREVIEW_CHARS}) AS preview FROM {REQUEST} r JOIN m ON "
-                            f"m.request_id = r.id JOIN {TRACE} t ON t.id = m.trace_id{where} ORDER BY r.id DESC "
-                            f"LIMIT {int(limit)}", {**where.params, **params, "m_since": since, "m_until": until})
+                            f"m.trace_id, left(t.text, {PREVIEW_CHARS}) AS preview, f.score AS feedback_score, "
+                            f"f.correction IS NOT NULL AS corrected FROM {REQUEST} r JOIN m ON m.request_id = r.id "
+                            f"JOIN {TRACE} t ON t.id = m.trace_id LEFT JOIN {FEEDBACK} f ON f.trace_id = m.trace_id"
+                            f"{where} ORDER BY r.id DESC LIMIT {int(limit)}",
+                            {**where.params, **params, "m_since": since, "m_until": until})
 
     @on_pool
     def trace(self, trace_id: str) -> dict[str, Any]:
@@ -426,8 +452,43 @@ class MonitoringStore(QueuedStore):
         gone (TRACE_RETENTION_DAYS)."""
         rows = self._select(f"SELECT t.id, t.ts, t.input, t.output, t.input_chars, t.output_chars, t.error, "
                             f"left(t.text, {PREVIEW_CHARS}) AS preview, r.model_id, r.task, r.status, r.duration_ms, "
-                            f"r.cold, r.tags, r.session, r.backend FROM {TRACE} t JOIN {REQUEST} r ON r.id = t.request_id "
-                            "WHERE t.id = $id", {"id": trace_id})
+                            f"r.cold, r.tags, r.session, r.backend, f.trace_id AS f_trace_id, f.ts AS f_ts, "
+                            f"f.score AS f_score, f.correction AS f_correction, f.comment AS f_comment, "
+                            f"f.key_id AS f_key_id FROM {TRACE} t JOIN {REQUEST} r ON r.id = t.request_id "
+                            f"LEFT JOIN {FEEDBACK} f ON f.trace_id = t.id WHERE t.id = $id", {"id": trace_id})
         if not rows:
             raise NotFound(f"No trace {trace_id!r}")
-        return rows[0]
+        row = rows[0]
+        given = {k.removeprefix("f_"): row.pop(k) for k in list(row) if k.startswith("f_")}
+        row["feedback"] = given if given["trace_id"] is not None else None
+        return row
+
+    @on_pool
+    def give_feedback(self, trace_id: str, feedback: dict[str, Any], key_id: str | None = None,
+                      own: bool = False) -> dict[str, Any]:
+        """Keep ``feedback`` (its score, correction and comment) on a trace, in place of any it had, as given by
+        ``key_id`` (None: the admin, or no key); NotFound when the trace is not kept, or, with ``own``, when no
+        request of ``key_id``'s made it. A trace still on the writer's queue is written first, so a client may give
+        feedback as soon as it has the reply."""
+        def sender() -> dict[str, Any] | None:
+            return self._one(f"SELECT r.key_id FROM {TRACE} t JOIN {REQUEST} r ON r.id = t.request_id WHERE t.id = $id",
+                             {"id": trace_id})
+
+        found = sender()
+        if found is None:
+            self.flush()
+            found = sender()
+        if found is None or (own and found["key_id"] != key_id):
+            raise NotFound(f"No trace {trace_id!r}")
+        row = {"trace_id": trace_id, "ts": time.time(), **feedback, "key_id": key_id}
+        db = self._db()
+
+        def work() -> None:
+            # Its trace_id is indexed, so the row is updated in place rather than deleted and written again.
+            changed = {k: v for k, v in self._values(FEEDBACK, row).items() if k != "trace_id"}
+            if not db.execute(f"UPDATE {FEEDBACK} SET {', '.join(f'{k} = ${k}' for k in changed)} "
+                              "WHERE trace_id = $trace_id", {**changed, "trace_id": trace_id}):
+                self._insert(db, FEEDBACK, row)
+
+        self._commit(db, work)
+        return row

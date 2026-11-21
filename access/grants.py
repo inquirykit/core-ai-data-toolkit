@@ -85,6 +85,8 @@ ROUTES: dict[str, tuple[tuple[Action, ...], Where] | None] = {
     "GET /models/catalog": None, "GET /models/list": None, "GET /models/types": None, "GET /metrics": None,
     "POST /v1/audio/transcriptions": None, "POST /v1/chat/completions": None, "POST /v1/completions": None,
     "POST /v1/decisions": None, "POST /v1/embeddings": None, "GET /v1/models": None, "POST /v1/rerank": None,
+    # Feedback on an answer, by its trace (only the key's own: api/trace_routes.py)
+    "POST /traces/{trace_id}/feedback": None,
     # Enrichment, and a workflow invoked on rows (it runs as the admin's, if its spec lets keys invoke it)
     "POST /enrich": None, "GET /enrichers": None, "GET /enrichers/{name}": None, "POST /workflows/{id}/invoke": None,
     # The data: workspaces' tables, edges and files (a kept one needs the admin key: admin_for_kept), views run

@@ -272,6 +272,8 @@ class ModelManager:
         started = time.perf_counter()
         trace_ids = [uuid.uuid4().hex for _ in requests]
         context = request_context.get() or RequestContext()
+        if trace_ids and context.trace_id is None and not context.skip:
+            context.trace_id = trace_ids[0]
         cold = False
         backend = revision = None
         try:

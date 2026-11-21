@@ -2,12 +2,13 @@
 // request's outcome's label and colour (STATUS_STYLE) is also the trace
 // dialog's.
 import type { KeyboardEvent } from "react";
+import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { StatusLabel } from "../../shared/components";
 import { fmtMs, fmtTime, statusOf } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { RequestRow, Status } from "../../shared/types";
-import type { RequestItem } from "./activity";
+import { GOOD_FEEDBACK, type RequestItem } from "./activity";
 
 /** A request's outcome: its label and colour, here and in the trace dialog. */
 export const STATUS_STYLE: Record<RequestRow["status"], Status> = {
@@ -20,6 +21,18 @@ export const STATUS_STYLE: Record<RequestRow["status"], Status> = {
  * The requests of Activity & logs, each with the first words of its input and output while they are kept. A row
  * opens them (onOpen with its trace id).
  */
+/** The feedback a request's first input got: thumbs up or down by its score, and whether it was corrected. */
+export function FeedbackMark({ score, corrected }: { score: number | null; corrected: boolean }) {
+  if (score == null && !corrected) return null;
+  const Thumb = score != null && score >= GOOD_FEEDBACK ? ThumbsUp : ThumbsDown;
+  return (
+    <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground" title="The client's feedback on its answer">
+      {score != null && <Thumb className="size-3" aria-label={`feedback ${score}`} />}
+      {corrected && <span>corrected</span>}
+    </div>
+  );
+}
+
 export function RecentRequests({ requests, filtered, onOpen }: { requests: RequestItem[]; filtered: boolean; onOpen(traceId: string): void }) {
   const columns: GridColumn<RequestItem>[] = [
     { key: "time", label: "Time", className: "text-muted-foreground tabular-nums", title: (r) => new Date(r.ts * 1000).toLocaleString(), render: (r) => fmtTime(r.ts) },
@@ -55,6 +68,7 @@ export function RecentRequests({ requests, filtered, onOpen }: { requests: Reque
         <>
           <StatusLabel status={statusOf(STATUS_STYLE, r.status)} className="whitespace-nowrap" />
           {r.error && <div className="mt-0.5 max-w-64 text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.error}</div>}
+          <FeedbackMark score={r.feedback_score} corrected={r.corrected} />
         </>
       ),
     },

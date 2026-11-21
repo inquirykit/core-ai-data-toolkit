@@ -21,7 +21,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
                key_routes, playground_routes, table_routes, view_routes, file_routes, remote_routes, job_routes,
                eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes,
-               backup_routes)
+               backup_routes, trace_routes)
 from . import audit
 from .pages import STATIC_DIR
 from access import ClientKeys, KeyUsage, Limiter, usage
@@ -135,7 +135,8 @@ class Requests:
     - its trace's tags from X-Trace-Tag (comma-separated) and X-Session-Id, and from X-Priority (high, normal or low;
       high when not given) how urgent it is when models compete for room (models/cache.py): a 400 for another;
     - a request to a route that waits for a model (WAITS_FOR_A_MODEL) stops waiting when its client leaves before the
-      answer, so the model does not answer nobody;
+      answer, so the model does not answer nobody, and its reply carries X-Trace-Id, the trace of its first input,
+      while traces are kept (POST /traces/{trace_id}/feedback);
     - anything a route did not expect is a 500 naming the error's type (its text too with DEBUG on), logged with its
       traceback, so no route maps exceptions to statuses; only a reply streamed already reports its own failure
       (api/streaming.py), since its status has gone out;
@@ -154,6 +155,7 @@ class Requests:
             return
         started, request = time.time(), Request(scope)
         status, answered = 500, False
+        context: RequestContext | None = None
         # The client key whose limits the request counts against until it ends.
         held = None
 
@@ -161,6 +163,9 @@ class Requests:
             nonlocal status, answered
             if message["type"] == "http.response.start":
                 status, answered = message["status"], True
+                if context is not None and context.trace_id and _traced(request, scope["path"]):
+                    message = {**message, "headers": [*message.get("headers", []),
+                                                      (b"x-trace-id", context.trace_id.encode())]}
             await send(message)
 
         try:
@@ -232,6 +237,12 @@ def _templates(app: FastAPI) -> list[tuple[Any, Any]]:
     which never name their route)."""
     return [(compile_path(ctx.path)[0], ctx) for ctx in iter_route_contexts(app.routes)
             if ctx.path and ctx.methods and getattr(ctx, "dependant", None) is not None]
+
+
+def _traced(request: Request, path: str) -> bool:
+    """Whether a reply on ``path`` names its trace: a model route's, while traces are kept."""
+    monitoring = request.app.state.monitoring
+    return path.startswith(WAITS_FOR_A_MODEL) and monitoring is not None and monitoring.tracing
 
 
 def _context(request: Request) -> RequestContext | None:
@@ -475,6 +486,8 @@ def create_app() -> FastAPI:
         allow_credentials=not allow_all,
         allow_methods=["*"],
         allow_headers=["*"],
+        # So a page's script can read the trace it is to give feedback on.
+        expose_headers=["X-Trace-Id"],
     )
 
     # Until setup runs, saving it needs this code from the console's log, so nobody who merely reaches the server can
@@ -543,7 +556,7 @@ def create_app() -> FastAPI:
     for module in (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
                    key_routes, playground_routes, view_routes, file_routes, remote_routes, table_routes, job_routes,
                    eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes,
-                   queue_routes, backup_routes):
+                   queue_routes, backup_routes, trace_routes):
         # A module with routes of both levels has a router for each (api/deps.py): the admin's first, as its paths
         # (/db/{workspace}/_query) would otherwise go to the client's (/db/{workspace}/{table}).
         for r in (getattr(module, "admin_router", None), module.router):

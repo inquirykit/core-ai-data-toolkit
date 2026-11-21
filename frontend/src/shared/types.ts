@@ -3,6 +3,7 @@
 // after changing one), so the pages and the API cannot drift apart. Only
 // what has no model of its own is typed by hand here.
 import type { Schemas } from "./api";
+import type { operations } from "./api-schema";
 
 /** GET /models/list: task -> model IDs. */
 export type Catalog = Record<string, string[]>;
@@ -73,6 +74,9 @@ export type EnricherTest = Schemas["EnricherTest"];
 
 // ------------------------------------------------------------ traces, evals
 export type Trace = Schemas["Trace"];
+export type TraceFeedback = Schemas["TraceFeedback"];
+/** GET /admin/requests?feedback=: which feedback a request's first input got. */
+export type FeedbackFilter = NonNullable<NonNullable<operations["recent_requests_admin_requests_get"]["parameters"]["query"]>["feedback"]>;
 export type TraceCapture = Schemas["TraceCapture"];
 export type Dataset = Schemas["Dataset"];
 export type Example = Schemas["DatasetExample"];

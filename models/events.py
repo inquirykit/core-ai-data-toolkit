@@ -45,6 +45,9 @@ class RequestContext:
     # model): a request still waiting for a slot or a batch stops waiting (``unless_left``); a load or an answer under
     # way goes on to its end. None where nobody can leave (a task's requests, a test).
     left: asyncio.Event | None = None
+    # The trace of the first input of the first model call the request made (the manager sets it), which api/app.py
+    # answers a model route with as X-Trace-Id while traces are kept, so a client can give feedback on it.
+    trace_id: str | None = None
 
 
 request_context: contextvars.ContextVar[RequestContext | None] = contextvars.ContextVar("request_context", default=None)

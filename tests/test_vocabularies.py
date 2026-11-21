@@ -1,6 +1,6 @@
 """Lists of values kept in two places because one side cannot import the other: workflows/ groups the enrichers'
-statuses (a domain does not import another, AGENTS.md), and the pages hold a few of db/'s limits, and evals/'s
-metrics where less is better, that the API's schema does not carry. Where the API's schema does carry a list, it is
+statuses (a domain does not import another, AGENTS.md), and the pages hold a few of db/'s limits, evals/'s
+metrics where less is better, and the feedback score that is good, that the API's schema does not carry. Where the API's schema does carry a list, it is
 built from the domain's own (a response's ``Literal`` is the domain's), and the pages key theirs by the schema's
 types, so tsc fails instead.
 """
@@ -13,11 +13,13 @@ from typing import get_args
 from db import schema
 from enrichers import runner as enrichers
 from evals import scoring
+from models.capture import GOOD_FEEDBACK
 from workflows import nodes
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_TS = ROOT / "frontend/src/admin/data/data.ts"
 EVALS_TS = ROOT / "frontend/src/admin/evals/evals.ts"
+ACTIVITY_TS = ROOT / "frontend/src/admin/activity/activity.ts"
 
 
 def test_the_enrich_node_groups_every_enricher_status_once():
@@ -35,6 +37,10 @@ def _constant(name: str, file: Path = DATA_TS) -> str:
 
 def test_the_pages_know_which_metrics_are_better_lower():
     assert set(re.findall(r'"(\w+)"', _constant("LOWER_IS_BETTER", EVALS_TS))) == scoring.LOWER_IS_BETTER
+
+
+def test_the_pages_know_which_feedback_is_good():
+    assert float(_constant("GOOD_FEEDBACK", ACTIVITY_TS)) == GOOD_FEEDBACK
 
 
 def test_the_pages_know_which_types_an_index_covers():

@@ -129,8 +129,9 @@ describe("the requests table", () => {
     };
     expect(fromRequestRow(request)).toEqual({
       key: "r7", ts: 100, model_id: "m", task: "chat", status: "ok", duration_ms: 12, cold: true, error: null, trace_id: "t1",
-      preview: "hi → hello", tags: ["playground"], key_id: "3f2a9c1e", inputs: 2,
+      preview: "hi → hello", tags: ["playground"], key_id: "3f2a9c1e", inputs: 2, feedback_score: null, corrected: false,
     });
     expect(fromRequestRow({ ...request, trace_id: null, preview: null, cold: false })).toMatchObject({ trace_id: null, preview: null, cold: false });
+    expect(fromRequestRow({ ...request, feedback_score: 0, corrected: true })).toMatchObject({ feedback_score: 0, corrected: true });
   });
 });

@@ -28,7 +28,7 @@ from collections.abc import Iterator
 from core.errors import NotFound, Refused
 from db import Database, DocumentStore, Where, on_pool
 from db.tables import TableSchema, TableStore, decode_cursor, decoded, encode_cursor, schema_of, table_type
-from models.capture import as_map, compact, compacted, output_text, text_of
+from models.capture import GOOD_FEEDBACK, as_map, compact, compacted, output_text, text_of
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +77,19 @@ def reference_text(reference: Any) -> str | None:
             if isinstance(reference.get(key), str):
                 return reference[key]
     return json.dumps(reference, ensure_ascii=False, default=str)
+
+
+def _labelled(feedback: dict[str, Any] | None, output: Any) -> Any:
+    """The reference a trace's feedback gives: its correction, else the output it got when it scored at least
+    GOOD_FEEDBACK; None without feedback, or with a bad score and no correction (an example still to label)."""
+    if not feedback:
+        return None
+    if feedback.get("correction") is not None:
+        return feedback["correction"]
+    score = feedback.get("score")
+    if score is not None and score >= GOOD_FEEDBACK and output is not None:
+        return output
+    return None
 
 
 def _loads(raw: Any) -> Any:
@@ -185,7 +198,8 @@ class EvalStore(DocumentStore):
     @on_pool
     def add_from_traces(self, dataset_id: str, traces: list[dict[str, Any]]) -> int:
         """Examples copied from ``traces`` (the request log's: monitoring/store.py): each its input, and the output it
-        got when it went well; Refused for one whose input was cut when it was kept."""
+        got when it went well; Refused for one whose input was cut when it was kept. A trace's feedback labels its
+        example: its correction is the reference, or, with a good score (GOOD_FEEDBACK), the output it got."""
         self._dataset(dataset_id)
         examples = []
         for t in traces:
@@ -193,9 +207,11 @@ class EvalStore(DocumentStore):
             if compacted(t["input"]):
                 raise Refused(f"Trace {trace_id!r}'s input was cut when it was recorded (longer than TRACE_MAX_CHARS, "
                                 f"or media): add the example with its whole input instead")
+            output = t.get("output") if t.get("status") == "ok" else None
             examples.append({
                 "input": t["input"], "task": t["task"], "tags": t.get("tags") or [], "source_trace_id": trace_id,
-                "source_model_id": t["model_id"], "source_output": t.get("output") if t.get("status") == "ok" else None,
+                "source_model_id": t["model_id"], "source_output": output,
+                "reference": _labelled(t.get("feedback"), output),
             })
         return self._add_examples(dataset_id, examples)
 

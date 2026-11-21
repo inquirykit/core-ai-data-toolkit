@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from core import envfile
 from core.bodies import NoExtra
 from core.config import SETTINGS, Config, documented, flag, items
-from monitoring import HOURS_KEPT_DAYS, summarize, system
+from monitoring import HOURS_KEPT_DAYS, FeedbackFilter, summarize, system
 from core.errors import Conflict, NotFound, Refused
 from db.tables import decode_cursor, encode_cursor
 from . import deps
@@ -138,14 +138,17 @@ async def recent_requests(
     session: str | None = Query(None, max_length=128, description="Its session (X-Session-Id)"),
     q: str | None = Query(None, max_length=200, description="Words its input or output holds (while its traces are kept)"),
     key_id: str | None = Query(None, max_length=64, description="The client key that sent it"),
+    feedback: FeedbackFilter | None = Query(None, description="Its first input's feedback: any, a good score (at "
+                                                              "least 0.5), a bad one, or a correction"),
 ):
-    """The latest requests, newest first, each with the first words of its input and output while they are kept:
-    GET /admin/traces/{trace_id} has them whole. ``capture`` says how long they are kept."""
+    """The latest requests, newest first, each with the first words of its input and output while they are kept, and
+    the feedback on its first input: GET /admin/traces/{trace_id} has them whole. ``capture`` says how long they are
+    kept."""
     capture = {"enabled": bool(store and store.tracing), "retention_days": store.traces_kept_days if store else 0,
                "max_chars": Config.TRACE_MAX_CHARS, "dropped": store.dropped if store else 0}
     if store is None:
         return {"requests": [], "capture": capture}
-    rows = await store.recent_requests(limit, since, until, status, model, tag, session, q, key_id)
+    rows = await store.recent_requests(limit, since, until, status, model, tag, session, q, key_id, feedback)
     return {"requests": rows, "capture": capture}
 
 

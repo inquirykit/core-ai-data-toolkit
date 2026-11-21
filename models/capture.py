@@ -25,6 +25,9 @@ MAX_LIST_ITEMS = 256
 MAX_NUMBERS = 32
 # Levels of objects and lists kept (a client's JSON is rarely deeper than a handful), and what stands for the rest.
 MAX_DEPTH = 64
+# A trace's feedback score at least this is good (its output was right), a lower one bad; the request log filters by it
+# (monitoring/store.py), and a dataset example copied from a trace with a good score takes its output (evals/store.py).
+GOOD_FEEDBACK = 0.5
 DEEPER = "… nested deeper"
 # How compact marks what it cut: the end of a cut string, and the last item of a capped list.
 CUT = re.compile(r"… \[\d+ more chars\]$")

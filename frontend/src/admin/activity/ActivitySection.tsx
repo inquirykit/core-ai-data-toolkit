@@ -21,7 +21,7 @@ import { useDebounced, useHash } from "../../shared/browser";
 import { Segmented, SelectInput, StatusDot } from "../../shared/components";
 import { fmtInt, fmtMs, fmtPct, plural } from "../../shared/format";
 import { errorText, poll } from "../../shared/query";
-import type { LogLine, Logs, ModelEvent, Timeline, TraceCapture } from "../../shared/types";
+import type { FeedbackFilter, LogLine, Logs, ModelEvent, Timeline, TraceCapture } from "../../shared/types";
 import {
   CONTEXT_SPAN_S,
   DEFAULT_SPAN,
@@ -70,6 +70,9 @@ const STATUS_OPTIONS: [StatusFilter, string][] = [
   ["error", "Server errors"],
 ];
 
+/** The feedback filter's choices: any request, or those whose first input got this feedback. */
+const FEEDBACK_OPTIONS: Record<FeedbackFilter, string> = { any: "Any feedback", good: "Good", bad: "Bad", corrected: "Corrected" };
+
 const now = () => Date.now() / 1000;
 
 interface Fetched {
@@ -109,11 +112,12 @@ async function fetchRequests(
   words: string,
   tag: string,
   keyId: string,
+  feedback: FeedbackFilter | "",
   signal: AbortSignal,
 ): Promise<[RequestItem[], TraceCapture]> {
   // An empty filter is left out of the query.
   const body = await client.get("/admin/requests", {
-    params: { query: { since: r.since, until: r.until, limit: REQUEST_LIMIT, status: status || undefined, model: model || undefined, q: words || undefined, tag: tag || undefined, key_id: keyId || undefined } },
+    params: { query: { since: r.since, until: r.until, limit: REQUEST_LIMIT, status: status || undefined, model: model || undefined, q: words || undefined, tag: tag || undefined, key_id: keyId || undefined, feedback: feedback || undefined } },
     signal,
   });
   return [body.requests.map(fromRequestRow), body.capture];
@@ -129,6 +133,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
   const [wordsInput, setWordsInput] = useState("");
   const [tagInput, setTagInput] = useState("");
   const [keyInput, setKeyInput] = useState("");
+  const [feedback, setFeedback] = useState<FeedbackFilter | "">("");
   // The filters as sent: what was typed, once typing has paused (a load is five requests).
   const model = useDebounced(modelInput.trim(), TYPING_PAUSE_MS);
   const words = useDebounced(wordsInput.trim(), TYPING_PAUSE_MS);
@@ -149,7 +154,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
   // After a pause (a drag changes the range many times a second, typing a
   // filter many times a minute) when the range, resolution or filters change,
   // and every few seconds, or when the tab comes back.
-  const key = `${view.span}|${view.until}|${buckets}|${status}|${model}|${words}|${tag}|${keyId}`;
+  const key = `${view.span}|${view.until}|${buckets}|${status}|${model}|${words}|${tag}|${keyId}|${feedback}`;
   const settledKey = useDebounced(key, 150);
   const activity = useQuery({
     queryKey: ["admin", "activity", settledKey],
@@ -161,7 +166,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
       const [data, events, [requests, capture], context] = await Promise.all([
         client.get("/admin/timeline", { params: { query: { since: r.since, until: r.until, buckets } }, signal }),
         client.get("/admin/events", { params: { query: { since: r.since, until: r.until, limit: 500 } }, signal }),
-        fetchRequests(client, r, status, model, words, tag, keyId, signal),
+        fetchRequests(client, r, status, model, words, tag, keyId, feedback, signal),
         client.get("/admin/timeline", { params: { query: { since: at - contextSpan, until: at, buckets: 120 } }, signal }),
       ]);
       return { key, at, data, context, events: events.events, requests, searched: Boolean(words), capture };
@@ -354,6 +359,15 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}
                 />
+                <SelectInput
+                  size="sm"
+                  className="w-36"
+                  aria-label="Filter by feedback"
+                  value={feedback}
+                  onChange={(v) => setFeedback(v as FeedbackFilter | "")}
+                  none="Any or none"
+                  options={Object.entries(FEEDBACK_OPTIONS).map(([value, label]) => ({ value, label }))}
+                />
               </div>
             )}
             {tab === "logs" && (
@@ -395,7 +409,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
 
           <TabsContent value="requests">
             <div className="max-h-[600px] overflow-y-auto">
-              <RecentRequests requests={requests} filtered={Boolean(status || model || words || tag || keyId)} onOpen={(id) => (location.hash = `#/activity/${encodeURIComponent(id)}`)} />
+              <RecentRequests requests={requests} filtered={Boolean(status || model || words || tag || keyId || feedback)} onOpen={(id) => (location.hash = `#/activity/${encodeURIComponent(id)}`)} />
             </div>
             <Footnote>{requestsNote(requests.length, searched, capture)}</Footnote>
           </TabsContent>

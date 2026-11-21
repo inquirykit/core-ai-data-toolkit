@@ -164,6 +164,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/enrich`, `/enrichers` | `enrich_routes.py` | client to look up; admin to edit, test, set keys and clear the cache |
 | `/admin/model-servers` | `model_server_routes.py` | admin |
 | `/metrics` | `metrics_routes.py` | client |
+| `/traces/{id}/feedback` (what a client made of an answer, by the trace its reply named in `X-Trace-Id`) | `trace_routes.py` | client, for the traces of its own key's requests |
 | `/evidence` | `evidence_routes.py` | client, and an `Origin`, if sent, must be an extension's; admin to make a workspace (on its way out: `POST /db`) and for time stamp retries |
 | `/queue` (the tasks of every kind on the one queue: list, cancel; the webhooks finished jobs and eval runs are posted to) | `queue_routes.py` | admin |
 | `/admin/backups` (backups of the database and DATA_DIR: take one, list, download, delete, and their schedule) | `backup_routes.py` | admin |

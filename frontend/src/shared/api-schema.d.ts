@@ -660,8 +660,9 @@ export interface paths {
         };
         /**
          * Recent Requests
-         * @description The latest requests, newest first, each with the first words of its input and output while they are kept:
-         *     GET /admin/traces/{trace_id} has them whole. ``capture`` says how long they are kept.
+         * @description The latest requests, newest first, each with the first words of its input and output while they are kept, and
+         *     the feedback on its first input: GET /admin/traces/{trace_id} has them whole. ``capture`` says how long they are
+         *     kept.
          */
         get: operations["recent_requests_admin_requests_get"];
         put?: never;
@@ -3132,6 +3133,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/traces/{trace_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give Feedback
+         * @description Say how good a request's answer was (``score``), what it should have been (``correction``), or why
+         *     (``comment``), by the trace its reply named in X-Trace-Id; it replaces any feedback the trace had. A client key
+         *     reaches only the traces of its own requests; 404 for another's, and for a trace not kept (TRACE_RETENTION_DAYS).
+         */
+        post: operations["give_feedback_traces__trace_id__feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/audio/transcriptions": {
         parameters: {
             query?: never;
@@ -5576,6 +5599,21 @@ export interface components {
             /** Left */
             left: number;
         };
+        /** Feedback */
+        Feedback: {
+            /** Comment */
+            comment?: string | null;
+            /**
+             * Correction
+             * @description The output it should have had, in the task's output shape (a label, a text, a result object)
+             */
+            correction?: unknown;
+            /**
+             * Score
+             * @description How right the answer was: 1 right, 0 wrong, or between
+             */
+            score?: number | null;
+        };
         /**
          * FieldInfo
          * @description A declared field: rows hold ``type`` there (a list of it when ``list``), or leave it out unless ``required``.
@@ -7214,10 +7252,17 @@ export interface components {
             backend: string | null;
             /** Cold */
             cold: boolean;
+            /**
+             * Corrected
+             * @default false
+             */
+            corrected?: boolean;
             /** Duration Ms */
             duration_ms: number;
             /** Error */
             error: string | null;
+            /** Feedback Score */
+            feedback_score?: number | null;
             /** Id */
             id: number;
             /** Inputs */
@@ -9580,6 +9625,7 @@ export interface components {
             duration_ms: number;
             /** Error */
             error: string | null;
+            feedback?: components["schemas"]["TraceFeedback"] | null;
             /** Id */
             id: string;
             /** Input */
@@ -9626,6 +9672,24 @@ export interface components {
             max_chars: number;
             /** Retention Days */
             retention_days: number;
+        };
+        /**
+         * TraceFeedback
+         * @description What a client made of a trace's answer: how right it was, what it should have been, and why.
+         */
+        TraceFeedback: {
+            /** Comment */
+            comment: string | null;
+            /** Correction */
+            correction?: unknown;
+            /** Key Id */
+            key_id: string | null;
+            /** Score */
+            score: number | null;
+            /** Trace Id */
+            trace_id: string;
+            /** Ts */
+            ts: number;
         };
         /**
          * TrainingFile
@@ -12323,6 +12387,8 @@ export interface operations {
                 q?: string | null;
                 /** @description The client key that sent it */
                 key_id?: string | null;
+                /** @description Its first input's feedback: any, a good score (at least 0.5), a bad one, or a correction */
+                feedback?: ("any" | "good" | "bad" | "corrected") | null;
             };
             header?: never;
             path?: never;
@@ -18442,6 +18508,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tasks"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    give_feedback_traces__trace_id__feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Feedback"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceFeedback"];
                 };
             };
             /** @description The body or a parameter does not fit */

@@ -211,6 +211,9 @@ class RequestRow(Out):
     inputs: int | None = None
     # The first words of its input and output, while its trace is kept
     preview: str | None
+    # That trace's feedback (POST /traces/{trace_id}/feedback): its score, and whether it gave a correction
+    feedback_score: float | None = None
+    corrected: bool = False
 
 
 class TraceCapture(Out):
@@ -225,6 +228,17 @@ class TraceCapture(Out):
 class RequestRows(Out):
     requests: list[RequestRow]
     capture: TraceCapture
+
+
+class TraceFeedback(Out):
+    """What a client made of a trace's answer: how right it was, what it should have been, and why."""
+    trace_id: str
+    ts: float
+    score: float | None
+    correction: Any = None
+    comment: str | None
+    # The client key that gave it; null for the admin
+    key_id: str | None
 
 
 class Trace(Out):
@@ -246,6 +260,8 @@ class Trace(Out):
     preview: str
     input: Json
     output: Json | None
+    # What the client made of the answer, when it said
+    feedback: TraceFeedback | None = None
 
 
 class LogLine(Out):

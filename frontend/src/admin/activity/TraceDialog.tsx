@@ -1,10 +1,10 @@
 // A request's input and output (its trace), opened from the requests table
-// of Activity & logs at #/activity/<id>, from which it becomes an example
-// of a dataset.
+// of Activity & logs at #/activity/<id>: its feedback, which the admin can
+// give too, and from which it becomes an example of a dataset.
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookmarkPlus } from "lucide-react";
+import { BookmarkPlus, MessageSquareText } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,10 +12,11 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi, ApiError } from "../../shared/api";
 import { errorText } from "../../shared/query";
-import { Field, Pane, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
+import { Field, Pane, Segmented, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtMs, plural, statusOf } from "../../shared/format";
-import type { TraceCapture } from "../../shared/types";
+import type { Trace, TraceCapture } from "../../shared/types";
 import { DATASETS, evalsHref } from "../evals/evals";
+import { GOOD_FEEDBACK } from "./activity";
 import { STATUS_STYLE } from "./RequestsTable";
 
 /** What a missing trace means, given how tracing is set up. */
@@ -112,6 +113,7 @@ export function TraceDialog({ id, capture, onClose }: { id: string | null; captu
               <Pane title="Input" value={trace.input} />
               <Pane title="Output" value={trace.output} empty="No output: the request failed" />
             </div>
+            <FeedbackForm key={`${trace.id}|${trace.feedback?.ts ?? ""}`} trace={trace} />
             <div className="flex flex-wrap items-end gap-2 border-t pt-4">
               <SelectField
                 label="Save as an example of"
@@ -139,7 +141,9 @@ export function TraceDialog({ id, capture, onClose }: { id: string | null; captu
               <SubmitButton type="button" onClick={save.run} busy={save.busy} icon={<BookmarkPlus aria-hidden="true" />} disabled={!canSave}>
                 Save example
               </SubmitButton>
-              <span className="text-xs text-muted-foreground">The input is copied; its output becomes the example's baseline.</span>
+              <span className="text-xs text-muted-foreground">
+                The input is copied; its output becomes the example's baseline. Its feedback labels it: a correction, or the output when it was good.
+              </span>
             </div>
           </>
         )}
@@ -148,3 +152,72 @@ export function TraceDialog({ id, capture, onClose }: { id: string | null; captu
   );
 }
 
+
+type Verdict = "" | "good" | "bad";
+
+/**
+ * The feedback on a trace, as its client gave it (POST /traces/{id}/feedback, by the X-Trace-Id of its reply), and the
+ * admin's own: good or bad, the output it should have had (as text), and why. Saving replaces what was there.
+ */
+function FeedbackForm({ trace }: { trace: Trace }) {
+  const client = useApi();
+  const given = trace.feedback ?? null;
+  const [verdict, setVerdict] = useState<Verdict>(given?.score == null ? "" : given.score >= GOOD_FEEDBACK ? "good" : "bad");
+  const [correction, setCorrection] = useState(typeof given?.correction === "string" ? given.correction : "");
+  const [comment, setComment] = useState(given?.comment ?? "");
+  const keptCorrection = given?.correction != null && typeof given.correction !== "string";
+
+  const save = useAction(
+    async () => {
+      await client.post("/traces/{trace_id}/feedback", {
+        params: { path: { trace_id: trace.id } },
+        body: {
+          score: verdict === "" ? null : verdict === "good" ? 1 : 0,
+          // A correction that is not text (a result object) is kept as it was, unless text replaces it.
+          correction: correction.trim() || (keptCorrection ? given!.correction : null),
+          comment: comment.trim() || null,
+        },
+      });
+      toast.success("Feedback saved");
+    },
+    { failed: "Could not save the feedback", invalidates: [["admin", "trace", trace.id], ["admin", "activity"]] },
+  );
+  const changed = verdict !== "" || correction.trim() !== "" || comment.trim() !== "" || keptCorrection;
+
+  return (
+    <div className="space-y-2 border-t pt-4">
+      <h3 className="text-xs font-medium text-muted-foreground">
+        Feedback
+        {given && (
+          <span className="ml-1.5 font-normal">
+            · {given.key_id ? `from key ${given.key_id}` : "from the admin"}, {new Date(given.ts * 1000).toLocaleString()}
+            {given.score != null && ` · score ${given.score}`}
+          </span>
+        )}
+      </h3>
+      {keptCorrection && <Pane title="Correction" value={given!.correction} />}
+      <div className="flex flex-wrap items-end gap-2">
+        <Segmented<Verdict>
+          label="The answer was"
+          size="sm"
+          options={[
+            ["good", "Good"],
+            ["bad", "Bad"],
+            ["", "Not said"],
+          ]}
+          value={verdict}
+          onChange={setVerdict}
+        />
+        <Field label="It should have been" className="w-64">
+          <Input value={correction} onChange={(e) => setCorrection(e.target.value)} placeholder={keptCorrection ? "(kept as shown)" : "the right label or text"} />
+        </Field>
+        <Field label="Comment" className="w-64">
+          <Input value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} />
+        </Field>
+        <SubmitButton type="button" onClick={save.run} busy={save.busy} icon={<MessageSquareText aria-hidden="true" />} disabled={!changed}>
+          Save feedback
+        </SubmitButton>
+      </div>
+    </div>
+  );
+}

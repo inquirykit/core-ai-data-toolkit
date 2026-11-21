@@ -1314,11 +1314,14 @@ export interface paths {
          * List Rows
          * @description A page of rows, filtered by ``field=value`` query parameters (all must hold).
          *
-         *     On a declared field the value is read as its type (an index, if it has
-         *     one, finds the rows). On other fields values are JSON when they parse as a number,
+         *     On a declared field (and ``id``) the value is read as its type (an index, if
+         *     it has one, finds the rows). On other fields values are JSON when they parse as a number,
          *     true, false or null (quote a string that looks like one: ``code="30"``),
          *     else text, and every row is scanned. A list field matches when it holds
-         *     the value. ``_search`` finds the rows whose full-text fields hold its words
+         *     the value. An operator after the field compares instead: ``price:gte=10``,
+         *     ``price:lt=20``, ``created:gt=2026-01-01`` (gt, gte, lt, lte: a number or a
+         *     text, as the field's type on a declared one, else with the rows' values of
+         *     the same kind), ``status:ne=done`` (not equal, rows without it too). ``_search`` finds the rows whose full-text fields hold its words
          *     (400 for a table without one): words as the index splits them, case aside,
          *     a domain such as site.example.com being one word. ``next`` is the next
          *     page's cursor, absent on the last page. Rows come without their vector
@@ -1422,9 +1425,34 @@ export interface paths {
         };
         /**
          * Count Rows
-         * @description How many rows the filters (``field=value``) and the search (``_search``), as in the list, select.
+         * @description How many rows the filters (``field=value``, ``field:gte=value``...) and the search (``_search``), as in the
+         *     list, select.
          */
         get: operations["count_rows_db__workspace___table___count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db/{workspace}/{table}/_export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Rows
+         * @description Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as
+         *     a file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its JSON,
+         *     a field with no value empty) or JSON Lines (each row as the list gives it). Rows come without their vector field.
+         *     Read a page at a time as it is sent, so any number of rows takes little memory; rows written meanwhile may or may
+         *     not be in it.
+         */
+        get: operations["export_rows_db__workspace___table___export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7289,7 +7317,7 @@ export interface components {
         RowsSource: {
             /**
              * Filters
-             * @description field: value, all of which hold; each value matched as the JSON it is (the text "null" is that text, null a field with no value); one whose $param has no value is left out
+             * @description field: value, all of which hold; each value matched as the JSON it is (the text "null" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's filters do; one whose $param has no value is left out
              */
             filters?: {
                 [key: string]: string | number | boolean | components["schemas"]["ParamRef"] | null;
@@ -7821,7 +7849,7 @@ export interface components {
         SearchSource: {
             /**
              * Filters
-             * @description field: value, all of which hold; each value matched as the JSON it is (the text "null" is that text, null a field with no value); one whose $param has no value is left out
+             * @description field: value, all of which hold; each value matched as the JSON it is (the text "null" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's filters do; one whose $param has no value is left out
              */
             filters?: {
                 [key: string]: string | number | boolean | components["schemas"]["ParamRef"] | null;
@@ -13815,6 +13843,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RowCount"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    export_rows_db__workspace___table___export_get: {
+        parameters: {
+            query?: {
+                /** @description csv, or jsonl: a row a line */
+                _format?: "csv" | "jsonl";
+                /** @description Words the full-text fields must hold: every word, a "quoted phrase", -word must not, word* for words starting so */
+                _search?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rows, as CSV or JSON Lines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/jsonl": string;
+                    "text/csv": string;
                 };
             };
             /** @description The body or a parameter does not fit */

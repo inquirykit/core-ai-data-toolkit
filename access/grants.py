@@ -105,6 +105,7 @@ ROUTES: dict[str, tuple[tuple[Action, ...], Where] | None] = {
     "POST /db/{workspace}/{table}/_bulk-delete": (D, "table"),
     "POST /db/{workspace}/{table}/_bulk-get": (R, "table"),
     "GET /db/{workspace}/{table}/_count": (R, "table"),
+    "GET /db/{workspace}/{table}/_export": (R, "table"),
     "GET /db/{workspace}/{table}/_schema": (R, "table"),
     "POST /db/{workspace}/{table}/_search": (R, "table"),
     "DELETE /db/{workspace}/{table}/{row_id}": (D, "table"),

@@ -10,7 +10,7 @@
 // files (DataBucket.tsx) instead, with no row editor, schema or search.
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ListFilter, LoaderCircle, Network, Plus, RotateCw, Search, SquareTerminal, X } from "lucide-react";
+import { Download, ListFilter, LoaderCircle, Network, Plus, RotateCw, Search, SquareTerminal, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAction } from "../../../shared/action";
 import { useApi, queryString } from "../../../shared/api";
+import { downloadResponse } from "../../../shared/browser";
 import { errorText } from "../../../shared/query";
 import { ConfirmButton, Notice, Segmented } from "../../../shared/components";
 import { fmtInt, plural } from "../../../shared/format";
@@ -272,6 +273,20 @@ function TableRows(props: {
   const [page, count] = data ? [data[0], data[1].count] : [null, null];
   const shown = page?.rows ?? null;
 
+  // Every row the filters and the search select, as a file: read a page at a time by the server, saved here whole.
+  const exported = useAction(
+    async (format: "csv" | "jsonl") =>
+      downloadResponse(
+        await client.raw("get", "/db/{workspace}/{table}/_export", {
+          params: { path: { workspace, table } },
+          // The filters, which its schema cannot name, go in as the query string, as the count's do.
+          querySerializer: () => queryString({ ...countQuery(query), _format: format }),
+        }),
+        `${table}.${format}`,
+      ),
+    { failed: `Could not export ${table}` },
+  );
+
   const firstPage = pages.first;
   const columns = useMemo(() => columnsOf(shown ?? []), [shown]);
   const declared = useMemo(() => new Map(props.fields.map((f) => [f.name, f])), [props.fields]);
@@ -298,6 +313,14 @@ function TableRows(props: {
             firstPage();
           }}
         />
+        <span className="flex items-center gap-1" title="Every row the filters and the search select, without the vector field">
+          {(["csv", "jsonl"] as const).map((format) => (
+            <Button key={format} type="button" variant="outline" size="sm" disabled={exported.busy || !count} onClick={() => void exported.run(format)}>
+              <Download aria-hidden="true" />
+              {format === "csv" ? "CSV" : "JSON Lines"}
+            </Button>
+          ))}
+        </span>
         {!props.readOnly && (
           <Button type="button" size="sm" onClick={() => setEditing("new")}>
             <Plus aria-hidden="true" />

@@ -27,14 +27,17 @@ Path segments and query parameters starting with ``_`` belong to the API
 with one.
 """
 
+import csv
+import io
+import json
 import os
 import time
 import uuid
-import json
 from typing import Annotated, Any, Literal
 from collections.abc import Iterable
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from core.bodies import NoExtra
@@ -75,6 +78,8 @@ admin_router = APIRouter(prefix="/db", tags=["tables"], dependencies=deps.ADMIN)
 # Rows or ids in one bulk request or transaction.
 MAX_BATCH = 1000
 MAX_LIMIT = 1000
+# Rows an export reads at a time.
+EXPORT_PAGE = 1000
 LIST_PARAMS = {"_limit", "_cursor", "_sort", "_search", "_expand"}
 EDGE_PARAMS = {"_type", "_direction", "_limit", "_cursor"}
 TRAVERSE_PARAMS = {"_type", "_direction", "_depth", "_limit"}
@@ -507,6 +512,65 @@ async def bulk_delete(store: deps.Tables, workspace: str, table: str, body: Ids)
     """Delete the rows with these ids, all or none; ids with no row are ignored."""
     await store.delete(workspace, table, body.ids)
     return Response(status_code=204)
+
+
+@router.get(
+    "/{workspace}/{table}/_export", response_class=StreamingResponse,
+    responses={200: {"description": "The rows, as CSV or JSON Lines",
+                     "content": {"text/csv": {"schema": {"type": "string"}},
+                                 "application/jsonl": {"schema": {"type": "string"}}}}},
+)
+async def export_rows(
+    store: deps.Tables, request: Request, workspace: str, table: str,
+    format: Literal["csv", "jsonl"] = Query("csv", alias="_format", description="csv, or jsonl: a row a line"),
+    search: str | None = SEARCH,
+):
+    """Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as
+    a file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its JSON,
+    a field with no value empty) or JSON Lines (each row as the list gives it). Rows come without their vector field.
+    Read a page at a time as it is sent, so any number of rows takes little memory; rows written meanwhile may or may
+    not be in it."""
+    filters = _filters(request, {"_format", "_search"})
+    # Read before the answer starts, so a bad filter is a 400, not a cut file.
+    first = await store.page_after(workspace, table, filters, search, None, EXPORT_PAGE)
+    columns = []
+    if format == "csv":
+        schema = await store.schema(workspace, table, 0)
+        vector = next((f["name"] for f in schema["fields"] if f["type"] == "vector"), None)
+        declared = [f["name"] for f in schema["fields"] if f["name"] != vector]
+        columns = ["id", *declared, *await store.undeclared(workspace, table, filters, search)]
+
+    async def lines():
+        page = first
+        if columns:
+            yield _csv_line(columns)
+        while page:
+            yield "".join(_csv_line([_cell(row.get(c)) for c in columns]) if columns else
+                          json.dumps(row, ensure_ascii=False) + "\n" for row in page)
+            if len(page) < EXPORT_PAGE:
+                break
+            page = await store.page_after(workspace, table, filters, search, page[-1]["id"], EXPORT_PAGE)
+
+    media = "text/csv; charset=utf-8" if format == "csv" else "application/jsonl"
+    return StreamingResponse(lines(), media_type=media,
+                             headers={"Content-Disposition": f'attachment; filename="{table}.{format}"'})
+
+
+def _cell(value: Any) -> str:
+    """A value as a CSV cell: text as it is, a list or an object as its JSON, nothing (null) empty."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _csv_line(cells: list[str]) -> str:
+    out = io.StringIO()
+    csv.writer(out).writerow(cells)
+    return out.getvalue()
 
 
 @router.get("/{workspace}/{table}", **responses.answering(responses.RowsPage))

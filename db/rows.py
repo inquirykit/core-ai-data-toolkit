@@ -494,6 +494,42 @@ class Rows:
         """``_count``; one with a ``search`` is a long call, as ``list``'s is."""
         return await self._run(functools.partial(self._count, workspace, table, filters, search), long=search is not None)
 
+    def _page_after(self, workspace: str, table: str, filters: Filters, search: str | None, after: str | None,
+                    limit: int) -> builtins.list[Row]:
+        """Up to ``limit`` rows the filters and the search select, without their vector, by id, after the id ``after``
+        (from the first with None): a whole table read a page at a time, each from where the last ended, so a page
+        costs the same however far in it is (an export)."""
+        if not self._has(workspace, table):
+            return []
+        source, where, params = self._filtered(workspace, table, filters, search)
+        if after is not None:
+            where += f"{' AND' if where else ' WHERE'} id > $_after"
+            params["_after"] = after
+        params["_limit"] = limit
+        rows = self._read_rows(workspace, table, f"{where} ORDER BY id LIMIT $_limit", params, source=source)
+        return [ordered(r) for r in rows]
+
+    async def page_after(self, workspace: str, table: str, filters: Filters = (), search: str | None = None,
+                         after: str | None = None, limit: int = 1000) -> builtins.list[Row]:
+        """``_page_after``; one with a ``search`` is a long call, as ``list``'s is."""
+        return await self._run(functools.partial(self._page_after, workspace, table, filters, search, after, limit),
+                               long=search is not None)
+
+    def _undeclared(self, workspace: str, table: str, filters: Filters, search: str | None) -> builtins.list[str]:
+        """The fields not declared that the rows the filters and the search select hold, by name."""
+        if not self._has(workspace, table):
+            return []
+        source, where, params = self._filtered(workspace, table, filters, search)
+        rows = self._query(f"SELECT DISTINCT unnest(json_keys(_rest)) AS k FROM {source or row_type(workspace, table)}"
+                           f"{where} ORDER BY k", params)
+        declared = self._schema(workspace, table).fields
+        return [r["k"] for r in rows if r["k"] not in declared]
+
+    async def undeclared(self, workspace: str, table: str, filters: Filters = (),
+                         search: str | None = None) -> builtins.list[str]:
+        """``_undeclared``: a scan of every row the filters select, a long call."""
+        return await self._run(functools.partial(self._undeclared, workspace, table, filters, search), long=True)
+
     def _get(self, workspace: str, table: str, row_id: str, db: Conn | None = None) -> dict[str, Any] | None:
         """The row, whole: its vector too."""
         if not self._has(workspace, table):

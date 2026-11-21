@@ -9854,7 +9854,7 @@
                 }
               ]
             },
-            "description": "field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is that text, null a field with no value); one whose $param has no value is left out",
+            "description": "field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's filters do; one whose $param has no value is left out",
             "maxProperties": 64,
             "title": "Filters",
             "type": "object"
@@ -11271,7 +11271,7 @@
                 }
               ]
             },
-            "description": "field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is that text, null a field with no value); one whose $param has no value is left out",
+            "description": "field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's filters do; one whose $param has no value is left out",
             "maxProperties": 64,
             "title": "Filters",
             "type": "object"
@@ -22840,7 +22840,7 @@
         ]
       },
       "get": {
-        "description": "A page of rows, filtered by ``field=value`` query parameters (all must hold).\n\nOn a declared field the value is read as its type (an index, if it has\none, finds the rows). On other fields values are JSON when they parse as a number,\ntrue, false or null (quote a string that looks like one: ``code=\"30\"``),\nelse text, and every row is scanned. A list field matches when it holds\nthe value. ``_search`` finds the rows whose full-text fields hold its words\n(400 for a table without one): words as the index splits them, case aside,\na domain such as site.example.com being one word. ``next`` is the next\npage's cursor, absent on the last page. Rows come without their vector\nfield (GET one row for it), and so do the rows they expand to.\n\n``_expand`` follows refs (fields of type ref): ``customer`` puts the row\nthe ref field customer names under each row's ``_expand.customer``;\n``order_items:order`` puts there the rows of order_items whose ref field\norder names the row (the lowest ids, up to the limit the parameter\nsays: ``_expand_more`` names a step that held more, which a filter on\nthat field pages); ``order_items:order.product`` goes on to each item's\nproduct. 400 for a step that is not a ref; 413 when it would read too\nmany rows, saying how many it reads at most.",
+        "description": "A page of rows, filtered by ``field=value`` query parameters (all must hold).\n\nOn a declared field (and ``id``) the value is read as its type (an index, if\nit has one, finds the rows). On other fields values are JSON when they parse as a number,\ntrue, false or null (quote a string that looks like one: ``code=\"30\"``),\nelse text, and every row is scanned. A list field matches when it holds\nthe value. An operator after the field compares instead: ``price:gte=10``,\n``price:lt=20``, ``created:gt=2026-01-01`` (gt, gte, lt, lte: a number or a\ntext, as the field's type on a declared one, else with the rows' values of\nthe same kind), ``status:ne=done`` (not equal, rows without it too). ``_search`` finds the rows whose full-text fields hold its words\n(400 for a table without one): words as the index splits them, case aside,\na domain such as site.example.com being one word. ``next`` is the next\npage's cursor, absent on the last page. Rows come without their vector\nfield (GET one row for it), and so do the rows they expand to.\n\n``_expand`` follows refs (fields of type ref): ``customer`` puts the row\nthe ref field customer names under each row's ``_expand.customer``;\n``order_items:order`` puts there the rows of order_items whose ref field\norder names the row (the lowest ids, up to the limit the parameter\nsays: ``_expand_more`` names a step that held more, which a filter on\nthat field pages); ``order_items:order.product`` goes on to each item's\nproduct. 400 for a step that is not a ref; 413 when it would read too\nmany rows, saying how many it reads at most.",
         "operationId": "list_rows_db__workspace___table__get",
         "parameters": [
           {
@@ -23305,7 +23305,7 @@
     },
     "/db/{workspace}/{table}/_count": {
       "get": {
-        "description": "How many rows the filters (``field=value``) and the search (``_search``), as in the list, select.",
+        "description": "How many rows the filters (``field=value``, ``field:gte=value``...) and the search (``_search``), as in the\nlist, select.",
         "operationId": "count_rows_db__workspace___table___count_get",
         "parameters": [
           {
@@ -23387,6 +23387,116 @@
           }
         ],
         "summary": "Count Rows",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/db/{workspace}/{table}/_export": {
+      "get": {
+        "description": "Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as\na file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its JSON,\na field with no value empty) or JSON Lines (each row as the list gives it). Rows come without their vector field.\nRead a page at a time as it is sent, so any number of rows takes little memory; rows written meanwhile may or may\nnot be in it.",
+        "operationId": "export_rows_db__workspace___table___export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          },
+          {
+            "description": "csv, or jsonl: a row a line",
+            "in": "query",
+            "name": "_format",
+            "required": false,
+            "schema": {
+              "default": "csv",
+              "description": "csv, or jsonl: a row a line",
+              "enum": [
+                "csv",
+                "jsonl"
+              ],
+              "title": " Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Words the full-text fields must hold: every word, a \"quoted phrase\", -word must not, word* for words starting so",
+            "in": "query",
+            "name": "_search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Words the full-text fields must hold: every word, a \"quoted phrase\", -word must not, word* for words starting so",
+              "title": " Search"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/jsonl": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The rows, as CSV or JSON Lines"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "ClientKey": []
+          },
+          {
+            "ClientBearer": []
+          }
+        ],
+        "summary": "Export Rows",
         "tags": [
           "tables"
         ]

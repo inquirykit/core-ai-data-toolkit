@@ -109,10 +109,10 @@ describe("other inputs", () => {
 describe("decisions", () => {
   const q = (extra: Partial<DraftQuestion>): DraftQuestion => ({ name: "q", type: "choice", instructions: "", options: "a\nb", ...extra });
 
-  it("turn drafts into vegaml questions", () => {
+  it("turn drafts into questions", () => {
     const built = decisionInput("state", null, [
       q({ name: "team" }),
-      q({ name: "urgent", type: "boolean", instructions: "Is it urgent?" }),
+      q({ name: "urgent", type: "noul", instructions: "Is it urgent?" }),
       q({ name: "level", type: "score", options: "low\nhigh" }),
     ], limits);
     expect(built.problem).toBe("");
@@ -120,7 +120,7 @@ describe("decisions", () => {
       state: "state",
       questions: {
         team: { type: "choice", instructions: "", criteria: { a: null, b: null } },
-        urgent: { type: "boolean", instructions: "Is it urgent?", criteria: null },
+        urgent: { type: "noul", instructions: "Is it urgent?", criteria: null },
         level: { type: "score", instructions: "", criteria: ["low", "high"] },
       },
     });
@@ -135,20 +135,26 @@ describe("decisions", () => {
     expect(decisionInput("s", null, [], limits).problem).toMatch(/Add a question/);
     expect(decisionInput("s", null, [q({ name: "" })], limits).problem).toMatch(/needs a name/);
     expect(decisionInput("s", null, [q({}), q({})], limits).problem).toMatch(/Two questions/);
-    expect(decisionInput("s", null, [q({ type: "boolean" })], limits).problem).toMatch(/needs instructions/);
+    expect(decisionInput("s", null, [q({ type: "noul" })], limits).problem).toMatch(/needs instructions/);
     expect(decisionInput("s", null, [q({ options: "" })], limits).problem).toMatch(/needs options/);
     expect(decisionInput("s", null, [q({ type: "score", options: Array(11).fill("x").join("\n") })], limits).problem).toMatch(/1 to 10/);
     expect(decisionInput("", null, [q({})], limits).problem).toMatch(/state is empty/);
   });
 
   it("read answers for display", () => {
-    expect(decisionSummary({ choice: "b", probs: { a: 0.2, b: 0.8 }, prediction_set: ["b", "a"] })).toEqual({
+    expect(decisionSummary({ choice: "b", probabilities: { a: 0.2, b: 0.8 }, prediction_set: ["b", "a"] })).toEqual({
       headline: "b",
       probs: [["b", 0.8], ["a", 0.2]],
       flags: ["could be any of: b, a"],
     });
-    expect(decisionSummary({ boolean: 0.3, probs: { False: 0.7, True: 0.3 }, abstain: true }).headline).toBe("false");
-    expect(decisionSummary({ expected_score: 1.234, probs: {} }).headline).toBe("score 1.23");
+    expect(decisionSummary({ noul: 0.25, abstain: true })).toEqual({
+      headline: "no",
+      probs: [["no", 0.75], ["yes", 0.25]],
+      flags: ["abstains: not confident enough to answer"],
+    });
+    const score = decisionSummary({ score: 1.234, legend: { "0": "low", "1": "high" }, probabilities: { "0": 0.3, "1": 0.7 } });
+    expect(score.headline).toBe("score 1.23");
+    expect(score.probs).toEqual([["high", 0.7], ["low", 0.3]]);
   });
 });
 

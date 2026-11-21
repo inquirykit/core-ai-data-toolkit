@@ -616,18 +616,34 @@ define_task(
 
 
 # ---------------------------------------------------------------- decision
-class VegaQuestion(TaskInput):
-    """One question in vegaml's format (/v1/decisions converts Perplexity's)."""
+class DecisionQuestion(TaskInput):
+    """One question in the format of Perplexity's Decisions API: yes or no (noul), one of named options (choice), or
+    a level of an ordered scale (score)."""
 
-    type: Literal["boolean", "choice", "score"]
-    instructions: str = Field("", max_length=Config.MAX_INPUT_CHARS)
+    type: Literal["noul", "choice", "score"]
+    instructions: str | None = Field(None, max_length=Config.MAX_INPUT_CHARS)
     criteria: dict[str, str | None] | list[str] | None = None
+
+    @model_validator(mode="after")
+    def check_criteria(self):
+        crit = self.criteria
+        if self.type == "noul":
+            if not self.instructions and not crit:
+                raise ValueError("a noul question needs instructions, criteria, or both")
+            if crit is not None and (not isinstance(crit, dict) or not set(crit) <= {"true", "false"}):
+                raise ValueError('noul criteria must be an object with "true" and/or "false" keys')
+        elif self.type == "choice":
+            if not isinstance(crit, dict) or not 1 <= len(crit) <= 255:
+                raise ValueError("choice criteria must be an object of 1 to 255 options")
+        elif not isinstance(crit, list) or not 1 <= len(crit) <= 10:
+            raise ValueError("score criteria must be an array of 1 to 10 levels")
+        return self
 
 
 class DecisionInput(TaskInput):
     state: str | dict[str, Any] | list[Any] | None = Field(None, description="What to decide about")
     image: Base64Bytes | None = Field(None, description="A PNG, JPEG or WebP image in place of state")
-    questions: dict[str, VegaQuestion] = Field(..., min_length=1, max_length=128)
+    questions: dict[str, DecisionQuestion] = Field(..., min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def state_or_image(self):
@@ -637,7 +653,10 @@ class DecisionInput(TaskInput):
 
 
 class DecisionOutput(TaskOutput):
-    answers: dict[str, dict[str, Any]] = Field(..., description="vegaml's answer per question name")
+    answers: dict[str, dict[str, Any]] = Field(..., description=(
+        "Each question's answer in Perplexity's shape: its type, then noul (the probability of yes); choice, "
+        "probabilities and confidence; or score (the expected level), legend, probabilities and confidence. A model "
+        "may add fields of its own."))
     n_tokens: int = Field(0, ge=0)
 
 

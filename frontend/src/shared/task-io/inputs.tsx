@@ -291,7 +291,7 @@ export function SpeechInput({ ctx, onChange }: InputProps) {
 
 const QUESTION_TYPES: [QuestionType, string, string][] = [
   ["choice", "Choice", "Options, one per line"],
-  ["boolean", "Yes / no", ""],
+  ["noul", "Yes / no", ""],
   ["score", "Score", "Levels, lowest first, one per line (up to 10)"],
 ];
 
@@ -359,7 +359,7 @@ export function DecisionInput({ ctx, onChange }: InputProps) {
                     Remove
                   </Button>
                 </div>
-                <Field label={`Instructions${q.type === "boolean" ? " (what is true?)" : " (optional)"}`}>
+                <Field label={`Instructions${q.type === "noul" ? " (what is true?)" : " (optional)"}`}>
                   <Input value={q.instructions} onChange={(e) => update(i, { instructions: e.target.value })} />
                 </Field>
                 {help && (
@@ -377,7 +377,7 @@ export function DecisionInput({ ctx, onChange }: InputProps) {
             variant="outline"
             size="sm"
             disabled={questions.length >= 128}
-            onClick={() => setQuestions((qs) => [...qs, { name: `question_${qs.length + 1}`, type: "boolean", instructions: "", options: "" }])}
+            onClick={() => setQuestions((qs) => [...qs, { name: `question_${qs.length + 1}`, type: "noul", instructions: "", options: "" }])}
           >
             <Plus aria-hidden="true" />
             Add question

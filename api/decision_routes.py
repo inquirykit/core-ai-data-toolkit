@@ -1,23 +1,24 @@
 """
 Perplexity-compatible decision route, so clients of Perplexity's Decisions
 API (https://docs.perplexity.ai/docs/decisions/quickstart) can run the same
-requests against local vegaml models.
+requests against local decision models.
 
 POST /v1/decisions takes a state and named noul / choice / score questions
-and returns probabilities instead of text. Differences from Perplexity:
+and returns probabilities instead of text. The decision task's contract
+(models/contracts.py) is in the same format, so the route only splits an
+image out of the state. Differences from Perplexity:
 
-- models are the toolkit's (vega-0.8b, vega-4b), not pplx-decider-*;
+- models are the toolkit's (vega-*), not pplx-decider-*;
 - validation errors are FastAPI's 422 {"detail": ...}, like every other route;
-- an image state is one image with no text parts, since vegaml reads the
-  image in place of the state text;
-- each answer also carries vegaml's abstain, prediction_set and unbound.
+- an image state is one image with no text parts;
+- an answer may carry the model's own fields (vegaml's abstain, prediction_set and unbound).
 """
 
 import json
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from core.config import Config
 from core.errors import Refused, ServiceError, TooLarge
@@ -27,33 +28,8 @@ from . import deps
 router = APIRouter(prefix="/v1", dependencies=deps.CLIENT)
 
 DECISION_TASK = "decision"
-# The formats vegaml reads (models/families/decision/vega.py).
+# The formats every decision model reads.
 IMAGE_FORMATS = ("png", "jpeg", "webp")
-# Perplexity's yes/no type is "noul"; vegaml calls it "boolean".
-VEGA_TYPES = {"noul": "boolean", "choice": "choice", "score": "score"}
-
-
-class DecisionQuestion(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    type: Literal["noul", "choice", "score"]
-    instructions: str | None = Field(None, max_length=Config.MAX_INPUT_CHARS)
-    criteria: dict[str, str | None] | list[str] | None = None
-
-    @model_validator(mode="after")
-    def check_criteria(self):
-        crit = self.criteria
-        if self.type == "noul":
-            if not self.instructions and not crit:
-                raise ValueError("a noul question needs instructions, criteria, or both")
-            if crit is not None and (not isinstance(crit, dict) or not set(crit) <= {"true", "false"}):
-                raise ValueError('noul criteria must be an object with "true" and/or "false" keys')
-        elif self.type == "choice":
-            if not isinstance(crit, dict) or not 1 <= len(crit) <= 255:
-                raise ValueError("choice criteria must be an object of 1 to 255 options")
-        elif not isinstance(crit, list) or not 1 <= len(crit) <= 10:
-            raise ValueError("score criteria must be an array of 1 to 10 levels")
-        return self
 
 
 class DecisionRequest(BaseModel):
@@ -62,7 +38,7 @@ class DecisionRequest(BaseModel):
 
     model: str = Field(..., min_length=1, max_length=256)
     state: str | dict[str, Any] | list[Any]
-    questions: dict[str, DecisionQuestion] = Field(..., min_length=1, max_length=128)
+    questions: dict[str, contracts.DecisionQuestion] = Field(..., min_length=1, max_length=128)
 
 
 def _is_content_parts(state: Any) -> bool:
@@ -85,7 +61,7 @@ def _image_base64(part: dict[str, Any]) -> str:
 
 
 def split_state(state: Any) -> tuple[Any, str | None]:
-    """Return (state for vegaml, base64 image or None), the image checked to decode."""
+    """Return (state for the model, base64 image or None), the image checked to decode."""
     if not _is_content_parts(state):
         return state, None
     images = [p for p in state if p["type"] == "image_url"]
@@ -97,51 +73,23 @@ def split_state(state: Any) -> tuple[Any, str | None]:
     return None, _image_base64(images[0])
 
 
-def to_vega_questions(questions: dict[str, DecisionQuestion]) -> dict[str, dict[str, Any]]:
-    return {
-        name: {"type": VEGA_TYPES[q.type], "instructions": q.instructions or "", "criteria": q.criteria}
-        for name, q in questions.items()
-    }
-
-
-def to_perplexity_answer(question: DecisionQuestion, answer: dict[str, Any]) -> dict[str, Any]:
-    out: dict[str, Any] = {"type": question.type}
-    if question.type == "noul":
-        out["noul"] = answer["boolean"]
-    elif question.type == "choice":
-        out["choice"] = answer["choice"]
-        out["confidence"] = answer["confidence"]
-        out["probabilities"] = answer["probs"]
-    else:
-        out["score"] = answer["expected_score"]
-        out["confidence"] = answer["confidence"]
-        out["legend"] = {str(i): level for i, level in enumerate(question.criteria)}
-        out["probabilities"] = answer["probs"]
-    # vegaml extras: whether the engine stands behind the answer, the
-    # conformal answer set, and whether the input looked out of distribution.
-    for key in ("abstain", "prediction_set", "unbound"):
-        if key in answer:
-            out[key] = answer[key]
-    return out
-
-
 @router.post("/decisions")
 async def decisions(manager: deps.Manager, request: DecisionRequest):
-    """Typed decisions in the request and response format of Perplexity's Decisions API, served by vegaml (``uv sync
-    --extra vega``): a state and up to 128 named questions in, each answer with its probabilities out. A state longer
-    than MAX_INPUT_CHARS is 413."""
+    """Typed decisions in the request and response format of Perplexity's Decisions API, served by a decision model
+    (vegaml with ``uv sync --extra vega``): a state and up to 128 named questions in, each answer with its
+    probabilities out. A state longer than MAX_INPUT_CHARS is 413."""
     state, image = split_state(request.state)
     if image is None:
         text = state if isinstance(state, str) else json.dumps(state, ensure_ascii=False)
         if len(text) > Config.MAX_INPUT_CHARS:
             raise TooLarge("state is longer than MAX_INPUT_CHARS")
 
-    input_data = {"state": state, "image": image, "questions": to_vega_questions(request.questions)}
-    output = await manager.run_inference(request.model, DECISION_TASK, input_data)
+    questions = {name: q.model_dump() for name, q in request.questions.items()}
+    output = await manager.run_inference(request.model, DECISION_TASK, {"state": state, "image": image, "questions": questions})
 
     result = output["result"]
     return {
         "model": request.model,
-        "answers": {name: to_perplexity_answer(q, result.answers[name]) for name, q in request.questions.items()},
+        "answers": result.answers,
         "usage": {"input_tokens": result.n_tokens, "output_tokens": 0},
     }

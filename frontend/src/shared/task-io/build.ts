@@ -143,7 +143,7 @@ export function speechInput(audio: LoadedFile | null, language: string, prompt: 
 }
 
 // --------------------------------------------------------------- decision
-export type QuestionType = "boolean" | "choice" | "score";
+export type QuestionType = "noul" | "choice" | "score";
 
 export interface DraftQuestion {
   name: string;
@@ -153,7 +153,7 @@ export interface DraftQuestion {
   options: string;
 }
 
-/** vegaml's questions from the drafts, or why they are not ready. */
+/** The questions, in Perplexity's format, from the drafts, or why they are not ready. */
 function decisionQuestions(drafts: DraftQuestion[]): { questions: Record<string, unknown>; problem: string } {
   const questions: Record<string, unknown> = {};
   if (!drafts.length) return { questions, problem: "Add a question." };
@@ -164,7 +164,7 @@ function decisionQuestions(drafts: DraftQuestion[]): { questions: Record<string,
     if (name in questions) return { questions, problem: `Two questions are named "${name}".` };
     const lines = q.options.split("\n").map((l) => l.trim()).filter(Boolean);
     let criteria: unknown = null;
-    if (q.type === "boolean") {
+    if (q.type === "noul") {
       if (!q.instructions.trim()) return { questions, problem: `${where} needs instructions: what is true or false?` };
     } else if (q.type === "choice") {
       if (!lines.length) return { questions, problem: `${where} needs options, one per line.` };
@@ -214,15 +214,21 @@ export function similarityMatrix(vectors: number[][]): number[][] {
   return vectors.map((a) => vectors.map((b) => cosine(a, b)));
 }
 
-/** One vegaml answer, read for display: the headline, the probabilities, and its flags. */
+/**
+ * One answer, read for display: the headline, the probabilities (a score's by its levels' names), and the flags a
+ * model adds of its own (vegaml's).
+ */
 export function decisionSummary(answer: Record<string, unknown>): { headline: string; probs: [string, number][]; flags: string[] } {
-  const probs = answer.probs && typeof answer.probs === "object" ? rankedScores(answer.probs as Record<string, number>) : [];
+  const legend = (answer.legend ?? {}) as Record<string, string>;
+  const given = (answer.probabilities ?? {}) as Record<string, number>;
+  let probs = rankedScores(Object.fromEntries(Object.entries(given).map(([k, p]) => [legend[k] ?? k, p])));
   let headline = "";
   if (typeof answer.choice === "string") headline = answer.choice;
-  else if (typeof answer.expected_score === "number") headline = `score ${answer.expected_score.toFixed(2)}`;
-  else if (typeof answer.boolean === "number") headline = answer.boolean >= 0.5 ? "true" : "false";
-  else if (typeof answer.boolean === "boolean") headline = String(answer.boolean);
-  else if (probs.length) headline = probs[0][0];
+  else if (typeof answer.score === "number") headline = `score ${answer.score.toFixed(2)}`;
+  else if (typeof answer.noul === "number") {
+    headline = answer.noul >= 0.5 ? "yes" : "no";
+    probs = rankedScores({ yes: answer.noul, no: 1 - answer.noul });
+  }
   const flags: string[] = [];
   if (answer.abstain === true) flags.push("abstains: not confident enough to answer");
   if (answer.unbound === true) flags.push("input looks unlike what it was trained on");

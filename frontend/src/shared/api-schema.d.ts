@@ -3223,9 +3223,9 @@ export interface paths {
         put?: never;
         /**
          * Decisions
-         * @description Typed decisions in the request and response format of Perplexity's Decisions API, served by vegaml (``uv sync
-         *     --extra vega``): a state and up to 128 named questions in, each answer with its probabilities out. A state longer
-         *     than MAX_INPUT_CHARS is 413.
+         * @description Typed decisions in the request and response format of Perplexity's Decisions API, served by a decision model
+         *     (vegaml with ``uv sync --extra vega``): a state and up to 128 named questions in, each answer with its
+         *     probabilities out. A state longer than MAX_INPUT_CHARS is 413.
          */
         post: operations["decisions_v1_decisions_post"];
         delete?: never;
@@ -4840,7 +4840,7 @@ export interface components {
             image?: string | null;
             /** Questions */
             questions: {
-                [key: string]: components["schemas"]["VegaQuestion"];
+                [key: string]: components["schemas"]["DecisionQuestion"];
             };
             /**
              * State
@@ -4854,7 +4854,7 @@ export interface components {
         DecisionOutput: {
             /**
              * Answers
-             * @description vegaml's answer per question name
+             * @description Each question's answer in Perplexity's shape: its type, then noul (the probability of yes); choice, probabilities and confidence; or score (the expected level), legend, probabilities and confidence. A model may add fields of its own.
              */
             answers: {
                 [key: string]: {
@@ -4867,7 +4867,11 @@ export interface components {
              */
             n_tokens?: number;
         };
-        /** DecisionQuestion */
+        /**
+         * DecisionQuestion
+         * @description One question in the format of Perplexity's Decisions API: yes or no (noul), one of named options (choice), or
+         *     a level of an ordered scale (score).
+         */
         DecisionQuestion: {
             /** Criteria */
             criteria?: {
@@ -9741,26 +9745,6 @@ export interface components {
             results: components["schemas"]["VectorHit"][];
             /** Tokens */
             tokens?: number | null;
-        };
-        /**
-         * VegaQuestion
-         * @description One question in vegaml's format (/v1/decisions converts Perplexity's).
-         */
-        VegaQuestion: {
-            /** Criteria */
-            criteria?: {
-                [key: string]: string | null;
-            } | string[] | null;
-            /**
-             * Instructions
-             * @default
-             */
-            instructions?: string;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "boolean" | "choice" | "score";
         };
         /** VerifyIssue */
         VerifyIssue: {

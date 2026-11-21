@@ -9,7 +9,10 @@ import io
 from typing import Any
 
 from models import BaseModel, ModelCard, register
-from models.contracts import DecisionInput
+from models.contracts import DecisionInput, DecisionQuestion
+
+# Perplexity's yes/no type is "noul"; vegaml calls it "boolean".
+VEGA_TYPES = {"noul": "boolean", "choice": "choice", "score": "score"}
 
 
 @register(task="decision", ids=[
@@ -51,9 +54,36 @@ class VegaDecisionModel(BaseModel):
             raise ValueError(f"Image could not be decoded: {e}") from e
 
     def predict(self, request: DecisionInput) -> dict[str, Any]:
-        """vegaml's answers ({"answers", "n_tokens"}) to the request's questions"""
-        questions = {name: q.model_dump() for name, q in request.questions.items()}
+        """vegaml's answers to the request's questions, in Perplexity's shape"""
+        questions = {
+            name: {"type": VEGA_TYPES[q.type], "instructions": q.instructions or "", "criteria": q.criteria}
+            for name, q in request.questions.items()
+        }
         if request.image is not None:
             # The image path loads the backbone's vision tower on first use.
-            return self.engine.decide_image(self._open_image(request.image), questions)
-        return self.engine.decide(request.state, questions)
+            out = self.engine.decide_image(self._open_image(request.image), questions)
+        else:
+            out = self.engine.decide(request.state, questions)
+        answers = {name: perplexity_answer(q, out["answers"][name]) for name, q in request.questions.items()}
+        return {"answers": answers, "n_tokens": out["n_tokens"]}
+
+
+def perplexity_answer(question: DecisionQuestion, answer: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"type": question.type}
+    if question.type == "noul":
+        out["noul"] = answer["boolean"]
+    elif question.type == "choice":
+        out["choice"] = answer["choice"]
+        out["confidence"] = answer["confidence"]
+        out["probabilities"] = answer["probs"]
+    else:
+        out["score"] = answer["expected_score"]
+        out["confidence"] = answer["confidence"]
+        out["legend"] = {str(i): level for i, level in enumerate(question.criteria or [])}
+        out["probabilities"] = answer["probs"]
+    # vegaml's own: whether the engine stands behind the answer, the conformal answer set, and whether the input
+    # looked out of distribution.
+    for key in ("abstain", "prediction_set", "unbound"):
+        if key in answer:
+            out[key] = answer[key]
+    return out

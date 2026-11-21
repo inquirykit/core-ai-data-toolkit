@@ -3443,7 +3443,7 @@
           },
           "questions": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/VegaQuestion"
+              "$ref": "#/components/schemas/DecisionQuestion"
             },
             "maxProperties": 128,
             "minProperties": 1,
@@ -3484,7 +3484,7 @@
               "additionalProperties": true,
               "type": "object"
             },
-            "description": "vegaml's answer per question name",
+            "description": "Each question's answer in Perplexity's shape: its type, then noul (the probability of yes); choice, probabilities and confidence; or score (the expected level), legend, probabilities and confidence. A model may add fields of its own.",
             "title": "Answers",
             "type": "object"
           },
@@ -3503,6 +3503,7 @@
       },
       "DecisionQuestion": {
         "additionalProperties": false,
+        "description": "One question in the format of Perplexity's Decisions API: yes or no (noul), one of named options (choice), or\na level of an ordered scale (score).",
         "properties": {
           "criteria": {
             "anyOf": [
@@ -15379,59 +15380,6 @@
           "results"
         ],
         "title": "VectorSearch",
-        "type": "object"
-      },
-      "VegaQuestion": {
-        "additionalProperties": false,
-        "description": "One question in vegaml's format (/v1/decisions converts Perplexity's).",
-        "properties": {
-          "criteria": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "type": "object"
-              },
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Criteria"
-          },
-          "instructions": {
-            "default": "",
-            "maxLength": 20000,
-            "title": "Instructions",
-            "type": "string"
-          },
-          "type": {
-            "enum": [
-              "boolean",
-              "choice",
-              "score"
-            ],
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "title": "VegaQuestion",
         "type": "object"
       },
       "VerifyIssue": {
@@ -31128,7 +31076,7 @@
     },
     "/v1/decisions": {
       "post": {
-        "description": "Typed decisions in the request and response format of Perplexity's Decisions API, served by vegaml (``uv sync\n--extra vega``): a state and up to 128 named questions in, each answer with its probabilities out. A state longer\nthan MAX_INPUT_CHARS is 413.",
+        "description": "Typed decisions in the request and response format of Perplexity's Decisions API, served by a decision model\n(vegaml with ``uv sync --extra vega``): a state and up to 128 named questions in, each answer with its\nprobabilities out. A state longer than MAX_INPUT_CHARS is 413.",
         "operationId": "decisions_v1_decisions_post",
         "requestBody": {
           "content": {

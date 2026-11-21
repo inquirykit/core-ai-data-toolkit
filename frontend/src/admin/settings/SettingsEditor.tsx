@@ -46,7 +46,7 @@ export function SettingsEditor() {
       data={config.data ?? null}
       error={config.error ? String(config.error) : undefined}
       onRefresh={() => void config.refetch()}
-      actions={<Input className="h-8 w-48" placeholder="Filter" aria-label="Filter the settings" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+      top={<Input className="h-8 sm:max-w-64" placeholder="Filter by name or what it does" aria-label="Filter the settings" value={filter} onChange={(e) => setFilter(e.target.value)} />}
     >
       {(data) => {
         const pending = waiting(data);
@@ -55,8 +55,9 @@ export function SettingsEditor() {
             {pending.length > 0 && (
               <Alert variant="warning" role="note">
                 <RotateCw aria-hidden="true" />
-                <AlertTitle>Waiting for a restart: {pending.join(", ")}</AlertTitle>
+                <AlertTitle>Waiting for a restart</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center gap-3">
+                  <span className="font-mono [overflow-wrap:anywhere]">{pending.join(", ")}</span>
                   {data.restart ? (
                     <ConfirmButton
                       title="Restart the service?"

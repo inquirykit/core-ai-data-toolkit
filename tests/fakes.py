@@ -17,6 +17,8 @@ def sample_result(task: str, request: Any) -> Any:
         return {"label": request.labels[0], "confidence": share, "scores": {label: share for label in request.labels}}
     if task == "question-answering":
         return {"answer": request.context.split()[0], "confidence": 0.9, "start_position": 0, "end_position": 0}
+    if task == "token-classification":
+        return {"entities": [{"label": "MISC", "text": request.text[:1], "start": 0, "end": 1, "score": 0.9}]}
     if task == "rerank":
         # Longer documents score higher, so the order is predictable.
         order = sorted(range(len(request.documents)), key=lambda i: -len(request.documents[i]))[: request.top_n]

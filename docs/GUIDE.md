@@ -171,7 +171,9 @@ curl -X DELETE localhost:8000/models/AnkitAI/Sensible-ModernBERT-Sentiment-Analy
 
 A pinned model is never evicted by the cache, the idle timeout or a lower
 limit; only unloading it (or `DELETE /models/clear`) removes it, and
-`PINNED_MODELS` pins at startup. Besides the loaded models and memory use,
+`PINNED_MODELS` pins at startup. `PUT /models/{model_id}/{task}/pin` with
+`{"pinned": true}` or `false` pins or unpins a loaded one, as the **Pin**
+button of `/admin#/running` does. Besides the loaded models and memory use,
 `GET /models/status` gives `loads_pending` and, per model, `in_use`, `queued`
 (requests waiting for a slot), `avg_request_ms` and `estimated_wait_ms` (what
 the next request would wait), so a client can pick the model with the shortest

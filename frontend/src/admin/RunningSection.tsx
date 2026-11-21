@@ -2,7 +2,7 @@
 // that loads one (ModelsCard), the memory limits (LimitsCard), and the
 // background work of every kind on the one queue (QueueCard).
 import { useEffect, useState, type FormEvent } from "react";
-import { Boxes, Gauge, X } from "lucide-react";
+import { Boxes, Gauge, Pin, PinOff, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -261,11 +261,17 @@ function ModelsCard(props: { stats: Stats; catalog: CatalogInfo }) {
     { success: (_, row) => `Unloaded ${row.model_id}.`, failed: (row) => `Could not unload ${row.model_id}`, invalidates: LOADING_CHANGES },
   );
 
+  const pin = useAction(
+    (row: ModelRow, pinned: boolean) =>
+      client.put("/models/{model_id}/{task}/pin", { params: { path: { model_id: row.model_id, task: row.task } }, body: { pinned } }),
+    { failed: (row, pinned) => `Could not ${pinned ? "pin" : "unpin"} ${row.model_id}`, invalidates: LOADING_CHANGES },
+  );
+
   // Asked to confirm first, by the dialog around the "Unload all" button.
   const clearAll = useAction(() => client.delete("/models/clear"), { success: "Unloaded all models.", failed: "Could not unload", invalidates: LOADING_CHANGES });
 
   // The row (or form) whose request is running, to disable its button.
-  const busy = load.running?.[3] ?? unload.running?.[0].key ?? (clearAll.busy ? "all" : null);
+  const busy = load.running?.[3] ?? unload.running?.[0].key ?? pin.running?.[0].key ?? (clearAll.busy ? "all" : null);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -331,10 +337,25 @@ function ModelsCard(props: { stats: Stats; catalog: CatalogInfo }) {
         // Offer a load only for models known to work: listed, or answered at least once.
         const loadable = (r.stats?.requests ?? 0) > failedOf(r.stats) || catalog.taskOf[r.model_id] === r.task;
         if (r.loaded) {
+          const pinned = r.loaded.pinned;
           return (
-            <Button type="button" variant="outline" size="sm" disabled={busy === r.key} onClick={() => unload.run(r)}>
-              Unload
-            </Button>
+            <span className="inline-flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy === r.key}
+                aria-pressed={pinned}
+                title={pinned ? "Pinned: never unloaded to make room or when idle. Click to unpin." : "Keep it loaded: never unloaded to make room or when idle"}
+                onClick={() => pin.run(r, !pinned)}
+              >
+                {pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+                {pinned ? "Unpin" : "Pin"}
+              </Button>
+              <Button type="button" variant="outline" size="sm" disabled={busy === r.key} onClick={() => unload.run(r)}>
+                Unload
+              </Button>
+            </span>
           );
         }
         return loadable ? (

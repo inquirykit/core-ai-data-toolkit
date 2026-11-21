@@ -11,7 +11,9 @@ per write, before their blocking part (``_embedded``). That comes after the
 owner, the rows and the table's room are checked, so a write refused for any of
 them spends no model time. The model runs through ``embed``, which api/app.py
 builds on the model manager, since db/ cannot import models/ (``prompts`` and
-``rerank`` too). A model outside ALLOWED_MODELS is refused there.
+``rerank`` too). A model outside ALLOWED_MODELS is refused there. The rows a
+table held before its field was made have no vectors until a fill embeds them,
+a batch at a time (``fill_vectors``, which ingest/ runs as a task).
 
 ``search`` finds the ``k`` rows nearest a vector, or a text embedded by the
 field's model, among those the filters and full-text words select. It computes
@@ -306,6 +308,66 @@ class Vectors:
                 row[field.name] = embedded
         return out
 
+    # ------------------------------------------------------------- filling
+    def _model_field(self, workspace: str, table: str) -> Field:
+        """The table's vector field with a model: NotFound for a table that is not there, Forbidden for one the
+        service keeps (whose owner writes its rows), TableError for one without such a field."""
+        if not self._has(workspace, table):
+            raise NotFound(f"No table {table!r} in {workspace!r}")
+        self._check_owner(workspace, [table], None, rows=False)
+        field = self._schema(workspace, table).vector
+        if field is None or field.model is None:
+            raise TableError(f"{workspace}/{table} has no vector field with a model to embed its rows with")
+        return field
+
+    async def without_vectors(self, workspace: str, table: str) -> int:
+        """How many rows have the text the table's vector field is embedded from but no vector (written before the
+        field was made, say). Refused as ``_model_field``."""
+        await self._loaded_now()
+        field = self._model_field(workspace, table)
+        return await self._run(lambda: self._query(f"SELECT count(*) AS n FROM {row_type(workspace, table)} "
+                                                   f"WHERE {_unembedded(field)}")[0]["n"])
+
+    async def fill_vectors(self, workspace: str, table: str, after: str, limit: int) -> dict[str, Any]:
+        """Embed, as one batch, the next ``limit`` rows by id after ``after`` that have the text the vector field is
+        embedded from but no vector: ``{filled, too_long, last}``, ``last`` the id of the last row read (None when
+        none was left). A row whose text with its prompt is past ``embed_max_chars`` is left without, counted in
+        ``too_long``, as a write refuses it. A row written again meanwhile keeps the vector its write made. Refused as
+        ``_model_field``, and TableError for a field that changed meanwhile. The rows' ``_seq`` stay as they are:
+        none of their fields changed, so a workflow reading only new rows does not read them again."""
+        await self._loaded_now()
+        field = self._model_field(workspace, table)
+        rows = await self._run(self._next_unembedded, workspace, table, field, after, limit)
+        prompt = field.document_prompt or ""
+        fits = [r for r in rows if self.embed_max_chars is None or len(prompt + r["text"]) <= self.embed_max_chars]
+        filled = 0
+        if fits:
+            vectors, _ = await self._embedding(field.model, [prompt + r["text"] for r in fits])
+            if any(len(v) != field.dimensions for v in vectors):
+                raise TableError(f"{field.model} made vectors that are not of {field.dimensions} numbers, as "
+                                 f"{field.name} holds")
+            filled = await self._run(self._set_vectors, workspace, table, field,
+                                     [r["id"] for r in fits], [r["text"] for r in fits], vectors)
+        return {"filled": filled, "too_long": len(rows) - len(fits), "last": rows[-1]["id"] if rows else None}
+
+    def _next_unembedded(self, workspace: str, table: str, field: Field, after: str, limit: int) -> list[Row]:
+        return self._query(f"SELECT id, {quote(field.from_)} AS text FROM {row_type(workspace, table)} WHERE "
+                           f"{_unembedded(field)} AND id > $after ORDER BY id LIMIT $n", {"after": after, "n": limit})
+
+    def _set_vectors(self, workspace: str, table: str, field: Field, ids: list[str], texts: list[str],
+                     vectors: list[list[float]]) -> int:
+        """Set the vectors of the rows that still have no vector and still have the text each was embedded from, under
+        the table's gate, so its schema cannot change meanwhile; how many."""
+        with self._writing(workspace, [table]) as db:
+            if not self._has(workspace, table) or self._schema(workspace, table).vector != field:
+                raise TableError(f"The vector field of {workspace}/{table} changed while its rows were embedded")
+            v, text = quote(field.name), quote(field.from_)
+            return db.execute(
+                f"UPDATE {row_type(workspace, table)} AS r SET {v} = u.v::FLOAT[{int(field.dimensions)}] FROM "
+                "(SELECT unnest($ids) AS id, unnest($texts) AS text, unnest($vectors) AS v) AS u "
+                f"WHERE r.id = u.id AND r.{v} IS NULL AND r.{text} = u.text",
+                {"ids": ids, "texts": texts, "vectors": [[float(x) for x in vector] for vector in vectors]})
+
     def _check_text(self, table: str, row: Row, field: Field, text: str) -> None:
         """TableError, naming the row, its text field and the limit, for a text (its prompt in) longer than the
         embedder takes: its own refusal would say only that the request was invalid."""
@@ -314,6 +376,11 @@ class Vectors:
             what = f"{field.from_} with its prompt" if field.document_prompt else field.from_
             raise TableError(f"{which}: {what} is {len(text)} characters, past MAX_INPUT_CHARS "
                              f"({self.embed_max_chars}), the longest text a model is given to embed")
+
+
+def _unembedded(field: Field) -> str:
+    """SQL that holds for a row with no vector whose text is not blank: one a write would have embedded."""
+    return f"{quote(field.name)} IS NULL AND regexp_matches({quote(field.from_)}, '\\S')"
 
 
 def _given(value: str | None, otherwise: str | None) -> str | None:

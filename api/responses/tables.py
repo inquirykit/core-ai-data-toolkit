@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from db.tables import ON_DELETE, SIMILARITIES, TYPES
 
 from .common import OPEN, Json, Out
+from .tasks import Task
 
 
 class Row(BaseModel):
@@ -236,3 +237,11 @@ class VectorSearch(Out):
     results: list[VectorHit]
     # The tokens the text took to embed, and to rerank with; absent when a vector was given
     tokens: int | None = None
+
+
+class VectorFillState(Out):
+    """A table's rows still without a vector, and how its fill (ingest/vectors.py) stands."""
+    # Rows that have the vector field's text but no vector: written before the field was made, say
+    missing: int
+    # Its fill running now, else its latest; null before the first. Its result: rows filled, and left as too long
+    task: Task | None

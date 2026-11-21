@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { distanceMeaning, fmtDistance, nearestQuery } from "./vectors";
+import { distanceMeaning, fillStatus, filling, fmtDistance, nearestQuery } from "./vectors";
 
 describe("the nearest rows", () => {
   const base = { list: false, required: false, indexed: false, unique: false, fulltext: false };
@@ -31,5 +31,25 @@ describe("the nearest rows", () => {
     expect(fmtDistance(-0.00001234)).toBe("-1.2e-5");
     expect(distanceMeaning("DOT_PRODUCT")).toContain("-1 for the same unit vector");
     expect(distanceMeaning(undefined)).toContain("COSINE");
+  });
+});
+
+describe("the fill of a table's missing vectors", () => {
+  const task = (status: string, more: object = {}) => ({ status, message: null, error: null, result: null, ...more }) as never;
+
+  it("says what the fill does, else how many rows still lack their vector", () => {
+    expect(fillStatus({ missing: 3, task: task("running", { message: "64 rows embedded" }) }).label).toContain("64 rows embedded");
+    expect(fillStatus({ missing: 3, task: task("failed", { error: "no model" }) }).label).toContain("failed: no model");
+    expect(fillStatus({ missing: 0, task: null }).label).toBe("Every row with a text has its vector");
+    expect(fillStatus({ missing: 2, task: task("succeeded", { result: { filled: 5, too_long: 2 } }) }).label).toBe(
+      "2 rows have a text but no vector (2 too long for the model)",
+    );
+    expect(fillStatus({ missing: 1, task: null }).label).toBe("A row has a text but no vector");
+  });
+
+  it("is under way while queued or running", () => {
+    expect(filling({ task: task("queued") })).toBe(true);
+    expect(filling({ task: task("succeeded") })).toBe(false);
+    expect(filling(undefined)).toBe(false);
   });
 });

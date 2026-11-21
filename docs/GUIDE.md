@@ -1144,8 +1144,17 @@ score as `_score`, beside `_distance`.
 The field's column is made when the field is. Its options never change,
 but for the query prompt: to embed with another model, or to change the
 dimensions, remove the field from the schema (its vectors go with it) and
-add it again; rows get vectors as they are written again, since nothing is
-embedded in the background. A table with a vector field holds
+add it again. A field with a model added to a table that has rows queues a
+task that embeds them, a batch at a time and at low priority, so a client's
+requests for the model go first; a row whose text is too long for the model
+is left without, and counted. It goes on after a restart from where it was:
+
+```bash
+GET  /db/default/kb/_vectors        # {"missing": 1200, "task": {"status": "running", "message": "640 rows embedded", ...}}
+POST /db/default/kb/_vectors/fill   # 202: queue it again (the one queued already, if one is)
+```
+
+The table's Schema view in `/admin` shows the same, with **Fill**. A table with a vector field holds
 `VECTOR_MAX_ROWS` rows at most (default 100,000; `413` past it), as a search
 compares every row: about 50 ms per 50,000 vectors of 384 numbers.
 

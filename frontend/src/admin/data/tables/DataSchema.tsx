@@ -3,7 +3,8 @@
 // A vector field's options sit in a panel of their own under the fields: set
 // while the field is new, fixed once it is saved (the server refuses a change).
 // So do a table ref's (a ref field, as the API calls it), asked as sentences: how many
-// rows of which table a row names, and what deleting one of them does.
+// rows of which table a row names, and what deleting one of them does. A saved vector
+// field with a model says how many rows still lack their vector, with Fill.
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -16,9 +17,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAction } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
-import { Notice, SelectInput, SubmitButton } from "../../../shared/components";
+import { Notice, SelectInput, StatusDot, SubmitButton } from "../../../shared/components";
 import { fmtInt } from "../../../shared/format";
-import { errorText } from "../../../shared/query";
+import { errorText, poll } from "../../../shared/query";
 import {
   describeField,
   fieldAsSent,
@@ -38,6 +39,7 @@ import {
   type ObservedField,
   type SchemaInfo,
 } from "../data";
+import { fillStatus, filling, type VectorFillState } from "./vectors";
 
 type DraftField = FieldInfo & { key: string; isNew: boolean };
 
@@ -128,7 +130,13 @@ export function SchemaEditor(props: { workspace: string; table: string; readOnly
       notice: true,
       success: () => `Saved the schema of ${props.table}.`,
       // The schema, the table's rows (their columns) and the workspace, which holds each table's fields.
-      invalidates: [["get", "/db/{workspace}/{table}/_schema"], ["db", "rows", props.workspace, props.table], ...WORKSPACE_CHANGED],
+      // A vector field added to a table with rows queues the fill of their vectors.
+      invalidates: [
+        ["get", "/db/{workspace}/{table}/_schema"],
+        ["get", "/db/{workspace}/{table}/_vectors"],
+        ["db", "rows", props.workspace, props.table],
+        ...WORKSPACE_CHANGED,
+      ],
     },
   );
   // Once the schema has loaded again, the draft starts over from it, even when it comes back the same.
@@ -314,6 +322,10 @@ export function SchemaEditor(props: { workspace: string; table: string; readOnly
             onChange={(change) => update(f.key, change)}
           />
         ))}
+      {/* A kept table's rows are its keeper's: the fill refuses it. */}
+      {!props.readOnly && info?.fields.some((f) => f.type === "vector" && f.model) && (
+        <VectorFillBar workspace={props.workspace} table={props.table} />
+      )}
       {draft
         .filter((f) => f.type === "ref")
         .map((f) => (
@@ -449,6 +461,39 @@ function RefOptions(props: { field: FieldInfo; table: string; tables: string[]; 
  * that embeds the string field ``from`` on every write (no model: rows carry their vectors). ``fixed`` once saved:
  * the server refuses a change, so the field is removed and added again instead, which drops its vectors.
  */
+/**
+ * How the saved vector field's rows stand: how many have its text but no vector (written before the field, say), and
+ * the fill that embeds them, asked again while one is under way; Fill queues one.
+ */
+function VectorFillBar(props: { workspace: string; table: string }) {
+  const client = useApi();
+  const path = { workspace: props.workspace, table: props.table };
+  const state = client.useQuery("get", "/db/{workspace}/{table}/_vectors", { params: { path } }, poll((d?: VectorFillState) => (filling(d) ? 2000 : 0)));
+  const fill = useAction(() => client.post("/db/{workspace}/{table}/_vectors/fill", { params: { path } }), {
+    success: () => `Embedding the rows of ${props.table} that have no vector.`,
+    failed: "Could not start embedding the rows",
+    invalidates: [["get", "/db/{workspace}/{table}/_vectors"]],
+  });
+  const current = state.data;
+  const status = current ? fillStatus(current) : null;
+  return (
+    <div className="grid gap-1.5 rounded-lg border px-3 py-2">
+      {state.error && <Notice notice={{ text: errorText(state.error), kind: "error" }} />}
+      {status && current && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <StatusDot color={status.color} />
+          <span className="text-muted-foreground [overflow-wrap:anywhere]">{status.label}</span>
+          {current.missing > 0 && !filling(current) && (
+            <Button type="button" variant="outline" size="sm" className="ml-auto h-7" disabled={fill.busy} onClick={() => void fill.run()}>
+              Fill
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function VectorOptions(props: { field: FieldInfo; fixed: boolean; strings: string[]; models: string[]; onChange(change: Partial<FieldInfo>): void }) {
   const { field: f, fixed } = props;
   const label = (what: string) => `${f.name || "new field"}: ${what}`;

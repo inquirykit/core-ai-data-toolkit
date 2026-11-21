@@ -29,7 +29,7 @@ core        settings, errors, priorities, discovery, child processes, every() im
 db          Database, store bases, /db tables, graph and vectors              core
 tasks       the one queue of background work, schedules, webhooks             core, db
 models      task contracts, registry, cache, manager, families, servers       core
-jobs evals evidence enrichers monitoring playground buckets views workflows access (domain)
+jobs evals evidence enrichers monitoring playground buckets views workflows access ingest (domain)
                                                                               the layers above, never each other
 api         FastAPI: the app, routers, deps, response models                  everything
 frontend    React pages, typed from the API's schema                          the HTTP API only

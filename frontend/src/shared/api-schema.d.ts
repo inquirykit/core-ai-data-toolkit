@@ -1451,9 +1451,9 @@ export interface paths {
          * @description Replace the schema (making the table if needed). 400, naming a few rows, if rows there now break
          *     what it adds (a type, required, strict), or a unique field finds two alike; nothing changes then.
          *     Fields left out lose their rules and indexes, never their values, but for a vector field, whose vectors go
-         *     with it. A vector field's options never change (400): remove it and add it again, and rows get new vectors
-         *     as they are written again. Adding one to a table past VECTOR_MAX_ROWS rows is refused (413). A bucket's
-         *     fields are fixed (400).
+         *     with it. A vector field's options never change (400): remove it and add it again. A vector field with a model
+         *     added to a table with rows queues the fill of their vectors (GET .../_vectors says how it stands). Adding one
+         *     to a table past VECTOR_MAX_ROWS rows is refused (413). A bucket's fields are fixed (400).
          */
         put: operations["put_schema_db__workspace___table___schema_put"];
         post?: never;
@@ -1495,6 +1495,50 @@ export interface paths {
          *     ALLOWED_MODELS.
          */
         post: operations["vector_search_db__workspace___table___search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db/{workspace}/{table}/_vectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vector Fill State
+         * @description How many rows have the text the vector field is embedded from but no vector (written before the field was
+         *     made, say), and the table's fill running now, else its latest. 400 for a table without a vector field with a
+         *     model, 403 for one the service keeps.
+         */
+        get: operations["vector_fill_state_db__workspace___table___vectors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db/{workspace}/{table}/_vectors/fill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill Vectors
+         * @description Queue a task that embeds the vectors those rows lack, a batch at a time, at low priority (one queued already
+         *     is answered instead). Adding a vector field with a model to a table with rows queues one too. A row whose text
+         *     is too long for the model is left without, and counted in the task's result.
+         */
+        post: operations["fill_vectors_db__workspace___table___vectors_fill_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9297,6 +9341,15 @@ export interface components {
             /** Detail */
             detail: components["schemas"]["ValidationIssue"][];
         };
+        /**
+         * VectorFillState
+         * @description A table's rows still without a vector, and how its fill (ingest/vectors.py) stands.
+         */
+        VectorFillState: {
+            /** Missing */
+            missing: number;
+            task: components["schemas"]["Task"] | null;
+        };
         /** VectorHit */
         VectorHit: {
             /** Distance */
@@ -13895,6 +13948,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VectorSearch"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    vector_fill_state_db__workspace___table___vectors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VectorFillState"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    fill_vectors_db__workspace___table___vectors_fill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VectorFillState"];
                 };
             };
             /** @description The body or a parameter does not fit */

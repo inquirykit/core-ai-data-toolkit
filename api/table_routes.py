@@ -437,10 +437,27 @@ async def put_schema(store: deps.Tables, workspace: str, table: str, body: Schem
     """Replace the schema (making the table if needed). 400, naming a few rows, if rows there now break
     what it adds (a type, required, strict), or a unique field finds two alike; nothing changes then.
     Fields left out lose their rules and indexes, never their values, but for a vector field, whose vectors go
-    with it. A vector field's options never change (400): remove it and add it again, and rows get new vectors
-    as they are written again. Adding one to a table past VECTOR_MAX_ROWS rows is refused (413). A bucket's
-    fields are fixed (400)."""
+    with it. A vector field's options never change (400): remove it and add it again. A vector field with a model
+    added to a table with rows queues the fill of their vectors (GET .../_vectors says how it stands). Adding one
+    to a table past VECTOR_MAX_ROWS rows is refused (413). A bucket's fields are fixed (400)."""
     return (await store.set_schema(workspace, table, body.schema())).to_dict()
+
+
+@admin_router.get("/{workspace}/{table}/_vectors", **responses.answering(responses.VectorFillState))
+async def vector_fill_state(fill: deps.VectorFill, workspace: str, table: str):
+    """How many rows have the text the vector field is embedded from but no vector (written before the field was
+    made, say), and the table's fill running now, else its latest. 400 for a table without a vector field with a
+    model, 403 for one the service keeps."""
+    return await fill.state(workspace, table)
+
+
+@admin_router.post("/{workspace}/{table}/_vectors/fill", status_code=202,
+                   **responses.answering(responses.VectorFillState))
+async def fill_vectors(fill: deps.VectorFill, workspace: str, table: str):
+    """Queue a task that embeds the vectors those rows lack, a batch at a time, at low priority (one queued already
+    is answered instead). Adding a vector field with a model to a table with rows queues one too. A row whose text
+    is too long for the model is left without, and counted in the task's result."""
+    return await fill.fill(workspace, table)
 
 
 @router.post("/{workspace}/{table}/_bulk-get", **responses.answering(responses.RowList))

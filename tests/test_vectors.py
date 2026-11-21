@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from api import app as app_module  # noqa: E402
 from core.config import Config  # noqa: E402
 from tests.fakes import FakeModel, registered  # noqa: E402
+from tests.waits import until  # noqa: E402
 
 TOPICS = ("cat", "stock", "dog")
 
@@ -613,3 +614,58 @@ def test_a_field_made_before_its_prompts_shows_none():
     assert before.to_dict() == {"name": "v", "type": "vector", "list": False, "required": False, "indexed": False,
                                 "unique": False, "fulltext": False, "dimensions": 4, "similarity": "COSINE",
                                 "model": "m", "from": "text"}
+
+
+# ------------------------------------------------------------------------- fills
+def fill_ended(client, table):
+    return until(lambda: (s := client.get(f"/db/vectors/{table}/_vectors").json())["task"]
+                 and s["task"]["status"] in ("succeeded", "failed", "cancelled") and s, what=f"the fill of {table}")
+
+
+def test_a_vector_field_added_to_a_table_with_rows_has_their_vectors_filled_by_a_task(client, docs):
+    fields = [{"name": "text", "type": "string"}]
+    assert client.put("/db/vectors/late/_schema", json={"fields": fields}).status_code == 200
+    rows = [{"id": "a", "text": "a cat"}, {"id": "b", "text": "a dog"}, {"id": "c"}, {"id": "d", "text": "  "},
+            {"id": "e", "text": "cat " * (Config.MAX_INPUT_CHARS // 4 + 1)}]
+    assert client.put("/db/vectors/late/_bulk", json={"rows": rows}).status_code == 204
+    KeywordEmbedder.batches.clear()
+    fields.append({"name": "v", "type": "vector", "model": "kw:embed", "from": "text"})
+    assert client.put("/db/vectors/late/_schema", json={"fields": fields}).status_code == 200
+    state = fill_ended(client, "late")
+    # The two with a text are embedded in one batch (after the field's probe); the one too long is left, and counted.
+    assert state["task"]["status"] == "succeeded" and state["task"]["result"] == {"filled": 2, "too_long": 1}
+    assert KeywordEmbedder.batches == [1, 2] and state["missing"] == 1
+    assert found(client, table="late", text="cat", k=1) == ["a"]
+    assert client.get("/db/vectors/late/b").json()["v"] == pytest.approx(keyword_vector("a dog"))
+    # Asked again, it embeds nothing more; a table with nothing missing gets no fill when a field is added.
+    again = client.post("/db/vectors/late/_vectors/fill")
+    assert again.status_code == 202 and again.json()["missing"] == 1
+    assert fill_ended(client, "late")["task"]["result"] == {"filled": 0, "too_long": 1}
+
+
+def test_a_row_written_while_its_vector_is_made_keeps_the_one_its_write_made(client, docs, monkeypatch):
+    fields = [{"name": "text", "type": "string"}]
+    assert client.put("/db/vectors/race/_schema", json={"fields": fields}).status_code == 200
+    assert client.put("/db/vectors/race/_bulk", json={"rows": [{"id": "a", "text": "a cat"},
+                                                              {"id": "b", "text": "a dog"}]}).status_code == 204
+    store = client.app.state.tables
+    embed = store.embed
+
+    async def rewritten_meanwhile(model, texts):
+        if texts == ["a cat", "a dog"]:
+            await store.upsert("vectors", "race", {"id": "a", "text": "stocks"})
+        return await embed(model, texts)
+
+    monkeypatch.setattr(store, "embed", rewritten_meanwhile)
+    fields.append({"name": "v", "type": "vector", "model": "kw:embed", "from": "text"})
+    assert client.put("/db/vectors/race/_schema", json={"fields": fields}).status_code == 200
+    assert fill_ended(client, "race")["task"]["result"] == {"filled": 1, "too_long": 0}
+    assert client.get("/db/vectors/race/a").json()["v"] == pytest.approx(keyword_vector("stocks"))
+
+
+def test_fill_rules(client, docs):
+    assert client.put("/db/vectors/plain/x", json={"text": "a cat"}).status_code == 201
+    assert client.get("/db/vectors/plain/_vectors").status_code == 400
+    assert client.post("/db/vectors/plain/_vectors/fill").status_code == 400
+    assert client.post("/db/vectors/nowhere/_vectors/fill").status_code == 404
+    assert client.get("/db/vectors/docs/_vectors").json()["missing"] == 0

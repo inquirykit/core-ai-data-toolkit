@@ -1,6 +1,9 @@
-// A table's search for its nearest rows (DataNearest.tsx): what it asks, and its distances in words.
+// A table's search for its nearest rows (DataNearest.tsx): what it asks, and its distances in words; and how the
+// fill of its rows' missing vectors stands (DataSchema.tsx).
 
 import type { Schemas } from "../../../shared/api";
+import { fmtInt } from "../../../shared/format";
+import type { Status } from "../../../shared/types";
 import type { FieldInfo } from "../data";
 
 /** What a table's search for its nearest rows asks: a text its vector field's model embeds, or a vector as JSON. */
@@ -54,4 +57,23 @@ export function distanceMeaning(similarity: string | null | undefined): string {
   if (similarity === "DOT_PRODUCT") return "By DOT_PRODUCT: -(1 + the dot product) / 2, lower nearer, -1 for the same unit vector";
   if (similarity === "EUCLIDEAN") return "By EUCLIDEAN: the squared distance, lower nearer, 0 for the same vector";
   return "By COSINE: 1 minus the cosine, lower nearer, 0 for the same direction";
+}
+
+export type VectorFillState = Schemas["VectorFillState"];
+
+/** A fill queued or running: its table's schema page asks again until it ends. */
+export const filling = (state: Pick<VectorFillState, "task"> | undefined): boolean =>
+  state?.task?.status === "queued" || state?.task?.status === "running";
+
+/** How a table's vectors stand: its fill under way or failed, else how many rows still have none. */
+export function fillStatus(state: Pick<VectorFillState, "missing" | "task">): Status {
+  const task = state.task;
+  if (task?.status === "running") return { label: `Embedding the rows written before the field: ${task.message ?? "under way"}`, color: "var(--warning)" };
+  if (task?.status === "queued") return { label: "Embedding the rows written before the field: queued", color: "var(--warning)" };
+  if (task?.status === "failed") return { label: `Embedding the rows failed: ${task.error ?? "no reason given"}`, color: "var(--critical)" };
+  const tooLong = (task?.result as { too_long?: number } | null | undefined)?.too_long ?? 0;
+  if (!state.missing) return { label: "Every row with a text has its vector", color: "var(--good)" };
+  const rows = state.missing === 1 ? "A row has" : `${fmtInt(state.missing)} rows have`;
+  const why = tooLong ? ` (${fmtInt(tooLong)} too long for the model)` : "";
+  return { label: `${rows} a text but no vector${why}`, color: "var(--warning)" };
 }

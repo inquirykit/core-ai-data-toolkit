@@ -68,11 +68,13 @@ Some fields and tables do more, each told in its own module:
 
 What is kept beside a workspace rather than in it (views/'s views and
 dashboards) goes when the workspace is dropped. ``on_drop`` holds whom to tell,
-as ``files`` does for buckets, since db/ cannot import those packages.
+as ``files`` does for buckets, since db/ cannot import those packages; and
+``on_vector_added`` whom to tell of a vector field added to a table, whose rows
+written before have no vectors (ingest/ fills them).
 """
 
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from .ddl import SCAN_BATCH, Ddl  # noqa: F401
 from .engine import Database, Gate, Store
@@ -114,6 +116,9 @@ class TableStore(Workspaces, Ddl, Refs, Rows, Vectors, Store):
         # what is kept beside a workspace goes with it (views/, which db/ cannot import: api/app.py adds Views.forget).
         # Blocking; a failure is logged, as the workspace is gone already.
         self.on_drop: list[Callable[[str], None]] = []
+        # Told (workspace, table) once a schema change made a vector field with a model: the rows there have none yet
+        # (ingest/'s fill, which db/ cannot import: api/app.py adds VectorFill.vector_added). A failure is logged.
+        self.on_vector_added: list[Callable[[str, str], Awaitable[None]]] = []
         # Loaded once, kept current by this process's schema changes. Once loaded it is read without the lock,
         # which only schema changes take, so a slow one (a scan of every row, an index build, a drop) holds up the
         # other schema changes and not every request.

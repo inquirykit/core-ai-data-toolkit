@@ -369,7 +369,7 @@ class Ddl:
             if vector_was is not None and vector_was.name in new.fields \
                     and new.fields[vector_was.name].vector_options != vector_was.vector_options:
                 raise TableError(f"The options of the vector field {vector_was.name} cannot change: remove the field "
-                                 "and add it again, which drops its vectors (rows get new ones when written again)")
+                                 "and add it again, which drops its vectors (a fill, queued then, embeds them again)")
             if vector is not None and vector.dimensions is None:
                 raise TableError(f"{vector.name}: dimensions are needed (a model's are found when the field is made)")
             vector_dropped = vector_was if vector_was is not None and vector_was.name not in new.fields else None
@@ -402,8 +402,18 @@ class Ddl:
     async def set_schema(self, workspace: str, table: str, new: TableSchema, *,
                          owner: str | None = None) -> TableSchema:
         new = await self._probed(workspace, table, new, owner)
+        was = self._tables(workspace).get(table, EMPTY).vector
         # It checks every row against the new schema (``_check_rows``): a long call.
-        return await self._run(functools.partial(self._set_schema, workspace, table, new, owner=owner), long=True)
+        made = await self._run(functools.partial(self._set_schema, workspace, table, new, owner=owner), long=True)
+        # The admin's tables only: a store that keeps a table embeds its own rows.
+        if owner is None and made.vector is not None and made.vector.model is not None \
+                and (was is None or was.name != made.vector.name):
+            for told in self.on_vector_added:
+                try:
+                    await told(workspace, table)
+                except Exception:
+                    logger.exception("Could not tell that %s/%s has a new vector field", workspace, table)
+        return made
 
     @on_pool
     def schema(self, workspace: str, table: str, sample: int = 500) -> dict[str, Any]:

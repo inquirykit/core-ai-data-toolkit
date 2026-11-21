@@ -28,6 +28,7 @@ from fastapi import Depends, Query, Request, Security
 from fastapi.security import APIKeyHeader, HTTPBearer
 
 import buckets
+import ingest
 import tasks.webhooks
 import monitoring.metrics
 from access import ClientKeys as ClientKeyStore, Grants, KeyUsage as KeyUsageStore, grants, usage
@@ -227,6 +228,7 @@ Tables = Annotated[GraphStore, _state("tables")]
 Buckets = Annotated[BucketFiles, _state("buckets")]
 Remotes = Annotated[buckets.Remotes, _state("remotes")]
 Copies = Annotated[buckets.Copies, _state("copies")]
+VectorFill = Annotated[ingest.VectorFill, _state("vector_fill")]
 Views = Annotated[ViewStore, _state("views")]
 Workflows = Annotated[WorkflowRunner, _state("workflows")]
 Evals = Annotated[EvalStore, _state("evals")]

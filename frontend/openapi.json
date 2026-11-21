@@ -14798,6 +14798,31 @@
         "title": "ValidationProblem",
         "type": "object"
       },
+      "VectorFillState": {
+        "description": "A table's rows still without a vector, and how its fill (ingest/vectors.py) stands.",
+        "properties": {
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "missing",
+          "task"
+        ],
+        "title": "VectorFillState",
+        "type": "object"
+      },
       "VectorHit": {
         "properties": {
           "distance": {
@@ -23450,7 +23475,7 @@
         ]
       },
       "put": {
-        "description": "Replace the schema (making the table if needed). 400, naming a few rows, if rows there now break\nwhat it adds (a type, required, strict), or a unique field finds two alike; nothing changes then.\nFields left out lose their rules and indexes, never their values, but for a vector field, whose vectors go\nwith it. A vector field's options never change (400): remove it and add it again, and rows get new vectors\nas they are written again. Adding one to a table past VECTOR_MAX_ROWS rows is refused (413). A bucket's\nfields are fixed (400).",
+        "description": "Replace the schema (making the table if needed). 400, naming a few rows, if rows there now break\nwhat it adds (a type, required, strict), or a unique field finds two alike; nothing changes then.\nFields left out lose their rules and indexes, never their values, but for a vector field, whose vectors go\nwith it. A vector field's options never change (400): remove it and add it again. A vector field with a model\nadded to a table with rows queues the fill of their vectors (GET .../_vectors says how it stands). Adding one\nto a table past VECTOR_MAX_ROWS rows is refused (413). A bucket's fields are fixed (400).",
         "operationId": "put_schema_db__workspace___table___schema_put",
         "parameters": [
           {
@@ -23603,6 +23628,146 @@
           }
         ],
         "summary": "Vector Search",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/db/{workspace}/{table}/_vectors": {
+      "get": {
+        "description": "How many rows have the text the vector field is embedded from but no vector (written before the field was\nmade, say), and the table's fill running now, else its latest. 400 for a table without a vector field with a\nmodel, 403 for one the service keeps.",
+        "operationId": "vector_fill_state_db__workspace___table___vectors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VectorFillState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Vector Fill State",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/db/{workspace}/{table}/_vectors/fill": {
+      "post": {
+        "description": "Queue a task that embeds the vectors those rows lack, a batch at a time, at low priority (one queued already\nis answered instead). Adding a vector field with a model to a table with rows queues one too. A row whose text\nis too long for the model is left without, and counted in the task's result.",
+        "operationId": "fill_vectors_db__workspace___table___vectors_fill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VectorFillState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Fill Vectors",
         "tags": [
           "tables"
         ]

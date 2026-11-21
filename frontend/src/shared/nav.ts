@@ -6,6 +6,7 @@
 // menu keeps to the pages used day to day.
 import {
   Activity,
+  BellRing,
   Boxes,
   CalendarClock,
   CloudUpload,
@@ -56,6 +57,7 @@ const ITEMS = [
   { key: "overview", label: "Overview", href: "/admin#/overview", blurb: "Requests, latency and memory at a glance", icon: LayoutDashboard, group: "monitor" },
   { key: "running", label: "Running", href: "/admin#/running", blurb: "Loaded models, their traffic, the memory limits, and the background work of every kind", icon: Cpu, group: "monitor" },
   { key: "activity", label: "Activity & logs", href: "/admin#/activity", blurb: "Traffic over time to zoom into, each request with its input and output, model events and the server log", icon: Activity, group: "monitor" },
+  { key: "alerts", label: "Alerts", href: "/admin#/alerts", blurb: "Rules over the error rate, latency, the queue, backups and the disk that tell the webhooks when one fires and resolves", icon: BellRing, group: "monitor" },
   { key: "models", label: "Models", href: "/admin#/models", blurb: "Every model by task: load it, see what it needs, and try it", icon: Boxes, group: "models" },
   { key: "playground", label: "Playground", href: "/admin#/playground", blurb: "Try models by category: chat and compare, or run a task", icon: MessagesSquare, group: "models" },
   { key: "evals", label: "Evals", href: "/admin#/evals", blurb: "Datasets, runs of models over them, scores and side-by-side comparison", icon: FlaskConical, group: "models" },

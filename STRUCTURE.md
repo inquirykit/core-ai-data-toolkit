@@ -35,6 +35,7 @@ ai_toolkit/
 ├── access/                   # The client keys an admin makes, one per server or machine, what each may reach (grants.py), how much each may send (limits.py) and sends (usage.py)
 ├── views/                    # Views and dashboards: saved reads over a workspace, run within limits
 ├── backup/                   # Backups taken while the service runs (a kind of task: a database snapshot and DATA_DIR's files in one archive), and the offline restore
+├── alerts/                   # Alert rules over the request log, the queue and the disk (measures.py: what a rule may watch), sent as webhook events when one fires or resolves
 ├── api/                      # FastAPI: the app and its wiring (app.py: create_app), what routes depend on (deps.py), one *_routes.py per router (see API below); static/ is built by frontend/ and not committed
 │   └── responses/            # The response models, one module per area
 ├── frontend/                 # The browser pages: React + TypeScript, built with Vite into api/static (see Browser Pages); openapi.json is the schema the types come from
@@ -45,7 +46,7 @@ ai_toolkit/
 │       │   ├── styles/       # The styles besides modern (globals.css), one CSS file each
 │       │   └── task-io/      # A task's inputs and outputs, for trying a model
 │       ├── admin/            # The dashboard: each section's view (sections.tsx), the layout they share (layout.tsx), the one-file sections; a section with parts has a folder:
-│       │   ├── activity/, audit/, autogluon/, backups/, data/, enrichers/, evals/, evidence/, jobs/, keys/, overview/, playground/, remotes/, servers/, settings/, workflows/   # its view <Name>Section.tsx, its parts, and its logic in <name>.ts beside its test
+│       │   ├── activity/, alerts/, audit/, autogluon/, backups/, data/, enrichers/, evals/, evidence/, jobs/, keys/, overview/, playground/, remotes/, servers/, settings/, workflows/   # its view <Name>Section.tsx, its parts, and its logic in <name>.ts beside its test
 │       │   └── data/tables/, data/graph/, data/views/, data/query/, data/buckets/, data/diagram/   # the Data section's areas, each with its own logic; what they share stays in data/ (data.ts, DataRows.tsx)
 │       ├── setup/            # The first-run wizard
 │       ├── components/ui/    # shadcn/ui components (Tailwind v4 + Radix), owned and edited here
@@ -126,7 +127,7 @@ make lint                    # uv run ruff check, pyright on api/app.py, then th
 
 ## Background Work
 
-Work that outlives a request is queued or periodic. Queued work is a task on the one `TaskRunner` (`tasks/runner.py`, which says how limits, priorities, retries, timeouts and restarts work), a row of the `tasks` table (`tasks/store.py`), of a kind its owner declares: jobs (`jobs/runner.py`), eval runs and judging (`evals/runner.py`), webhook deliveries (`tasks/webhooks.py`), copies of buckets' files to their remotes (`buckets/copies.py`), imports of files of rows into /db tables (`ingest/imports.py`), workflow runs (`workflows/runner.py`) fills of a table's missing vectors (`ingest/vectors.py`) and backups (`backup/runner.py`). Each is the one record, `Task`, which `GET /queue` lists across the kinds (`api/queue_routes.py`) and the Running section shows; a kind's owner reads and notes its tasks through the runner, never the store. Periodic work is a `core.background.every()` loop that `lifespan` in `api/app.py` starts: the hourly prunes of what has a retention, the retries of evidence time stamps, the buckets' copies that fell behind, the scheduler's check for schedules that are due, and unloading idle models. `lifespan` also holds the order in which the services start and stop.
+Work that outlives a request is queued or periodic. Queued work is a task on the one `TaskRunner` (`tasks/runner.py`, which says how limits, priorities, retries, timeouts and restarts work), a row of the `tasks` table (`tasks/store.py`), of a kind its owner declares: jobs (`jobs/runner.py`), eval runs and judging (`evals/runner.py`), webhook deliveries (`tasks/webhooks.py`), copies of buckets' files to their remotes (`buckets/copies.py`), imports of files of rows into /db tables (`ingest/imports.py`), workflow runs (`workflows/runner.py`) fills of a table's missing vectors (`ingest/vectors.py`) and backups (`backup/runner.py`). Each is the one record, `Task`, which `GET /queue` lists across the kinds (`api/queue_routes.py`) and the Running section shows; a kind's owner reads and notes its tasks through the runner, never the store. Periodic work is a `core.background.every()` loop that `lifespan` in `api/app.py` starts: the hourly prunes of what has a retention, the retries of evidence time stamps, the buckets' copies that fell behind, the scheduler's check for schedules that are due, the alert rules' checks, and unloading idle models. `lifespan` also holds the order in which the services start and stop.
 
 ## Browser Pages
 
@@ -168,6 +169,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/evidence` | `evidence_routes.py` | client, and an `Origin`, if sent, must be an extension's; admin to make a workspace (on its way out: `POST /db`) and for time stamp retries |
 | `/queue` (the tasks of every kind on the one queue: list, cancel; the webhooks that events are posted to, and the endpoints saved for them) | `queue_routes.py` | admin |
 | `/admin/backups` (backups of the database and DATA_DIR: take one, list, download, delete, and their schedule) | `backup_routes.py` | admin |
+| `/admin/alerts` (rules over the request log, the queue and the disk that send `alert.fired` and `alert.resolved`) | `alert_routes.py` | admin |
 
 ## First-Run Setup
 

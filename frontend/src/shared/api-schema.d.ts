@@ -24,6 +24,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Alerts
+         * @description Every rule with its state (an admin's handful), the measures a rule may watch, and the events rules send.
+         */
+        get: operations["list_alerts_admin_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/alerts/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Alert
+         * @description Read a rule's measure now, saved or not, and say whether its condition holds, changing no state and sending
+         *     nothing.
+         */
+        post: operations["check_alert_admin_alerts_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/alerts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Alert
+         * @description Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at
+         *     the next check. 400 for a filter its measure does not take, or a missing one it needs (hours_since_ok's kind).
+         */
+        put: operations["put_alert_admin_alerts__name__put"];
+        post?: never;
+        /**
+         * Delete Alert
+         * @description Delete a rule. One firing sends no ``alert.resolved``.
+         */
+        delete: operations["delete_alert_admin_alerts__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/audit": {
         parameters: {
             query?: never;
@@ -3629,6 +3695,126 @@ export interface components {
             };
             /** Warnings */
             warnings: string[];
+        };
+        /** AlertCheck */
+        AlertCheck: {
+            /** Error */
+            error: string | null;
+            /** Holds */
+            holds: boolean | null;
+            /** Value */
+            value: number | null;
+        };
+        /**
+         * AlertMeasure
+         * @description What a rule may watch (alerts/measures.py).
+         */
+        AlertMeasure: {
+            /** Description */
+            description: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Needs */
+            needs: string[];
+            /** Takes */
+            takes: string[];
+            /** Unit */
+            unit: string;
+            /** Windowed */
+            windowed: boolean;
+        };
+        /**
+         * AlertRule
+         * @description A rule as PUT /admin/alerts/{name} takes it, with its state as the last check left it.
+         */
+        AlertRule: {
+            /** Checked */
+            checked: number | null;
+            /** Created */
+            created: number;
+            /**
+             * Description
+             * @description What it means when it fires, for whoever hears
+             * @default
+             */
+            description: string;
+            /**
+             * Enabled
+             * @description Off, it is not checked, and keeps its state
+             * @default true
+             */
+            enabled: boolean;
+            /** Error */
+            error: string | null;
+            /**
+             * Every S
+             * @description Seconds between checks
+             * @default 60
+             */
+            every_s: number;
+            /**
+             * Kind
+             * @description Only tasks of this kind (backup, job, run, workflow...)
+             */
+            kind: string | null;
+            /**
+             * Measure
+             * @description What it watches (GET /admin/alerts lists them)
+             * @enum {string}
+             */
+            measure: "error_rate" | "p95_ms" | "requests" | "tasks_failed" | "tasks_queued" | "hours_since_ok" | "disk_free_gb";
+            /**
+             * Model Id
+             * @description Only this model's requests
+             */
+            model_id: string | null;
+            /**
+             * Name
+             * @description Lowercase letters, digits, - and _
+             */
+            name: string;
+            /**
+             * Op
+             * @description It fires when the value is this to the threshold
+             * @default >
+             * @enum {string}
+             */
+            op: ">" | ">=" | "<" | "<=";
+            /** Since */
+            since: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unknown" | "ok" | "firing";
+            /**
+             * Task
+             * @description Only this task's requests
+             */
+            task: string | null;
+            /** Threshold */
+            threshold: number;
+            /** Updated */
+            updated: number;
+            /** Value */
+            value: number | null;
+            /**
+             * Window S
+             * @description How far back a measure over a window looks, in seconds
+             * @default 600
+             */
+            window_s: number;
+        };
+        /** Alerts */
+        Alerts: {
+            /** Events */
+            events: string[];
+            /** Measures */
+            measures: components["schemas"]["AlertMeasure"][];
+            /** Rules */
+            rules: components["schemas"]["AlertRule"][];
         };
         /**
          * Annotation
@@ -7711,6 +7897,71 @@ export interface components {
             /** Table */
             table: string;
         };
+        /**
+         * Rule
+         * @description One alert: a measure, compared with a threshold, checked every ``every_s``.
+         */
+        Rule: {
+            /**
+             * Description
+             * @description What it means when it fires, for whoever hears
+             * @default
+             */
+            description?: string;
+            /**
+             * Enabled
+             * @description Off, it is not checked, and keeps its state
+             * @default true
+             */
+            enabled?: boolean;
+            /**
+             * Every S
+             * @description Seconds between checks
+             * @default 60
+             */
+            every_s?: number;
+            /**
+             * Kind
+             * @description Only tasks of this kind (backup, job, run, workflow...)
+             */
+            kind?: string | null;
+            /**
+             * Measure
+             * @description What it watches (GET /admin/alerts lists them)
+             * @enum {string}
+             */
+            measure: "error_rate" | "p95_ms" | "requests" | "tasks_failed" | "tasks_queued" | "hours_since_ok" | "disk_free_gb";
+            /**
+             * Model Id
+             * @description Only this model's requests
+             */
+            model_id?: string | null;
+            /**
+             * Name
+             * @description Lowercase letters, digits, - and _
+             */
+            name: string;
+            /**
+             * Op
+             * @description It fires when the value is this to the threshold
+             * @default >
+             * @enum {string}
+             */
+            op?: ">" | ">=" | "<" | "<=";
+            /**
+             * Task
+             * @description Only this task's requests
+             */
+            task?: string | null;
+            /** Threshold */
+            threshold: number;
+            /**
+             * Window S
+             * @description How far back a measure over a window looks, in seconds
+             * @default 600
+             */
+            window_s?: number;
+        };
         /** Run */
         Run: {
             activity?: components["schemas"]["RunActivity"] | null;
@@ -10839,6 +11090,168 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    list_alerts_admin_alerts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alerts"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    check_alert_admin_alerts_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertCheck"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    put_alert_admin_alerts__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    delete_alert_admin_alerts__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The body or a parameter does not fit */
             422: {

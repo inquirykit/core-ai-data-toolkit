@@ -199,6 +199,22 @@ class TaskStore(DocumentStore):
         return [_task(r) for r in rows]
 
     @on_pool
+    def tally(self, statuses: Sequence[str] = (), kind: str | None = None,
+              finished_since: float | None = None) -> dict[tuple[str, str], int]:
+        """How many tasks there are by (kind, status), of any of ``statuses`` (any when none), of ``kind`` (any when
+        none), and, with ``finished_since``, only those that ended since then."""
+        where = Where().among("status", statuses).add("kind", "=", kind).add("finished", ">=", finished_since)
+        rows = self._select(f"SELECT kind, status, count(*) AS n FROM {TASK}{where} GROUP BY kind, status",
+                            where.params)
+        return {(row["kind"], row["status"]): row["n"] for row in rows}
+
+    @on_pool
+    def last_finished(self, kind: str, status: str) -> float | None:
+        """When the latest task of ``kind`` that ended ``status`` ended; None when none did."""
+        return self._select(f"SELECT max(finished) AS at FROM {TASK} WHERE kind = $kind AND status = $status",
+                            {"kind": kind, "status": status})[0]["at"]
+
+    @on_pool
     def due(self, kind: str, now: float) -> tuple[builtins.list[dict[str, Any]], float | None]:
         """The kind's queued tasks that may start by ``now`` (not those being cancelled), oldest first, with only what
         picking one reads; and when the first one waiting for its retry comes due. Their params can be large."""

@@ -21,11 +21,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
                key_routes, playground_routes, table_routes, view_routes, file_routes, remote_routes, job_routes,
                eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes,
-               backup_routes, trace_routes)
+               backup_routes, trace_routes, alert_routes)
 from . import audit
 from .pages import STATIC_DIR
 from access import ClientKeys, KeyUsage, Limiter, usage
 from access.limits import limited
+from alerts import TICK_S as ALERT_TICK_S, Alerts, Sources as AlertSources
 from backup import SNAPSHOTS, Backups
 from buckets import BucketFiles, Copies, Namings, Remotes
 from buckets.copies import CHECK_S as COPY_CHECK_S
@@ -352,6 +353,10 @@ def create_app() -> FastAPI:
     # are kept, the older deleted as each new one is made.
     backups = Backups(database, tasks, scheduler, Config.DATA_DIR, Config.BACKUP_DIR, Config.BACKUP_KEEP, APP_VERSION,
                       settings_file=Config.ENV_FILE)
+    # Alert rules over the request log (none with monitoring off), the task queue and DATA_DIR's disk, checked every
+    # few seconds in lifespan; one firing or resolving is a webhook event. A row per rule, so no prune.
+    alerts = Alerts(database, AlertSources(tasks, Config.DATA_DIR, monitoring.window if monitoring else None),
+                    webhooks)
     jobs = JobRunner(
         tasks,
         scheduler,
@@ -425,6 +430,7 @@ def create_app() -> FastAPI:
         loops.append(every(COPY_CHECK_S, copies.start, "Queueing the copies of buckets behind their remotes",
                            first=COPY_CHECK_S))
         loops.append(every(POLL_S, scheduler.tick, "The scheduler"))
+        loops.append(every(ALERT_TICK_S, alerts.tick, "Checking the alerts", first=ALERT_TICK_S))
         if Config.MODEL_IDLE_TIMEOUT > 0:
             idle = Config.MODEL_IDLE_TIMEOUT
             loops.append(every(min(30.0, idle), lambda: model_manager.cache.unload_idle(idle), "Unloading idle models",
@@ -535,6 +541,7 @@ def create_app() -> FastAPI:
     app.state.backups = backups
     app.state.tasks = tasks
     app.state.webhooks = webhooks
+    app.state.alerts = alerts
     app.state.enrichers = enrichers
     app.state.workflows = workflows
     app.state.evidence = evidence
@@ -557,7 +564,7 @@ def create_app() -> FastAPI:
     for module in (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
                    key_routes, playground_routes, view_routes, file_routes, remote_routes, table_routes, job_routes,
                    eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes,
-                   queue_routes, backup_routes, trace_routes):
+                   queue_routes, backup_routes, trace_routes, alert_routes):
         # A module with routes of both levels has a router for each (api/deps.py): the admin's first, as its paths
         # (/db/{workspace}/_query) would otherwise go to the client's (/db/{workspace}/{table}).
         for r in (getattr(module, "admin_router", None), module.router):

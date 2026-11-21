@@ -237,6 +237,15 @@ class TaskRunner:
         """The newest ``limit`` tasks, every kind or one, of ``status`` (or any of ``statuses``) and ``ref``."""
         return await self.store.list(limit, [status] if status else statuses, kind, ref)
 
+    async def tally(self, statuses: Sequence[str] = (), kind: str | None = None,
+                    finished_since: float | None = None) -> dict[tuple[str, str], int]:
+        """How many tasks there are by (kind, status), as ``TaskStore.tally`` filters them."""
+        return await self.store.tally(statuses, kind, finished_since)
+
+    async def last_finished(self, kind: str, status: str) -> float | None:
+        """When the latest task of ``kind`` that ended ``status`` ended; None when none did."""
+        return await self.store.last_finished(kind, status)
+
     async def page(self, limit: int, cursor: str | None = None, *, kind: str | None = None,
                    statuses: Sequence[str] = (), ref: str | None = None,
                    jobs: Sequence[str] = ()) -> tuple[builtins.list[dict[str, Any]], str | None]:

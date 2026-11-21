@@ -369,6 +369,18 @@ class MonitoringStore(QueuedStore):
 
     # --------------------------------------------------------------- reading
     @on_pool
+    def window(self, since: float, until: float, model_id: str | None = None,
+               task: str | None = None) -> dict[str, Any]:
+        """The requests between ``since`` and ``until``, of one model and task when given: how many, how many failed
+        on the service's side (status error), and their 95th percentile duration (None without any). What an alert
+        reads (alerts/measures.py); requests older than the request log keeps are gone."""
+        where = Where("ts >= $since", "ts <= $until").add("model_id", "=", model_id).add("task", "=", task)
+        row = self._select(f"SELECT count(*) AS requests, count(*) FILTER (WHERE status = 'error') AS errors, "
+                           f"quantile_cont(duration_ms, 0.95) AS p95_ms FROM {REQUEST}{where}",
+                           {**where.params, "since": since, "until": until})[0]
+        return {"requests": row["requests"], "errors": row["errors"], "p95_ms": row["p95_ms"]}
+
+    @on_pool
     def summary(self, since: float, until: float, buckets: int = 60) -> dict[str, Any]:
         """summarize() over the range: from its requests when it is at most RAW_SPAN_S long and the request
         history still has them, else from the hourly summary, starting at the hour ``since`` falls in."""

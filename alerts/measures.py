@@ -1,0 +1,107 @@
+"""
+What an alert rule may watch: one entry of ``MEASURES`` each, a number read
+from the request log, the task queue or the host.
+
+A measure says what it reads, its unit, which of a rule's filters it takes
+(``model_id`` and ``task`` for the requests', ``kind`` for the tasks'), which
+it cannot do without, and whether it looks back over the rule's window. Its
+``read`` answers the number now, None when there is nothing to judge (no
+requests in the window to take a percentile of), or raises when it cannot be
+read (the request log is off). So a new measure is one entry here, and the
+rules, the routes and the page take it as they are.
+
+The sources are handed in (``Sources``): the request log's window reader,
+which create_app() takes from the monitoring store (None with monitoring off),
+since a domain package does not import another; the task runner; and DATA_DIR.
+"""
+
+import math
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from collections.abc import Awaitable, Callable
+
+from core.errors import Unavailable
+from tasks.runner import FAILED, QUEUED, SUCCEEDED, TaskRunner
+
+# What the request log answers for a window (monitoring/store.py, window): requests, errors, p95_ms.
+RequestWindow = Callable[[float, float, str | None, str | None], Awaitable[dict[str, Any]]]
+
+
+@dataclass(frozen=True)
+class Sources:
+    """Where the measures read from."""
+
+    tasks: TaskRunner
+    data_dir: Path
+    requests: RequestWindow | None = None
+
+
+@dataclass(frozen=True)
+class Measure:
+    label: str
+    unit: str
+    description: str
+    read: Callable[[Sources, Any, float], Awaitable[float | None]]
+    # The rule's filters it takes, and those it needs.
+    takes: tuple[str, ...] = ()
+    needs: tuple[str, ...] = ()
+    # Whether it looks back over the rule's window_s.
+    windowed: bool = False
+
+
+async def _requests(sources: Sources, rule: Any, now: float) -> dict[str, Any]:
+    if sources.requests is None:
+        raise Unavailable("The request log is off (MONITORING_RETENTION_DAYS=0)")
+    return await sources.requests(now - rule.window_s, now, rule.model_id, rule.task)
+
+
+async def _error_rate(sources: Sources, rule: Any, now: float) -> float | None:
+    seen = await _requests(sources, rule, now)
+    return 100 * seen["errors"] / seen["requests"] if seen["requests"] else None
+
+
+async def _p95(sources: Sources, rule: Any, now: float) -> float | None:
+    return (await _requests(sources, rule, now))["p95_ms"]
+
+
+async def _count(sources: Sources, rule: Any, now: float) -> float | None:
+    return (await _requests(sources, rule, now))["requests"]
+
+
+async def _failed(sources: Sources, rule: Any, now: float) -> float | None:
+    return sum((await sources.tasks.tally([FAILED], rule.kind, finished_since=now - rule.window_s)).values())
+
+
+async def _queued(sources: Sources, rule: Any, now: float) -> float | None:
+    return sum((await sources.tasks.tally([QUEUED], rule.kind)).values())
+
+
+async def _since_ok(sources: Sources, rule: Any, now: float) -> float | None:
+    # Never: endlessly long ago, so "more than 25 hours" fires before the first backup ever made.
+    at = await sources.tasks.last_finished(rule.kind, SUCCEEDED)
+    return (now - at) / 3600 if at is not None else math.inf
+
+
+async def _disk_free(sources: Sources, rule: Any, now: float) -> float | None:
+    return shutil.disk_usage(sources.data_dir).free / 1e9
+
+
+REQUESTS = ("model_id", "task")
+MEASURES: dict[str, Measure] = {
+    "error_rate": Measure("Error rate", "%", "Requests that failed on the service's side, of all in the window",
+                          _error_rate, takes=REQUESTS, windowed=True),
+    "p95_ms": Measure("Latency p95", "ms", "The 95th percentile of the requests' durations in the window",
+                      _p95, takes=REQUESTS, windowed=True),
+    "requests": Measure("Requests", "requests", "How many requests came in the window (below a floor: traffic stopped)",
+                        _count, takes=REQUESTS, windowed=True),
+    "tasks_failed": Measure("Tasks failed", "tasks", "Background tasks (of one kind, or any) that failed in the window",
+                            _failed, takes=("kind",), windowed=True),
+    "tasks_queued": Measure("Tasks queued", "tasks", "Background tasks (of one kind, or any) waiting now",
+                            _queued, takes=("kind",)),
+    "hours_since_ok": Measure("Hours since it last succeeded", "h",
+                              "Since a task of the kind last ended well: a backup's age, a schedule's last run",
+                              _since_ok, takes=("kind",), needs=("kind",)),
+    "disk_free_gb": Measure("Free disk", "GB", "Free space on the disk of the service's data folder", _disk_free),
+}

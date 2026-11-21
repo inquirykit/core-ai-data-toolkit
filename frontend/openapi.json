@@ -73,6 +73,324 @@
         "title": "AdminConfig",
         "type": "object"
       },
+      "AlertCheck": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "holds": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holds"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "holds",
+          "error"
+        ],
+        "title": "AlertCheck",
+        "type": "object"
+      },
+      "AlertMeasure": {
+        "description": "What a rule may watch (alerts/measures.py).",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "takes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Takes",
+            "type": "array"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "windowed": {
+            "title": "Windowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "unit",
+          "description",
+          "takes",
+          "needs",
+          "windowed"
+        ],
+        "title": "AlertMeasure",
+        "type": "object"
+      },
+      "AlertRule": {
+        "description": "A rule as PUT /admin/alerts/{name} takes it, with its state as the last check left it.",
+        "properties": {
+          "checked": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked"
+          },
+          "created": {
+            "title": "Created",
+            "type": "number"
+          },
+          "description": {
+            "default": "",
+            "description": "What it means when it fires, for whoever hears",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "description": "Off, it is not checked, and keeps its state",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "every_s": {
+            "default": 60,
+            "description": "Seconds between checks",
+            "maximum": 86400.0,
+            "minimum": 30.0,
+            "title": "Every S",
+            "type": "number"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only tasks of this kind (backup, job, run, workflow...)",
+            "title": "Kind"
+          },
+          "measure": {
+            "description": "What it watches (GET /admin/alerts lists them)",
+            "enum": [
+              "error_rate",
+              "p95_ms",
+              "requests",
+              "tasks_failed",
+              "tasks_queued",
+              "hours_since_ok",
+              "disk_free_gb"
+            ],
+            "title": "Measure",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this model's requests",
+            "title": "Model Id"
+          },
+          "name": {
+            "description": "Lowercase letters, digits, - and _",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "op": {
+            "default": ">",
+            "description": "It fires when the value is this to the threshold",
+            "enum": [
+              ">",
+              ">=",
+              "<",
+              "<="
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "state": {
+            "enum": [
+              "unknown",
+              "ok",
+              "firing"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this task's requests",
+            "title": "Task"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "number"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "window_s": {
+            "default": 600,
+            "description": "How far back a measure over a window looks, in seconds",
+            "maximum": 604800.0,
+            "minimum": 60.0,
+            "title": "Window S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "measure",
+          "model_id",
+          "task",
+          "kind",
+          "window_s",
+          "op",
+          "threshold",
+          "every_s",
+          "enabled",
+          "state",
+          "since",
+          "value",
+          "checked",
+          "error",
+          "created",
+          "updated"
+        ],
+        "title": "AlertRule",
+        "type": "object"
+      },
+      "Alerts": {
+        "properties": {
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/AlertMeasure"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AlertRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules",
+          "measures",
+          "events"
+        ],
+        "title": "Alerts",
+        "type": "object"
+      },
       "Annotation": {
         "description": "A capture's tags and notes, added after it was taken: mutable, and never part of the signed record.",
         "properties": {
@@ -10205,6 +10523,123 @@
         "title": "RowsSource",
         "type": "object"
       },
+      "Rule": {
+        "additionalProperties": false,
+        "description": "One alert: a measure, compared with a threshold, checked every ``every_s``.",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "What it means when it fires, for whoever hears",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "description": "Off, it is not checked, and keeps its state",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "every_s": {
+            "default": 60,
+            "description": "Seconds between checks",
+            "maximum": 86400.0,
+            "minimum": 30.0,
+            "title": "Every S",
+            "type": "number"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only tasks of this kind (backup, job, run, workflow...)",
+            "title": "Kind"
+          },
+          "measure": {
+            "description": "What it watches (GET /admin/alerts lists them)",
+            "enum": [
+              "error_rate",
+              "p95_ms",
+              "requests",
+              "tasks_failed",
+              "tasks_queued",
+              "hours_since_ok",
+              "disk_free_gb"
+            ],
+            "title": "Measure",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this model's requests",
+            "title": "Model Id"
+          },
+          "name": {
+            "description": "Lowercase letters, digits, - and _",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "op": {
+            "default": ">",
+            "description": "It fires when the value is this to the threshold",
+            "enum": [
+              ">",
+              ">=",
+              "<",
+              "<="
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this task's requests",
+            "title": "Task"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "number"
+          },
+          "window_s": {
+            "default": 600,
+            "description": "How far back a measure over a window looks, in seconds",
+            "maximum": 604800.0,
+            "minimum": 60.0,
+            "title": "Window S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "measure",
+          "threshold"
+        ],
+        "title": "Rule",
+        "type": "object"
+      },
       "Run": {
         "properties": {
           "activity": {
@@ -17985,6 +18420,239 @@
           }
         },
         "summary": "Root"
+      }
+    },
+    "/admin/alerts": {
+      "get": {
+        "description": "Every rule with its state (an admin's handful), the measures a rule may watch, and the events rules send.",
+        "operationId": "list_alerts_admin_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alerts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Alerts",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/admin/alerts/check": {
+      "post": {
+        "description": "Read a rule's measure now, saved or not, and say whether its condition holds, changing no state and sending\nnothing.",
+        "operationId": "check_alert_admin_alerts_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Check Alert",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/admin/alerts/{name}": {
+      "delete": {
+        "description": "Delete a rule. One firing sends no ``alert.resolved``.",
+        "operationId": "delete_alert_admin_alerts__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Alert",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "put": {
+        "description": "Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at\nthe next check. 400 for a filter its measure does not take, or a missing one it needs (hours_since_ok's kind).",
+        "operationId": "put_alert_admin_alerts__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Put Alert",
+        "tags": [
+          "alerts"
+        ]
       }
     },
     "/admin/audit": {

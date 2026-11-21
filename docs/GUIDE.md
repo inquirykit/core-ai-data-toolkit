@@ -320,7 +320,8 @@ event to a receiver and reports its answer).
 Webhooks: every finished job (`job.finished`), eval run (`run.finished`),
 workflow run (`workflow.finished`), backup (`backup.finished`), import
 (`import.finished`), bucket copy (`copy.finished`) and vector fill
-(`vectors.finished`) is POSTed as `{"event", "time", "data"}` to
+(`vectors.finished`), and every alert firing or resolving (`alert.fired`,
+`alert.resolved`, below), is POSTed as `{"event", "time", "data"}` to
 the URLs in `WEBHOOK_URLS`, to the endpoints saved in `/admin` that name it,
 and to the `webhook_url` the job, schedule or run
 names itself (`POST /jobs`, `POST /jobs/schedules`, `POST /admin/runs` and
@@ -333,12 +334,29 @@ and may sign with a secret of its own. Its URL must be a public address unless
 network:
 
 ```bash
-# Backups and jobs to the on-call channel, signed with its own secret
+# Backups and alerts to the on-call channel, signed with its own secret
 PUT  /queue/webhooks/endpoints/on-call  {"name": "on-call", "url": "https://hooks.example.com/oncall",
-                                         "events": ["backup.finished", "job.finished"],
+                                         "events": ["backup.finished", "alert.fired", "alert.resolved"],
                                          "secret": "ONCALL_WEBHOOK_SECRET"}
 PUT  /queue/webhooks/endpoints/on-call/secret  {"value": "..."}   # kept encrypted; deliveries wait until it is set
 POST /queue/webhooks/test               {"endpoint": "on-call"}   # signed as its deliveries are
+```
+
+Alerts are rules over the service's own figures, checked every minute or so
+(the **Alerts** section, `/admin#/alerts`). A rule that starts to hold sends
+`alert.fired`, and `alert.resolved` when it stops; its state is kept, so a
+restart fires nothing again:
+
+```bash
+# No backup has succeeded for a day (or ever)
+PUT  /admin/alerts/backup-age  {"name": "backup-age", "measure": "hours_since_ok", "kind": "backup", "op": ">", "threshold": 25}
+# More than 5 % of one model's requests failed over the last 10 minutes
+PUT  /admin/alerts/ner-errors  {"name": "ner-errors", "measure": "error_rate", "model_id": "dslim/distilbert-NER",
+                                "op": ">", "threshold": 5, "window_s": 600}
+# What it reads now, changing nothing
+POST /admin/alerts/check       {"name": "x", "measure": "disk_free_gb", "op": "<", "threshold": 10}
+# -> {"value": 182.4, "holds": false, "error": null}
+GET  /admin/alerts             # the rules with their state, value and last check, and the measures they may watch
 ```
 
 Each message carries the [Standard Webhooks](https://www.standardwebhooks.com)

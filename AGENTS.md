@@ -29,7 +29,7 @@ core        settings, errors, priorities, discovery, child processes, every() im
 db          Database, store bases, /db tables, graph and vectors              core
 tasks       the one queue of background work, schedules, webhooks             core, db
 models      task contracts, registry, cache, manager, families, servers       core
-jobs evals evidence enrichers monitoring playground buckets views workflows access ingest backup (domain)
+jobs evals evidence enrichers monitoring playground buckets views workflows access ingest backup alerts (domain)
                                                                               the layers above, never each other
 api         FastAPI: the app, routers, deps, response models                  everything
 frontend    React pages, typed from the API's schema                          the HTTP API only
@@ -47,7 +47,7 @@ frontend    React pages, typed from the API's schema                          th
   re-exports `db/schema.py`'s, `tasks/runner.py` `tasks/store.py`'s).
 - Domain packages don't import each other. When one needs another, the caller passes it in as an argument: the
   capture route hands `evidence/enrich.py` the enrichers' service (`api/evidence_routes.py`).
-- `db`, `tasks`, `jobs`, `evals`, `evidence`, `enrichers`, `monitoring`, `buckets`, `views` and `backup` never read
+- `db`, `tasks`, `jobs`, `evals`, `evidence`, `enrichers`, `monitoring`, `buckets`, `views`, `backup` and `alerts` never read
   `core.config`: `create_app()` passes them their settings as arguments. Only `api/`, `main.py` and `models/`
   (request limits in the contracts, `IMAGE_DIR`) read `Config`.
 - Domain logic lives in the domain package; a route parses the request, calls the service and shapes the reply.

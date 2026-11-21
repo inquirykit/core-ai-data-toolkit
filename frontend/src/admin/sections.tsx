@@ -9,6 +9,7 @@ import { ModelBrowserPanel } from "../shared/model-browser/ModelBrowser";
 import type { Section } from "../shared/nav";
 import type { AdminConfig, Stats } from "../shared/types";
 import { ActivitySection } from "./activity/ActivitySection";
+import { AlertsSection } from "./alerts/AlertsSection";
 import { AuditSection } from "./audit/AuditSection";
 import { AutoGluonSection } from "./autogluon/AutoGluonSection";
 import { BackupsSection } from "./backups/BackupsSection";
@@ -63,6 +64,7 @@ export const SECTIONS: Record<Section, SectionView> = {
   servers: { render: () => <ServersSection /> },
   playground: { fill: true, render: () => <PlaygroundSection /> },
   activity: { render: (d) => <ActivitySection monitoring={d.stats ? d.stats.monitoring.enabled : null} /> },
+  alerts: { render: () => <AlertsSection /> },
   audit: { render: () => <AuditSection /> },
   evals: { render: (d) => <EvalsSection catalog={d.catalog} /> },
   autogluon: { render: () => <AutoGluonSection /> },

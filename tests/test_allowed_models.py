@@ -23,6 +23,8 @@ NAMES_ONLY = {
     "POST /admin/model-servers/probe",
     # A saved chat names the models its columns used.
     "POST /playground/conversations", "PUT /playground/conversations/{conversation_id}",
+    # An alert rule filters the request log by model.
+    "PUT /admin/alerts/{name}", "POST /admin/alerts/check",
 }
 # A /db table's text, and its vector field embedded from it with a model.
 VECTOR_FIELDS = [{"name": "text", "type": "string"}, {"name": "v", "type": "vector", "model": OTHER, "from": "text"}]

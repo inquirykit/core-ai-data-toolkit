@@ -116,6 +116,15 @@ export type WebhookTest = Schemas["WebhookTestResult"];
 export type WebhookEndpoint = Schemas["WebhookEndpoint"];
 export type EndpointBody = Schemas["Endpoint"];
 
+// ----------------------------------------------------------------- alerts
+/** GET /admin/alerts: the rules with their states, the measures they may watch, and the events they send */
+export type Alerts = Schemas["Alerts"];
+export type AlertRule = Schemas["AlertRule"];
+export type AlertMeasure = Schemas["AlertMeasure"];
+/** The body of PUT /admin/alerts/{name} and POST /admin/alerts/check */
+export type AlertBody = Schemas["Rule"];
+export type AlertCheck = Schemas["AlertCheck"];
+
 // -------------------------------------------------------------- workflows
 /** A workflow as it is saved and sent: its nodes, edges, page size and trigger */
 export type WorkflowSpec = Schemas["WorkflowSpec"];

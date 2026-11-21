@@ -108,11 +108,12 @@ async function fetchRequests(
   model: string,
   words: string,
   tag: string,
+  keyId: string,
   signal: AbortSignal,
 ): Promise<[RequestItem[], TraceCapture]> {
   // An empty filter is left out of the query.
   const body = await client.get("/admin/requests", {
-    params: { query: { since: r.since, until: r.until, limit: REQUEST_LIMIT, status: status || undefined, model: model || undefined, q: words || undefined, tag: tag || undefined } },
+    params: { query: { since: r.since, until: r.until, limit: REQUEST_LIMIT, status: status || undefined, model: model || undefined, q: words || undefined, tag: tag || undefined, key_id: keyId || undefined } },
     signal,
   });
   return [body.requests.map(fromRequestRow), body.capture];
@@ -127,10 +128,12 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
   const [modelInput, setModelInput] = useState("");
   const [wordsInput, setWordsInput] = useState("");
   const [tagInput, setTagInput] = useState("");
+  const [keyInput, setKeyInput] = useState("");
   // The filters as sent: what was typed, once typing has paused (a load is five requests).
   const model = useDebounced(modelInput.trim(), TYPING_PAUSE_MS);
   const words = useDebounced(wordsInput.trim(), TYPING_PAUSE_MS);
   const tag = useDebounced(tagInput.trim(), TYPING_PAUSE_MS);
+  const keyId = useDebounced(keyInput.trim(), TYPING_PAUSE_MS);
   const open = useHash(traceFromHash);
   const [logLevel, setLogLevel] = useState<LogLevel>("INFO");
   const [logSearch, setLogSearch] = useState("");
@@ -146,7 +149,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
   // After a pause (a drag changes the range many times a second, typing a
   // filter many times a minute) when the range, resolution or filters change,
   // and every few seconds, or when the tab comes back.
-  const key = `${view.span}|${view.until}|${buckets}|${status}|${model}|${words}|${tag}`;
+  const key = `${view.span}|${view.until}|${buckets}|${status}|${model}|${words}|${tag}|${keyId}`;
   const settledKey = useDebounced(key, 150);
   const activity = useQuery({
     queryKey: ["admin", "activity", settledKey],
@@ -158,7 +161,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
       const [data, events, [requests, capture], context] = await Promise.all([
         client.get("/admin/timeline", { params: { query: { since: r.since, until: r.until, buckets } }, signal }),
         client.get("/admin/events", { params: { query: { since: r.since, until: r.until, limit: 500 } }, signal }),
-        fetchRequests(client, r, status, model, words, tag, signal),
+        fetchRequests(client, r, status, model, words, tag, keyId, signal),
         client.get("/admin/timeline", { params: { query: { since: at - contextSpan, until: at, buckets: 120 } }, signal }),
       ]);
       return { key, at, data, context, events: events.events, requests, searched: Boolean(words), capture };
@@ -342,6 +345,14 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
                   value={tagInput}
                   onChange={(e) => setTagInput(e.target.value)}
                 />
+                <Input
+                  type="search"
+                  aria-label="Filter by client key id"
+                  placeholder="Key id"
+                  className="h-8 w-28 font-mono text-sm"
+                  value={keyInput}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                />
               </div>
             )}
             {tab === "logs" && (
@@ -383,7 +394,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
 
           <TabsContent value="requests">
             <div className="max-h-[600px] overflow-y-auto">
-              <RecentRequests requests={requests} filtered={Boolean(status || model || words || tag)} onOpen={(id) => (location.hash = `#/activity/${encodeURIComponent(id)}`)} />
+              <RecentRequests requests={requests} filtered={Boolean(status || model || words || tag || keyId)} onOpen={(id) => (location.hash = `#/activity/${encodeURIComponent(id)}`)} />
             </div>
             <Footnote>{requestsNote(requests.length, searched, capture)}</Footnote>
           </TabsContent>

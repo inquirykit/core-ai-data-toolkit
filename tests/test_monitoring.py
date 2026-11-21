@@ -112,7 +112,8 @@ def test_a_requests_row_holds_its_metadata_and_its_traces_its_inputs(store):
     store.flush()
     rows = store._rows(store._db(), f"SELECT * FROM {REQUEST}")
     assert set(rows[0]) == {"id", "ts", "model_id", "task", "status", "duration_ms", "cold", "error", "trace_id",
-                            "prompt_tokens", "completion_tokens", "tags", "session", "backend", "source"}
+                            "prompt_tokens", "completion_tokens", "tags", "session", "backend", "source", "key_id",
+                            "inputs"}
     trace = asyncio.run(store.trace("t1"))
     assert trace["input"] == {"text": "hi"} and trace["output"] == {"text": "yo"} and trace["tags"] == ["a"]
 

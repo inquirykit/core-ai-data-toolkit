@@ -66,7 +66,8 @@ class Metrics:
             model_id=event.model_id, task=event.task, status=event.status, duration_ms=event.duration_ms,
             cold=event.cold, error=event.error, prompt_tokens=event.prompt_tokens,
             completion_tokens=event.completion_tokens, tags=event.context.tags, session=event.context.session,
-            source=event.context.source, backend=event.backend, message=event.error_message,
+            source=event.context.source, key_id=event.context.key, inputs=len(event.calls), backend=event.backend,
+            message=event.error_message,
             calls=() if event.context.skip else [(c.trace_id, c.input, c.output) for c in event.calls],
         )
 

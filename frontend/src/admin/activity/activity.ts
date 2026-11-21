@@ -137,6 +137,10 @@ export interface RequestItem {
   /** The first words of the input and output, while they are kept */
   preview: string | null;
   tags: string[];
+  /** The client key that sent it */
+  key_id: string | null;
+  /** How many inputs it held: a batch's several */
+  inputs: number | null;
 }
 
 export const fromRequestRow = (r: RequestRow): RequestItem => ({
@@ -151,6 +155,8 @@ export const fromRequestRow = (r: RequestRow): RequestItem => ({
   trace_id: r.trace_id,
   preview: r.preview,
   tags: r.tags,
+  key_id: r.key_id ?? null,
+  inputs: r.inputs ?? null,
 });
 
 /** The trace #/activity/<id> opens, if any. */

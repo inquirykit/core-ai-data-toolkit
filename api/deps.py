@@ -115,7 +115,7 @@ def check_client(request: Request) -> None:
     if clients_need_a_key(request) and who.level not in ("admin", "client"):
         raise Unauthorized(who.problem)
     grants.check(who.grants, request.method, request.scope["route"].path, request.path_params, request.query_params)
-    _hold_to_its_models(who.grants)
+    _on_the_context(who)
     _by_the_admin(who)
 
 
@@ -128,17 +128,19 @@ def check_admin(request: Request) -> None:
         if who.level != "admin":
             if not grants.manages_models(who.grants, request.scope["route"].path):
                 raise Unauthorized(who.problem)
-            _hold_to_its_models(who.grants)
+            _on_the_context(who)
             if "model_id" in request.path_params:  # an unload or a pin, which load and run nothing
                 check_model_allowed(request.path_params["model_id"])
         _by_the_admin(who)
 
 
-def _hold_to_its_models(granted: Grants) -> None:
-    """A client key's models go on the request's context, where model_allowed holds every load and run to them."""
+def _on_the_context(who: Caller) -> None:
+    """A client key's models go on the request's context, where model_allowed holds every load and run to them, and
+    its id, which the request log keeps."""
     context = request_context.get()
     if context is not None:
-        context.models = granted.models
+        context.models = who.grants.models
+        context.key = who.key
 
 
 # The two ways a key may come, as the schema shows them: the guards read the headers themselves (caller()).

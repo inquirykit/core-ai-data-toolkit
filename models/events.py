@@ -39,6 +39,8 @@ class RequestContext:
     # The only models the request's client key may use (access/grants.py; api/deps.py's model_allowed holds it to
     # them); None for any the allow-list lets through. A workflow's own context has none: its models are the admin's.
     models: list[str] | None = None
+    # The id of the client key that sent it (access/keys.py), which the request log keeps; None for any other caller.
+    key: str | None = None
     # Set when the request's client leaves before its answer (api/app.py hears it, for the routes that wait for a
     # model): a request still waiting for a slot or a batch stops waiting (``unless_left``); a load or an answer under
     # way goes on to its end. None where nobody can leave (a task's requests, a test).

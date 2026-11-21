@@ -32,6 +32,12 @@ export function RecentRequests({ requests, filtered, onOpen }: { requests: Reque
           <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{r.model_id}</span>
           <div className="text-xs text-muted-foreground">
             {r.task}
+            {r.inputs != null && r.inputs > 1 && ` · ${r.inputs} inputs`}
+            {r.key_id && (
+              <span className="ml-1.5 font-mono" title="The client key that sent it (API keys)">
+                key {r.key_id}
+              </span>
+            )}
             {r.tags.map((tag) => (
               <Badge key={tag} variant="secondary" className="ml-1.5 px-1.5 py-0 text-[11px]">
                 {tag}

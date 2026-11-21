@@ -202,6 +202,10 @@ class RequestRow(Out):
     backend: str | None
     # Where it came from: api (an app), admin (the playground, /admin), data (a /db table), workflow, eval
     source: str | None = None
+    # The client key that sent it (GET /admin/keys), when one did
+    key_id: str | None = None
+    # How many inputs it held: a batch's several
+    inputs: int | None = None
     # The first words of its input and output, while its trace is kept
     preview: str | None
 

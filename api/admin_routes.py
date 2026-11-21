@@ -131,6 +131,7 @@ async def recent_requests(
     tag: str | None = Query(None, max_length=64, description="A tag it was given (X-Trace-Tag)"),
     session: str | None = Query(None, max_length=128, description="Its session (X-Session-Id)"),
     q: str | None = Query(None, max_length=200, description="Words its input or output holds (while its traces are kept)"),
+    key_id: str | None = Query(None, max_length=64, description="The client key that sent it"),
 ):
     """The latest requests, newest first, each with the first words of its input and output while they are kept:
     GET /admin/traces/{trace_id} has them whole. ``capture`` says how long they are kept."""
@@ -138,7 +139,7 @@ async def recent_requests(
                "max_chars": Config.TRACE_MAX_CHARS, "dropped": store.dropped if store else 0}
     if store is None:
         return {"requests": [], "capture": capture}
-    rows = await store.recent_requests(limit, since, until, status, model, tag, session, q)
+    rows = await store.recent_requests(limit, since, until, status, model, tag, session, q, key_id)
     return {"requests": rows, "capture": capture}
 
 

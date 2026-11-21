@@ -444,11 +444,15 @@ def test_a_key_held_to_other_models_invokes_a_workflow_with_the_admins(client, t
     workflow = client.post("/workflows", json=body).json()
     keys = ClientKeys(own_db)
     monkeypatch.setattr(client.app.state, "client_keys", keys)
-    _, token = keys._make("worker", grants=Grants(models=["someone/else"]))
+    key, token = keys._make("worker", grants=Grants(models=["someone/else"]))
     r = client.post(f"/workflows/{workflow['id']}/invoke", json={"rows": [{"body": "lovely"}]},
                     headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200, r.text
     assert r.json()["rows"][0]["B"]["label"] == "POSITIVE"
+    # Its requests still name the key they ran for.
+    client.app.state.monitoring.flush()
+    rows = client.get("/admin/requests", params={"key_id": key.id}).json()["requests"]
+    assert [(r["source"], r["model_id"]) for r in rows] == [("workflow", "test/classifier")]
 
 
 def test_only_a_workflow_made_invokable_takes_a_client_key(client, tickets, monkeypatch):

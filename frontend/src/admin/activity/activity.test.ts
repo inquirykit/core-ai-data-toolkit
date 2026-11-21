@@ -125,11 +125,11 @@ describe("the requests table", () => {
   it("makes a row of a request, its first words with it while its trace is kept", () => {
     const request: RequestRow = {
       id: 7, ts: 100, model_id: "m", task: "chat", status: "ok", duration_ms: 12, cold: true, error: null, trace_id: "t1",
-      tags: ["playground"], session: null, backend: null, preview: "hi → hello",
+      tags: ["playground"], session: null, backend: null, preview: "hi → hello", key_id: "3f2a9c1e", inputs: 2,
     };
     expect(fromRequestRow(request)).toEqual({
       key: "r7", ts: 100, model_id: "m", task: "chat", status: "ok", duration_ms: 12, cold: true, error: null, trace_id: "t1",
-      preview: "hi → hello", tags: ["playground"],
+      preview: "hi → hello", tags: ["playground"], key_id: "3f2a9c1e", inputs: 2,
     });
     expect(fromRequestRow({ ...request, trace_id: null, preview: null, cold: false })).toMatchObject({ trace_id: null, preview: null, cold: false });
   });

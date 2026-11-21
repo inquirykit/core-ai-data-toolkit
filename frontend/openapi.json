@@ -8858,6 +8858,28 @@
             "title": "Id",
             "type": "integer"
           },
+          "inputs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputs"
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Id"
+          },
           "model_id": {
             "title": "Model Id",
             "type": "string"
@@ -18982,6 +19004,25 @@
               ],
               "description": "Words its input or output holds (while its traces are kept)",
               "title": "Q"
+            }
+          },
+          {
+            "description": "The client key that sent it",
+            "in": "query",
+            "name": "key_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The client key that sent it",
+              "title": "Key Id"
             }
           }
         ],

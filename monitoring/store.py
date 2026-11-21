@@ -60,6 +60,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
             "session": "VARCHAR",
             "backend": "VARCHAR",          # which of a model server's backends answered
             "source": "VARCHAR",           # where it came from: api, admin, data, workflow, eval (models/events.py)
+            "key_id": "VARCHAR",           # the client key that sent it (access/keys.py), when one did
+            "inputs": "INTEGER",           # how many inputs it held: a batch's several
         },
         "indexes": [("id", True), ("ts", False)],
     },
@@ -268,7 +270,7 @@ class MonitoringStore(QueuedStore):
         self, model_id: str, task: str, status: str, duration_ms: float, cold: bool, error: str | None = None,
         prompt_tokens: int | None = None, completion_tokens: int | None = None, *, tags: Iterable[str] = (),
         session: str | None = None, backend: str | None = None, source: str | None = None,
-        calls: Iterable[tuple] = (), message: str | None = None,
+        key_id: str | None = None, inputs: int | None = None, calls: Iterable[tuple] = (), message: str | None = None,
     ) -> None:
         """Queue the request's row, and a trace of each of ``calls`` (its trace id, input and output) while traces are
         kept; ``message`` is its error with its text. Never blocks: the inputs and outputs go on the queue as they
@@ -280,7 +282,7 @@ class MonitoringStore(QueuedStore):
             "duration_ms": float(duration_ms), "cold": bool(cold), "error": error,
             "trace_id": calls[0][0] if calls else None, "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens, "tags": [storable(t) for t in tags], "session": text(session),
-            "backend": text(backend), "source": source,
+            "backend": text(backend), "source": source, "key_id": key_id, "inputs": inputs,
         }, calls, text(message)))
 
     def _traces_of(self, request: dict[str, Any], calls: list[tuple], error: str | None) -> list[dict[str, Any]]:
@@ -392,13 +394,15 @@ class MonitoringStore(QueuedStore):
         tag: str | None = None,
         session: str | None = None,
         q: str | None = None,
+        key_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Newest first, each with the first words of its first trace (``preview``), or of the trace that holds the
-        words of ``q`` (and ``trace_id`` that one's). ``status``, ``tag`` and ``session`` match exactly; ``model`` is
-        a case-insensitive substring of the model ID or task; ``q`` holds words one of its traces holds, which only a
-        request with traces can."""
+        words of ``q`` (and ``trace_id`` that one's). ``status``, ``tag``, ``session`` and ``key_id`` match exactly;
+        ``model`` is a case-insensitive substring of the model ID or task; ``q`` holds words one of its traces holds,
+        which only a request with traces can."""
         where = (Where("r.id IS NOT NULL").add("r.ts", ">=", since).add("r.ts", "<=", until)
-                 .add("r.status", "=", status).add("r.session", "=", session).contains("r.tags", tag)
+                 .add("r.status", "=", status).add("r.session", "=", session).add("r.key_id", "=", key_id)
+                 .contains("r.tags", tag)
                  .like(["r.model_id", "r.task"], model))
         if not q:
             # The newest first, then their previews: a join of those alone.

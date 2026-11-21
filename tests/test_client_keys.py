@@ -10,6 +10,8 @@ from access import ClientKeys
 from access import keys as keys_module
 from api import app as app_module
 from core.config import Config
+from models.families.generic.transformers_model import TransformersModel
+from tests.fakes import FakeModel, swapped
 
 ADMIN = {"X-API-Key": "admin-key"}
 
@@ -115,6 +117,21 @@ def test_api_key_and_client_keys_work_side_by_side(client, store, monkeypatch):
     for headers in ({"X-API-Key": "plain-client-key"}, bearer(token), ADMIN):
         assert client.get("/tasks", headers=headers).status_code == 200
     assert client.get("/admin/keys", headers={"X-API-Key": "plain-client-key"}).status_code == 401
+
+
+def test_a_model_request_names_the_client_key_that_sent_it(client, store):
+    made = make(client)
+    body = {"model_id": "keys/model", "task": "text-generation"}
+    with swapped(TransformersModel, FakeModel):
+        r = client.post("/inference", json={**body, "input": {"text": "hi"}}, headers=bearer(made["token"]))
+        assert r.status_code == 200, r.text
+        r = client.post("/inference/batch", json={**body, "inputs": [{"text": "a"}, {"text": "b"}]}, headers=ADMIN)
+        assert r.status_code == 200, r.text
+    app_module.app.state.monitoring.flush()
+    rows = client.get("/admin/requests", params={"model": "keys/model"}, headers=ADMIN).json()["requests"]
+    assert [(r["key_id"], r["inputs"]) for r in rows] == [(None, 2), (made["id"], 1)]
+    mine = client.get("/admin/requests", params={"key_id": made["id"]}, headers=ADMIN).json()["requests"]
+    assert [r["id"] for r in mine] == [rows[1]["id"]]
 
 
 def test_keys_are_made_only_under_the_admin_key(client, store, monkeypatch):

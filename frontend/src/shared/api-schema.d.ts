@@ -6771,6 +6771,10 @@ export interface components {
             error: string | null;
             /** Id */
             id: number;
+            /** Inputs */
+            inputs?: number | null;
+            /** Key Id */
+            key_id?: string | null;
             /** Model Id */
             model_id: string;
             /** Preview */
@@ -11226,6 +11230,8 @@ export interface operations {
                 session?: string | null;
                 /** @description Words its input or output holds (while its traces are kept) */
                 q?: string | null;
+                /** @description The client key that sent it */
+                key_id?: string | null;
             };
             header?: never;
             path?: never;

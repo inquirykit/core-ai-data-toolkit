@@ -283,8 +283,10 @@ class WorkflowRunner:
         spec = await self._saved(id)
         if not spec.invokable:
             raise Forbidden(f"Workflow {id!r} is not invokable: an admin turns that on in its spec")
-        # Its own context before its check: its models are the admin's, not held to the calling key's.
-        request_context.set(RequestContext(skip=True, priority=HIGH, source="workflow"))
+        # Its own context before its check: its models are the admin's, not held to the calling key's. Its requests
+        # still name the key, as they run for it.
+        calling = request_context.get()
+        request_context.set(RequestContext(skip=True, priority=HIGH, source="workflow", key=calling and calling.key))
         graph = await self.check(spec)
         ended: dict[Any, dict[str, Any]] = {i: {} for i in range(len(rows))}
         counts = await self._page(graph, [{**row, "_row": i} for i, row in enumerate(rows)], write=False, ended=ended,

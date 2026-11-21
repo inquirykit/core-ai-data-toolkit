@@ -153,6 +153,8 @@ def local_weights(model_id: str) -> int:
 def device_bytes(device: str) -> int:
     """Memory this process holds on ``device``: what the allocator reserved, not just what tensors use."""
     torch = _torch()
+    if torch is None and (device.startswith("cuda") or device == "mps"):
+        return 0  # nothing imported torch (DEFAULT_DEVICE names the device without it), so nothing is on the GPU
     if device.startswith("cuda") and torch is not None and torch.cuda.is_available():
         return torch.cuda.memory_reserved()
     if device == "mps" and torch is not None and torch.backends.mps.is_available():
@@ -176,7 +178,9 @@ def free_bytes(device: str) -> int | None:
     figure that also accounts for model servers running beside this process.
     """
     torch = _torch()
-    if device.startswith("cuda") and torch is not None and torch.cuda.is_available():
+    if device.startswith("cuda"):
+        if torch is None or not torch.cuda.is_available():
+            return None  # the RAM free says nothing of the GPU's
         free, _total = torch.cuda.mem_get_info()
         return free
     try:

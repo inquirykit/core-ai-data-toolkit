@@ -78,6 +78,7 @@ export type Dataset = Schemas["Dataset"];
 export type Example = Schemas["DatasetExample"];
 export type RunActivity = Schemas["RunActivity"];
 export type Run = Schemas["Run"];
+export type Threshold = Schemas["Threshold"];
 export type RunStatus = Run["status"];
 export type Score = Schemas["Score"];
 export type RunItem = Schemas["RunItem"];

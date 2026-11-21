@@ -39,9 +39,13 @@ import {
   parseReference,
   referencePreview,
   runProgress,
+  LOWER_IS_BETTER,
+  THRESHOLD_METRICS,
+  thresholdBody,
 } from "./evals";
 import { MODEL_IDS_LIST, type CatalogInfo } from "../catalog";
 import { LabelTab } from "./EvalsLabel";
+import { Verdict } from "./EvalsRun";
 import { TrainDialog } from "./EvalsTrain";
 import { PRIORITY_OPTIONS } from "../../shared/tasks";
 
@@ -358,7 +362,16 @@ const RUN_COLUMNS: GridColumn<Run>[] = [
       </>
     ),
   },
-  { key: "status", label: "Status", render: (r) => <RunStatus run={r} /> },
+  {
+    key: "status",
+    label: "Status",
+    render: (r) => (
+      <>
+        <RunStatus run={r} />
+        <Verdict run={r} />
+      </>
+    ),
+  },
   { key: "done", label: "Done", align: "right", render: (r) => `${fmtInt(r.done)}/${fmtInt(r.total)}` },
   { key: "failed", label: "Failed", align: "right", className: (r) => (r.failed > 0 ? "text-critical-text" : undefined), render: (r) => fmtInt(r.failed) },
   { key: "started", label: "Started", className: "text-muted-foreground tabular-nums", render: (r) => (r.started ? fmtAgo(r.started) : "–") },
@@ -373,6 +386,8 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
   const [params, setParams] = useState("{}");
   const [name, setName] = useState("");
   const [priority, setPriority] = useState<Priority>("normal");
+  const [passMetric, setPassMetric] = useState("");
+  const [passValue, setPassValue] = useState("");
   const [pair, setPair] = useState<[string, string]>(["", ""]);
   const done = runs?.filter((r) => r.status === "succeeded") ?? [];
 
@@ -381,8 +396,10 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
       event.preventDefault();
       const parsed = parseObject(params || "{}", "Params");
       if (!parsed.ok) throw new Error(parsed.error);
+      const threshold = thresholdBody(passMetric, passValue);
+      if (typeof threshold === "string") throw new Error(threshold);
       const run = await client.post("/admin/runs", {
-        body: { dataset_id: dataset.id, model_id: model.trim(), task: task || null, params: parsed.value, name: name.trim(), priority },
+        body: { dataset_id: dataset.id, model_id: model.trim(), task: task || null, params: parsed.value, name: name.trim(), priority, threshold },
       });
       setName("");
       location.hash = evalsHref(dataset.id, run.id);
@@ -415,6 +432,19 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
           <Field label="Params (JSON, added to every input)" hint='e.g. {"temperature": 0.2, "max_length": 256}'>
             <CodeEditor aria-label="Params" language="json" minHeight="3.5rem" value={params} onChange={setParams} />
           </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField
+              label="Pass if"
+              hint="Checked when the run ends; a failed example fails it"
+              value={passMetric}
+              onChange={setPassMetric}
+              none="No threshold"
+              options={Object.entries(THRESHOLD_METRICS).map(([value, label]) => ({ value, label }))}
+            />
+            <Field label={LOWER_IS_BETTER.includes(passMetric) ? "At most" : "At least"} hint="0 to 1, such as 0.9">
+              <Input type="number" step="any" value={passValue} onChange={(e) => setPassValue(e.target.value)} disabled={!passMetric} className="tabular-nums" />
+            </Field>
+          </div>
           <SelectField
             label="Priority"
             hint="Queued runs start the most urgent first, then one whose model is loaded; live requests are high"

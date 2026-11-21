@@ -457,6 +457,25 @@ def test_a_classifier_run_reports_its_labels_against_the_references(client):
     assert finished(client, text["id"])["classification"] is None
 
 
+def test_a_run_with_a_threshold_says_whether_it_passed(client, dataset):
+    start = lambda model, threshold, **more: client.post("/admin/runs", json={  # noqa: E731
+        "dataset_id": dataset["id"], "model_id": model, "task": "text-generation", "threshold": threshold, **more}).json()
+    # The fake answers "echo: <text>": exact_match is 2/3, scored as the run ends.
+    passed = finished(client, start("ev/model", {"metric": "exact_match", "value": 0.6})["id"])
+    assert (passed["passed"], passed["measured"]) == (True, pytest.approx(2 / 3))
+    assert passed["threshold"] == {"metric": "exact_match", "value": 0.6} and "exact_match" in passed["summary"]
+    assert finished(client, start("ev/model", {"metric": "exact_match", "value": 0.7})["id"])["passed"] is False
+    # Less is better for wer; a run with no classification report measures nothing for accuracy, and fails.
+    assert finished(client, start("ev/model", {"metric": "wer", "value": 0.5})["id"])["passed"] is True
+    none = finished(client, start("ev/model", {"metric": "accuracy", "value": 0})["id"])
+    assert (none["passed"], none["measured"]) == (False, None)
+    # A run with an example failed never passes.
+    broken = finished(client, start("broken:m", {"metric": "json_valid", "value": 0})["id"])
+    assert broken["failed"] == 3 and broken["passed"] is False
+    assert client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model",
+                                            "threshold": {"metric": "bleu", "value": 1}}).status_code == 422
+
+
 class UnsureFake(FakeModel):
     """A classifier whose confidence grows with the text's length."""
 

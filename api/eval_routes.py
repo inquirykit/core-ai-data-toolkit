@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from core.bodies import NoExtra
 from core.config import Config
-from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
+from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge, Threshold
 from core.errors import NotFound, Refused
 from db.tables import decode_cursor, encode_cursor
 from . import deps
@@ -203,6 +203,8 @@ class CreateRun(BaseModel):
     priority: responses.Priority = Field(
         "normal", description="Queued runs start the most urgent first, then one whose model is loaded, then the oldest; "
                               "the run's requests carry it when models compete for room")
+    threshold: Threshold | None = Field(None, description="Checked when the run ends: it passes when every example was "
+                                                          "answered and the metric reaches the value")
 
 
 class ScoreRequest(NoExtra):
@@ -248,7 +250,7 @@ def _allowed_run(body: CreateRun) -> CreateRun:
 async def create_run(body: Annotated[CreateRun, Depends(_allowed_run)], runs: deps.Runs):
     """Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age)."""
     return await runs.create(body.dataset_id, body.model_id, body.task, body.params, body.name, body.webhook_url,
-                             body.priority)
+                             body.priority, body.threshold.model_dump() if body.threshold else None)
 
 
 @router.get("/runs/{run_id}", **responses.answering(responses.RunSummary))

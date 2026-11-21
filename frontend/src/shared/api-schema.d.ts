@@ -4330,6 +4330,8 @@ export interface components {
              * @description Unset: each example's own task, else text-generation
              */
             task?: string | null;
+            /** @description Checked when the run ends: it passes when every example was answered and the metric reaches the value */
+            threshold?: components["schemas"]["Threshold"] | null;
             /**
              * Webhook Url
              * @description POSTed to when the run finishes, besides WEBHOOK_URLS
@@ -7493,6 +7495,8 @@ export interface components {
             finished: number | null;
             /** Id */
             id: string;
+            /** Measured */
+            measured?: number | null;
             /** Model Id */
             model_id: string;
             /** Name */
@@ -7501,6 +7505,8 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+            /** Passed */
+            passed?: boolean | null;
             /** Started */
             started: number | null;
             /**
@@ -7510,6 +7516,7 @@ export interface components {
             status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
             /** Task */
             task: string | null;
+            threshold?: components["schemas"]["Threshold"] | null;
             /** Total */
             total: number;
         };
@@ -7591,6 +7598,8 @@ export interface components {
             finished: number | null;
             /** Id */
             id: string;
+            /** Measured */
+            measured?: number | null;
             /** Model Id */
             model_id: string;
             /** Name */
@@ -7599,6 +7608,8 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+            /** Passed */
+            passed?: boolean | null;
             /** Started */
             started: number | null;
             /**
@@ -7612,6 +7623,7 @@ export interface components {
             };
             /** Task */
             task: string | null;
+            threshold?: components["schemas"]["Threshold"] | null;
             /** Total */
             total: number;
         };
@@ -8997,6 +9009,23 @@ export interface components {
              * @enum {string}
              */
             type: "text";
+        };
+        /**
+         * Threshold
+         * @description What a run must reach to pass, checked when it ends.
+         */
+        Threshold: {
+            /**
+             * Metric
+             * @description A metric of GET /admin/evals/metrics, or the classification report's accuracy or macro_f1
+             * @enum {string}
+             */
+            metric: "accuracy" | "macro_f1" | "exact_match" | "contains" | "json_valid" | "wer" | "mrr" | "ndcg_at_10";
+            /**
+             * Value
+             * @description The least it may be; the most, for wer
+             */
+            value: number;
         };
         /**
          * Timeline

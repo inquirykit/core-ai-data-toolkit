@@ -95,9 +95,11 @@ class RunExecutor:
         return (await self.with_status([await self.store.run(run_id)]))[0]
 
     async def create(self, dataset_id: str, model_id: str, task: str | None, params: dict[str, Any], name: str,
-                     webhook_url: str | None, priority: str = "normal") -> dict[str, Any]:
-        """A new run of the dataset by the model, queued: it starts when the runs before it have finished."""
-        run = await self.store.create_run(dataset_id, model_id, task, params, name, webhook_url)
+                     webhook_url: str | None, priority: str = "normal",
+                     threshold: dict[str, Any] | None = None) -> dict[str, Any]:
+        """A new run of the dataset by the model, queued: it starts when the runs before it have finished. With a
+        ``threshold``, it is scored by its metric when it ends, and says whether it passed."""
+        run = await self.store.create_run(dataset_id, model_id, task, params, name, webhook_url, threshold)
         await self.submit(run["id"], priority)
         return await self.run(run["id"])
 
@@ -254,9 +256,22 @@ class RunExecutor:
         # A resumed run keeps its items and goes on from there.
         answered = await self.store.answered(run_id)
         done, failed = len(answered), (run.get("failed") or 0) if answered else 0
-        await self.store.update_run(run_id, total=total, done=done, failed=failed)
+        await self.store.update_run(run_id, total=total, done=done, failed=failed, passed=None, measured=None)
         async for page in self._pages(run["dataset_id"], answered):
             done, failed = await self._answer_page(task, run, page, done, failed, total)
+        if run.get("threshold"):
+            await self._check(run_id, run["threshold"], failed)
+
+    async def _check(self, run_id: str, threshold: dict[str, Any], failed: int) -> None:
+        """Measure the run by its threshold's metric (scoring it first, for one of METRICS), and keep whether it
+        passed: what its run.finished tells."""
+        metric = threshold["metric"]
+        if metric in scoring.METRICS:
+            measured = (await self.score(run_id, [metric])).get(metric, {}).get("mean")
+        else:
+            report = scoring.classification_report(await self.store.label_pairs(run_id))
+            measured = report[metric] if report else None
+        await self.store.update_run(run_id, measured=measured, passed=scoring.passes(threshold, measured, failed))
 
     async def _answer_page(self, task: dict[str, Any], run: dict[str, Any], page: list[dict[str, Any]], done: int,
                            failed: int, total: int) -> tuple[int, int]:

@@ -3,7 +3,7 @@
 from typing import Any, Literal
 
 
-from evals.scoring import METRICS
+from evals.scoring import METRICS, Threshold
 from .tasks import TaskStatus
 from .common import Json, Out
 
@@ -79,6 +79,10 @@ class Run(Out):
     failed: int
     error: str | None
     activity: RunActivity | None = None
+    threshold: Threshold | None = None
+    # Whether it reached its threshold, and the metric's value it measured; null until a run with one has ended
+    passed: bool | None = None
+    measured: float | None = None
 
 
 class Runs(Out):

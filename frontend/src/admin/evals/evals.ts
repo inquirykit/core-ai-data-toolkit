@@ -6,7 +6,7 @@
 import { parseHash } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
 import { taskStatus } from "../../shared/tasks";
-import type { MetricSummary, Run } from "../../shared/types";
+import type { MetricSummary, Run, Threshold } from "../../shared/types";
 
 // ------------------------------------------------------------------ hashes
 export interface EvalsLocation {
@@ -139,6 +139,39 @@ export function metricLabel(metric: string, runs: Pick<Run, "id" | "name">[] = [
     return `vs ${runs.find((r) => r.id === other)?.name ?? other.slice(0, 8)}`;
   }
   return metric.replace(/_/g, " ");
+}
+
+// --------------------------------------------------------------- threshold
+/** What a threshold can name, each as the run form lists it: the classification report's figures, then the metrics. */
+export const THRESHOLD_METRICS: Record<Threshold["metric"], string> = {
+  accuracy: "accuracy (labels)",
+  macro_f1: "macro F1 (labels)",
+  exact_match: "exact match",
+  contains: "contains",
+  json_valid: "JSON valid",
+  wer: "word error rate",
+  mrr: "MRR",
+  ndcg_at_10: "nDCG@10",
+};
+
+/** The metrics where less is better, whose threshold is the most they may be (evals/scoring.py's LOWER_IS_BETTER). */
+export const LOWER_IS_BETTER = ["wer"];
+
+/** The threshold the run form's fields give: none without a metric, else its value, or what is wrong with it. */
+export function thresholdBody(metric: string, value: string): Threshold | null | string {
+  if (!metric) return null;
+  const v = Number(value);
+  if (!value.trim() || !Number.isFinite(v)) return "Give the value the metric must reach, such as 0.9";
+  return { metric: metric as Threshold["metric"], value: v };
+}
+
+/** "accuracy 93% ≥ 90%": what a run with a threshold measured against it; "accuracy ≥ 90%" before it has. */
+export function thresholdText(run: Pick<Run, "threshold" | "measured" | "failed" | "passed">): string {
+  const t = run.threshold;
+  if (!t) return "";
+  const goal = `${LOWER_IS_BETTER.includes(t.metric) ? "≤" : "≥"} ${fmtShare(t.value)}`;
+  const failed = run.passed === false && run.failed ? `, ${run.failed} failed` : "";
+  return `${metricLabel(t.metric)} ${run.measured != null ? `${fmtShare(run.measured)} ` : ""}${goal}${failed}`;
 }
 
 /** What a run is doing now, for its row: "Running 3/10", "Judging 2/10", "Queued", or its status. */

@@ -36,6 +36,7 @@ import {
   referencePreview,
   runProgress,
   scoreTone,
+  thresholdText,
 } from "./evals";
 import { MODEL_IDS_LIST } from "../catalog";
 import { DetailSkeleton, Pager, useCursorPages } from "../layout";
@@ -120,6 +121,7 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
               {fmtInt(run.done)}/{fmtInt(run.total)} done{run.failed ? `, ${fmtInt(run.failed)} failed` : ""}
             </span>
             {run.started && run.finished && <span className="tabular-nums">took {fmtMs((run.finished - run.started) * 1000)}</span>}
+            <Verdict run={run} />
           </span>
         </CardDescription>
         <CardAction className="flex flex-wrap gap-2">
@@ -203,6 +205,17 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
       </CardFooter>
     </Card>
   );
+}
+
+const PASSED = { label: "Passed", color: "var(--good)" };
+const FAILED = { label: "Failed", color: "var(--critical)" };
+
+/** Whether a run with a threshold passed it ("Passed · accuracy 93% ≥ 90%"); its goal while it has not ended. */
+export function Verdict({ run }: { run: Run }) {
+  if (!run.threshold) return null;
+  const text = thresholdText(run);
+  if (run.passed == null) return <span className="text-xs text-muted-foreground">pass if {text}</span>;
+  return <StatusLabel status={run.passed ? PASSED : FAILED} className="gap-1.5 text-xs" title={text} />;
 }
 
 export function MetricChip({ metric, summary, runs }: { metric: string; summary: RunSummary["summary"][string]; runs: Run[] }) {

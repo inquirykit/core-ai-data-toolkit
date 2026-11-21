@@ -44,8 +44,10 @@ TABLES: dict[str, TableSchema] = {
                         "text:string", "tags:string[]", "source_trace_id:string", "source_model_id:string",
                         "source_output:object"),
     # A run's status, times and error are its newest task's (evals/runner.py).
+    # threshold: {metric, value}, checked when the run ends: passed, and the metric's value it measured.
     "runs": schema_of("dataset_id:string+", "name:string", "model_id:string", "task:string", "params:object",
-                    "created:number", "total:integer", "done:integer", "failed:integer", "webhook_url:string"),
+                    "created:number", "total:integer", "done:integer", "failed:integer", "webhook_url:string",
+                    "threshold:object", "passed:boolean", "measured:number"),
     "items": schema_of("run_id:string+", "example_id:string+", "created:number", "output:object", "text:string",
                      "status:string", "error:string", "duration_ms:number", "cold:boolean"),
     "scores": schema_of("run_id:string+", "item_id:string+", "example_id:string+", "metric:string", "value:number",
@@ -295,7 +297,7 @@ class EvalStore(DocumentStore):
     # ------------------------------------------------------------------ runs
     @on_pool
     def create_run(self, dataset_id: str, model_id: str, task: str | None, params: dict[str, Any], name: str = "",
-                   webhook_url: str | None = None) -> dict[str, Any]:
+                   webhook_url: str | None = None, threshold: dict[str, Any] | None = None) -> dict[str, Any]:
         """A run, to be queued (RunExecutor.submit); ``webhook_url`` is POSTed to when it finishes, besides
         WEBHOOK_URLS."""
         db = self._db()
@@ -303,7 +305,7 @@ class EvalStore(DocumentStore):
         doc = {
             "id": new_id(), "dataset_id": dataset_id, "name": name or model_id, "model_id": model_id, "task": task,
             "params": params or {}, "created": time.time(), "total": 0, "done": 0, "failed": 0,
-            "webhook_url": webhook_url,
+            "webhook_url": webhook_url, "threshold": threshold, "passed": None, "measured": None,
         }
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "runs", doc))
         return doc

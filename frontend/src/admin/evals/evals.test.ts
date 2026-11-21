@@ -18,6 +18,8 @@ import {
   runProgress,
   scoreTone,
   textOf,
+  thresholdBody,
+  thresholdText,
   trainingSchema,
 } from "./evals";
 import type { Run } from "../../shared/types";
@@ -118,5 +120,21 @@ describe("training", () => {
   it("leaves out the params the training file fills in", () => {
     const schema = { type: "object", properties: { train_file: {}, text_column: {}, label_column: {}, epochs: {} }, required: ["train_file", "epochs"] };
     expect(trainingSchema(schema)).toEqual({ type: "object", properties: { epochs: {} }, required: ["epochs"] });
+  });
+});
+
+describe("threshold", () => {
+  it("reads the run form's fields", () => {
+    expect(thresholdBody("", "0.9")).toBeNull();
+    expect(thresholdBody("accuracy", "0.9")).toEqual({ metric: "accuracy", value: 0.9 });
+    expect(thresholdBody("accuracy", " ")).toMatch(/Give the value/);
+  });
+
+  it("says what a run measured against it, the other way round where less is better", () => {
+    const run = { threshold: { metric: "accuracy" as const, value: 0.9 }, measured: 0.934, failed: 0, passed: true };
+    expect(thresholdText(run)).toBe("accuracy 93% ≥ 90%");
+    expect(thresholdText({ ...run, measured: null, passed: null })).toBe("accuracy ≥ 90%");
+    expect(thresholdText({ ...run, threshold: { metric: "wer", value: 0.2 }, measured: 0.25, failed: 2, passed: false })).toBe("wer 25% ≤ 20%, 2 failed");
+    expect(thresholdText({ ...run, threshold: null })).toBe("");
   });
 });

@@ -49,6 +49,7 @@ from pydantic_evals.evaluators.llm_as_a_judge import judge_input_output, judge_i
 from pydantic_evals.lifecycle import CaseLifecycle
 from tenacity import stop_after_attempt, wait_exponential
 
+from core.bodies import NoExtra
 from models.capture import input_text, output_text
 
 from .store import reference_text
@@ -179,6 +180,26 @@ def score_metric(items: list[dict[str, Any]], metric: Metric) -> list[dict[str, 
 
 # The metrics where less is better; the pages read their summary the other way round.
 LOWER_IS_BETTER = {"wer"}
+# The classification report's figures a run's threshold can name, besides METRICS.
+REPORT_METRICS = ("accuracy", "macro_f1")
+THRESHOLD_METRICS = (*REPORT_METRICS, *METRICS)
+
+
+class Threshold(NoExtra):
+    """What a run must reach to pass, checked when it ends."""
+
+    metric: Literal[THRESHOLD_METRICS] = Field(..., description="A metric of GET /admin/evals/metrics, or the "  # type: ignore[valid-type]
+                                                               "classification report's accuracy or macro_f1")
+    value: float = Field(..., allow_inf_nan=False, description="The least it may be; the most, for wer")
+
+
+def passes(threshold: dict[str, Any], measured: float | None, failed: int) -> bool:
+    """Whether a run passes its threshold: every example answered, and the metric's value at least the threshold's
+    (at most, for a metric where less is better)."""
+    if measured is None or failed:
+        return False
+    value = threshold["value"]
+    return measured <= value if threshold["metric"] in LOWER_IS_BETTER else measured >= value
 
 
 def summarize(counts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

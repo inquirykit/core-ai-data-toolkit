@@ -298,6 +298,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/keys/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Key Usage
+         * @description How many requests each client key sent to each route, and how they went: ok, refused (4xx), throttled (429)
+         *     or failed (5xx), with their time. Counted by the hour and written each minute, so the last minute may be missing.
+         *     ``api_key`` counts the requests with API_KEY, ``unknown`` those with a key that opens nothing; the admin's are not
+         *     counted.
+         */
+        get: operations["key_usage_admin_keys_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/keys/{key_id}": {
         parameters: {
             query?: never;
@@ -5699,6 +5722,38 @@ export interface components {
         KeyChange: {
             grants: components["schemas"]["Grants"];
         };
+        /**
+         * KeyUsageList
+         * @description Each key's requests by route, the busiest route of each key first.
+         */
+        KeyUsageList: {
+            /** Retention Days */
+            retention_days: number;
+            /** Usage */
+            usage: components["schemas"]["KeyUsageRow"][];
+        };
+        /**
+         * KeyUsageRow
+         * @description A key's requests to one route over the range, by how they went.
+         */
+        KeyUsageRow: {
+            /** Duration Ms */
+            duration_ms: number;
+            /** Failed */
+            failed: number;
+            /** Key Id */
+            key_id: string;
+            /** Name */
+            name: string | null;
+            /** Ok */
+            ok: number;
+            /** Refused */
+            refused: number;
+            /** Route */
+            route: string;
+            /** Throttled */
+            throttled: number;
+        };
         /** LabelScores */
         LabelScores: {
             /** F1 */
@@ -10733,6 +10788,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientKeyMade"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    key_usage_admin_keys_usage_get: {
+        parameters: {
+            query?: {
+                /** @description From the hour of this Unix time; unset: the last 24 hours */
+                since?: number | null;
+                /** @description Up to this Unix time */
+                until?: number | null;
+                /** @description Only this key's: an id, api_key or unknown */
+                key_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUsageList"];
                 };
             };
             /** @description The body or a parameter does not fit */

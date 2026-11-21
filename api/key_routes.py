@@ -1,9 +1,11 @@
 """
 /admin/keys: the client keys (access/keys.py), one for each server or machine that calls the service. A client key
 opens the client routes, never the admin's, which stay with ADMIN_API_KEY; its grants (access/grants.py) narrow what it
-reaches there. All of it needs the admin key; the API keys section of /admin is a client of these routes.
+reaches there, and its usage (access/usage.py) says how much it sends. All of it needs the admin key; the API keys
+section of /admin is a client of these routes.
 """
 
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
@@ -53,6 +55,23 @@ async def list_keys(
     after = encode_cursor(shown[-1].seq, "s") if len(listed) > limit else None
     return {**responses.page("keys", [k.public() for k in shown], after),
             "clients_need_a_key": deps.clients_need_a_key(request)}
+
+
+@router.get("/usage", **responses.answering(responses.KeyUsageList))
+async def key_usage(
+    keys: deps.ClientKeys,
+    usage: deps.KeyUsage,
+    since: float | None = Query(None, description="From the hour of this Unix time; unset: the last 24 hours"),
+    until: float | None = Query(None, description="Up to this Unix time"),
+    key_id: str | None = Query(None, max_length=64, description="Only this key's: an id, api_key or unknown"),
+):
+    """How many requests each client key sent to each route, and how they went: ok, refused (4xx), throttled (429)
+    or failed (5xx), with their time. Counted by the hour and written each minute, so the last minute may be missing.
+    ``api_key`` counts the requests with API_KEY, ``unknown`` those with a key that opens nothing; the admin's are not
+    counted."""
+    rows = await usage.totals(time.time() - 86400 if since is None else since, until, key_id)
+    names = keys.names()
+    return {"usage": [{**r, "name": names.get(r["key_id"])} for r in rows], "retention_days": usage.retention_days}
 
 
 @router.post("", status_code=201, **responses.answering(responses.ClientKeyMade))

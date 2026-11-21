@@ -1,4 +1,4 @@
-"""/admin/keys: the client keys an admin makes, expires and revokes (api/key_routes.py)."""
+"""/admin/keys: the client keys an admin makes, expires and revokes, and their usage (api/key_routes.py)."""
 
 
 from access.grants import Grants
@@ -28,6 +28,32 @@ class ClientKeyInfo(Out):
 class ClientKeyMade(ClientKeyInfo):
     # The key, the only time it is shown: give it to the machine, as X-API-Key or Authorization: Bearer
     token: str
+
+
+class KeyUsageRow(Out):
+    """A key's requests to one route over the range, by how they went."""
+    # A client key's id, "api_key" for API_KEY, or "unknown" for keys that open nothing
+    key_id: str
+    # The client key's name; null for api_key and unknown
+    name: str | None
+    # "GET /db/{workspace}/{table}", or "(no route)" for a path no route takes
+    route: str
+    ok: int
+    # 4xx but 429
+    refused: int
+    # 429: over the key's limits
+    throttled: int
+    # 5xx
+    failed: int
+    # Their time added up, in milliseconds
+    duration_ms: float
+
+
+class KeyUsageList(Out):
+    """Each key's requests by route, the busiest route of each key first."""
+    usage: list[KeyUsageRow]
+    # How long the counts are kept (KEY_USAGE_RETENTION_DAYS)
+    retention_days: float
 
 
 class ClientKeyList(Out):

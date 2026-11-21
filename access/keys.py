@@ -104,6 +104,10 @@ class ClientKeys(DocumentStore):
     def _keys(self) -> dict[str, ClientKey]:
         return self._by_hash if self._by_hash is not None else self._load()
 
+    def names(self) -> dict[str, str]:
+        """Each key's name by its id."""
+        return {k.id: k.name for k in self._keys().values()}
+
     def made_any(self) -> bool:
         """Whether a key was ever made, live or not: from the first, the client routes need a key."""
         return bool(self._keys())

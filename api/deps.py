@@ -30,7 +30,7 @@ from fastapi.security import APIKeyHeader, HTTPBearer
 import buckets
 import tasks.webhooks
 import monitoring.metrics
-from access import ClientKeys as ClientKeyStore, Grants, grants
+from access import ClientKeys as ClientKeyStore, Grants, KeyUsage as KeyUsageStore, grants, usage
 from buckets import BucketFiles
 from core.config import Config
 from enrichers import EnrichService
@@ -60,6 +60,16 @@ class Caller(NamedTuple):
     key: str | None = None
     problem: str = "Invalid or missing API key"
     grants: Grants = Grants()
+
+    @property
+    def usage_key(self) -> str | None:
+        """Whose usage the request counts as (access/usage.py): the client key's id, live or not, API_KEY's, or
+        the unknown keys'; None for the admin's, one without a key, and any while no key is set."""
+        if self.level == "client":
+            return self.key or usage.API_KEY
+        if self.level == "wrong":
+            return self.key or usage.UNKNOWN
+        return None
 
 
 def _supplied(authorization: str | None, x_api_key: str | None) -> str | None:
@@ -225,6 +235,7 @@ Enrichers = Annotated[EnrichService, _state("enrichers")]
 Evidence = Annotated[EvidenceStore, _state("evidence")]
 Playground = Annotated[PlaygroundStore, _state("playground")]
 ClientKeys = Annotated[ClientKeyStore, _state("client_keys")]
+KeyUsage = Annotated[KeyUsageStore, _state("key_usage")]
 Manager = Annotated[ModelManager, _state("manager")]
 Keys = Annotated[KeyStore, _state("keys")]
 Webhooks = Annotated[tasks.webhooks.Webhooks, _state("webhooks")]

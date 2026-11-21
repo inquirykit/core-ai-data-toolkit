@@ -31,7 +31,7 @@ ai_toolkit/
 ├── playground/               # The playground's saved conversations and prompt presets
 ├── buckets/                  # The files of the /db buckets, and their copies at remotes outside the service
 ├── workflows/                # A table's rows through a graph of nodes, a kind of task (nodes.py: the node types)
-├── access/                   # The client keys an admin makes, one per server or machine, and what each may reach (grants.py)
+├── access/                   # The client keys an admin makes, one per server or machine, what each may reach (grants.py) and how much each sends (usage.py)
 ├── views/                    # Views and dashboards: saved reads over a workspace, run within limits
 ├── api/                      # FastAPI: the app and its wiring (app.py: create_app), what routes depend on (deps.py), one *_routes.py per router (see API below); static/ is built by frontend/ and not committed
 │   └── responses/            # The response models, one module per area
@@ -149,7 +149,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/v1/decisions` (Perplexity's Decisions API, below) | `decision_routes.py` | client |
 | `/admin/stats`, `timeline`, `events`, `requests`, `traces/{id}`, `logs`, `config`, `limits`, `audit` | `admin_routes.py` | admin |
 | `/admin/setup` | `setup_routes.py` | none; saving needs the setup code from the server log |
-| `/admin/keys` (the client keys: make, list, change their grants, revoke) | `key_routes.py` | admin; making one needs `ADMIN_API_KEY` set |
+| `/admin/keys` (the client keys: make, list, change their grants, revoke; each one's usage by route) | `key_routes.py` | admin; making one needs `ADMIN_API_KEY` set |
 | `/playground/limits`, `conversations`, `presets` | `playground_routes.py` | admin |
 | `/db/{ws}/_views` and `/db/{ws}/_dashboards` (a workspace's views: saved reads with params and a display; and pages of them); before the file routes and `/db`'s, which would take `_views` for a table | `view_routes.py` | admin, but for running a view (`POST /db/{ws}/_views/{name}`), which is the client's |
 | `/db/{ws}/{bucket}/_files` (a bucket's files: upload, download, delete) and `_remote` (the remote they are copied to); before `/db`'s routes, whose `/db/{ws}/{table}/{id}` would take `_remote` for an id | `file_routes.py` | client, under `/db`'s rules; admin for `_remote` |

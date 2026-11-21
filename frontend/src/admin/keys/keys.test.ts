@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { queryString } from "../../shared/api";
-import { expiryText, grantsBody, grantsForm, grantsText, keysQuery, keyStatus, newKeyBody, NO_GRANTS, toggled } from "./keys";
+import {
+  expiryText,
+  grantsBody,
+  grantsForm,
+  grantsText,
+  keysQuery,
+  keyStatus,
+  newKeyBody,
+  NO_GRANTS,
+  requestsOf,
+  toggled,
+  usageKeys,
+  usageQuery,
+  type KeyUsageRow,
+} from "./keys";
 
 describe("a new key", () => {
   it("is sent with its name trimmed and its expiry in days, or none", () => {
@@ -75,5 +89,21 @@ describe("a key's grants", () => {
   it("keep their actions in one order", () => {
     expect(toggled(["delete"], "read", true)).toEqual(["read", "delete"]);
     expect(toggled(["read", "write"], "read", false)).toEqual(["write"]);
+  });
+});
+
+describe("the usage", () => {
+  const row = (key_id: string, name: string | null, route: string): KeyUsageRow => ({
+    key_id, name, route, ok: 3, refused: 1, throttled: 2, failed: 1, duration_ms: 70,
+  });
+
+  it("asks for a range from its start, to the minute", () => {
+    expect(usageQuery("86400", 1_000_000_059)).toEqual({ since: 1_000_000_020 - 86400 });
+  });
+
+  it("counts a row's requests and offers each key once", () => {
+    expect(requestsOf(row("a", "worker", "GET /tasks"))).toBe(7);
+    const rows = [row("a", "worker", "GET /tasks"), row("a", "worker", "POST /inference"), row("unknown", null, "GET /tasks")];
+    expect(usageKeys(rows)).toEqual([{ value: "a", label: "worker" }, { value: "unknown", label: "unknown" }]);
   });
 });

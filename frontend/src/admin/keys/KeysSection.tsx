@@ -1,7 +1,8 @@
 // /admin#/keys: the client keys (GET /admin/keys), one for each server or
 // machine that calls the service. A form makes one, whose token is shown once;
 // the list says each key's state, expiry, last use and what it may reach (its
-// grants, changed in a dialog), and revokes it. The admin's own key stays
+// grants, changed in a dialog), and revokes it; the usage card says how much
+// each sent, by route (GET /admin/keys/usage). The admin's own key stays
 // ADMIN_API_KEY, which no one revokes from here. Helpers in keys.ts.
 import { useRef, useState, type FormEvent } from "react";
 import { Ban, KeyRound, Pencil, TriangleAlert } from "lucide-react";
@@ -12,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { ConfirmButton, CopyButton, Disclosure, Field, Notice, SelectField, SelectInput, StatusLabel, SubmitButton } from "../../shared/components";
-import { fmtAgo, fmtClock } from "../../shared/format";
+import { fmtAgo, fmtClock, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { errorText } from "../../shared/query";
 import { LoadedCard, Pager, useCursorPages } from "../layout";
@@ -30,10 +31,15 @@ import {
   keyStatus,
   newKeyBody,
   NO_GRANTS,
+  requestsOf,
   STATE_OPTIONS,
+  USAGE_RANGES,
+  usageKeys,
+  usageQuery,
   type ClientKey,
   type ClientKeyMade,
   type KeyFilter,
+  type KeyUsageRow,
 } from "./keys";
 
 /** The client keys, each page and filter of them (GET /admin/keys): what making, revoking or changing one changes. */
@@ -46,6 +52,7 @@ export function KeysSection() {
       <NewKeyCard onMade={setMade} />
       {made && <TokenCard made={made} onDone={() => setMade(null)} />}
       <KeysCard />
+      <UsageCard />
     </div>
   );
 }
@@ -279,5 +286,63 @@ function GrantsDialog({ clientKey, onClose }: { clientKey: ClientKey; onClose():
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const count = (n: number) => (n ? n.toLocaleString() : <span className="text-muted-foreground">0</span>);
+
+const USAGE_COLUMNS: GridColumn<KeyUsageRow>[] = [
+  {
+    key: "key",
+    label: "Key",
+    className: "max-w-48",
+    render: (r) => (
+      <>
+        <div className="truncate font-medium">{r.name ?? r.key_id}</div>
+        {r.name && <div className="font-mono text-xs text-muted-foreground">{r.key_id}</div>}
+      </>
+    ),
+  },
+  { key: "route", label: "Route", className: "max-w-md truncate font-mono text-xs", render: (r) => r.route },
+  { key: "requests", label: "Requests", align: "right", className: "tabular-nums", render: (r) => requestsOf(r).toLocaleString() },
+  { key: "refused", label: "Refused", align: "right", className: "tabular-nums", render: (r) => count(r.refused) },
+  { key: "throttled", label: "Throttled", align: "right", className: "tabular-nums", render: (r) => count(r.throttled) },
+  { key: "failed", label: "Failed", align: "right", className: "tabular-nums", render: (r) => count(r.failed) },
+  { key: "time", label: "Average", align: "right", className: "whitespace-nowrap tabular-nums text-muted-foreground", render: (r) => fmtMs(r.duration_ms / requestsOf(r)) },
+];
+
+function UsageCard() {
+  const client = useApi();
+  const [range, setRange] = useState(USAGE_RANGES[0].value);
+  const [key, setKey] = useState("");
+  const query = client.useQuery("get", "/admin/keys/usage", { params: { query: usageQuery(range) } });
+  const rows = query.data?.usage ?? null;
+  return (
+    <LoadedCard
+      title="Usage"
+      description={
+        <>
+          Each key's requests by route: refused (4xx), throttled (429) and failed (5xx). <code>api_key</code> counts <code>API_KEY</code>'s,{" "}
+          <code>unknown</code> those with a key that opens nothing; the admin's are not counted. Written each minute, kept{" "}
+          {query.data ? `${query.data.retention_days} days` : "…"}.
+        </>
+      }
+      data={rows && (key ? rows.filter((r) => r.key_id === key) : rows)}
+      error={errorText(query.error)}
+      onRefresh={() => void query.refetch()}
+      skeleton="h-32"
+      top={
+        <>
+          <SelectInput size="sm" className="w-36" aria-label="Range" value={range} onChange={setRange} options={USAGE_RANGES} />
+          <SelectInput size="sm" className="w-40" aria-label="Key" value={key} none="Every key" onChange={setKey} options={usageKeys(rows ?? [])} />
+        </>
+      }
+    >
+      {(list) => (
+        <div className="overflow-x-auto rounded-lg border">
+          <DataGrid columns={USAGE_COLUMNS} rows={list} rowKey={(r) => `${r.key_id} ${r.route}`} headerClassName="bg-muted/50" empty="No requests from a client in this range" />
+        </div>
+      )}
+    </LoadedCard>
   );
 }

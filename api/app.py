@@ -20,7 +20,7 @@ from . import (public_routes, inference_routes, openai_routes, decision_routes, 
                eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes)
 from . import audit
 from .pages import STATIC_DIR
-from access import ClientKeys
+from access import ClientKeys, KeyUsage, usage
 from buckets import BucketFiles, Copies, Namings, Remotes
 from buckets.copies import CHECK_S as COPY_CHECK_S
 from core.keystore import KeyStore
@@ -132,7 +132,8 @@ class Requests:
       traceback, so no route maps exceptions to statuses; only a reply streamed already reports its own failure
       (api/streaming.py), since its status has gone out;
     - every change through an admin's route, and every delete, goes in the audit log (api/audit.py) with the status it
-      got, a refusal's or an internal error's among them.
+      got, a refusal's or an internal error's among them;
+    - every request a client sends is counted under its key (access/usage.py), by route and how it went.
     """
 
     def __init__(self, app: ASGIApp):
@@ -176,6 +177,15 @@ class Requests:
                 request_context.reset(token)
         finally:
             audit.record(request.app.state.audit, request, status, started)
+            _count_usage(request, status, started)
+
+
+def _count_usage(request: Request, status: int, started: float) -> None:
+    key = deps.caller(request).usage_key
+    if key is not None:
+        route = request.scope.get("route")
+        request.app.state.key_usage.count(key, f"{request.method} {route.path}" if route else usage.NO_ROUTE, status,
+                                          (time.time() - started) * 1000, started)
 
 
 def _context(request: Request) -> RequestContext | None:
@@ -214,6 +224,8 @@ def create_app() -> FastAPI:
     metrics = Metrics(monitoring)
     # The client keys an admin makes in /admin (access/keys.py), which api/deps.py checks with the settings' keys.
     client_keys = ClientKeys(database)
+    # How much each client sends (access/usage.py), counted by the middleware.
+    key_usage = KeyUsage(database, Config.KEY_USAGE_RETENTION_DAYS)
     # Who changed what (api/audit.py).
     audit_log = AuditLog(database, Config.AUDIT_RETENTION_DAYS) if Config.AUDIT_RETENTION_DAYS > 0 else None
     model_manager = ModelManager(
@@ -313,7 +325,7 @@ def create_app() -> FastAPI:
     # What lifespan prunes hourly, and the background writers it closes at shutdown: kept on app.state too, where
     # tests/test_api.py finds every store with a retention (a prune()) or a writer that is missing from them.
     pruned = [(store, what) for store, what in (
-        (monitoring, "request history and traces"), (audit_log, "the audit log"),
+        (monitoring, "request history and traces"), (audit_log, "the audit log"), (key_usage, "the client keys' usage"),
         (enrichers.cache, "the enrichers' cache"), (tasks, "finished webhook deliveries, copies and workflow runs"),
     ) if store is not None]
     writers = [writer for writer in (monitoring, audit_log) if writer is not None]
@@ -326,7 +338,8 @@ def create_app() -> FastAPI:
         for warning in Config.warnings(client_keys=client_keys.made_any()):
             logger.warning(warning)
         # Periodic work, each an every() loop (core/background.py) cancelled at shutdown.
-        loops = [every(60, client_keys.flush, "Writing when the client keys were last used", first=60)]
+        loops = [every(60, client_keys.flush, "Writing when the client keys were last used", first=60),
+                 every(60, key_usage.flush, "Writing the client keys' usage", first=60)]
         if evidence_tsa.enabled:
             loops.append(every(3600, retry_timestamps, "Retrying evidence time stamps", first=60))
         # Hourly, a copy for each bucket whose copy is behind its remote: one whose retries all failed while the remote
@@ -367,10 +380,12 @@ def create_app() -> FastAPI:
         await servers.stop_all()
         await enrichers.close()
         await evidence_tsa.close()
-        try:
-            await client_keys.flush()
-        except Exception:
-            logger.exception("Could not write when the client keys were last used")
+        for flush, what in ((client_keys.flush, "when the client keys were last used"),
+                            (key_usage.flush, "the client keys' usage")):
+            try:
+                await flush()
+            except Exception:
+                logger.exception("Could not write %s", what)
         # The writers finish their queues (the unloads above included) before the database closes.
         for writer in writers:
             writer.close()
@@ -411,6 +426,7 @@ def create_app() -> FastAPI:
     app.state.manager = model_manager
     app.state.keys = keys
     app.state.client_keys = client_keys
+    app.state.key_usage = key_usage
     app.state.monitoring = monitoring
     app.state.audit = audit_log
     app.state.metrics = metrics

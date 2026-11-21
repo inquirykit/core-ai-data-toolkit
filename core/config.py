@@ -290,6 +290,10 @@ class Config:
     # delete), in the database. 0 keeps none.
     AUDIT_RETENTION_DAYS = setting(float, 365.0, minimum=0)
 
+    # Days the client keys' usage is kept (access/usage.py: each key's requests
+    # by route and hour, how they went and their time), in the database.
+    KEY_USAGE_RETENTION_DAYS = setting(float, 90.0, minimum=1)
+
     # Days a workflow's finished runs are kept (workflows/): each run's task, its
     # counts and the spec it ran, which the rows it wrote name in _run; deleted
     # hourly once older. 0 keeps them until their workflow is deleted.

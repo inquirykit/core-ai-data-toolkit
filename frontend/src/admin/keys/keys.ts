@@ -1,7 +1,7 @@
 // What the API keys section (KeysSection.tsx) needs that is not drawing: the
 // expiry choices and the body a new key is made with, the list's query, a
-// key's state and expiry in words, and its grants as the editor
-// (GrantsEditor.tsx) holds them.
+// key's state and expiry in words, its grants as the editor
+// (GrantsEditor.tsx) holds them, and the usage card's ranges and rows.
 
 import type { Schemas } from "../../shared/api";
 import { fmtAgo } from "../../shared/format";
@@ -16,6 +16,9 @@ export type KeyFilter = "" | KeyState;
 /** What a key may reach (access/grants.py): a field left null leaves that alone. */
 export type KeyGrants = Schemas["Grants"];
 export type GrantAction = NonNullable<KeyGrants["tables"]>[string][number];
+
+/** A key's requests to one route over a range (GET /admin/keys/usage). */
+export type KeyUsageRow = Schemas["KeyUsageRow"];
 
 /** Keys per page. */
 export const KEYS_PAGE = 50;
@@ -126,4 +129,25 @@ export function expiryText(key: Pick<ClientKey, "expires_at">, now = Date.now() 
   if (left < 3600) return `in ${Math.max(1, Math.round(left / 60))} min`;
   if (left < 86400) return `in ${(left / 3600).toFixed(1)} h`;
   return `in ${Math.round(left / 86400)} d`;
+}
+
+// --------------------------------------------------------------- usage
+/** The ranges the usage card shows, in seconds back from now. */
+export const USAGE_RANGES = [
+  { value: "86400", label: "Last 24 hours" },
+  { value: "604800", label: "Last 7 days" },
+  { value: "2592000", label: "Last 30 days" },
+  { value: "7776000", label: "Last 90 days" },
+];
+
+/** GET /admin/keys/usage's query for a range: its start to the minute, so the query stays the same for a minute. */
+export const usageQuery = (range: string, now = Date.now() / 1000) => ({ since: Math.floor(now / 60) * 60 - Number(range) });
+
+/** A usage row's requests, whatever their outcome. */
+export const requestsOf = (r: KeyUsageRow): number => r.ok + r.refused + r.throttled + r.failed;
+
+/** The keys a range's rows count, once each, as the key filter offers them: by name, or by id (api_key, unknown). */
+export function usageKeys(rows: KeyUsageRow[]): { value: string; label: string }[] {
+  const keys = new Map(rows.map((r) => [r.key_id, r.name ?? r.key_id]));
+  return [...keys].map(([value, label]) => ({ value, label }));
 }

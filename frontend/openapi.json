@@ -6204,6 +6204,84 @@
         "title": "KeyChange",
         "type": "object"
       },
+      "KeyUsageList": {
+        "description": "Each key's requests by route, the busiest route of each key first.",
+        "properties": {
+          "retention_days": {
+            "title": "Retention Days",
+            "type": "number"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/KeyUsageRow"
+            },
+            "title": "Usage",
+            "type": "array"
+          }
+        },
+        "required": [
+          "usage",
+          "retention_days"
+        ],
+        "title": "KeyUsageList",
+        "type": "object"
+      },
+      "KeyUsageRow": {
+        "description": "A key's requests to one route over the range, by how they went.",
+        "properties": {
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "integer"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "throttled": {
+            "title": "Throttled",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key_id",
+          "name",
+          "route",
+          "ok",
+          "refused",
+          "throttled",
+          "failed",
+          "duration_ms"
+        ],
+        "title": "KeyUsageRow",
+        "type": "object"
+      },
       "LabelScores": {
         "properties": {
           "f1": {
@@ -18144,6 +18222,113 @@
           }
         ],
         "summary": "Make Key",
+        "tags": [
+          "keys"
+        ]
+      }
+    },
+    "/admin/keys/usage": {
+      "get": {
+        "description": "How many requests each client key sent to each route, and how they went: ok, refused (4xx), throttled (429)\nor failed (5xx), with their time. Counted by the hour and written each minute, so the last minute may be missing.\n``api_key`` counts the requests with API_KEY, ``unknown`` those with a key that opens nothing; the admin's are not\ncounted.",
+        "operationId": "key_usage_admin_keys_usage_get",
+        "parameters": [
+          {
+            "description": "From the hour of this Unix time; unset: the last 24 hours",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the hour of this Unix time; unset: the last 24 hours",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Up to this Unix time",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Up to this Unix time",
+              "title": "Until"
+            }
+          },
+          {
+            "description": "Only this key's: an id, api_key or unknown",
+            "in": "query",
+            "name": "key_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this key's: an id, api_key or unknown",
+              "title": "Key Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUsageList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Key Usage",
         "tags": [
           "keys"
         ]

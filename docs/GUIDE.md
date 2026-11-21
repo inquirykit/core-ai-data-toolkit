@@ -427,6 +427,23 @@ chose. The service's own workspaces still need the admin key.
 whose list leaves out a table's embedding model gets 403 writing rows there or searching it by text. A workflow the
 key invokes runs the models the admin chose for it.
 
+#### How much each key sends: usage
+Every request a client sends is counted under the key it carried, by route and hour: how many were answered,
+refused (4xx), throttled (429) or failed (5xx), and their time. An expired or revoked key counts under its own id,
+`api_key` counts the requests with `API_KEY`, and `unknown` those with a key that opens nothing; the admin's are not
+counted. The counts are written each minute and kept `KEY_USAGE_RETENTION_DAYS` (default 90). The **Usage** card of
+the API keys tab shows them.
+
+```bash
+# Each key's requests by route over the last 24 hours (since: any Unix time; key_id: one key's)
+curl "localhost:8000/admin/keys/usage?key_id=3f2a9c1e" -H "X-API-Key: $ADMIN_API_KEY"
+# -> {"usage": [{"key_id": "3f2a9c1e", "name": "worker-3", "route": "POST /v1/embeddings", "ok": 1840,
+#                "refused": 2, "throttled": 0, "failed": 0, "duration_ms": 51230.5}, ...], "retention_days": 90.0}
+```
+
+A model request also names its key in the request log (`GET /admin/requests?key_id=3f2a9c1e`), and the audit log
+lists one key's changes and deletes (`GET /admin/audit?key_id=3f2a9c1e`).
+
 ### Audit log
 ```bash
 GET /admin/audit                                         # the newest 100 changes, newest first

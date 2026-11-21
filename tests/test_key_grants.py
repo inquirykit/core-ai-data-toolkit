@@ -166,19 +166,20 @@ def test_a_manager_of_some_models_unloads_and_pins_only_those(client, keys):
 
 # ------------------------------------------------------------------ the routes
 def test_grants_are_made_changed_and_kept(client, keys, own_db):
-    none = {"tables": None, "models": None, "manage_models": False}
+    unlimited = {"limits": {"requests_per_minute": None, "inputs_per_minute": None, "in_flight": None}}
+    none = {"tables": None, "models": None, "manage_models": False, **unlimited}
     for body in ({"name": "a"}, {"name": "b", "grants": {}}):
         assert client.post("/admin/keys", json=body, headers=ADMIN).json()["grants"] == none
     grants = {"tables": {"docs.*": ["read"]}, "models": None, "manage_models": False}
     r = client.post("/admin/keys", json={"name": "worker", "grants": grants}, headers=ADMIN)
-    assert r.status_code == 201 and r.json()["grants"] == grants
+    assert r.status_code == 201 and r.json()["grants"] == {**grants, **unlimited}
     made, headers = r.json(), {"X-API-Key": r.json()["token"]}
     assert client.get("/db/docs/notes", headers=headers).status_code != 403
     assert client.get("/db/crm/notes", headers=headers).status_code == 403
 
     changed = {"tables": {"crm.*": ["read"]}, "models": ["a/b"], "manage_models": True}
     r = client.patch(f"/admin/keys/{made['id']}", json={"grants": changed}, headers=ADMIN)
-    assert r.status_code == 200 and r.json()["grants"] == changed
+    assert r.status_code == 200 and r.json()["grants"] == {**changed, **unlimited}
     assert client.get("/db/crm/notes", headers=headers).status_code != 403  # from the next request on
     assert client.get("/db/docs/notes", headers=headers).status_code == 403
     assert ClientKeys(own_db)._listed()[0].grants == Grants(**changed)

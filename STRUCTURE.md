@@ -31,7 +31,7 @@ ai_toolkit/
 ├── playground/               # The playground's saved conversations and prompt presets
 ├── buckets/                  # The files of the /db buckets, and their copies at remotes outside the service
 ├── workflows/                # A table's rows through a graph of nodes, a kind of task (nodes.py: the node types)
-├── access/                   # The client keys an admin makes, one per server or machine, what each may reach (grants.py) and how much each sends (usage.py)
+├── access/                   # The client keys an admin makes, one per server or machine, what each may reach (grants.py), how much each may send (limits.py) and sends (usage.py)
 ├── views/                    # Views and dashboards: saved reads over a workspace, run within limits
 ├── api/                      # FastAPI: the app and its wiring (app.py: create_app), what routes depend on (deps.py), one *_routes.py per router (see API below); static/ is built by frontend/ and not committed
 │   └── responses/            # The response models, one module per area

@@ -47,14 +47,17 @@ describe("a key", () => {
 });
 
 describe("a key's grants", () => {
+  const unlimited = { requests_per_minute: null, inputs_per_minute: null, in_flight: null };
+
   it("limit nothing until the form does", () => {
-    expect(grantsBody(NO_GRANTS)).toEqual({ tables: null, models: null, manage_models: false });
+    expect(grantsBody(NO_GRANTS)).toEqual({ tables: null, models: null, manage_models: false, limits: unlimited });
     expect(grantsForm({})).toEqual(NO_GRANTS);
     expect(grantsText({ tables: null, models: null, manage_models: false })).toBe("Every table and model");
   });
 
   it("are the form's tables, models and managing, and read back the same", () => {
     const form = {
+      ...NO_GRANTS,
       limitTables: true,
       rows: [
         { entry: " docs.* ", actions: toggled(["read"], "write", true) },
@@ -65,7 +68,12 @@ describe("a key's grants", () => {
       models: "a/b, my model:latest ,",
       manageModels: true,
     };
-    const grants = { tables: { "docs.*": ["read", "write"], "docs.notes": ["delete"] }, models: ["a/b", "my model:latest"], manage_models: true };
+    const grants = {
+      tables: { "docs.*": ["read", "write"], "docs.notes": ["delete"] },
+      models: ["a/b", "my model:latest"],
+      manage_models: true,
+      limits: unlimited,
+    };
     expect(grantsBody(form)).toEqual(grants);
     expect(grantsBody(grantsForm(grantsBody(form)))).toEqual(grants);
     expect(grantsText(grantsBody(form))).toBe("2 table entries · 2 models · manages models");
@@ -80,7 +88,7 @@ describe("a key's grants", () => {
   });
 
   it("can shut every table, or every model, and keep it so through the editor", () => {
-    const none = { tables: {}, models: [], manage_models: false };
+    const none = { tables: {}, models: [], manage_models: false, limits: unlimited };
     expect(grantsBody({ ...NO_GRANTS, limitTables: true, rows: [], limitModels: true })).toEqual(none);
     expect(grantsBody(grantsForm(none))).toEqual(none);
     expect(grantsText(none)).toBe("0 table entries · 0 models");
@@ -105,5 +113,15 @@ describe("the usage", () => {
     expect(requestsOf(row("a", "worker", "GET /tasks"))).toBe(7);
     const rows = [row("a", "worker", "GET /tasks"), row("a", "worker", "POST /inference"), row("unknown", null, "GET /tasks")];
     expect(usageKeys(rows)).toEqual([{ value: "a", label: "worker" }, { value: "unknown", label: "unknown" }]);
+  });
+});
+
+describe("a key's limits", () => {
+  it("are typed as numbers, empty for none, and shown in words", () => {
+    const form = { ...NO_GRANTS, requestsPerMinute: "600", inFlight: " 4 " };
+    const grants = grantsBody(form);
+    expect(grants.limits).toEqual({ requests_per_minute: 600, inputs_per_minute: null, in_flight: 4 });
+    expect(grantsForm(grants)).toMatchObject({ requestsPerMinute: "600", inputsPerMinute: "", inFlight: "4" });
+    expect(grantsText(grants)).toBe("Every table and model · 600 requests/min · 4 at once");
   });
 });

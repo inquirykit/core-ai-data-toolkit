@@ -4,6 +4,7 @@ FastAPI application with CORS support
 
 import asyncio
 import contextlib
+import functools
 import logging
 import secrets
 import time
@@ -14,6 +15,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.routing import iter_route_contexts
+from starlette.routing import compile_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
                key_routes, playground_routes, table_routes, view_routes, file_routes, remote_routes, job_routes,
@@ -21,6 +24,7 @@ from . import (public_routes, inference_routes, openai_routes, decision_routes, 
 from . import audit
 from .pages import STATIC_DIR
 from access import ClientKeys, KeyUsage, usage
+from access.limits import Limiter
 from buckets import BucketFiles, Copies, Namings, Remotes
 from buckets.copies import CHECK_S as COPY_CHECK_S
 from core.keystore import KeyStore
@@ -131,6 +135,7 @@ class Requests:
     - anything a route did not expect is a 500 naming the error's type (its text too with DEBUG on), logged with its
       traceback, so no route maps exceptions to statuses; only a reply streamed already reports its own failure
       (api/streaming.py), since its status has gone out;
+    - a client key over its limits (access/limits.py) is answered 429 with Retry-After before its body is read;
     - every change through an admin's route, and every delete, goes in the audit log (api/audit.py) with the status it
       got, a refusal's or an internal error's among them;
     - every request a client sends is counted under its key (access/usage.py), by route and how it went.
@@ -145,6 +150,8 @@ class Requests:
             return
         started, request = time.time(), Request(scope)
         status, answered = 500, False
+        # The client key whose limits the request counts against until it ends.
+        held = None
 
         async def sending(message: Message) -> None:
             nonlocal status, answered
@@ -157,6 +164,14 @@ class Requests:
             if context is None:
                 await _answer(request, "X-Priority must be high, normal or low", 400)(scope, receive, sending)
                 return
+            who = deps.caller(request)
+            if who.level == "client" and who.key is not None:
+                wait = request.app.state.limiter.admit(who.key, who.grants.limits)
+                if wait is not None:
+                    await _answer(request, f"This key is over its limits: try again in {wait} s", 429,
+                                  {"Retry-After": str(wait)})(scope, receive, sending)
+                    return
+                held = who.key
             # Given back after: an in-process caller (the judge, through httpx's ASGITransport) runs the app in its own
             # task, whose own context it keeps.
             token = request_context.set(context)
@@ -176,16 +191,29 @@ class Requests:
             finally:
                 request_context.reset(token)
         finally:
+            if held is not None:
+                request.app.state.limiter.release(held)
             audit.record(request.app.state.audit, request, status, started)
             _count_usage(request, status, started)
 
 
 def _count_usage(request: Request, status: int, started: float) -> None:
     key = deps.caller(request).usage_key
-    if key is not None:
-        route = request.scope.get("route")
-        request.app.state.key_usage.count(key, f"{request.method} {route.path}" if route else usage.NO_ROUTE, status,
-                                          (time.time() - started) * 1000, started)
+    if key is None:
+        return
+    route = getattr(request.scope.get("route"), "path", None)
+    if route is None and status == 429:  # refused before it was routed: the route it asked for
+        route = next((path for regex, methods, path in _templates(request.app)
+                      if request.method in methods and regex.match(request.url.path)), None)
+    request.app.state.key_usage.count(key, f"{request.method} {route}" if route else usage.NO_ROUTE, status,
+                                      (time.time() - started) * 1000, started)
+
+
+@functools.cache
+def _templates(app: FastAPI) -> list[tuple[Any, frozenset[str], str]]:
+    """Each route's path pattern, methods and path, in the order the router tries them."""
+    return [(compile_path(ctx.path)[0], frozenset(ctx.methods), ctx.path)
+            for ctx in iter_route_contexts(app.routes) if ctx.path and ctx.methods]
 
 
 def _context(request: Request) -> RequestContext | None:
@@ -224,8 +252,10 @@ def create_app() -> FastAPI:
     metrics = Metrics(monitoring)
     # The client keys an admin makes in /admin (access/keys.py), which api/deps.py checks with the settings' keys.
     client_keys = ClientKeys(database)
-    # How much each client sends (access/usage.py), counted by the middleware.
+    # How much each client sends (access/usage.py), counted by the middleware, and how much each key may
+    # (access/limits.py).
     key_usage = KeyUsage(database, Config.KEY_USAGE_RETENTION_DAYS)
+    limiter = Limiter()
     # Who changed what (api/audit.py).
     audit_log = AuditLog(database, Config.AUDIT_RETENTION_DAYS) if Config.AUDIT_RETENTION_DAYS > 0 else None
     model_manager = ModelManager(
@@ -238,8 +268,9 @@ def create_app() -> FastAPI:
         turn_s=Config.MODEL_TURN_S,
         # ALLOWED_MODELS, checked on every load and run, so no route checks it.
         allowed=deps.model_allowed,
-        # Each request is counted, and kept in the request log with its inputs and outputs.
-        sinks=[metrics.on_request],
+        # Each request is counted, and kept in the request log with its inputs and outputs; a client key's inputs
+        # count against its limits.
+        sinks=[metrics.on_request, limiter.on_request],
     )
     # /db. The evals, jobs and the enrichers' cache keep their tables in it, in workspaces /db shows only to the
     # admin, read-only; the evidence ledger in the workspaces, as kept tables, read-only there too. db/ cannot import
@@ -427,6 +458,7 @@ def create_app() -> FastAPI:
     app.state.keys = keys
     app.state.client_keys = client_keys
     app.state.key_usage = key_usage
+    app.state.limiter = limiter
     app.state.monitoring = monitoring
     app.state.audit = audit_log
     app.state.metrics = metrics
@@ -461,8 +493,8 @@ def create_app() -> FastAPI:
     app.add_exception_handler(ValueError, cast(Any, value_error_response))
     # So the schema says what every route may answer with besides its own: a client's validator (and
     # tests/test_schemathesis.py) then holds each error body to {"detail": message}. Any status a route does not
-    # declare is a refusal (core/errors.py: 400, 401, 403, 404, 409, 413, 503) or an internal error (500): one default
-    # response, not the same seven on every operation.
+    # declare is a refusal (core/errors.py: 400, 401, 403, 404, 409, 413, 503; a client key over its limits' 429) or an
+    # internal error (500): one default response, not the same eight on every operation.
     refusals = {"default": {"model": ErrorDetail, "description": "A refusal (core/errors.py: its status says which) "
                                                                  "or an internal error (500): {detail}"},
                 # Declared, since FastAPI leaves its own out once there is a default.

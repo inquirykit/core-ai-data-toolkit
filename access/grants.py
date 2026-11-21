@@ -12,7 +12,7 @@ from is the schema's: the admin chose that, as PostgreSQL runs a foreign key's a
 
 ``models`` narrows ALLOWED_MODELS for the key (api/deps.py's model_allowed), for its own requests: a workflow it
 invokes runs the admin's. ``manage_models`` opens the admin's routes that load, unload and pin models to the key, for
-its models only.
+its models only. ``limits`` say how much it may send (access/limits.py).
 
 Each field left out (null) leaves that alone: a key without grants reaches every table and model a client key does,
 and manages none.
@@ -43,6 +43,17 @@ def _entry(value: str) -> str:
 Entry = Annotated[str, StringConstraints(max_length=2 * MAX_NAME + 1), AfterValidator(_entry)]
 
 
+class KeyLimits(BaseModel):
+    """How much a client key may send (access/limits.py); past a limit its requests get 429 with Retry-After."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    requests_per_minute: int | None = Field(None, ge=1, le=1_000_000, description="Requests a minute, a minute's "
+                                                                                  "worth at once. Null: no limit")
+    inputs_per_minute: int | None = Field(None, ge=1, le=100_000_000, description="Inputs its requests give models a "
+                                          "minute, a batch's each: taken once a request ran. Null: no limit")
+    in_flight: int | None = Field(None, ge=1, le=10_000, description="Its requests under way at once. Null: no limit")
+
+
 class Grants(BaseModel):
     """What a client key may reach, as it is made or changed with and as the list shows it."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -54,6 +65,7 @@ class Grants(BaseModel):
     models: list[Annotated[str, StringConstraints(min_length=1, max_length=256)]] | None = Field(
         None, max_length=500, description="The only models the key may use, within ALLOWED_MODELS. Null: any it allows")
     manage_models: bool = Field(False, description="The key may load, unload and pin models (its own, with models)")
+    limits: KeyLimits = Field(default_factory=KeyLimits, description="How much the key may send. Unset: no limit")
 
 
 # Where a client route reaches, besides nowhere (None): the table in its path ({table}, a bucket's {bucket}), every

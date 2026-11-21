@@ -5621,6 +5621,10 @@
         "additionalProperties": false,
         "description": "What a client key may reach, as it is made or changed with and as the list shows it.",
         "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/KeyLimits",
+            "description": "How much the key may send. Unset: no limit"
+          },
           "manage_models": {
             "default": false,
             "description": "The key may load, unload and pin models (its own, with models)",
@@ -6202,6 +6206,56 @@
           "grants"
         ],
         "title": "KeyChange",
+        "type": "object"
+      },
+      "KeyLimits": {
+        "additionalProperties": false,
+        "description": "How much a client key may send (access/limits.py); past a limit its requests get 429 with Retry-After.",
+        "properties": {
+          "in_flight": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its requests under way at once. Null: no limit",
+            "title": "In Flight"
+          },
+          "inputs_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Inputs its requests give models a minute, a batch's each: taken once a request ran. Null: no limit",
+            "title": "Inputs Per Minute"
+          },
+          "requests_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requests a minute, a minute's worth at once. Null: no limit",
+            "title": "Requests Per Minute"
+          }
+        },
+        "title": "KeyLimits",
         "type": "object"
       },
       "KeyUsageList": {

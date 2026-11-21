@@ -51,11 +51,29 @@ export const ACTIONS = (Object.keys(ACTION_LABELS) as GrantAction[]).map((value)
 
 /** One line of the editor: an entry (docs.notes, docs.*, *.*) and its actions. */
 export type GrantRow = { entry: string; actions: GrantAction[] };
-/** A key's grants as the editor holds them: the models as typed, comma-separated. */
-export type GrantsForm = { limitTables: boolean; rows: GrantRow[]; limitModels: boolean; models: string; manageModels: boolean };
+/** A key's grants as the editor holds them: the models as typed, comma-separated, and each limit as typed ("": none). */
+export type GrantsForm = {
+  limitTables: boolean;
+  rows: GrantRow[];
+  limitModels: boolean;
+  models: string;
+  manageModels: boolean;
+  requestsPerMinute: string;
+  inputsPerMinute: string;
+  inFlight: string;
+};
 
 const NEW_ROW: GrantRow = { entry: "", actions: ["read"] };
-export const NO_GRANTS: GrantsForm = { limitTables: false, rows: [NEW_ROW], limitModels: false, models: "", manageModels: false };
+export const NO_GRANTS: GrantsForm = {
+  limitTables: false,
+  rows: [NEW_ROW],
+  limitModels: false,
+  models: "",
+  manageModels: false,
+  requestsPerMinute: "",
+  inputsPerMinute: "",
+  inFlight: "",
+};
 
 /** The editor's form for a key's grants. */
 export function grantsForm(grants: KeyGrants): GrantsForm {
@@ -66,8 +84,13 @@ export function grantsForm(grants: KeyGrants): GrantsForm {
     limitModels: grants.models != null,
     models: (grants.models ?? []).join(", "),
     manageModels: Boolean(grants.manage_models),
+    requestsPerMinute: String(grants.limits?.requests_per_minute ?? ""),
+    inputsPerMinute: String(grants.limits?.inputs_per_minute ?? ""),
+    inFlight: String(grants.limits?.in_flight ?? ""),
   };
 }
+
+const limit = (typed: string): number | null => (typed.trim() ? Number(typed) : null);
 
 /** The grants the form says, as the API takes them. Entries add up, so a table named on two lines gets both lines'
  * actions. */
@@ -82,6 +105,7 @@ export function grantsBody(form: GrantsForm): KeyGrants {
     tables: form.limitTables ? tables : null,
     models: form.limitModels ? form.models.split(",").map((m) => m.trim()).filter(Boolean) : null,
     manage_models: form.manageModels,
+    limits: { requests_per_minute: limit(form.requestsPerMinute), inputs_per_minute: limit(form.inputsPerMinute), in_flight: limit(form.inFlight) },
   };
 }
 
@@ -90,18 +114,29 @@ export function toggled(actions: GrantAction[], action: GrantAction, on: boolean
   return ACTIONS.map((a) => a.value).filter((a) => (a === action ? on : actions.includes(a)));
 }
 
-/** A key's grants in a few words, for the list: "Every table and model", "2 table entries · 1 model". */
+/** A key's grants in a few words, for the list: "Every table and model", "2 table entries · 1 model · 600 requests/min". */
 export function grantsText(grants: KeyGrants): string {
-  if (grants.tables == null && grants.models == null && !grants.manage_models) return "Every table and model";
+  const limits = limitsText(grants.limits);
+  if (grants.tables == null && grants.models == null && !grants.manage_models) return ["Every table and model", ...limits].join(" · ");
   const tables = grants.tables == null ? "every table" : plural(Object.keys(grants.tables).length, "table entry", "table entries");
   const models = grants.models == null ? "every model" : plural(grants.models.length, "model", "models");
-  return [tables, models, ...(grants.manage_models ? ["manages models"] : [])].join(" · ");
+  return [tables, models, ...(grants.manage_models ? ["manages models"] : []), ...limits].join(" · ");
+}
+
+/** A key's limits in words, one for each it has. */
+function limitsText(limits: KeyGrants["limits"]): string[] {
+  const words: [number | null | undefined, string][] = [
+    [limits?.requests_per_minute, "requests/min"],
+    [limits?.inputs_per_minute, "inputs/min"],
+    [limits?.in_flight, "at once"],
+  ];
+  return words.filter(([n]) => n != null).map(([n, unit]) => `${n} ${unit}`);
 }
 
 /** Every entry of a key's grants, one a line, for the list's tooltip. */
 export function grantsDetail(grants: KeyGrants): string | undefined {
   const tables = Object.entries(grants.tables ?? {}).map(([entry, actions]) => `${entry}: ${actions.join(", ") || "none"}`);
-  return [...tables, ...(grants.models ?? [])].join("\n") || undefined;
+  return [...tables, ...(grants.models ?? []), ...limitsText(grants.limits)].join("\n") || undefined;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

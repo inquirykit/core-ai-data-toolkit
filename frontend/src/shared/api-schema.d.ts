@@ -5468,6 +5468,8 @@ export interface components {
          * @description What a client key may reach, as it is made or changed with and as the list shows it.
          */
         Grants: {
+            /** @description How much the key may send. Unset: no limit */
+            limits?: components["schemas"]["KeyLimits"];
             /**
              * Manage Models
              * @description The key may load, unload and pin models (its own, with models)
@@ -5721,6 +5723,27 @@ export interface components {
         /** KeyChange */
         KeyChange: {
             grants: components["schemas"]["Grants"];
+        };
+        /**
+         * KeyLimits
+         * @description How much a client key may send (access/limits.py); past a limit its requests get 429 with Retry-After.
+         */
+        KeyLimits: {
+            /**
+             * In Flight
+             * @description Its requests under way at once. Null: no limit
+             */
+            in_flight?: number | null;
+            /**
+             * Inputs Per Minute
+             * @description Inputs its requests give models a minute, a batch's each: taken once a request ran. Null: no limit
+             */
+            inputs_per_minute?: number | null;
+            /**
+             * Requests Per Minute
+             * @description Requests a minute, a minute's worth at once. Null: no limit
+             */
+            requests_per_minute?: number | null;
         };
         /**
          * KeyUsageList

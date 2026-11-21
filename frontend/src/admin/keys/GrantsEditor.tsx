@@ -1,11 +1,12 @@
 // A client key's grants as a form: the tables it may read, write and delete
-// in, the models it may run, and whether it manages models. The new key form
-// and a key's Access dialog (KeysSection.tsx) both use it; its logic is in
-// keys.ts.
+// in, the models it may run, whether it manages models, and how much it may
+// send. The new key form and a key's Access dialog (KeysSection.tsx) both use
+// it; its logic is in keys.ts.
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Field } from "../../shared/components";
 import { ACTIONS, toggled, type GrantRow, type GrantsForm } from "./keys";
 
 export function GrantsEditor({ form, onChange }: { form: GrantsForm; onChange(form: GrantsForm): void }) {
@@ -65,7 +66,25 @@ export function GrantsEditor({ form, onChange }: { form: GrantsForm; onChange(fo
       <Check checked={form.manageModels} onChange={(manageModels) => set({ manageModels })}>
         May load, unload and pin models
       </Check>
+      <div className="grid gap-2">
+        <div className="flex flex-wrap gap-3">
+          <Limit label="Requests a minute" value={form.requestsPerMinute} onChange={(requestsPerMinute) => set({ requestsPerMinute })} />
+          <Limit label="Inputs a minute" value={form.inputsPerMinute} onChange={(inputsPerMinute) => set({ inputsPerMinute })} />
+          <Limit label="Requests at once" value={form.inFlight} onChange={(inFlight) => set({ inFlight })} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Empty: no limit. Past one, the key's requests get 429 with <code>Retry-After</code>. Each input of a batch counts, once the request ran.
+        </p>
+      </div>
     </div>
+  );
+}
+
+function Limit(props: { label: string; value: string; onChange(value: string): void }) {
+  return (
+    <Field label={props.label} className="w-40">
+      <Input type="number" min={1} step={1} placeholder="No limit" value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+    </Field>
   );
 }
 

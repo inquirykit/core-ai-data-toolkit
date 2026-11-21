@@ -427,6 +427,21 @@ chose. The service's own workspaces still need the admin key.
 whose list leaves out a table's embedding model gets 403 writing rows there or searching it by text. A workflow the
 key invokes runs the models the admin chose for it.
 
+#### How much each key may send: limits
+A key's `grants` can also hold `limits`: `requests_per_minute`, `inputs_per_minute` (each input its requests give a
+model, a batch's each) and `in_flight` (its requests under way at once). The first two hold a minute's worth at once
+and refill as the minute goes. Inputs are taken once a request ran, so one request may go over and the key's next ones
+wait. Past a limit, the key's requests get `429` with `Retry-After` in seconds, before their body is read; the OpenAI
+SDKs wait and retry on it by themselves. The admin's key and `API_KEY` are never limited. The counts are held in
+memory, so a restart starts every key afresh.
+
+```bash
+# At most 600 requests and 20,000 inputs a minute, 8 at once (PATCH replaces the key's whole grants)
+curl -X PATCH localhost:8000/admin/keys/3f2a9c1e -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"grants": {"limits": {"requests_per_minute": 600, "inputs_per_minute": 20000, "in_flight": 8}}}'
+# Past one: 429 {"detail": "This key is over its limits: try again in 3 s"}, with Retry-After: 3
+```
+
 #### How much each key sends: usage
 Every request a client sends is counted under the key it carried, by route and hour: how many were answered,
 refused (4xx), throttled (429) or failed (5xx), and their time. An expired or revoked key counts under its own id,

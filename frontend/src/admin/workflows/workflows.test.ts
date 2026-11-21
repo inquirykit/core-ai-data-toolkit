@@ -204,6 +204,8 @@ describe("nodeSummary", () => {
     expect(nodeSummary("merge", {})).toBe("");
     expect(nodeSummary("sql", { query: "SELECT * FROM rows" })).toBe("SELECT * FROM rows");
     expect(nodeSummary("file", { workspace: "calls", bucket: "recordings" })).toBe("calls / recordings");
+    expect(nodeSummary("script", { code: "def run(rows): ...", fields: ["body"] })).toBe("map · body");
+    expect(nodeSummary("script", { mode: "page" })).toBe("page");
   });
 });
 

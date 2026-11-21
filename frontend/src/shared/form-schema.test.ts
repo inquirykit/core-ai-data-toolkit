@@ -53,7 +53,7 @@ describe("formSchema", () => {
 });
 
 describe("uiDefaults", () => {
-  it("edits each field by its shape: dicts of strings as rows, other dicts as JSON, sets as checkboxes, constants hidden, a kind of text as lines", () => {
+  it("edits each field by its shape: dicts of strings as rows, other dicts as JSON, sets as checkboxes, constants hidden, a kind of text as lines, Python in the code editor", () => {
     const schema = formSchema({
       type: "object",
       properties: {
@@ -66,6 +66,7 @@ describe("uiDefaults", () => {
         backends: { type: "array", items: { type: "object", properties: { env: { type: "object", additionalProperties: { type: "string" } } } } },
         name: { type: "string" },
         query: { type: "string", contentMediaType: "application/sql" },
+        code: { type: "string", contentMediaType: "text/x-python" },
       },
     });
     expect(schema.properties!.inputs).toMatchObject({ uniqueItems: true });
@@ -77,6 +78,7 @@ describe("uiDefaults", () => {
       request: { extra: { "ui:field": "json" } },
       backends: { items: { env: { "ui:field": "keyValue" } } },
       query: { "ui:widget": "textarea", "ui:options": { rows: 6 } },
+      code: { "ui:field": "code", "ui:options": { language: "python" } },
     });
   });
 });

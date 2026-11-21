@@ -8,6 +8,7 @@ import { useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import CodeMirror, { EditorView, keymap, Prec, type Extension, type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { json, jsonParseLinter } from "@codemirror/lang-json";
 import { PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
+import { python } from "@codemirror/lang-python";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { linter, type Diagnostic } from "@codemirror/lint";
 import { tags as t } from "@lezer/highlight";
@@ -67,6 +68,8 @@ function languageOf(language: CodeLanguage, schema: SQLNamespace | undefined): E
     case "sql":
       // DuckDB's SQL is PostgreSQL's in what the editor colors: $name parameters, ->> on JSON, "quoted" names.
       return sql({ dialect: PostgreSQL, schema, upperCaseKeywords: true });
+    case "python":
+      return python();
   }
 }
 

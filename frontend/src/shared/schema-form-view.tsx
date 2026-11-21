@@ -1,7 +1,7 @@
 // The form itself, loaded only when a page shows one (schema-form.tsx): RJSF
 // with its shadcn theme, checked by its AJV validator, with the pages' own
 // editors where the theme's would not do: a switch for a yes or no, rows of
-// key and value for a dict of strings (KVRows), the code editor for JSON, and
+// key and value for a dict of strings (KVRows), the code editor for JSON and code, and
 // sections laid out as "ui:layout" says. It is a part of the page's form,
 // not a form of its own: the page sends it, after validate().
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
@@ -19,7 +19,7 @@ import {
 } from "@rjsf/utils";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { CodeEditor } from "./code-editor";
+import { CodeEditor, type CodeLanguage } from "./code-editor";
 import { Heading, KVRows, Segmented, SelectInput, type KV } from "./components";
 import { mergeUi, uiDefaults, valueKey } from "./form-schema";
 import type { FormSection, SchemaFormProps } from "./schema-form";
@@ -169,6 +169,29 @@ function JsonField({ formData, onChange, fieldPathId, schema, uiSchema, name, re
   );
 }
 
+/** Code in the code editor, in the language its "ui:options" names (a Script node's Python); blank is unset. */
+function CodeField({ formData, onChange, fieldPathId, schema, uiSchema, name, readonly, disabled, rawErrors }: FieldProps) {
+  const options = getUiOptions(uiSchema);
+  const label = String(options.title ?? schema.title ?? name);
+  const description = options.description ?? schema.description;
+  return (
+    <div className="grid gap-2">
+      <span className="text-sm leading-none font-medium">{label}</span>
+      <CodeEditor
+        aria-label={label}
+        language={options.language as CodeLanguage}
+        value={typeof formData === "string" ? formData : ""}
+        onChange={(next) => onChange(next || undefined, fieldPathId.path)}
+        invalid={Boolean(rawErrors?.length)}
+        readOnly={readonly || disabled}
+        lineNumbers
+        minHeight="10rem"
+      />
+      {description && <Hint>{description}</Hint>}
+    </div>
+  );
+}
+
 const COLUMNS = ["", "", "sm:grid-cols-2", "sm:grid-cols-3", "sm:grid-cols-4"];
 
 /**
@@ -249,7 +272,7 @@ function errorMessage(e: RJSFValidationError): string | undefined {
 const transformErrors = (errors: RJSFValidationError[]) => errors.map((e) => ({ ...e, message: errorMessage(e) ?? e.message }));
 
 const WIDGETS = { CheckboxWidget: SwitchWidget, SelectWidget, RadioWidget: SegmentedWidget };
-const FIELDS = { keyValue: KeyValueField, json: JsonField };
+const FIELDS = { keyValue: KeyValueField, json: JsonField, code: CodeField };
 const TEMPLATES = { ObjectFieldTemplate: LayoutObjectTemplate };
 // The form is a part of the page's: its title and description are the page's to give, and its button too.
 const ROOT: UiSchema = { "ui:title": "", "ui:description": "" };

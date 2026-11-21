@@ -415,6 +415,12 @@ test("a workflow opens on its canvas and its dry run labels the edges", async ({
     // A SQL node's query is a box of lines.
     await page.locator(".react-flow__node", { hasText: "SQL" }).click();
     await expect(page.locator("textarea")).toHaveValue(/total \* 2 AS doubled/);
+    // A Script node's Python is in the code editor.
+    await page.getByRole("navigation", { name: "Node types" }).getByRole("button", { name: "Script" }).click();
+    const code = page.getByRole("textbox", { name: "Code" });
+    await code.click();
+    await page.keyboard.type("def run(rows):");
+    await expect(code).toContainText("def run(rows):");
     await settle(page);
   });
   expect(seen.problems).toEqual([]);

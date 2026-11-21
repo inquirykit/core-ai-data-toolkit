@@ -249,6 +249,8 @@ export function nodeSummary(type: NodeKind, settings: Settings): string {
       return keys("fields");
     case "sql":
       return text("query");
+    case "script":
+      return [text("mode") || "map", (settings.fields as string[] | undefined)?.join(", ")].filter(Boolean).join(" · ");
     default:
       return "";
   }

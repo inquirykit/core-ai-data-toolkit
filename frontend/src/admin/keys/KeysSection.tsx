@@ -339,7 +339,7 @@ function UsageCard() {
       onRefresh={() => void query.refetch()}
       skeleton="h-32"
       top={
-        <>
+        <div className="flex flex-wrap gap-2">
           <SelectInput
             size="sm"
             className="w-36"
@@ -352,7 +352,7 @@ function UsageCard() {
             options={USAGE_RANGES}
           />
           <SelectInput size="sm" className="w-40" aria-label="Key" value={key} none="Every key" onChange={setKey} options={usageKeys(rows ?? [])} />
-        </>
+        </div>
       }
     >
       {(list) => (

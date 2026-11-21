@@ -67,7 +67,7 @@ const ITEMS = [
   { key: "settings", label: "Settings", tab: "General", href: "/admin#/settings", blurb: "Configuration and the server process", icon: Settings2, group: "system" },
   { key: "servers", label: "Model servers", under: "settings", href: "/admin#/servers", blurb: "Models on OpenAI-compatible servers (chat, embeddings, rerank, speech): Ollama, LM Studio, a server started here, or in-process, tried in order", icon: ServerCog, group: "system" },
   { key: "remotes", label: "Remotes", under: "settings", href: "/admin#/remotes", blurb: "Places outside the service that buckets' files are copied to: S3, R2, B2, a folder...", icon: CloudUpload, group: "system" },
-  { key: "keys", label: "API keys", under: "settings", href: "/admin#/keys", blurb: "Client keys, one per server or machine: make them, see when each was last used, and revoke them", icon: KeyRound, group: "system" },
+  { key: "keys", label: "API keys", under: "settings", href: "/admin#/keys", blurb: "Client keys, one per server or machine: make them, limit them, see how much each sends, and revoke them", icon: KeyRound, group: "system" },
   { key: "audit", label: "Audit log", under: "settings", href: "/admin#/audit", blurb: "Every change made through the admin's routes, and every delete: what, with which key, from where, and how it went", icon: History, group: "system" },
 ] as const satisfies readonly NavItem[];
 

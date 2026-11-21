@@ -3351,6 +3351,13 @@
           "runs": {
             "title": "Runs",
             "type": "integer"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
           }
         },
         "required": [
@@ -3360,7 +3367,8 @@
           "created",
           "labels",
           "examples",
-          "runs"
+          "runs",
+          "tasks"
         ],
         "title": "Dataset",
         "type": "object"
@@ -3404,6 +3412,13 @@
           "runs": {
             "title": "Runs",
             "type": "integer"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
           }
         },
         "required": [
@@ -3414,6 +3429,7 @@
           "labels",
           "examples",
           "runs",
+          "tasks",
           "run_list"
         ],
         "title": "DatasetDetail",
@@ -15664,6 +15680,10 @@
       "TrainingFile": {
         "description": "POST /admin/datasets/{id}/training-file: what it wrote.",
         "properties": {
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
           "labels": {
             "additionalProperties": {
               "type": "integer"
@@ -15683,7 +15703,8 @@
         "required": [
           "path",
           "rows",
-          "labels"
+          "labels",
+          "job"
         ],
         "title": "TrainingFile",
         "type": "object"
@@ -20073,7 +20094,7 @@
     },
     "/admin/datasets/{dataset_id}/training-file": {
       "post": {
-        "description": "Write the dataset's labeled examples (their input's text and their reference, as text and label) to\nDATA_DIR/datasets/evals/<dataset id>.jsonl, in place of what an earlier call wrote: the train_file of the\ntext-classifier job.",
+        "description": "Write the dataset's labeled examples to DATA_DIR/datasets/evals/, in place of what an earlier call wrote for\nthe task: for text-classification their input's text and their reference as its label\n(<dataset id>.jsonl, the text-classifier job's train_file), for token-classification the text and the\nreference's entities (<dataset id>.entities.jsonl, the token-classifier job's).",
         "operationId": "write_training_file_admin_datasets__dataset_id__training_file_post",
         "parameters": [
           {
@@ -20082,6 +20103,22 @@
             "required": true,
             "schema": {
               "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the model learns to do",
+            "in": "query",
+            "name": "task",
+            "required": false,
+            "schema": {
+              "default": "text-classification",
+              "description": "What the model learns to do",
+              "enum": [
+                "text-classification",
+                "token-classification"
+              ],
+              "title": "Task",
               "type": "string"
             }
           }

@@ -180,17 +180,28 @@ async def export_dataset(store: deps.Evals, dataset_id: str):
                              headers={"Content-Disposition": f'attachment; filename="{name}.jsonl"'})
 
 
+# What a dataset's training file is for: the job that trains on it, and the file's name after the dataset's ID.
+TRAINING = {"text-classification": ("text-classifier", ".jsonl"), "token-classification": ("token-classifier", ".entities.jsonl")}
+
+
 @router.post("/datasets/{dataset_id}/training-file", **responses.answering(responses.TrainingFile))
-async def write_training_file(store: deps.Evals, jobs: deps.Jobs, dataset_id: str):
-    """Write the dataset's labeled examples (their input's text and their reference, as text and label) to
-    DATA_DIR/datasets/evals/<dataset id>.jsonl, in place of what an earlier call wrote: the train_file of the
-    text-classifier job."""
-    rows = await store.training_rows(dataset_id)
+async def write_training_file(store: deps.Evals, jobs: deps.Jobs, dataset_id: str,
+                              task: responses.TrainingTask = Query("text-classification",
+                                                                   description="What the model learns to do")):
+    """Write the dataset's labeled examples to DATA_DIR/datasets/evals/, in place of what an earlier call wrote for
+    the task: for text-classification their input's text and their reference as its label
+    (<dataset id>.jsonl, the text-classifier job's train_file), for token-classification the text and the
+    reference's entities (<dataset id>.entities.jsonl, the token-classifier job's)."""
+    rows = await store.training_rows(dataset_id, task)
     if not rows:
-        raise Refused("No example has both a text input and a reference: label some first")
-    path = f"evals/{dataset_id}.jsonl"
+        raise Refused("No example has both a text input and a reference" +
+                      (" with entities" if task == "token-classification" else "") + ": label some first")
+    job, suffix = TRAINING[task]
+    path = f"evals/{dataset_id}{suffix}"
     await jobs.data.write_lines(path, rows)
-    return {"path": path, "rows": len(rows), "labels": dict(sorted(Counter(row["label"] for row in rows).items()))}
+    # Each label: the entities of it, or the examples (a classifier's row is its one label).
+    labels = Counter(e["label"] for row in rows for e in row.get("entities", [row]))
+    return {"path": path, "rows": len(rows), "labels": dict(sorted(labels.items())), "job": job}
 
 
 # ------------------------------------------------------------------ runs

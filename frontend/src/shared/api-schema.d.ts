@@ -365,9 +365,10 @@ export interface paths {
         put?: never;
         /**
          * Write Training File
-         * @description Write the dataset's labeled examples (their input's text and their reference, as text and label) to
-         *     DATA_DIR/datasets/evals/<dataset id>.jsonl, in place of what an earlier call wrote: the train_file of the
-         *     text-classifier job.
+         * @description Write the dataset's labeled examples to DATA_DIR/datasets/evals/, in place of what an earlier call wrote for
+         *     the task: for text-classification their input's text and their reference as its label
+         *     (<dataset id>.jsonl, the text-classifier job's train_file), for token-classification the text and the
+         *     reference's entities (<dataset id>.entities.jsonl, the token-classifier job's).
          */
         post: operations["write_training_file_admin_datasets__dataset_id__training_file_post"];
         delete?: never;
@@ -4927,6 +4928,8 @@ export interface components {
             name: string;
             /** Runs */
             runs: number;
+            /** Tasks */
+            tasks: string[];
         };
         /** DatasetDetail */
         DatasetDetail: {
@@ -4946,6 +4949,8 @@ export interface components {
             run_list: components["schemas"]["Run"][];
             /** Runs */
             runs: number;
+            /** Tasks */
+            tasks: string[];
         };
         /** DatasetExample */
         DatasetExample: {
@@ -10048,6 +10053,8 @@ export interface components {
          * @description POST /admin/datasets/{id}/training-file: what it wrote.
          */
         TrainingFile: {
+            /** Job */
+            job: string;
             /** Labels */
             labels: {
                 [key: string]: number;
@@ -12088,7 +12095,10 @@ export interface operations {
     };
     write_training_file_admin_datasets__dataset_id__training_file_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What the model learns to do */
+                task?: "text-classification" | "token-classification";
+            };
             header?: never;
             path: {
                 dataset_id: string;

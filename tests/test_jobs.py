@@ -714,6 +714,38 @@ def test_the_classifier_job_is_offered_in_the_services_environment(client):
     assert "model_id" in job["result"]["properties"]
 
 
+def test_the_token_job_reads_its_rows_and_tags_and_scores_tokens(tmp_path):
+    from jobs.train import token_classifier as tk
+
+    text = "Ada met Bob in Paris"
+    lines = tmp_path / "rows.jsonl"
+    lines.write_text("\n".join(json.dumps(row) for row in [
+        {"text": text, "entities": [{"label": "LOC", "start": 15, "end": 20}, {"label": "PER", "start": 0, "end": 3},
+                                    {"label": "PER", "start": 1, "end": 3}, {"label": "X", "start": 18, "end": 40}]},
+        {"text": "nobody", "entities": json.dumps([])},
+        {"text": "", "entities": [{"label": "PER", "start": 0, "end": 1}]},
+    ]))
+    # Sorted; one overlapping the one before it, or past the text, is left out; a text without entities stays.
+    assert tk.read_rows(str(lines), "text", "entities") == [(text, [("PER", 0, 3), ("LOC", 15, 20)]), ("nobody", [])]
+
+    # Tokens as a word-piece tokenizer gives them: [CLS], "Ada", "met", " Bob" (its space), "in", "Par", "is", [SEP].
+    offsets = [(0, 0), (0, 3), (4, 7), (7, 11), (12, 14), (15, 18), (18, 20), (0, 0)]
+    tags = tk.token_tags(text, offsets, [("PER", 0, 3), ("PER", 8, 11), ("LOC", 15, 20)])
+    assert tags == [None, "B-PER", "O", "B-PER", "O", "B-LOC", "I-LOC", None]
+
+    assert tk.tagged_spans(["B-PER", "I-PER", "O", "I-LOC", "B-LOC", "I-PER"]) == {
+        ("PER", 0, 1), ("LOC", 3, 3), ("LOC", 4, 4), ("PER", 5, 5)}
+    # Of two found, one is right (the other is cut short), of two there.
+    assert tk.scores([["B-PER", "O", "B-LOC", "O"]], [["B-PER", "O", "B-LOC", "I-LOC"]]) == {
+        "precision": 0.5, "recall": 0.5, "f1": 0.5}
+
+
+def test_the_token_job_is_offered_in_the_services_environment(client):
+    job = {j["name"]: j for j in client.get("/jobs/types").json()["jobs"]}["token-classifier"]
+    assert job["env"] == "default" and job["params"]["required"] == ["train_file"]
+    assert {"model_id", "f1"} <= set(job["result"]["properties"])
+
+
 @pytest.fixture
 def trained():
     """A classifier "trained" by a job here: its model folder and result.json, as the text-classifier job leaves them."""
@@ -723,6 +755,25 @@ def trained():
     (workdir / "result.json").write_text(json.dumps({"model_id": f"trained:{id}", "task": "text-classification"}))
     yield f"trained:{id}"
     shutil.rmtree(workdir)
+
+
+def test_a_trained_token_classifier_is_served_from_its_job_and_listed(client):
+    from models import registry
+    from models.families.trained.tagger import TrainedTagger
+
+    id = "ef" * 8
+    workdir = Path(Config.JOBS_DIR) / id
+    (workdir / "model").mkdir(parents=True, exist_ok=True)
+    (workdir / "result.json").write_text(json.dumps({"model_id": f"trained:{id}", "task": "token-classification"}))
+    try:
+        assert registry.resolve(f"trained:{id}", "token-classification") is TrainedTagger
+        assert TrainedTagger.weights_source(f"trained:{id}") == str(workdir / "model")
+        # The text classifier of the same prefix does not take it.
+        assert registry.resolve(f"trained:{id}", "text-classification").weights_source(f"trained:{id}") is None
+        listed = client.get("/models/list", params={"task": "token-classification"}).json()
+        assert f"trained:{id}" in str(listed)
+    finally:
+        shutil.rmtree(workdir)
 
 
 def test_a_trained_classifier_is_served_from_its_job_and_passes_the_allow_list(client, trained, monkeypatch):

@@ -11,9 +11,11 @@ expired. An example without a reference is one to label: ``to_label`` is
 the queue of them, each with a suggestion (a run's output for it, else what
 the traced model answered), the least confident first, and the reference
 a labeler picks (from the dataset's ``labels``) or types is set with
-``set_reference``. The labeled examples are what the text-classifier job
-trains on (``training_rows``). A run is one model over a dataset, its items the outputs; scores
-belong to items (see scoring.py). These are /db tables in the ``evals``
+``set_reference``: a label, a text, or for token classification the entities,
+in the task's own output shape. The labeled examples are what the
+text-classifier and token-classifier jobs train on (``training_rows``). A run
+is one model over a dataset, its items the outputs; scores belong to items
+(see scoring.py). These are /db tables in the ``evals``
 workspace (db/tables.py): browsable in /admin's Data section,
 read-only there, written only here.
 """
@@ -120,10 +122,14 @@ class EvalStore(DocumentStore):
         counts, runs = ({r["dataset_id"]: r["n"] for r in self._rows(
             db, f"SELECT dataset_id, count(*) AS n FROM {t} WHERE dataset_id = ANY($ids) GROUP BY dataset_id", ids)}
             for t in (EXAMPLE, RUN))
+        tasks = {r["dataset_id"]: r["tasks"] for r in self._rows(
+            db, f"SELECT dataset_id, list(DISTINCT task ORDER BY task) AS tasks FROM {EXAMPLE} "
+                f"WHERE dataset_id = ANY($ids) AND task IS NOT NULL GROUP BY dataset_id", ids)}
         for r in rows:
             r["examples"] = counts.get(r["id"], 0)
             r["runs"] = runs.get(r["id"], 0)
             r["labels"] = r.get("labels") or []
+            r["tasks"] = tasks.get(r["id"], [])
         return rows
 
     @on_pool
@@ -145,7 +151,7 @@ class EvalStore(DocumentStore):
             raise Refused(f"A dataset named {name!r} already exists")
         doc = {"id": new_id(), "name": name, "description": description, "created": time.time(), "labels": labels or []}
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "datasets", doc))
-        return {**doc, "examples": 0, "runs": 0}
+        return {**doc, "examples": 0, "runs": 0, "tasks": []}
 
     @on_pool
     def set_labels(self, dataset_id: str, labels: list[str]) -> dict[str, Any]:
@@ -289,16 +295,33 @@ class EvalStore(DocumentStore):
         return examples, left
 
     @on_pool
-    def training_rows(self, dataset_id: str) -> list[dict[str, str]]:
-        """The labeled examples a classifier learns from: each one's text (its input's ``text``) and label (its
-        reference, as text), for those with both. Labels that differ only in case are one, spelled as first seen, as
-        the classification report counts them."""
+    def training_rows(self, dataset_id: str, task: str = "text-classification") -> list[dict[str, Any]]:
+        """The labeled examples a model learns from, each one's text (its input's ``text``) and, for
+        text-classification, its label (its reference, as text), or for token-classification its entities (the
+        reference's ``entities``, each a label, start and end within the text). Only examples with both, and of
+        those with entities, only the entities that fit their text. Labels that differ only in case are one, spelled
+        as first seen, as the reports count them."""
         self._dataset(dataset_id)
-        rows, spelled = [], {}
+        rows: list[dict[str, Any]] = []
+        spelled: dict[str, str] = {}
+
+        def label(text: str) -> str:
+            return spelled.setdefault(text.strip().casefold(), text.strip())
+
         for e in self._all_examples(dataset_id):
-            text, label = (e.get("input") or {}).get("text"), (reference_text(e.get("reference")) or "").strip()
-            if isinstance(text, str) and text.strip() and label:
-                rows.append({"text": text, "label": spelled.setdefault(label.casefold(), label)})
+            text, reference = (e.get("input") or {}).get("text"), e.get("reference")
+            if not isinstance(text, str) or not text.strip() or reference is None:
+                continue
+            entities = reference.get("entities") if isinstance(reference, dict) else None
+            if task == "token-classification":
+                if isinstance(entities, list):
+                    rows.append({"text": text, "entities": [
+                        {"label": label(s["label"]), "start": s["start"], "end": s["end"]} for s in entities
+                        if isinstance(s, dict) and isinstance(s.get("label"), str) and s["label"].strip()
+                        and type(s.get("start")) is int and type(s.get("end")) is int
+                        and 0 <= s["start"] < s["end"] <= len(text)]})
+            elif not isinstance(entities, list) and (as_text := (reference_text(reference) or "").strip()):
+                rows.append({"text": text, "label": label(as_text)})
         return rows
 
     @on_pool

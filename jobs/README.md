@@ -124,6 +124,12 @@ The default `base_model` is `answerdotai/ModernBERT-base`; `jhu-clsp/mmBERT-smal
 
 The model is saved to `model/` (reading as many tokens as it was trained on, `max_length`), and served as `trained:<job id>` for `text-classification` by `models/families/trained/classifier.py`: the generic classifier loaded from that folder, in the service's process, so it batches like any Hub classifier. Like a predictor, it is allowed whatever `ALLOWED_MODELS` says, and deleting the job deletes it.
 
+## Entity taggers
+
+`jobs/train/token_classifier.py` (the `token-classifier` job) fine-tunes a small encoder to find entities in texts, the same way. Its `train_file` is JSON Lines with a text and its entities per row, in token classification's own shape (`{"text": "Ada lives in Paris", "entities": [{"label": "PER", "start": 0, "end": 3}]}`, start and end in characters; `text_column`, `entities_column`); an eval dataset writes its labeled entities as one (`POST /admin/datasets/{id}/training-file?task=token-classification`). Each entity's first token is tagged `B-<label>` and its others `I-<label>`, so the base model needs a fast tokenizer, which says where each token is; an entity that overlaps one before it, or falls outside its text, is left out, and a text without entities teaches what is none. `validation_share` of the texts is held out, and the best epoch is the one with the best micro F1 over their entities. It can start from a NER model (`dslim/distilbert-NER`): its head is made anew for these labels.
+
+The model is served as `trained:<job id>` for `token-classification` by `models/families/trained/tagger.py`: the generic token classifier loaded from `model/`, so it reads long texts in windows and gathers its tags into entities as a Hub NER model does.
+
 Both kinds are found by `models/trained.py`, from the job's `result.json` (written only when the job succeeds: its `model_id` and `task`) and `params.json` (a `name`, if given). The model lists (`/models/list`, `/v1/models`, the model browser) show each under its task, with that name, also when `ALLOWED_MODELS` is set. A trainer and the family that serves its models each keep their own copy of the model ID's prefix, the task and the folder, since neither may import the other: `tests/test_trained_models.py` fails when they differ, so a new trainer adds its pair there.
 
 ## Schedules and webhooks

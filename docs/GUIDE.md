@@ -2102,7 +2102,7 @@ To train a classifier on the labeled examples, press the dataset's Train button:
 
 ```bash
 curl -X POST localhost:8000/admin/datasets/$DATASET/training-file -H "X-API-Key: $ADMIN_API_KEY"
-# {"path": "evals/<dataset id>.jsonl", "rows": 412, "labels": {"negative": 198, "positive": 214}}
+# {"path": "evals/<dataset id>.jsonl", "rows": 412, "labels": {"negative": 198, "positive": 214}, "job": "text-classifier"}
 curl -X POST localhost:8000/jobs -H "X-API-Key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
   -d '{"job": "text-classifier", "params": {"train_file": "evals/'$DATASET'.jsonl", "epochs": 3}}'
 ```
@@ -2121,6 +2121,22 @@ curl -X POST localhost:8000/inference -H "X-API-Key: $API_KEY" -H 'Content-Type:
   -d '{"model_id": "support-intent", "task": "text-classification", "input": {"text": "my card was charged twice"}}'
 # ... "backend": "in-process: trained:3f2a9c1e" ...
 # Retrained as job 7b01d4aa and it measured better: the same PUT with "hub": "trained:7b01d4aa".
+```
+
+Entities go round the same loop. Save traces of a token classifier (or add texts with `"task": "token-classification"`) to a dataset; its Label tab then shows each text with the entities the model found marked in it. Select text and press a label's number (or type a new label) to mark an entity, take one away with its ×, and press Enter to save: an empty list is a label too, for a text with none. A reference is the task's own output shape, so a trace's output is one as it is. Train, and the Train button offers an entity tagger, the `token-classifier` job; its model is `trained:<job id>` for `token-classification`. Then measure it:
+
+```bash
+curl -X PATCH localhost:8000/admin/datasets/$DATASET/examples/$EXAMPLE -H "X-API-Key: $ADMIN_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"reference": {"entities": [{"label": "PER", "text": "Ada Lovelace", "start": 0, "end": 12}]}}'
+curl -X POST "localhost:8000/admin/datasets/$DATASET/training-file?task=token-classification" -H "X-API-Key: $ADMIN_API_KEY"
+# {"path": "evals/<dataset id>.entities.jsonl", "rows": 230, "labels": {"LOC": 141, "PER": 388}, "job": "token-classifier"}
+curl -X POST localhost:8000/jobs -H "X-API-Key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"job": "token-classifier", "params": {"train_file": "evals/'$DATASET'.entities.jsonl", "base_model": "dslim/distilbert-NER"}}'
+curl -X POST localhost:8000/admin/runs -H "X-API-Key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"dataset_id": "'$HELD_OUT'", "model_id": "trained:'$JOB'", "task": "token-classification",
+       "threshold": {"metric": "entity_micro_f1", "value": 0.85}}'
+# when it ends: {"entities": {"count": 50, "precision": 0.91, "recall": 0.86, "f1": 0.88, "labels": [...]}, "passed": true, ...}
 ```
 
 ## Model servers

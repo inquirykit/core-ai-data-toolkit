@@ -17,6 +17,8 @@ class Dataset(Out):
     labels: list[str]
     examples: int
     runs: int
+    # The tasks its examples name
+    tasks: list[str]
 
 
 class Datasets(Out):
@@ -197,13 +199,18 @@ class ExamplesAdded(Out):
     added: int
 
 
+TrainingTask = Literal["text-classification", "token-classification"]
+
+
 class TrainingFile(Out):
     """POST /admin/datasets/{id}/training-file: what it wrote."""
     # Inside DATA_DIR/datasets: the job's train_file
     path: str
     rows: int
-    # Each label and how many examples it has
+    # Each label and how many examples it has (for entities, how many entities)
     labels: dict[str, int]
+    # The job that trains on it
+    job: str
 
 
 class CompareSide(Out):

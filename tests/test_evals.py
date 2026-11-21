@@ -520,6 +520,7 @@ def test_an_entity_run_reports_its_entities_and_passes_a_threshold_on_them(clien
     scored = client.post(f"/admin/runs/{run['id']}/score", json={"metrics": ["entity_f1"]}).json()
     assert scored["summary"]["entity_f1"]["mean"] == pytest.approx((1.0 + 2 / 3) / 2)
     assert client.get(f"/admin/runs/compare/{run['id']}/{run['id']}").json()["b"]["entities"]["count"] == 2
+    assert client.get("/admin/datasets").json()["datasets"][0]["tasks"] == ["token-classification"]
 
 
 def test_a_run_with_a_threshold_says_whether_it_passed(client, dataset):
@@ -648,12 +649,56 @@ def test_a_datasets_labeled_examples_become_the_classifier_jobs_training_file(cl
     r = client.post(f"/admin/datasets/{d['id']}/training-file")
     assert r.status_code == 200, r.text
     # Named by the dataset's id; labels that differ only in case are one.
-    assert r.json() == {"path": f"evals/{d['id']}.jsonl", "rows": 3, "labels": {"negative": 1, "positive": 2}}
+    assert r.json() == {"path": f"evals/{d['id']}.jsonl", "rows": 3, "labels": {"negative": 1, "positive": 2},
+                        "job": "text-classifier"}
     written = client.app.state.jobs.data_dir / r.json()["path"]
     rows = [json.loads(line) for line in written.read_text().splitlines()]
     assert rows == [{"text": "great", "label": "positive"}, {"text": "awful", "label": "negative"}, {"text": "fine", "label": "positive"}]
     # It is a file the job takes.
     r = client.post("/jobs", json={"job": "text-classifier", "params": {"train_file": r.json()["path"], "epochs": 0}})
+    assert r.status_code == 400 and "epochs" in r.text
+
+
+def test_a_datasets_labeled_entities_round_trip_and_become_the_token_jobs_training_file(client):
+    d = client.post("/admin/datasets", json={"name": "entities/v1"}).json()
+    text = "Ada Lovelace met Babbage in London"
+    traced = {"entities": [{"label": "PER", "text": "Ada Lovelace", "start": 0, "end": 12, "score": 0.98}]}
+    client.post(f"/admin/datasets/{d['id']}/examples", json={"examples": [
+        # A trace's output, as the model answered it, is a reference unchanged.
+        {"input": {"text": text}, "reference": traced, "task": "token-classification"},
+        {"input": {"text": "nobody here"}, "task": "token-classification"},
+        {"input": {"text": "great"}, "reference": "positive"},
+    ]})
+    examples = client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"]
+    unlabeled = next(e for e in examples if e["input"]["text"] == "nobody here")
+    # Labeled with no entities: what the labeler saves for a text that has none.
+    assert client.patch(f"/admin/datasets/{d['id']}/examples/{unlabeled['id']}", json={"reference": {"entities": []}}).status_code == 200
+    first = next(e for e in examples if e["input"]["text"] == text)
+    spans = {"entities": [{"label": "PER", "text": "Ada Lovelace", "start": 0, "end": 12},
+                          {"label": "per", "text": "Babbage", "start": 17, "end": 24},
+                          {"label": "LOC", "text": "London", "start": 28, "end": 34},
+                          {"label": "LOC", "text": "past the end", "start": 30, "end": 99}]}
+    r = client.patch(f"/admin/datasets/{d['id']}/examples/{first['id']}", json={"reference": spans})
+    assert r.json()["reference"] == spans
+    # The export takes the spans along, and gives them back.
+    exported = client.get(f"/admin/datasets/{d['id']}/export").text
+    copy = client.post("/admin/datasets", json={"name": "entities/copy"}).json()
+    client.post(f"/admin/datasets/{copy['id']}/examples", json={"jsonl": exported})
+    copied = {e["input"]["text"]: e["reference"] for e in client.get(f"/admin/datasets/{copy['id']}/examples").json()["examples"]}
+    assert copied[text] == spans
+
+    r = client.post(f"/admin/datasets/{d['id']}/training-file", params={"task": "token-classification"})
+    assert r.status_code == 200, r.text
+    # Labels that differ only in case are one; an entity past its text is left out; the label example is not one.
+    assert r.json() == {"path": f"evals/{d['id']}.entities.jsonl", "rows": 2, "labels": {"LOC": 1, "PER": 2},
+                        "job": "token-classifier"}
+    rows = [json.loads(line) for line in (client.app.state.jobs.data_dir / r.json()["path"]).read_text().splitlines()]
+    assert rows == [{"text": text, "entities": [{"label": "PER", "start": 0, "end": 12}, {"label": "PER", "start": 17, "end": 24},
+                                                {"label": "LOC", "start": 28, "end": 34}]},
+                    {"text": "nobody here", "entities": []}]
+    # The classifier's file leaves the entities out.
+    assert client.post(f"/admin/datasets/{d['id']}/training-file").json()["labels"] == {"positive": 1}
+    r = client.post("/jobs", json={"job": "token-classifier", "params": {"train_file": r.json()["path"], "epochs": 0}})
     assert r.status_code == 400 and "epochs" in r.text
 
 

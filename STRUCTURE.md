@@ -22,7 +22,7 @@ ai_toolkit/
 ├── jobs/                     # Long-running scripts in their own process and environment (see jobs/README.md): the job files, their kind of task, their files
 │   ├── autogluon/            # The AutoGluon jobs and the process that serves their predictors
 │   ├── envs/                 # The setup-env job, which installs a job environment
-│   └── train/                # Fine-tuning small Hugging Face models: the text-classifier job
+│   └── train/                # Fine-tuning small Hugging Face models: the text-classifier and token-classifier jobs
 ├── evals/                    # Datasets, runs and scores, with the LLM judge
 ├── evidence/                 # Signed, hash-chained records of captured web pages, per workspace
 ├── enrichers/                # Looking values up in outside services, each enricher a JSON spec of one HTTP call
@@ -66,7 +66,7 @@ ai_toolkit/
 | `text-classification` | ModernBERT and mmBERT sentiment, DistilBERT SST-2, any Hub classifier, `trained:<job id>` from the `text-classifier` job | `text` → `label`, `confidence`, `scores` | `/inference` |
 | `zero-shot-classification` | DeBERTa-v3 and ModernBERT zero-shot v2.0, mDeBERTa XNLI, BART MNLI, any Hub NLI model | `text`, `labels` (+ `multi_label`, `hypothesis`) → `label`, `confidence`, `scores` | `/inference` |
 | `question-answering` | deepset DeBERTa-v3 and TinyRoBERTa SQuAD 2.0, DistilBERT SQuAD, any Hub QA model | `question`, `context` → `answer`, `confidence`, positions | `/inference` |
-| `token-classification` | DistilBERT and BERT NER, XLM-RoBERTa NER (10 languages), any Hub token classifier; `patterns:pii` rules | `text` → `entities` (`label`, `text`, `start`, `end`, `score`) | `/inference` |
+| `token-classification` | DistilBERT and BERT NER, XLM-RoBERTa NER (10 languages), any Hub token classifier, `trained:<job id>` from the `token-classifier` job; `patterns:pii` rules | `text` → `entities` (`label`, `text`, `start`, `end`, `score`) | `/inference` |
 | `embedding` | Granite Embedding R2 (English, multilingual), GTE ModernBERT, any sentence-transformers model | `texts` → `embeddings`, `tokens` | `/v1/embeddings`, `/inference` |
 | `rerank` | BGE reranker v2 m3, GTE reranker ModernBERT, mxbai rerank, any cross-encoder | `query`, `documents` (+ `top_n`) → `results` (`index`, `score`), `tokens` | `/v1/rerank`, `/inference` |
 | `speech-to-text` | Moonshine tiny and base, Parakeet TDT v3, Qwen3-ASR | `audio` (+ `language`, `prompt`) → `text`, `language` | `/v1/audio/transcriptions`, `/inference` |
@@ -203,7 +203,7 @@ A *workflow* takes the rows of one table through a graph of nodes, models, bucke
 
 ## Jobs (`/jobs`)
 
-A job is a long-running script, submitted and then followed (`api/job_routes.py`). It runs as its own process in its own Python environment (`jobs/runner.py`, `jobs/worker.py`), so it can use libraries the service cannot install, and a crash or an out-of-memory kill ends only the job. A job file is one file in a subfolder of `jobs/` ([jobs/README.md](jobs/README.md)); schedules are the Scheduler's (`tasks/schedule.py`), which jobs declare themselves to, and a finished job, eval run or workflow run is POSTed to the webhooks (`tasks/webhooks.py`): WEBHOOK_URLS, and the endpoints saved in `/admin`, each told of the events it names. The AutoGluon jobs train predictors that are served as `autogluon:<job id>`, each from a process in the `autogluon` environment (`jobs/autogluon/_serve.py`) that the model cache loads, budgets and evicts like any other model. The text-classifier job fine-tunes a small encoder on the labeled examples an eval dataset writes as its training file, and its model is served as `trained:<job id>` by the generic classifier, in this process (`models/families/trained/`). The Jobs section is `frontend/src/admin/jobs/`.
+A job is a long-running script, submitted and then followed (`api/job_routes.py`). It runs as its own process in its own Python environment (`jobs/runner.py`, `jobs/worker.py`), so it can use libraries the service cannot install, and a crash or an out-of-memory kill ends only the job. A job file is one file in a subfolder of `jobs/` ([jobs/README.md](jobs/README.md)); schedules are the Scheduler's (`tasks/schedule.py`), which jobs declare themselves to, and a finished job, eval run or workflow run is POSTed to the webhooks (`tasks/webhooks.py`): WEBHOOK_URLS, and the endpoints saved in `/admin`, each told of the events it names. The AutoGluon jobs train predictors that are served as `autogluon:<job id>`, each from a process in the `autogluon` environment (`jobs/autogluon/_serve.py`) that the model cache loads, budgets and evicts like any other model. The text-classifier and token-classifier jobs fine-tune a small encoder on the labeled examples (labels, or entities) an eval dataset writes as their training file, and their models are served as `trained:<job id>` by the generic classifier or token classifier, in this process (`models/families/trained/`). The Jobs section is `frontend/src/admin/jobs/`.
 
 ## Model servers
 

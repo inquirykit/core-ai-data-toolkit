@@ -135,7 +135,10 @@ class TokenModel(BaseModel):
     def load(self):
         from transformers import AutoModelForTokenClassification, AutoTokenizer
 
-        self.tokenizer = AutoTokenizer.from_pretrained(self.model_id, trust_remote_code=False)
+        source = self.weights_source(self.model_id)
+        if source is None:
+            raise ValueError(f"No weights here for {self.model_id}")
+        self.tokenizer = AutoTokenizer.from_pretrained(source, trust_remote_code=False)
         if not self.tokenizer.is_fast:
             raise ValueError(f"{self.model_id} has no fast tokenizer, which says where each token is in the text")
         if self.tokenizer.pad_token is None:

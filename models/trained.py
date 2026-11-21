@@ -1,6 +1,6 @@
 """
 Models a job here trained, served by the job's ID: "autogluon:<job id>", an AutoGluon predictor
-(models/families/autogluon/), and "trained:<job id>", a fine-tuned text classifier (models/families/trained/).
+(models/families/autogluon/), and "trained:<job id>", a fine-tuned text or token classifier (models/families/trained/).
 
 Such a model is its job's folder, JOBS_DIR/<job id>. The worker writes the folder's result.json only when the job
 succeeded (jobs/worker.py), so a failed job's leftovers are never served; the result names the model ID and its task,

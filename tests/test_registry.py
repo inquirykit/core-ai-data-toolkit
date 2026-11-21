@@ -135,7 +135,7 @@ def test_model_files_are_found_without_being_imported():
     assert out.stdout.strip() == str(sorted({
         "AutoGluonPredictor", "CustomModel", "FastVLMModel", "EmbeddingModel", "ImageTextToTextModel",
         "PatternModel", "RerankModel", "SpeechToTextModel", "StrandsDecisionModel", "TokenModel", "TrainedClassifier",
-        "TransformersModel", "VegaDecisionModel", "ZeroShotModel",
+        "TrainedTagger", "TransformersModel", "VegaDecisionModel", "ZeroShotModel",
     }))
 
 

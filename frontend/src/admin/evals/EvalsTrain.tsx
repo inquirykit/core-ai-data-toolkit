@@ -1,6 +1,8 @@
-// The dialog that trains a classifier on a dataset's labeled examples: it
-// writes them as the text-classifier job's training file, then submits the
-// job with the params chosen here (a form made from the job's schema).
+// The dialog that trains a model on a dataset's labeled examples: a classifier
+// on their labels, or an entity tagger on their entities (the one a dataset of
+// token-classification examples starts with). It writes them as the job's
+// training file, then submits the job with the params chosen here (a form made
+// from the job's schema).
 
 import { useMemo, useRef, useState } from "react";
 import { GraduationCap } from "lucide-react";
@@ -9,14 +11,19 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { Notice, SubmitButton } from "../../shared/components";
+import { Notice, SelectField, SubmitButton } from "../../shared/components";
 import { formSchema } from "../../shared/form-schema";
 import { plural } from "../../shared/format";
 import { SchemaForm, type SchemaFormHandle } from "../../shared/schema-form";
 import type { Dataset } from "../../shared/types";
 import { trainingSchema } from "./evals";
 
-const JOB = "text-classifier";
+/** What a model learns from the examples: the task its training file is written for, and the job that trains it. */
+const TRAINING = {
+  "text-classification": { job: "text-classifier", label: "A classifier, from each example's label" },
+  "token-classification": { job: "token-classifier", label: "An entity tagger, from each example's entities" },
+} as const;
+type Task = keyof typeof TRAINING;
 
 export function TrainDialog({ dataset }: { dataset: Dataset }) {
   const [open, setOpen] = useState(false);
@@ -36,8 +43,10 @@ export function TrainDialog({ dataset }: { dataset: Dataset }) {
 
 function TrainForm({ dataset, onDone }: { dataset: Dataset; onDone(): void }) {
   const client = useApi();
+  const [task, setTask] = useState<Task>(dataset.tasks.includes("token-classification") ? "token-classification" : "text-classification");
+  const jobName = TRAINING[task].job;
   const types = client.useQuery("get", "/jobs/types", undefined, { select: (d) => d.jobs });
-  const job = types.data?.find((t) => t.name === JOB);
+  const job = types.data?.find((t) => t.name === jobName);
   const schema = useMemo(() => (job ? trainingSchema(formSchema(job.params)) : null), [job]);
   const [params, setParams] = useState<Record<string, unknown>>({});
   const form = useRef<SchemaFormHandle>(null);
@@ -45,8 +54,8 @@ function TrainForm({ dataset, onDone }: { dataset: Dataset; onDone(): void }) {
   const train = useAction(
     async () => {
       if (!(form.current?.validate() ?? true)) throw new Error("Some params need fixing");
-      const file = await client.post("/admin/datasets/{dataset_id}/training-file", { params: { path: { dataset_id: dataset.id } } });
-      const row = await client.post("/jobs", { body: { job: JOB, params: { ...params, train_file: file.path } } });
+      const file = await client.post("/admin/datasets/{dataset_id}/training-file", { params: { path: { dataset_id: dataset.id }, query: { task } } });
+      const row = await client.post("/jobs", { body: { job: file.job, params: { ...params, train_file: file.path } } });
       toast.success(`Training on ${plural(file.rows, "example")}`, {
         description: `${Object.entries(file.labels).map(([label, n]) => `${label} ${n}`).join(", ")}. When job ${row.id} is done, start a run of trained:${row.id} over a dataset.`,
         action: { label: "Jobs", onClick: () => (location.hash = "#/jobs") },
@@ -59,16 +68,22 @@ function TrainForm({ dataset, onDone }: { dataset: Dataset; onDone(): void }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Train a classifier</DialogTitle>
+        <DialogTitle>Train a model</DialogTitle>
         <DialogDescription>
           Fine-tunes a small encoder on this dataset's labeled examples (a text input and a reference each), holding out a share to pick the best epoch. It runs as a job; its model is then
           served as <code>trained:&lt;job id&gt;</code>.
         </DialogDescription>
       </DialogHeader>
+      <SelectField
+        label="Train"
+        value={task}
+        onChange={(v) => (setTask(v as Task), setParams({}))}
+        options={Object.entries(TRAINING).map(([value, t]) => ({ value, label: t.label }))}
+      />
       {schema ? (
         <SchemaForm ref={form} schema={schema} value={params} onChange={setParams} />
       ) : (
-        <p className="text-sm text-muted-foreground">{types.error ? "Could not load the jobs" : types.data ? `No ${JOB} job is registered` : "Loading…"}</p>
+        <p className="text-sm text-muted-foreground">{types.error ? "Could not load the jobs" : types.data ? `No ${jobName} job is registered` : "Loading…"}</p>
       )}
       <Notice notice={train.notice} />
       <DialogFooter>

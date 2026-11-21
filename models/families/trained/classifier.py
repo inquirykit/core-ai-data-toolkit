@@ -22,10 +22,10 @@ TASK = "text-classification"
 MODEL_DIR = "model"
 
 
-def model_dir(model_id: str) -> Path | None:
-    """The folder of the classifier ``trained:<job id>`` names, or None if no job here trained one."""
+def model_dir(model_id: str, task: str = TASK) -> Path | None:
+    """The folder of the model ``trained:<job id>`` names, or None if no job here trained one for ``task``."""
     found = trained.find(model_id, MODEL_ID_PREFIX)
-    return found.workdir / MODEL_DIR if found is not None and found.task == TASK else None
+    return found.workdir / MODEL_DIR if found is not None and found.task == task else None
 
 
 @register(task=TASK, match=f"{MODEL_ID_PREFIX}*")

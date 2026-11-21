@@ -319,7 +319,7 @@ class RunExecutor:
         async for page in self._pages(run["dataset_id"], answered):
             done, failed = await self._answer_page(task, run, page, done, failed, total)
         if run.get("threshold"):
-            await self._check(run_id, run["threshold"], failed)
+            await self.tasks.stoppable(task, self._check(run_id, run["threshold"], failed))
 
     async def _check(self, run_id: str, threshold: dict[str, Any], failed: int) -> None:
         """Measure the run by its threshold's metric (scoring it first, for one of METRICS), and keep whether it

@@ -26,7 +26,7 @@ import { CadenceFields, ConfirmButton, Field, Notice, Pane, SelectField, StatusB
 import type { Status } from "../../shared/types";
 import { fmtAgo, fmtClock, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Dataset, Example, Priority, Run, Schedule } from "../../shared/types";
+import type { Dataset, Example, Priority, Run, Schedule, Threshold } from "../../shared/types";
 import {
   compareHref,
   DATASET,
@@ -42,6 +42,7 @@ import {
   LOWER_IS_BETTER,
   THRESHOLD_METRICS,
   thresholdBody,
+  thresholdText,
 } from "./evals";
 import { MODEL_IDS_LIST, type CatalogInfo } from "../catalog";
 import { LabelTab } from "./EvalsLabel";
@@ -520,7 +521,10 @@ function Schedules({ dataset }: { dataset: Dataset }) {
       render: (s) => (
         <>
           <span className="font-medium">{s.name}</span>
-          <div className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{String(s.params.model_id ?? "")}</div>
+          <div className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {String(s.params.model_id ?? "")}
+            {s.params.threshold ? ` · pass if ${thresholdText({ threshold: s.params.threshold as Threshold, measured: null, failed: 0, passed: null })}` : ""}
+          </div>
         </>
       ),
     },

@@ -5739,6 +5739,23 @@ export interface components {
             text: string;
         };
         /**
+         * EntityReport
+         * @description A run whose outputs are entities, over its items with entities in the output and the reference: micro
+         *     figures over every entity, an entity right when the reference has one of its label, start and end.
+         */
+        EntityReport: {
+            /** Count */
+            count: number;
+            /** F1 */
+            f1: number;
+            /** Labels */
+            labels: components["schemas"]["LabelScores"][];
+            /** Precision */
+            precision: number;
+            /** Recall */
+            recall: number;
+        };
+        /**
          * EntityType
          * @description The kinds of value an enricher can take. classify.py tells them apart.
          * @enum {string}
@@ -6627,7 +6644,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "exact_match" | "contains" | "json_valid" | "wer" | "mrr" | "ndcg_at_10";
+            name: "exact_match" | "contains" | "json_valid" | "wer" | "mrr" | "ndcg_at_10" | "entity_f1";
         };
         /** MetricSummary */
         MetricSummary: {
@@ -8077,6 +8094,7 @@ export interface components {
             dataset_id: string;
             /** Done */
             done: number;
+            entities?: components["schemas"]["EntityReport"] | null;
             /** Error */
             error: string | null;
             /** Failed */
@@ -8501,7 +8519,7 @@ export interface components {
         /** ScoreRequest */
         ScoreRequest: {
             /** Metrics */
-            metrics: ("exact_match" | "contains" | "json_valid" | "wer" | "mrr" | "ndcg_at_10")[];
+            metrics: ("exact_match" | "contains" | "json_valid" | "wer" | "mrr" | "ndcg_at_10" | "entity_f1")[];
         };
         /**
          * Scored
@@ -9560,10 +9578,10 @@ export interface components {
         Threshold: {
             /**
              * Metric
-             * @description A metric of GET /admin/evals/metrics, or the classification report's accuracy or macro_f1
+             * @description A metric of GET /admin/evals/metrics, the classification report's accuracy or macro_f1, or the entity report's micro F1 (entity_micro_f1)
              * @enum {string}
              */
-            metric: "accuracy" | "macro_f1" | "exact_match" | "contains" | "json_valid" | "wer" | "mrr" | "ndcg_at_10";
+            metric: "accuracy" | "macro_f1" | "entity_micro_f1" | "exact_match" | "contains" | "json_valid" | "wer" | "mrr" | "ndcg_at_10" | "entity_f1";
             /**
              * Value
              * @description The least it may be (the most, for wer), measured as the run's report or summary is: over the examples with a reference

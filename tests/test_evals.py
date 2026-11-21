@@ -238,6 +238,48 @@ def test_classification_report_counts_labels_against_references(evals_store):
     assert scoring.classification_report([]) is None
 
 
+def _entities(*spans):
+    return {"entities": [{"label": label, "text": "", "start": start, "end": end, "score": 0.9} for label, start, end in spans]}
+
+
+def test_entity_f1_matches_each_entity_by_label_start_and_end():
+    f1 = lambda output, reference: scoring.entity_f1("", None, {"output": output, "reference": reference})  # noqa: E731
+    assert f1(_entities(("PER", 0, 3), ("LOC", 10, 15)), _entities(("per", 0, 3), ("LOC", 10, 15))) == 1.0
+    # A span one character off is wrong, as is the right span with another label.
+    assert f1(_entities(("PER", 0, 4), ("ORG", 10, 15)), _entities(("PER", 0, 3), ("LOC", 10, 15))) == 0.0
+    assert f1(_entities(("PER", 0, 3)), _entities(("PER", 0, 3), ("LOC", 10, 15))) == pytest.approx(2 / 3)
+    # A text with no entities, found to have none, is right; one found where there are none is wrong.
+    assert f1(_entities(), _entities()) == 1.0
+    assert f1(_entities(("PER", 0, 3)), _entities()) == 0.0
+    # No reference, or no entities in either: not scored.
+    assert f1(_entities(), None) is None and f1({"label": "x"}, _entities()) is None and f1(_entities(), "PER") is None
+
+
+def test_entity_report_counts_entities_against_references(evals_store):
+    examples = [("a", _entities(("PER", 0, 3), ("LOC", 10, 15))), ("b", _entities(("loc", 0, 5))), ("c", _entities()),
+                ("d", "positive"), ("e", _entities(("PER", 0, 3))), ("f", None)]
+    run_id, _ = _run_with(evals_store, examples, [
+        (0, _entities(("PER", 0, 3), ("PER", 0, 3), ("LOC", 10, 14)), "ok"),  # said twice, counted once
+        (1, _entities(("LOC", 0, 5), ("ORG", 6, 9)), "ok"),
+        (2, _entities(), "ok"),
+        (3, _entities(("PER", 0, 1)), "ok"),  # the reference is a label: not counted
+        (4, _entities(("PER", 0, 3)), "error"),
+        (5, _entities(("PER", 0, 3)), "ok"),  # no reference
+    ])
+    count, labels = asyncio.run(evals_store.entity_counts(run_id))
+    report = scoring.entity_report(count, labels)
+    assert report["count"] == 3
+    # Found 4 (PER, LOC off by one, LOC, ORG), 2 right, of 3 in the references.
+    assert (report["precision"], report["recall"]) == (0.5, pytest.approx(2 / 3))
+    # Labels match ignoring case, spelled as the references spell them.
+    by_label = {label["label"]: label for label in report["labels"]}
+    assert list(by_label) == ["LOC", "ORG", "PER"]
+    assert by_label["LOC"] == {"label": "LOC", "precision": 0.5, "recall": 0.5, "f1": 0.5, "support": 2}
+    assert by_label["ORG"]["precision"] == 0.0 and by_label["ORG"]["support"] == 0
+    assert by_label["PER"]["f1"] == 1.0
+    assert scoring.entity_report(0, []) is None
+
+
 # ------------------------------------- traces (the request log's, monitoring/: datasets copy them)
 def test_requests_are_traced_with_their_input_and_output(client):
     r = infer(client, "What is the capital of France?", **{"X-Trace-Tag": "playground, demo", "X-Session-Id": "sess-1"})
@@ -458,6 +500,28 @@ def test_a_classifier_run_reports_its_labels_against_the_references(client):
     assert finished(client, text["id"])["classification"] is None
 
 
+def test_an_entity_run_reports_its_entities_and_passes_a_threshold_on_them(client):
+    d = client.post("/admin/datasets", json={"name": "people"}).json()
+    # The fake token classifier finds one MISC entity: the text's first character.
+    client.post(f"/admin/datasets/{d['id']}/examples", json={"examples": [
+        {"input": {"text": "Ada"}, "reference": _entities(("misc", 0, 1)), "task": "token-classification"},
+        {"input": {"text": "Bob"}, "reference": _entities(("MISC", 0, 1), ("PER", 0, 3)), "task": "token-classification"},
+    ]})
+    with registered(FakeModel, task="token-classification", match="ner:*"):
+        run = client.post("/admin/runs", json={"dataset_id": d["id"], "model_id": "ner:fake", "task": "token-classification",
+                                               "threshold": {"metric": "entity_micro_f1", "value": 0.8}}).json()
+        detail = finished(client, run["id"])
+    assert detail["classification"] is None
+    report = detail["entities"]
+    assert (report["count"], report["precision"], report["recall"]) == (2, 1.0, pytest.approx(2 / 3))
+    assert {label["label"]: label["support"] for label in report["labels"]} == {"MISC": 2, "PER": 1}
+    # The micro F1 is 0.8: just enough.
+    assert (detail["passed"], detail["measured"]) == (True, pytest.approx(0.8))
+    scored = client.post(f"/admin/runs/{run['id']}/score", json={"metrics": ["entity_f1"]}).json()
+    assert scored["summary"]["entity_f1"]["mean"] == pytest.approx((1.0 + 2 / 3) / 2)
+    assert client.get(f"/admin/runs/compare/{run['id']}/{run['id']}").json()["b"]["entities"]["count"] == 2
+
+
 def test_a_run_with_a_threshold_says_whether_it_passed(client, dataset):
     start = lambda model, threshold, **more: client.post("/admin/runs", json={  # noqa: E731
         "dataset_id": dataset["id"], "model_id": model, "task": "text-generation", "threshold": threshold, **more}).json()
@@ -608,7 +672,8 @@ def test_runs_cancel_delete_and_validate(client, dataset):
     finished(client, far["id"])
     assert client.get(f"/admin/runs/compare/{a}/{far['id']}").status_code == 400
     metrics = client.get("/admin/evals/metrics").json()
-    assert {m["name"] for m in metrics["metrics"]} == {"exact_match", "contains", "json_valid", "wer", "mrr", "ndcg_at_10"}
+    assert {m["name"] for m in metrics["metrics"]} == {"exact_match", "contains", "json_valid", "wer", "mrr", "ndcg_at_10",
+                                                      "entity_f1"}
     assert metrics["judge"]["model"] == "" and "rubric" in metrics["judge"]
     # Only a run that stopped short resumes.
     assert client.post(f"/admin/runs/{far['id']}/resume").status_code == 400

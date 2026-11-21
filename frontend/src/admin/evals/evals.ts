@@ -142,16 +142,18 @@ export function metricLabel(metric: string, runs: Pick<Run, "id" | "name">[] = [
 }
 
 // --------------------------------------------------------------- threshold
-/** What a threshold can name, each as the run form lists it: the classification report's figures, then the metrics. */
+/** What a threshold can name, each as the run form lists it: the reports' figures, then the metrics. */
 export const THRESHOLD_METRICS: Record<Threshold["metric"], string> = {
   accuracy: "accuracy (labels)",
   macro_f1: "macro F1 (labels)",
+  entity_micro_f1: "micro F1 (entities)",
   exact_match: "exact match",
   contains: "contains",
   json_valid: "JSON valid",
   wer: "word error rate",
   mrr: "MRR",
   ndcg_at_10: "nDCG@10",
+  entity_f1: "entity F1 (mean per example)",
 };
 
 /** The metrics where less is better, whose threshold is the most they may be (evals/scoring.py's LOWER_IS_BETTER). */

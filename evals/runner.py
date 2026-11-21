@@ -173,14 +173,15 @@ class RunExecutor:
 
     async def detail(self, run_id: str) -> dict[str, Any]:
         """The run, what it is doing now, a summary per metric, and for a run whose outputs are labels the
-        classification report: each counted by the database, so no item is read into Python however many there
-        are. Its items come a page at a time (``items``)."""
+        classification report, for one whose outputs are entities the entity report: each counted by the database,
+        so no item is read into Python however many there are. Its items come a page at a time (``items``)."""
         run = await self.run(run_id)
         return {**run, "activity": (await self.activity([run])).get(run_id), **await self._report(run_id)}
 
     async def _report(self, run_id: str) -> dict[str, Any]:
         return {"summary": scoring.summarize(await self.store.score_counts(run_id)),
-                "classification": scoring.classification_report(await self.store.label_pairs(run_id))}
+                "classification": scoring.classification_report(await self.store.label_pairs(run_id)),
+                "entities": scoring.entity_report(*await self.store.entity_counts(run_id))}
 
     async def items(self, run_id: str, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the run's items, in the examples' order, each with its example's input and reference and its
@@ -190,8 +191,8 @@ class RunExecutor:
         return [{**i, "scores": by_item.get(i["id"], [])} for i in page], after
 
     async def compare(self, run_a: str, run_b: str) -> dict[str, Any]:
-        """Two runs of one dataset side by side, example by example, with each run's summary and classification
-        report; Refused for runs of different datasets."""
+        """Two runs of one dataset side by side, example by example, with each run's summary and reports; Refused
+        for runs of different datasets."""
         a, b = await self.run(run_a), await self.run(run_b)
         if a["dataset_id"] != b["dataset_id"]:
             raise Refused("The runs must be of the same dataset")
@@ -331,8 +332,9 @@ class RunExecutor:
         if metric in scoring.METRICS:
             measured = (await self.score(run_id, [metric])).get(metric, {}).get("mean")
         else:
-            report = scoring.classification_report(await self.store.label_pairs(run_id))
-            measured = report[metric] if report else None
+            which, figure = scoring.REPORT_METRICS[metric]
+            report = (await self._report(run_id))[which]
+            measured = report[figure] if report else None
         await self.store.update_run(run_id, measured=measured, passed=scoring.passes(threshold, measured, failed))
 
     async def _answer_page(self, task: dict[str, Any], run: dict[str, Any], page: list[dict[str, Any]], done: int,

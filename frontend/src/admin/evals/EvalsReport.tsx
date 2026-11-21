@@ -1,8 +1,10 @@
-// The classification report of a run whose outputs are labels (on EvalsRun.tsx,
-// its figures on EvalsCompare.tsx too): accuracy and macro F1, each label's
-// precision, recall and F1, and the confusion matrix, a row per reference
-// label and a column per predicted one, each cell shaded by its share of the
-// row: green on the diagonal (right), red off it.
+// The reports of a run (on EvalsRun.tsx, their figures on EvalsCompare.tsx
+// too). For outputs that are labels, the classification report: accuracy and
+// macro F1, each label's precision, recall and F1, and the confusion matrix, a
+// row per reference label and a column per predicted one, each cell shaded by
+// its share of the row: green on the diagonal (right), red off it. For outputs
+// that are entities, the entity report: micro precision, recall and F1 over
+// every entity, and each label's.
 
 import { cn } from "@/lib/utils";
 import { fmtInt } from "../../shared/format";
@@ -11,6 +13,7 @@ import type { RunSummary } from "../../shared/types";
 import { TONE_CLASS, fmtShare, scoreTone } from "./evals";
 
 export type ClassificationReport = NonNullable<RunSummary["classification"]>;
+export type EntityReport = NonNullable<RunSummary["entities"]>;
 type LabelRow = ClassificationReport["labels"][number];
 
 /** One figure of a report, toned as a score is. */
@@ -39,13 +42,39 @@ export function ReportChips({ report }: { report: ClassificationReport }) {
 
 const share = (value: number) => <span className={cn("tabular-nums", TONE_CLASS[scoreTone(value) ?? "critical"])}>{fmtShare(value)}</span>;
 
-const LABEL_COLUMNS: GridColumn<LabelRow>[] = [
+/** A report's labels, their support counted as ``support`` says (examples, or entities). */
+const labelColumns = (support: string): GridColumn<LabelRow>[] => [
   { key: "label", label: "Label", className: "font-medium [overflow-wrap:anywhere] whitespace-normal", render: (r) => r.label },
   { key: "precision", label: "Precision", align: "right", render: (r) => share(r.precision) },
   { key: "recall", label: "Recall", align: "right", render: (r) => share(r.recall) },
   { key: "f1", label: "F1", align: "right", render: (r) => share(r.f1) },
-  { key: "support", label: "Examples", align: "right", className: "text-muted-foreground tabular-nums", render: (r) => fmtInt(r.support) },
+  { key: "support", label: support, align: "right", className: "text-muted-foreground tabular-nums", render: (r) => fmtInt(r.support) },
 ];
+const LABEL_COLUMNS = labelColumns("Examples");
+const ENTITY_COLUMNS = labelColumns("Entities");
+
+/** Micro precision, recall and F1 over the entities, as chips. */
+export function EntityChips({ report }: { report: EntityReport }) {
+  return (
+    <>
+      <StatChip label="entity F1 (micro)" value={report.f1} hint={`of ${fmtInt(report.count)}`} />
+      <StatChip label="precision" value={report.precision} />
+      <StatChip label="recall" value={report.recall} />
+    </>
+  );
+}
+
+export function EntityReportView({ report }: { report: EntityReport }) {
+  return (
+    <section className="grid gap-3 border-b px-6 py-4" aria-label="Entity report">
+      <div className="flex flex-wrap items-center gap-2">
+        <EntityChips report={report} />
+        <span className="text-xs text-muted-foreground">over the examples with entities in the reference; an entity is right when its label, start and end are</span>
+      </div>
+      <DataGrid columns={ENTITY_COLUMNS} rows={report.labels} rowKey={(r) => r.label} empty="No entities" />
+    </section>
+  );
+}
 
 export function ClassificationReportView({ report }: { report: ClassificationReport }) {
   return (

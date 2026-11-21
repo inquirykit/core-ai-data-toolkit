@@ -15,7 +15,7 @@ import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Comparison, Dataset } from "../../shared/types";
 import { TONE_CLASS, evalsHref, fmtScore, inputPreview, metricLabel, outputPreview, referencePreview, scoreTone } from "./evals";
 import { MetricChip } from "./EvalsRun";
-import { ReportChips } from "./EvalsReport";
+import { EntityChips, ReportChips } from "./EvalsReport";
 import { DetailSkeleton } from "../layout";
 
 export function CompareView({ dataset, runs }: { dataset: Dataset; runs: [string, string] }) {
@@ -134,11 +134,12 @@ export function CompareView({ dataset, runs }: { dataset: Dataset; runs: [string
             </div>
             <div className="mt-1 flex flex-wrap gap-2">
               {run.classification && <ReportChips report={run.classification} />}
+              {run.entities && <EntityChips report={run.entities} />}
               {Object.keys(run.summary).length ? (
                 Object.keys(run.summary)
                   .sort()
                   .map((m) => <MetricChip key={m} metric={m} summary={run.summary[m]} runs={[data.a, data.b]} />)
-              ) : run.classification ? null : (
+              ) : run.classification || run.entities ? null : (
                 <span className="text-sm text-muted-foreground">No scores yet</span>
               )}
             </div>

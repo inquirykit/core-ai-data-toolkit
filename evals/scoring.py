@@ -7,10 +7,11 @@ reason; so does one the scoring failed on.
 
 METRICS need no model. They are plain functions, run over the items off the
 event loop, that compare the output's text with the reference's (word error
-rate is the one lower-is-better), or a ranking's documents with the relevant
-ones the reference names. The classification report is the run's, not an
-item's: precision and a confusion matrix are no sums of per-item scores, so it
-is worked out from the items when the run is read.
+rate is the one lower-is-better), a ranking's documents with the relevant
+ones the reference names, or an example's entities with the reference's. The
+classification and entity reports are the run's, not an item's: precision, a
+micro F1 and a confusion matrix are no sums of per-item scores, so they are
+worked out from the items when the run is read.
 
 The judge goes through Pydantic Evals. Each item is a case: its id the case's
 input, the reference its expected output, and the words of the example's input
@@ -149,6 +150,26 @@ def ndcg_at_10(output: str, reference: str | None, item: dict[str, Any]) -> floa
     return gain / best
 
 
+def entity_spans(value: Any) -> set[tuple[str, int, int]] | None:
+    """The entities of an output or a reference in token-classification's shape (``{"entities": [{"label", "start",
+    "end"}, ...]}``), as (label, start, end), the label lowercased and trimmed; None for a value of another shape."""
+    entities = value.get("entities") if isinstance(value, dict) else None
+    if not isinstance(entities, list):
+        return None
+    return {(e["label"].strip().lower(), e["start"], e["end"]) for e in entities
+            if isinstance(e, dict) and isinstance(e.get("label"), str) and type(e.get("start")) is int
+            and type(e.get("end")) is int}
+
+
+def entity_f1(output: str, reference: str | None, item: dict[str, Any]) -> float | None:
+    """F1 of an example's entities against the reference's, each matched by its label (ignoring case), start and
+    end, so a span one character off is wrong: 1 when neither has any."""
+    found, wanted = entity_spans(item.get("output")), entity_spans(item.get("reference"))
+    if found is None or wanted is None:
+        return None
+    return 2 * len(found & wanted) / (len(found) + len(wanted)) if found or wanted else 1.0
+
+
 METRICS: dict[str, tuple[str, Metric]] = {
     "exact_match": ("The output equals the reference, ignoring case and spacing", exact_match),
     "contains": ("The output contains the reference", contains),
@@ -157,6 +178,8 @@ METRICS: dict[str, tuple[str, Metric]] = {
     "mrr": ("A ranking's reciprocal rank of the first relevant document (the reference lists their indexes)",
             reciprocal_rank),
     "ndcg_at_10": ("A ranking's nDCG@10 against the relevant documents (the reference lists their indexes)", ndcg_at_10),
+    "entity_f1": ("An example's entities: F1 against the reference's, each matched by label, start and end",
+                  entity_f1),
 }
 
 
@@ -180,16 +203,18 @@ def score_metric(items: list[dict[str, Any]], metric: Metric) -> list[dict[str, 
 
 # The metrics where less is better; the pages read their summary the other way round.
 LOWER_IS_BETTER = {"wer"}
-# The classification report's figures a run's threshold can name, besides METRICS.
-REPORT_METRICS = ("accuracy", "macro_f1")
+# The reports' figures a run's threshold can name, besides METRICS: each its report (the run's) and its field there.
+REPORT_METRICS = {"accuracy": ("classification", "accuracy"), "macro_f1": ("classification", "macro_f1"),
+                  "entity_micro_f1": ("entities", "f1")}
 THRESHOLD_METRICS = (*REPORT_METRICS, *METRICS)
 
 
 class Threshold(NoExtra):
     """What a run must reach to pass, checked when it ends."""
 
-    metric: Literal[THRESHOLD_METRICS] = Field(..., description="A metric of GET /admin/evals/metrics, or the "  # type: ignore[valid-type]
-                                                               "classification report's accuracy or macro_f1")
+    metric: Literal[THRESHOLD_METRICS] = Field(..., description="A metric of GET /admin/evals/metrics, the "  # type: ignore[valid-type]
+                                                               "classification report's accuracy or macro_f1, or "
+                                                               "the entity report's micro F1 (entity_micro_f1)")
     value: float = Field(..., allow_inf_nan=False, description="The least it may be (the most, for wer), measured as "
                                                                "the run's report or summary is: over the examples "
                                                                "with a reference")
@@ -218,6 +243,13 @@ def summarize(counts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return summary
 
 
+def _figures(hits: int, predicted: int, support: int) -> dict[str, float]:
+    precision = hits / predicted if predicted else 0.0
+    recall = hits / support if support else 0.0
+    return {"precision": precision, "recall": recall,
+            "f1": 2 * precision * recall / (precision + recall) if precision + recall else 0.0}
+
+
 # A confusion matrix is given for at most this many labels (a row and a column each).
 MAX_CONFUSION_LABELS = 50
 
@@ -240,11 +272,9 @@ def classification_report(pairs: Sequence[tuple[str, str, int]]) -> dict[str, An
         matrix[at[_norm(actual)]][at[_norm(predicted)]] += n
     labels = []
     for i, key in enumerate(keys):
-        hits, predicted, support = matrix[i][i], sum(row[i] for row in matrix), sum(matrix[i])
-        precision = hits / predicted if predicted else 0.0
-        recall = hits / support if support else 0.0
-        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-        labels.append({"label": shown[key], "precision": precision, "recall": recall, "f1": f1, "support": support})
+        support = sum(matrix[i])
+        labels.append({"label": shown[key], **_figures(matrix[i][i], sum(row[i] for row in matrix), support),
+                       "support": support})
     count = sum(n for _, _, n in pairs)
     return {
         "count": count,
@@ -253,6 +283,18 @@ def classification_report(pairs: Sequence[tuple[str, str, int]]) -> dict[str, An
         "labels": labels,
         "confusion": matrix if len(keys) <= MAX_CONFUSION_LABELS else None,
     }
+
+
+def entity_report(count: int, labels: Sequence[tuple[str, int, int, int]]) -> dict[str, Any] | None:
+    """For a run whose outputs are entities (token classification), over its ``count`` examples with entities in
+    both the output and the reference, from each label's (spelling, hits, predicted, support) (EvalStore.entity_counts):
+    the micro precision, recall and F1 over every entity, and each label's, with its support (the reference's entities
+    of it). An entity is a hit when the reference has one of its label, start and end. None when no item has both."""
+    if not count:
+        return None
+    hits, predicted, support = (sum(row[i] for row in labels) for i in (1, 2, 3))
+    return {"count": count, **_figures(hits, predicted, support),
+            "labels": [{"label": label, **_figures(h, p, s), "support": s} for label, h, p, s in labels]}
 
 
 # ------------------------------------------------------------------ judge

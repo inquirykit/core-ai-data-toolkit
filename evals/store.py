@@ -477,3 +477,33 @@ class EvalStore(DocumentStore):
             f"AND json_type(i.output, '$.label') = 'VARCHAR' "
             f"GROUP BY e.reference, label ORDER BY min(e.created), min(e.id)", {"r": run_id})
         return [(reference_text(_loads(r["reference"])), r["label"], r["n"]) for r in rows]
+
+    @on_pool
+    def entity_counts(self, run_id: str) -> tuple[int, list[tuple[str, int, int, int]]]:
+        """For a run whose outputs are entities: how many items have entities in both their output and their
+        example's reference, and over those, each label's (spelling, hits, predicted, support), in the labels' order:
+        what scoring.entity_report counts. Labels match ignoring case and spacing, each spelled as the references
+        spell it (the first in sort order, where they differ), else as predicted; an entity said twice in one text
+        counts once."""
+        answered = (f"SELECT i.example_id AS id, i.output AS output, e.reference AS reference "
+                f"FROM {ITEM} AS i JOIN {EXAMPLE} AS e ON e.id = i.example_id "
+                f"WHERE i.run_id = $r AND i.status = 'ok' AND json_type(i.output, '$.entities') = 'ARRAY' "
+                f"AND CASE WHEN json_valid(e.reference) THEN json_type(e.reference, '$.entities') END = 'ARRAY'")
+
+        def spans(column: str) -> str:
+            entity = (f"SELECT id, json_extract_string(s, '$.label') AS label, "
+                      f"TRY_CAST(json_extract(s, '$.start') AS BIGINT) AS b, TRY_CAST(json_extract(s, '$.end') AS BIGINT) AS f "
+                      f"FROM (SELECT id, unnest(json_extract({column}, '$.entities[*]')) AS s FROM answered)")
+            return (f"SELECT id, lower(trim(label)) AS key, b, f, min(label) AS label FROM ({entity}) "
+                    f"WHERE label IS NOT NULL AND b IS NOT NULL AND f IS NOT NULL GROUP BY id, key, b, f")
+
+        rows = self._select(
+            f"WITH answered AS ({answered}), found AS ({spans('output')}), wanted AS ({spans('reference')}) "
+            f"SELECT key, coalesce(min(label) FILTER (WHERE side = 'w'), min(label)) AS label, "
+            f"count(*) FILTER (WHERE side = 'h') AS hits, count(*) FILTER (WHERE side = 'f') AS predicted, "
+            f"count(*) FILTER (WHERE side = 'w') AS support FROM ("
+            f"SELECT 'f' AS side, key, label FROM found UNION ALL SELECT 'w', key, label FROM wanted "
+            f"UNION ALL SELECT 'h', key, NULL FROM found JOIN wanted USING (id, key, b, f)) GROUP BY key ORDER BY label",
+            {"r": run_id})
+        count = self._one(f"SELECT count(*) AS n FROM ({answered})", {"r": run_id})["n"]
+        return count, [(r["label"], r["hits"], r["predicted"], r["support"]) for r in rows]

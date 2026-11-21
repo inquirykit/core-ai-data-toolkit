@@ -40,7 +40,7 @@ import {
 } from "./evals";
 import { MODEL_IDS_LIST } from "../catalog";
 import { DetailSkeleton, Pager, useCursorPages } from "../layout";
-import { ClassificationReportView } from "./EvalsReport";
+import { ClassificationReportView, EntityReportView } from "./EvalsReport";
 
 const ITEMS_PAGE = 100;
 
@@ -174,6 +174,7 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
         </div>
       )}
       {run.classification && <ClassificationReportView report={run.classification} />}
+      {run.entities && <EntityReportView report={run.entities} />}
 
       <div className="max-h-[70svh] overflow-y-auto">
         <DataGrid

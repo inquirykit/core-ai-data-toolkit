@@ -144,7 +144,7 @@ class LabelScores(Out):
     precision: float
     recall: float
     f1: float
-    # The items whose reference is this label
+    # The items whose reference is this label (in an entity report, the reference's entities of it)
     support: int
 
 
@@ -163,9 +163,22 @@ class RunItems(Out):
     next: str | None = None
 
 
+class EntityReport(Out):
+    """A run whose outputs are entities, over its items with entities in the output and the reference: micro
+    figures over every entity, an entity right when the reference has one of its label, start and end."""
+    # The items counted
+    count: int
+    precision: float
+    recall: float
+    f1: float
+    # support: the reference's entities of the label
+    labels: list[LabelScores]
+
+
 class RunSummary(Run):
     summary: dict[str, MetricSummary]
     classification: ClassificationReport | None = None
+    entities: EntityReport | None = None
 
 
 class Scored(Out):

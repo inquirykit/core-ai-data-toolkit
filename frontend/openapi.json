@@ -5249,6 +5249,43 @@
         "title": "Entity",
         "type": "object"
       },
+      "EntityReport": {
+        "description": "A run whose outputs are entities, over its items with entities in the output and the reference: micro\nfigures over every entity, an entity right when the reference has one of its label, start and end.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "f1": {
+            "title": "F1",
+            "type": "number"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/LabelScores"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "title": "Recall",
+            "type": "number"
+          }
+        },
+        "required": [
+          "count",
+          "precision",
+          "recall",
+          "f1",
+          "labels"
+        ],
+        "title": "EntityReport",
+        "type": "object"
+      },
       "EntityType": {
         "description": "The kinds of value an enricher can take. classify.py tells them apart.",
         "enum": [
@@ -7494,7 +7531,8 @@
               "json_valid",
               "wer",
               "mrr",
-              "ndcg_at_10"
+              "ndcg_at_10",
+              "entity_f1"
             ],
             "title": "Name",
             "type": "string"
@@ -11042,6 +11080,16 @@
             "title": "Done",
             "type": "integer"
           },
+          "entities": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntityReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "error": {
             "anyOf": [
               {
@@ -12076,7 +12124,8 @@
                 "json_valid",
                 "wer",
                 "mrr",
-                "ndcg_at_10"
+                "ndcg_at_10",
+                "entity_f1"
               ],
               "type": "string"
             },
@@ -14526,16 +14575,18 @@
         "description": "What a run must reach to pass, checked when it ends.",
         "properties": {
           "metric": {
-            "description": "A metric of GET /admin/evals/metrics, or the classification report's accuracy or macro_f1",
+            "description": "A metric of GET /admin/evals/metrics, the classification report's accuracy or macro_f1, or the entity report's micro F1 (entity_micro_f1)",
             "enum": [
               "accuracy",
               "macro_f1",
+              "entity_micro_f1",
               "exact_match",
               "contains",
               "json_valid",
               "wer",
               "mrr",
-              "ndcg_at_10"
+              "ndcg_at_10",
+              "entity_f1"
             ],
             "title": "Metric",
             "type": "string"

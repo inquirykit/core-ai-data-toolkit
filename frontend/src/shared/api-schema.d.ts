@@ -10424,6 +10424,8 @@ export interface components {
         WorkflowNodeType: {
             /** Description */
             description: string;
+            /** Gives */
+            gives: string[] | null;
             /** Label */
             label: string;
             /** Outputs */

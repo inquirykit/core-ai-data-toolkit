@@ -38,6 +38,9 @@ class WorkflowNodeType(Out):
     result: bool
     # Its outputs; null when its settings decide them (a Switch: a case's number each, and default)
     outputs: list[str] | None
+    # Its result's fields (a File's: content, name...); null when its settings decide them (a Task's: its task's
+    # output) or they are not known before it runs (an Enrich's)
+    gives: list[str] | None
     # The JSON Schema of its settings
     settings: Json
 

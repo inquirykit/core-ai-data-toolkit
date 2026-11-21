@@ -77,6 +77,9 @@ def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
                           "sql", "script", "table.write"}
     assert nodes["if"]["outputs"] == ["true", "false"] and nodes["switch"]["outputs"] is None
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
+    # What a result holds, where its settings do not decide it, for the editor's panel.
+    assert nodes["split"]["gives"] == ["id", "index", "start", "text"] and nodes["search"]["gives"] == ["results"]
+    assert nodes["task"]["gives"] is None and nodes["enrich"]["gives"] is None and nodes["if"]["gives"] is None
 
 
 @pytest.mark.parametrize("nodes, edges, detail", [

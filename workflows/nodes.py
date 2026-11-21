@@ -201,9 +201,10 @@ class NodeType:
     expressions: Callable[[Any], list[str]] = lambda s: []
     check: Callable[[Step], Awaitable[None]] = _nothing
     # A node of this type puts its result on the row under its id; ``gives`` names the result's fields, None when
-    # they are not known before it runs.
+    # they are not known before it runs, and from its settings unless ``fixed_gives`` (the palette shows those).
     result: bool = False
     gives: Callable[[Any], list[str] | None] = lambda s: None
+    fixed_gives: bool = True
     # The source takes no edge in.
     source: bool = False
 
@@ -724,7 +725,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="table.read", label="Table read", settings=TableRead, run=_read, check=_workspace_there, source=True,
              description="The rows of a table, a page at a time"),
     NodeType(type="task", label="Task", settings=TaskNode, run=_task, check=_check_task, result=True, gives=_task_gives,
-             outputs=lambda s: ["out", "error"], expressions=lambda s: list(s.inputs.values()),
+             fixed_gives=False, outputs=lambda s: ["out", "error"], expressions=lambda s: list(s.inputs.values()),
              description="A model task on each row; its result goes under the node's id"),
     NodeType(type="enrich", label="Enrich", settings=EnrichNode, run=_enrich, result=True,
              outputs=lambda s: ["out", "error"], expressions=lambda s: [s.value],
@@ -766,9 +767,11 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
 
 
 def node_types() -> list[dict[str, Any]]:
-    """The palette: each node type with its settings' JSON Schema and, where they are fixed, its outputs."""
+    """The palette: each node type with its settings' JSON Schema and, where they are fixed, its outputs and its
+    result's fields."""
     return [{"type": t.type, "label": t.label, "description": t.description, "source": t.source, "result": t.result,
-             "outputs": t.outputs(None) if t.fixed_outputs else None, "settings": t.settings.model_json_schema()}
+             "outputs": t.outputs(None) if t.fixed_outputs else None,
+             "gives": t.gives(None) if t.result and t.fixed_gives else None, "settings": t.settings.model_json_schema()}
             for t in NODE_TYPES.values()]
 
 

@@ -37,6 +37,7 @@ const type = (t: string, outputs: string[] | null, source = false, result = fals
   source,
   result,
   outputs,
+  gives: null,
   settings: {},
 });
 const TYPES: Record<string, WorkflowNodeType> = {

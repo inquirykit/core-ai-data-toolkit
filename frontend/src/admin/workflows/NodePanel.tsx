@@ -13,9 +13,12 @@ import type { TaskInfo } from "../../shared/task-io/schema";
 import type { WorkflowNodeCount, WorkflowNodeType } from "../../shared/types";
 import { casesOf, nodeBadge, readable, rewireCases, taskInputs, type Settings, type StepEdge, type StepNode } from "./workflows";
 
-/** The fields a node's result has, when they are known before it runs: a Task's, its task's output. */
-export function givesOf(tasks: Record<string, TaskInfo> | undefined) {
+/** The fields a node's result has, when they are known before it runs: its type's (a File's, a Split's), or a
+ * Task's, its task's output. */
+export function givesOf(tasks: Record<string, TaskInfo> | undefined, types: Record<string, Pick<WorkflowNodeType, "gives">>) {
   return (node: Pick<StepNode, "data">): string[] | null => {
+    const fixed = types[node.data.type]?.gives;
+    if (fixed) return fixed;
     if (node.data.type !== "task") return null;
     const output = tasks?.[String(node.data.settings.task ?? "")]?.output;
     return output?.properties ? Object.keys(output.properties) : null;
@@ -36,7 +39,7 @@ export function NodePanel(props: {
 }) {
   const { node, type, count, nodes, edges, types, tasks, setNodes, setEdges } = props;
   const schema = useMemo(() => (type ? formSchema(type.settings as FormSchema) : null), [type]);
-  const fields = type?.source ? [] : readable(node.id, nodes, edges, types, givesOf(tasks));
+  const fields = type?.source ? [] : readable(node.id, nodes, edges, types, givesOf(tasks, types));
   const inputs = node.data.type === "task" ? taskInputs(tasks?.[String(node.data.settings.task ?? "")]?.input, node.data.settings) : [];
 
   const change = (settings: Settings) => {

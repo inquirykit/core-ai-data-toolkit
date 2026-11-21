@@ -17058,6 +17058,20 @@
             "title": "Description",
             "type": "string"
           },
+          "gives": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gives"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -17101,6 +17115,7 @@
           "source",
           "result",
           "outputs",
+          "gives",
           "settings"
         ],
         "title": "WorkflowNodeType",

@@ -16887,6 +16887,25 @@
               "description": "Only entries at or before this Unix time",
               "title": "Until"
             }
+          },
+          {
+            "description": "The client key it carried",
+            "in": "query",
+            "name": "key_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The client key it carried",
+              "title": "Key Id"
+            }
           }
         ],
         "responses": {

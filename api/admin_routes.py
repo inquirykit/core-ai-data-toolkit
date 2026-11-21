@@ -107,6 +107,7 @@ async def audit_log(
     outcome: Literal["ok", "refused", "failed"] | None = Query(None, description="2xx and 3xx, 4xx, or 5xx"),
     since: float | None = Query(None, description="Only entries at or after this Unix time"),
     until: float | None = Query(None, description="Only entries at or before this Unix time"),
+    key_id: str | None = Query(None, max_length=64, description="The client key it carried"),
 ):
     """The audit log, newest first, a page at a time: every change made through an admin's route or the setup wizard,
     and every delete, refused ones too (api/audit.py). It holds the method, route, path, key, address and status,
@@ -114,7 +115,7 @@ async def audit_log(
     if log is None:
         return {"entries": [], "on": False, "retention_days": Config.AUDIT_RETENTION_DAYS}
     before = decode_cursor(cursor, "i") if cursor else None
-    entries = await log.entries(limit + 1, before, method, route, actor, outcome, since, until)
+    entries = await log.entries(limit + 1, before, method, route, actor, outcome, since, until, key_id)
     after = encode_cursor(entries[limit - 1]["id"], "i") if len(entries) > limit else None
     return {**responses.page("entries", entries[:limit], after), "on": True,
             "retention_days": Config.AUDIT_RETENTION_DAYS}

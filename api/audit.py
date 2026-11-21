@@ -1,7 +1,9 @@
 """
 Which requests the audit log (monitoring/audit.py) keeps: every change through
 a route that needs the admin key, or through the setup wizard, and every
-delete, whatever key it takes. A change is a POST, PUT, PATCH or DELETE; the
+delete, whatever key it takes: a DELETE, or a route whose grant needs delete
+(access/grants.py: _bulk-delete, _edges/_delete, a transaction, which may
+delete). A change is a POST, PUT, PATCH or DELETE; the
 few admin POSTs that only read or try something (a query, a probe, a test)
 are marked ``reads`` where they are declared, and left out. A route's level is
 its key check (api/deps.py), the one
@@ -16,6 +18,7 @@ import time
 
 from fastapi import Request
 
+from access import grants
 from monitoring import AuditLog
 
 from . import deps, setup_routes
@@ -37,12 +40,17 @@ def _guards(dependant, found: set) -> set:
     return found
 
 
+def _deletes(route: str) -> bool:
+    reach = grants.ROUTES.get(route)
+    return reach is not None and "delete" in reach[0]
+
+
 def audited(route, method: str) -> bool:
     """Whether a request to ``route`` (the app's matched route) with ``method`` goes in the audit log."""
     endpoint = getattr(route, "endpoint", None)
     if method not in WRITES or getattr(endpoint, "audit_reads", False):
         return False
-    if method == "DELETE" or endpoint in SETUP:
+    if method == "DELETE" or endpoint in SETUP or _deletes(f"{method} {route.path}"):
         return True
     dependant = getattr(route, "dependant", None)
     return dependant is not None and deps.require_admin_key in _guards(dependant, set())

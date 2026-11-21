@@ -431,11 +431,13 @@ key invokes runs the models the admin chose for it.
 ```bash
 GET /admin/audit                                         # the newest 100 changes, newest first
 GET /admin/audit?method=DELETE&outcome=refused&actor=wrong&route=/db&since=<unix time>&cursor=<the last page's next>
+GET /admin/audit?key_id=3f2a9c1e                         # what one client key changed or deleted
 ```
 
 Every change made through a route that needs the admin key or through the
-setup wizard (`POST`, `PUT`, `PATCH`, `DELETE`), and every `DELETE` whatever
-key it takes, goes in the audit log, refused attempts too: a `DELETE` with a
+setup wizard (`POST`, `PUT`, `PATCH`, `DELETE`), and every delete whatever
+key it takes (a `DELETE`, a `POST` to `_bulk-delete` or `_edges/_delete`, and
+a `_transaction`, which may delete), goes in the audit log, refused attempts too: a `DELETE` with a
 wrong key is there with its `401`. An entry holds the method, the route
 (`/db/{workspace}/{table}`) and the path asked for with its query, the
 status, how long it took, the key it carried (`actor`: `admin`, `client`,

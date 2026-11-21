@@ -184,3 +184,9 @@ def test_the_audit_log_names_the_client_key(client, store):
     entries = client.get("/admin/audit", params={"since": started}, headers=ADMIN).json()["entries"]
     refused = [e for e in entries if e["status"] == 401 and e["route"] == "/admin/keys/{key_id}/revoke"]
     assert refused and refused[0]["actor"] == "client" and refused[0]["key_id"] == made["id"]
+    # And lists only that key's entries when asked.
+    other = make(client, "worker-2")
+    assert client.post(f"/admin/keys/{made['id']}/revoke", headers=bearer(other["token"])).status_code == 401
+    app_module.app.state.audit.flush()
+    mine = client.get("/admin/audit", params={"since": started, "key_id": made["id"]}, headers=ADMIN).json()["entries"]
+    assert mine and {e["key_id"] for e in mine} == {made["id"]}

@@ -16,9 +16,11 @@ export interface AuditFilters {
   actor: AuditActor;
   /** Part of the route or the path asked for */
   route: string;
+  /** The client key it carried */
+  key_id: string;
 }
 
-export const NO_FILTERS: AuditFilters = { method: "", outcome: "", actor: "", route: "" };
+export const NO_FILTERS: AuditFilters = { method: "", outcome: "", actor: "", route: "", key_id: "" };
 
 /** Entries per page; "Older" asks for the next page. */
 export const AUDIT_PAGE = 100;
@@ -32,6 +34,7 @@ export function auditQuery(filters: AuditFilters, cursor?: string) {
     outcome: filters.outcome || undefined,
     actor: (filters.actor || undefined) as Exclude<AuditActor, ""> | undefined,
     route: filters.route.trim() || undefined,
+    key_id: filters.key_id || undefined,
   };
 }
 

@@ -10007,6 +10007,8 @@ export interface operations {
                 since?: number | null;
                 /** @description Only entries at or before this Unix time */
                 until?: number | null;
+                /** @description The client key it carried */
+                key_id?: string | null;
             };
             header?: never;
             path?: never;

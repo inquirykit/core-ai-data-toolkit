@@ -61,11 +61,13 @@ class AuditLog(QueuedStore):
     @on_pool
     def entries(self, limit: int = 100, before_id: int | None = None, method: str | None = None,
                 route: str | None = None, actor: str | None = None, outcome: str | None = None,
-                since: float | None = None, until: float | None = None) -> list[dict[str, Any]]:
+                since: float | None = None, until: float | None = None,
+                key_id: str | None = None) -> list[dict[str, Any]]:
         """Newest first; with ``before_id``, only those older than that one (a page's last). ``route`` is a case-insensitive
         substring of the route or the path; ``outcome`` is ok (2xx, 3xx), refused (4xx) or failed (5xx)."""
         low, high = OUTCOMES[outcome] if outcome else (None, None)
         where = (Where("id IS NOT NULL").add("id", "<", before_id).add("method", "=", method).add("actor", "=", actor)
+                 .add("key_id", "=", key_id)
                  .add("status", ">=", low).add("status", "<", high).add("ts", ">=", since).add("ts", "<=", until)
                  .like(["route", "path"], route))
         return self._select(f"SELECT * FROM {AUDIT}{where} ORDER BY id DESC LIMIT {int(limit)}", where.params)

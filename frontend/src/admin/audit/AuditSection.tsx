@@ -3,7 +3,7 @@
 // the key it carried, where it came from and how it went. Filters and paging
 // are the server's; helpers in audit.ts.
 import { useState, type FormEvent } from "react";
-import { History } from "lucide-react";
+import { History, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,7 +34,8 @@ const OUTCOMES: { value: AuditOutcome; label: string }[] = [
   { value: "failed", label: "Failed (5xx)" },
 ];
 
-const COLUMNS: GridColumn<AuditEntry>[] = [
+/** The list's columns; a client key's id filters the list by that key. */
+const auditColumns = (filterKey: (id: string) => void): GridColumn<AuditEntry>[] => [
   {
     key: "ts",
     label: "When",
@@ -68,7 +69,16 @@ const COLUMNS: GridColumn<AuditEntry>[] = [
     render: (e) => (
       <>
         {actorLabel(e.actor)}
-        {e.key_id && <div className="font-mono text-xs text-muted-foreground" title="The client key's id (API keys)">{e.key_id}</div>}
+        {e.key_id && (
+          <button
+            type="button"
+            className="block font-mono text-xs text-muted-foreground hover:text-foreground hover:underline"
+            title="Show only this client key's entries"
+            onClick={() => filterKey(e.key_id!)}
+          >
+            {e.key_id}
+          </button>
+        )}
       </>
     ),
   },
@@ -142,6 +152,11 @@ export function AuditSection() {
           <SelectInput size="sm" className="w-32" aria-label="Method" value={filters.method} none="Any method" onChange={(v) => filter({ method: v as AuditMethod })} options={METHODS} />
           <SelectInput size="sm" className="w-40" aria-label="Outcome" value={filters.outcome} none="Any outcome" onChange={(v) => filter({ outcome: v as AuditOutcome })} options={OUTCOMES} />
           <SelectInput size="sm" className="w-36" aria-label="Key" value={filters.actor} none="Any key" onChange={(v) => filter({ actor: v as AuditActor })} options={ACTOR_OPTIONS} />
+          {filters.key_id && (
+            <Button type="button" variant="secondary" size="sm" className="font-mono text-xs" aria-label={`Stop filtering by key ${filters.key_id}`} onClick={() => filter({ key_id: "" })}>
+              key {filters.key_id} <X aria-hidden="true" />
+            </Button>
+          )}
           <Input
             type="search"
             aria-label="Route or path"
@@ -177,7 +192,7 @@ export function AuditSection() {
     >
       {(list) => (
         <div className="overflow-x-auto rounded-lg border">
-          <DataGrid columns={COLUMNS} rows={list} rowKey={(e) => e.id} headerClassName="bg-muted/50" empty={pages.hasPrevious ? "No older entries" : "Nothing changed yet"} />
+          <DataGrid columns={auditColumns((key_id) => filter({ key_id }))} rows={list} rowKey={(e) => e.id} headerClassName="bg-muted/50" empty={pages.hasPrevious ? "No older entries" : "Nothing changed yet"} />
         </div>
       )}
     </LoadedCard>

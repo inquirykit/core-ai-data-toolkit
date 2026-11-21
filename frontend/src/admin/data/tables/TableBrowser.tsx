@@ -8,7 +8,7 @@
 // the Graph query's. A row opens in
 // RowEditor (DataRowEditor.tsx); the grid is DataRows.tsx's. A bucket shows its
 // files (DataBucket.tsx) instead, with no row editor, schema or search.
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, ListFilter, LoaderCircle, Network, Plus, RotateCw, Search, SquareTerminal, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +44,7 @@ import {
   WORKSPACE_CHANGED,
 } from "../data";
 import { type NearestQuery } from "./vectors";
+import { ImportButton, TableImports } from "./TableImport";
 import { BucketFiles } from "../buckets/DataBucket";
 import { NearestRows, NearestSearch } from "./DataNearest";
 import { PinToggle, type Pins } from "../DataPins";
@@ -273,6 +274,12 @@ function TableRows(props: {
   const [page, count] = data ? [data[0], data[1].count] : [null, null];
   const shown = page?.rows ?? null;
 
+  // An import that ended changed the rows, and the workspace's counts.
+  const queries = useQueryClient();
+  const imported = useCallback(() => {
+    for (const queryKey of [["db", "rows", workspace, table], ...WORKSPACE_CHANGED]) void queries.invalidateQueries({ queryKey });
+  }, [queries, workspace, table]);
+
   // Every row the filters and the search select, as a file: read a page at a time by the server, saved here whole.
   const exported = useAction(
     async (format: "csv" | "jsonl") =>
@@ -321,6 +328,7 @@ function TableRows(props: {
             </Button>
           ))}
         </span>
+        {!props.readOnly && <ImportButton workspace={workspace} table={table} />}
         {!props.readOnly && (
           <Button type="button" size="sm" onClick={() => setEditing("new")}>
             <Plus aria-hidden="true" />
@@ -360,6 +368,7 @@ function TableRows(props: {
           </Button>
         </div>
       )}
+      {!props.readOnly && <TableImports workspace={workspace} table={table} onEnded={imported} />}
       {error && <Notice notice={{ text: error, kind: "error" }} />}
 
       <RowsGrid

@@ -1,6 +1,6 @@
 """
 /queue: every kind of background work on the one task queue (tasks/runner.py), in one list: jobs, eval runs and
-judging, webhook deliveries, bucket copies and workflow runs, each a task of its kind.
+judging, webhook deliveries, bucket copies, imports into tables and workflow runs, each a task of its kind.
 
 A kind's own routes say more of its tasks (a job's log and files, a run's scores, a workflow run's counts); here they
 are the one record (Task). All of it needs the admin key.

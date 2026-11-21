@@ -23502,6 +23502,124 @@
         ]
       }
     },
+    "/db/{workspace}/{table}/_import": {
+      "post": {
+        "description": "Queue the import of the request's body, a file of rows, into the table (made by its first rows if it is not\nthere): the task (GET /queue?kind=import&ref=<workspace>/<table> follows it). The file is streamed to disk, then\nwritten a batch of rows at a time as PUT .../_bulk writes them, each row checked against the table's schema. A\nCSV's first line names its columns (``id`` the row's id), each cell read as its declared field's type, else as a\nfilter reads it; a JSON row is an object. A row with an id replaces the row of that id; one without gets a new\none. A row that does not fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the\nfirst ``errors`` and their lines. An import the service stopped under goes on after its last batch, writing no\nrow twice. 413 past MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not\nthere; 403 for a kept table or the service's own; 400 for a bucket, a bad name, or no format.",
+        "operationId": "import_rows_db__workspace___table___import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          },
+          {
+            "description": "csv, tsv, jsonl or json (an array of objects); without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl or application/json",
+            "in": "query",
+            "name": "_format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "csv",
+                    "tsv",
+                    "jsonl",
+                    "json"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "csv, tsv, jsonl or json (an array of objects); without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl or application/json",
+              "title": " Format"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/jsonl": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The file's bytes, as they are",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Import Rows",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
     "/db/{workspace}/{table}/_schema": {
       "get": {
         "description": "The declared fields, ``strict``, and ``observed``: which fields the newest rows hold, how often, with\nwhich types. ``id`` is built in: a string, indexed and unique.",

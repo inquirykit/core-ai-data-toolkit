@@ -13,7 +13,7 @@ TaskStatus = Status
 
 class Task(Out):
     id: str
-    # job, run, judge, webhook, copy, workflow or vectors: each kind with its own limit
+    # job, run, judge, webhook, copy, import, workflow or vectors: each kind with its own limit
     kind: str
     # What it works on: an eval run's id, a bucket or a table (workspace/name), a webhook's URL, a workflow's id
     ref: str | None

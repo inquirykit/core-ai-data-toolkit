@@ -1461,6 +1461,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/db/{workspace}/{table}/_import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Rows
+         * @description Queue the import of the request's body, a file of rows, into the table (made by its first rows if it is not
+         *     there): the task (GET /queue?kind=import&ref=<workspace>/<table> follows it). The file is streamed to disk, then
+         *     written a batch of rows at a time as PUT .../_bulk writes them, each row checked against the table's schema. A
+         *     CSV's first line names its columns (``id`` the row's id), each cell read as its declared field's type, else as a
+         *     filter reads it; a JSON row is an object. A row with an id replaces the row of that id; one without gets a new
+         *     one. A row that does not fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the
+         *     first ``errors`` and their lines. An import the service stopped under goes on after its last batch, writing no
+         *     row twice. 413 past MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not
+         *     there; 403 for a kept table or the service's own; 400 for a bucket, a bad name, or no format.
+         */
+        post: operations["import_rows_db__workspace___table___import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/db/{workspace}/{table}/_schema": {
         parameters: {
             query?: never;
@@ -13890,6 +13918,57 @@ export interface operations {
                 content: {
                     "application/jsonl": string;
                     "text/csv": string;
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    import_rows_db__workspace___table___import_post: {
+        parameters: {
+            query?: {
+                /** @description csv, tsv, jsonl or json (an array of objects); without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl or application/json */
+                _format?: ("csv" | "tsv" | "jsonl" | "json") | null;
+            };
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        /** @description The file's bytes, as they are */
+        requestBody: {
+            content: {
+                "application/json": string;
+                "application/jsonl": string;
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
                 };
             };
             /** @description The body or a parameter does not fit */

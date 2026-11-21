@@ -22,18 +22,15 @@ back from it. These routes come before /db's own, whose PUT and GET of
 ``/db/{ws}/{table}/{id}`` would take ``_remote`` for a row's id.
 """
 
-from collections.abc import AsyncIterator
-
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import Field
 from core.bodies import NoExtra
-from starlette.requests import ClientDisconnect
 
-from core.errors import Refused
 from db.tables import MAX_FILE_NAME
 from . import deps
 from . import responses
+from .uploads import said_length, streamed_body
 from .table_routes import admin_for_kept
 
 router = APIRouter(prefix="/db", tags=["files"], dependencies=[*deps.CLIENT, Depends(admin_for_kept)])
@@ -45,26 +42,9 @@ BINARY = {"application/octet-stream": {"schema": {"type": "string", "format": "b
 DOWNLOAD_HEADERS = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"}
 
 
-async def _body(request: Request) -> AsyncIterator[bytes]:
-    """The request's body as it arrives. A client gone before its end is refused (nobody reads the answer), not an
-    internal error."""
-    try:
-        async for chunk in request.stream():
-            if chunk:
-                yield chunk
-    except ClientDisconnect:
-        raise Refused("The upload stopped: the client went away before the file was whole") from None
-
-
 class SetRemote(NoExtra):
     remote: str | None = Field(..., min_length=1, max_length=48,
                                   description="A remote's name (GET /remotes), or null for none")
-
-
-def _length(request: Request) -> int | None:
-    """The body's length as the request says it (Content-Length), if it says one."""
-    said = request.headers.get("content-length", "")
-    return int(said) if said.isdigit() else None
 
 
 @router.post(
@@ -80,8 +60,8 @@ async def upload_file(
     (``id``, ``name``, ``size``, ``sha256``, ``content_type``, ``created``), with its download in Location. The
     bytes are streamed to disk; an empty body is an empty file. 413 past MAX_FILE_BYTES (at once when the
     Content-Length says so), 404 for a bucket that is not there, 400 for a table that is not a bucket."""
-    row = await files.upload(workspace, bucket, name, request.headers.get("content-type"), _body(request),
-                             _length(request))
+    row = await files.upload(workspace, bucket, name, request.headers.get("content-type"), streamed_body(request),
+                             said_length(request))
     response.headers["Location"] = str(request.url_for("download_file", workspace=workspace, bucket=bucket,
                                                        file_id=row["id"]))
     return row

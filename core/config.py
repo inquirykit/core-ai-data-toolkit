@@ -60,6 +60,7 @@ LAYOUT = {
     "FILES_DIR": "files",                    # the /db buckets' files: files/<workspace>/<bucket>/<row id>
     "JOBS_DIR": "jobs",                      # each job's folder: its log, its files, the predictor it trained
     "JOB_DATA_DIR": "datasets",              # the input files jobs read (POST /jobs/data)
+    "IMPORTS_DIR": "imports",                # the files of /db imports, each kept while its import runs
     "EVIDENCE_DIR": "evidence",              # the evidence captures
     "EVIDENCE_KEY_FILE": "evidence/keys/ed25519.pem",  # the key that signs them (made on first use)
     "SECRETS_FILE": "secrets.json",          # the keys typed into /admin, encrypted (core/keystore.py)

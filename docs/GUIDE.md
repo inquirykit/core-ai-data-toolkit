@@ -844,6 +844,8 @@ curl -X POST localhost:8000/db -H 'Content-Type: application/json' \
 curl -X PUT localhost:8000/db/shop/products/p1 -H 'Content-Type: application/json' \
   -d '{"name": "Milk", "price": 1.2, "tags": ["dairy", "sale"]}'
 curl 'localhost:8000/db/shop/products?tags=sale&_sort=-price&_limit=50'
+# An operator after the field compares: the products from 1 to under 5, not sold out
+curl 'localhost:8000/db/shop/products?price:gte=1&price:lt=5&status:ne=sold_out'
 
 # Rows need no workspace of their own: default is always there
 curl -X PUT localhost:8000/db/default/notes/n1 -H 'Content-Type: application/json' -d '{"text": "hi"}'
@@ -864,6 +866,8 @@ curl 'localhost:8000/db?all=true'
 | `POST /db/{ws}/_transaction` | `{puts?: {table: rows}, deletes?: {table: ids}, edges?, delete_edges?}` | `204`; all applied, or none |
 | `GET /db/{ws}/{table}` | | `{rows, next?}`; see the parameters below |
 | `GET /db/{ws}/{table}/_count` | | `{count}`; takes the same filters and `_search` |
+| `GET /db/{ws}/{table}/_export?_format=csv` | | every row the filters and `_search` select, as a CSV or (`jsonl`) JSON Lines file (below) |
+| `POST /db/{ws}/{table}/_import` (admin) | a CSV, TSV, JSON Lines or JSON file | `202` + the import's task (below) |
 | `POST /db/{ws}/{table}` | row | `201` + the row, with `Location`; a missing id is made (UUIDv7); `409` if taken |
 | `DELETE /db/{ws}/{table}` (admin) | | `204`; drops the table (a bucket with its files) |
 | `GET /db/{ws}/{table}/_schema?_sample=500` | | `{fields, strict, observed}` |
@@ -891,9 +895,15 @@ they are read with the admin key only and are read-only here: a write
 gets `403` naming what keeps the table, as does deleting a workspace that
 holds one, and `_graph` draws one only when `_table` names it. The list takes
 `field=value` filters, which must all hold; a list field matches when it
-holds the value. On a declared field the value is read as the field's type.
-On other fields it is JSON when it parses as a number, `true`, `false` or
-`null` (quote text that looks like one: `code="30"`), else text. `_sort` takes
+holds the value. On a declared field (and `id`) the value is read as the
+field's type. On other fields it is JSON when it parses as a number, `true`,
+`false` or `null` (quote text that looks like one: `code="30"`), else text. An
+operator after the field, with a colon, compares instead: `field:gt`, `:gte`,
+`:lt` and `:lte` take a number or a text (an ISO date compares in its order,
+`day:gte=2026-01-01`), as the field's type on a declared one, else with the
+rows' values of the same kind; `field:ne` is not equal, and keeps the rows
+without the field. The count, the export, a vector search's `filters` and a
+view's take them too (`"price:gte": {"$param": "least"}`). `_sort` takes
 comma-separated fields, `-field` for descending (default: `id`, or the best
 match first with `_search`); `_limit` takes 1 to 1000 (default 100); `_cursor`
 takes the previous page's `next`. `_search` finds words in the table's
@@ -971,6 +981,39 @@ API's own path segments and parameters (`_count`, `_bulk`, `_limit`...), so
 they never collide with a table or a row. The routes live under `/db`
 rather than at the root, so a workspace can never shadow `/admin`, `/v1` or
 the others.
+
+### Importing and exporting rows
+
+An admin imports a file of rows into a table: a CSV (or TSV) whose first line
+names its columns, JSON Lines (an object a line) or a JSON array of objects.
+The file is streamed to disk, then a task of the kind `import` writes it a
+batch at a time, each row checked as any write is; the table is made by its
+first rows if it is not there. A CSV's cells are text: a declared field's is
+read as its type (`true`/`false`/`1`/`0`/`yes`/`no` for a boolean, JSON for a
+list or an object), another's as a filter reads it, so `n=3` finds the row
+whose cell said 3, and an empty cell is no value. Column names become field
+names (`First Name` is `First_Name`); a column `id` is the row's id. A row with
+an id replaces the row of that id; one without gets a new one, in the file's
+order. A row that does not fit is skipped, and the task's result counts the
+rows `written` and `skipped`, with the first `errors` by line. An import the
+service stopped under goes on from its last batch at the next start, writing
+no row twice. Files are at most `MAX_FILE_BYTES`. The table's page in **Data**
+has Import, and CSV and JSON Lines to export the rows its filters show.
+
+```bash
+# Import (admin key): the format from the Content-Type, or _format=csv|tsv|jsonl|json
+curl -X POST localhost:8000/db/shop/products/_import -H 'Content-Type: text/csv' --data-binary @products.csv
+# Its task: status, progress, then {written, skipped, errors}
+curl 'localhost:8000/queue?kind=import&ref=shop/products&limit=1'
+
+# Export (a client key that reads the table may): every row the filters select, by id, a page at a time
+curl -o cheap.csv 'localhost:8000/db/shop/products/_export?price:lt=5'
+curl -o all.jsonl 'localhost:8000/db/shop/products/_export?_format=jsonl'
+```
+
+A CSV export's header is `id`, the declared fields, then the others the rows
+hold; a list or an object is its JSON, a field with no value an empty cell.
+Rows come without their vector field.
 
 ### Refs: tables joined by their rows' ids
 

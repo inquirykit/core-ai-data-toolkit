@@ -48,8 +48,11 @@ from db.tables import (
 )
 from core.config import Config
 from core.errors import Refused
+from ingest import FORMATS, format_of
+from tasks.runner import public
 from . import audit, deps
 from . import responses
+from .uploads import said_length, streamed_body
 
 
 async def admin_for_kept(request: Request) -> None:
@@ -512,6 +515,34 @@ async def bulk_delete(store: deps.Tables, workspace: str, table: str, body: Ids)
     """Delete the rows with these ids, all or none; ids with no row are ignored."""
     await store.delete(workspace, table, body.ids)
     return Response(status_code=204)
+
+
+@admin_router.post(
+    "/{workspace}/{table}/_import", status_code=202, **responses.answering(responses.Task),
+    openapi_extra={"requestBody": {"required": True, "description": "The file's bytes, as they are",
+                                   "content": {t: {"schema": {"type": "string", "format": "binary"}}
+                                               for t in ("text/csv", "application/jsonl", "application/json")}}},
+)
+async def import_rows(
+    imports: deps.Imports, request: Request, workspace: str, table: str,
+    format: Literal[FORMATS] | None = Query(None, alias="_format",
+                                            description="csv, tsv, jsonl or json (an array of objects); without it, "
+                                                        "the Content-Type's: text/csv, text/tab-separated-values, "
+                                                        "application/jsonl or application/json"),
+):
+    """Queue the import of the request's body, a file of rows, into the table (made by its first rows if it is not
+    there): the task (GET /queue?kind=import&ref=<workspace>/<table> follows it). The file is streamed to disk, then
+    written a batch of rows at a time as PUT .../_bulk writes them, each row checked against the table's schema. A
+    CSV's first line names its columns (``id`` the row's id), each cell read as its declared field's type, else as a
+    filter reads it; a JSON row is an object. A row with an id replaces the row of that id; one without gets a new
+    one. A row that does not fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the
+    first ``errors`` and their lines. An import the service stopped under goes on after its last batch, writing no
+    row twice. 413 past MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not
+    there; 403 for a kept table or the service's own; 400 for a bucket, a bad name, or no format."""
+    format = format or format_of(request.headers.get("content-type"))
+    if format is None:
+        raise Refused("Say the file's format: _format=csv, tsv, jsonl or json, or its Content-Type")
+    return public(await imports.submit(workspace, table, format, streamed_body(request), said_length(request)))
 
 
 @router.get(

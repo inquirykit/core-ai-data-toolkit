@@ -1,0 +1,198 @@
+"""POST /db/{workspace}/{table}/_import: a file of rows (CSV, TSV, JSON Lines, a JSON array) imported by a task, a
+batch at a time, the rows that do not fit skipped and counted; and an import resumed writes no row twice."""
+
+import asyncio
+import json
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from access import ClientKeys, Grants
+from api import app as app_module
+from core.config import Config
+from db.tables import TableStore
+from ingest import imports as imports_module
+from ingest.imports import Imports, field_name, row_id
+from .waits import until
+
+ADMIN = {"X-API-Key": "admin-key"}
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app_module.app) as c:
+        assert c.post("/db", json={"name": "inn"}).status_code == 201
+        schema = {"fields": [{"name": "n", "type": "integer"}, {"name": "price", "type": "number"},
+                             {"name": "ok", "type": "boolean"}, {"name": "tags", "type": "string", "list": True},
+                             {"name": "code", "type": "string", "unique": True}]}
+        assert c.put("/db/inn/goods/_schema", json=schema).status_code == 200
+        yield c
+
+
+def imported(client, table, body, query="", content_type="text/csv", status="succeeded"):
+    """Import ``body`` into inn/``table`` and wait for its task to end: the task."""
+    r = client.post(f"/db/inn/{table}/_import{query}", content=body, headers={"Content-Type": content_type})
+    assert r.status_code == 202, r.text
+    task_id = r.json()["id"]
+    assert r.json()["kind"] == "import" and r.json()["ref"] == f"inn/{table}"
+
+    def ended():
+        tasks = client.get(f"/queue?kind=import&ref=inn/{table}").json()["tasks"]
+        task = next(t for t in tasks if t["id"] == task_id)
+        return task if task["status"] not in ("queued", "running") else None
+
+    task = until(ended, what=f"the import {task_id} to end")
+    assert task["status"] == status, task["error"]
+    return task
+
+
+def rows(client, table, query=""):
+    return client.get(f"/db/inn/{table}?_limit=1000{query}").json()["rows"]
+
+
+def test_a_csv_is_read_as_the_declared_types_and_the_rows_that_do_not_fit_are_skipped(client):
+    csv = ("n,price,ok,tags,code,Other Name,zip\n"
+           "1,2.5,yes,\"[\"\"a\"\"]\",A,3,02134\n"
+           "x,1,true,[],B,,\n"            # n is no integer
+           "3,,0,,C,true,\n"
+           "4,4,maybe,,D,,\n"             # ok is no boolean
+           "5,5,1,,A,,\n"                 # code A is taken
+           "\n"
+           "6,6,false,,F,,,extra\n")      # more cells than the header
+    task = imported(client, "goods", csv.encode())
+    result = task["result"]
+    assert (result["written"], result["skipped"]) == (2, 4)
+    assert [e.split(":")[0] for e in result["errors"]] == ["line 3", "line 5", "line 8", "line 6"]
+    assert "n: 'x' is not integer" in result["errors"][0] and "code" in result["errors"][3]
+    got = rows(client, "goods")
+    assert [r["n"] for r in got] == [1, 3]
+    # Undeclared: a number as a number (so ?Other_Name=3 finds it), a code with a leading 0 as text.
+    assert got[0] == {"id": got[0]["id"], "n": 1, "price": 2.5, "ok": True, "tags": ["a"], "code": "A",
+                      "Other_Name": 3, "zip": "02134"}
+    assert got[1] == {"id": got[1]["id"], "n": 3, "ok": False, "code": "C", "Other_Name": True}
+    assert re.fullmatch(r"[0-9a-f]{12}7[0-9a-f]{19}", got[0]["id"]) and got[0]["id"] < got[1]["id"]
+    assert [r["n"] for r in rows(client, "goods", "&Other_Name=3")] == [1]
+
+
+def test_json_lines_and_a_json_array_and_ids_replace(client):
+    lines = b'{"id": "a", "n": 1}\n\n{"id": "b", "n": 2, "deep": {"x": [1]}}\nnot json\n[1]\n'
+    task = imported(client, "j", lines, content_type="application/jsonl")
+    assert (task["result"]["written"], task["result"]["skipped"]) == (2, 2)
+    array = json.dumps([{"id": "a", "n": 10}, {"n": 3}]).encode()
+    assert imported(client, "j", array, "?_format=json")["result"]["written"] == 2
+    got = {r.get("id"): r for r in rows(client, "j")}
+    assert got["a"] == {"id": "a", "n": 10} and got["b"]["deep"] == {"x": [1]} and len(got) == 3
+
+
+def test_a_tsv_and_a_new_table(client):
+    task = imported(client, "fresh", b"id\tword\nw1\thello world\n", "?_format=tsv")
+    assert task["result"]["written"] == 1
+    assert rows(client, "fresh") == [{"id": "w1", "word": "hello world"}]
+
+
+@pytest.mark.parametrize("body,fmt,error", [
+    (b'{"rows": []}', "json", "not an array"),
+    (b'[{"n": 1}, oops]', "json", "cannot be read"),
+    (b"a,a\n1,2\n", "csv", "Two columns"),
+    ("n\n1\n".encode("utf-16"), "csv", "not UTF-8"),
+])
+def test_a_file_that_cannot_be_read_fails_the_import(client, body, fmt, error):
+    task = imported(client, "broken", body, f"?_format={fmt}", status="failed")
+    assert error in task["error"]
+
+
+def test_what_cannot_be_imported_is_refused_before_the_file_is_kept(client):
+    folder = app_module.app.state.imports.folder
+    before = set(folder.iterdir()) if folder.exists() else set()
+    assert client.post("/db/inn/goods/_import", content=b"x").status_code == 400  # no format
+    assert client.post("/db/nope/goods/_import?_format=csv", content=b"n\n1\n").status_code == 404
+    assert client.post("/db/inn/bad__name/_import?_format=csv", content=b"n\n1\n").status_code == 400
+    assert client.post("/db/inn/goods/_import?_format=xml", content=b"n\n1\n").status_code == 422
+    assert client.post("/db/inn", json={"name": "files", "bucket": True}).status_code == 201
+    assert client.post("/db/inn/files/_import?_format=csv", content=b"n\n1\n").status_code == 400
+    assert client.post("/db/evals/datasets/_import?_format=csv", content=b"n\n1\n").status_code in (403, 404)
+    assert (set(folder.iterdir()) if folder.exists() else set()) == before
+
+
+def test_past_max_file_bytes_is_refused(client, monkeypatch):
+    monkeypatch.setattr(app_module.app.state.imports, "max_bytes", 10)
+    r = client.post("/db/inn/goods/_import?_format=csv", content=b"n\n" + b"1\n" * 20)
+    assert r.status_code == 413
+
+
+def test_a_client_key_cannot_import(client, own_db, monkeypatch):
+    keys = ClientKeys(own_db)
+    monkeypatch.setattr(app_module.app.state, "client_keys", keys)
+    monkeypatch.setattr(Config, "ADMIN_API_KEY", "admin-key")
+    _, token = keys._make("writer", grants=Grants(tables={"inn.goods": ["read", "write"]}))
+    r = client.post("/db/inn/goods/_import?_format=csv", content=b"n\n9\n", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code in (401, 403)
+
+
+def test_field_names_and_row_ids():
+    assert [field_name(c) for c in ["First Name", "2024", " a-b ", "ok_", "é"]] == \
+        ["First_Name", "f_2024", "a_b", "ok", "f_"]
+    a, b = row_id(1_700_000_000_000, 12345, 0), row_id(1_700_000_000_000, 12345, 1)
+    assert a < b and len(a) == 32 and a[12] == "7" and a[16] in "89ab"
+    assert row_id(1_700_000_000_000, 12345, 1) == b != row_id(1_700_000_000_000, 54321, 1)
+
+
+# ------------------------------------------------------------------ resuming
+class Tasks:
+    """What an import's run asks of the queue, kept here: its checkpoints. ``fail_at``: the checkpoint that fails
+    instead of being kept, as when the service stops after a batch is written and before it is noted."""
+
+    def __init__(self, fail_at: int | None = None):
+        self.fail_at, self.state, self.checkpoints = fail_at, None, 0
+
+    def add(self, kind):
+        pass
+
+    async def stoppable(self, task, work):
+        return await work
+
+    async def checkpoint(self, id, state):
+        self.checkpoints += 1
+        if self.checkpoints == self.fail_at:
+            raise RuntimeError("the service stopped")
+        self.state = state
+
+    async def progress(self, id, fraction, message):
+        pass
+
+
+def test_an_import_resumed_writes_no_row_twice(own_db, tmp_path, monkeypatch):
+    monkeypatch.setattr(imports_module, "BATCH", 2)
+    tables = TableStore(own_db)
+    (tmp_path / "imports").mkdir()
+    (tmp_path / "imports" / "t1").write_text("word\n" + "".join(f"w{i}\n" for i in range(5)))
+    task = {"id": "t1", "created": 1_700_000_000.0, "params": {"workspace": "default", "table": "words",
+                                                               "format": "csv"}}
+
+    async def scenario():
+        # Stopped after its second batch was written, before it was noted: the checkpoint says one batch is done.
+        first = Tasks(fail_at=2)
+        with pytest.raises(RuntimeError):
+            await Imports(tables, first, tmp_path / "imports", 10_000)._run(task)
+        assert first.state["done"] == 2 and await tables.count("default", "words") == 4
+        # Resumed from it: the second batch is written again, as the same rows.
+        again = Tasks()
+        result = await Imports(tables, again, tmp_path / "imports", 10_000)._run({**task, "state": first.state})
+        return result, await tables.count("default", "words")
+
+    result, count = asyncio.run(scenario())
+    assert count == 5 and result == {"written": 5, "skipped": 0, "errors": []}
+
+
+def test_a_json_array_is_read_a_window_at_a_time_across_its_edges(tmp_path):
+    # Rows of several sizes, so values fall across the 64 KiB windows the reader decodes from.
+    data = [{"id": f"r{i}", "text": "x" * (i % 700), "deep": {"list": list(range(i % 9))}} for i in range(3000)]
+    path = tmp_path / "rows.json"
+    path.write_text("[\n  " + ",\n  ".join(json.dumps(row) for row in data) + "\n]\n")
+    reader = imports_module.Reader(path, "json", {})
+    read = []
+    while batch := reader.batch(1000):
+        read += [row for _, row in batch]
+    reader.close()
+    assert read == data

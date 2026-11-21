@@ -27,6 +27,7 @@ from access import ClientKeys, KeyUsage, Limiter, usage
 from access.limits import limited
 from buckets import BucketFiles, Copies, Namings, Remotes
 from buckets.copies import CHECK_S as COPY_CHECK_S
+from ingest import Imports
 from core.keystore import KeyStore
 from core.background import every
 from models import ModelManager, servers
@@ -307,7 +308,7 @@ def create_app() -> FastAPI:
     # Datasets, runs and scores; a run's outputs are cut to TRACE_MAX_CHARS, as traces are.
     evals = EvalStore(database, tables, Config.TRACE_MAX_CHARS)
     # Background work waits in one task table, each kind with its limit: jobs, eval runs, judging, webhook deliveries,
-    # copies of buckets' files, workflow runs, fills of vectors (tasks/runner.py).
+    # copies of buckets' files, imports of rows, workflow runs, fills of vectors (tasks/runner.py).
     tasks = TaskRunner(TaskStore(database, tables), loaded=model_manager.is_loaded)
     # Schedules submit tasks of the kinds that declare themselves to it (tasks/schedule.py): jobs, workflows.
     scheduler = Scheduler(tasks.store)
@@ -320,6 +321,9 @@ def create_app() -> FastAPI:
     # saving a remote asks for the copies of the buckets that name it.
     buckets.copies = copies
     remotes.copies = copies
+    # Files of rows imported into /db tables, each a task (ingest/imports.py), its file in DATA_DIR/imports while it
+    # runs, at most MAX_FILE_BYTES; the files of imports that ended or were deleted are pruned.
+    imports = Imports(tables, tasks, Config.IMPORTS_DIR, Config.MAX_FILE_BYTES)
     # The tasks of the kinds that name an event (a finished job, eval run, workflow run) are POSTed to WEBHOOK_URLS,
     # each delivery a task, so a restart does not lose it.
     webhooks = Webhooks(Config.WEBHOOK_URLS, Config.WEBHOOK_SECRET, tasks=tasks)
@@ -379,7 +383,8 @@ def create_app() -> FastAPI:
     # tests/test_api.py finds every store with a retention (a prune()) or a writer that is missing from them.
     pruned = [(store, what) for store, what in (
         (monitoring, "request history and traces"), (audit_log, "the audit log"), (key_usage, "the client keys' usage"),
-        (enrichers.cache, "the enrichers' cache"), (tasks, "finished webhook deliveries, copies, workflow runs and vector fills"),
+        (enrichers.cache, "the enrichers' cache"), (tasks, "finished webhook deliveries, copies, imports, workflow runs and vector fills"),
+        (imports, "the files of imports that ended"),
     ) if store is not None]
     writers = [writer for writer in (monitoring, audit_log) if writer is not None]
 
@@ -501,6 +506,7 @@ def create_app() -> FastAPI:
     app.state.remotes = remotes
     app.state.copies = copies
     app.state.vector_fill = vector_fill
+    app.state.imports = imports
     app.state.views = views
     app.state.playground = playground
     app.state.jobs = jobs

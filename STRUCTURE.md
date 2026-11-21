@@ -30,6 +30,7 @@ ai_toolkit/
 ├── monitoring/               # The request log with its traces, model events, the audit log, host and GPU figures
 ├── playground/               # The playground's saved conversations and prompt presets
 ├── buckets/                  # The files of the /db buckets, and their copies at remotes outside the service
+├── ingest/                   # Rows brought into /db tables: files of rows imported, each a task (imports.py)
 ├── workflows/                # A table's rows through a graph of nodes, a kind of task (nodes.py: the node types)
 ├── access/                   # The client keys an admin makes, one per server or machine, what each may reach (grants.py), how much each may send (limits.py) and sends (usage.py)
 ├── views/                    # Views and dashboards: saved reads over a workspace, run within limits
@@ -124,7 +125,7 @@ make lint                    # uv run ruff check, pyright on api/app.py, then th
 
 ## Background Work
 
-Work that outlives a request is queued or periodic. Queued work is a task on the one `TaskRunner` (`tasks/runner.py`, which says how limits, priorities, retries, timeouts and restarts work), a row of the `tasks` table (`tasks/store.py`), of a kind its owner declares: jobs (`jobs/runner.py`), eval runs and judging (`evals/runner.py`), webhook deliveries (`tasks/webhooks.py`), copies of buckets' files to their remotes (`buckets/copies.py`), workflow runs (`workflows/runner.py`) and fills of a table's missing vectors (`ingest/vectors.py`). Each is the one record, `Task`, which `GET /queue` lists across the kinds (`api/queue_routes.py`) and the Running section shows; a kind's owner reads and notes its tasks through the runner, never the store. Periodic work is a `core.background.every()` loop that `lifespan` in `api/app.py` starts: the hourly prunes of what has a retention, the retries of evidence time stamps, the buckets' copies that fell behind, the scheduler's check for schedules that are due, and unloading idle models. `lifespan` also holds the order in which the services start and stop.
+Work that outlives a request is queued or periodic. Queued work is a task on the one `TaskRunner` (`tasks/runner.py`, which says how limits, priorities, retries, timeouts and restarts work), a row of the `tasks` table (`tasks/store.py`), of a kind its owner declares: jobs (`jobs/runner.py`), eval runs and judging (`evals/runner.py`), webhook deliveries (`tasks/webhooks.py`), copies of buckets' files to their remotes (`buckets/copies.py`), imports of files of rows into /db tables (`ingest/imports.py`), workflow runs (`workflows/runner.py`) and fills of a table's missing vectors (`ingest/vectors.py`). Each is the one record, `Task`, which `GET /queue` lists across the kinds (`api/queue_routes.py`) and the Running section shows; a kind's owner reads and notes its tasks through the runner, never the store. Periodic work is a `core.background.every()` loop that `lifespan` in `api/app.py` starts: the hourly prunes of what has a retention, the retries of evidence time stamps, the buckets' copies that fell behind, the scheduler's check for schedules that are due, and unloading idle models. `lifespan` also holds the order in which the services start and stop.
 
 ## Browser Pages
 

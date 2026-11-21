@@ -327,6 +327,9 @@ class BaseModel(ABC):
     # Whether that server is another toolkit, which says in each reply which of its backends answered: ``backend``
     # then goes on to that one, "gpu-box: qwen3:8b → ollama: qwen3:8b".
     peer = False
+    # Whether its weights go to ``self.device``. False for a model that runs on the CPU whatever the device (rules, a
+    # predictor in a process of its own): the cache counts it in RAM.
+    on_device = True
     # Whether dtype "auto" means float16 on MPS. Text generators set it:
     # producing tokens is bound by reading the weights, so half-size weights
     # are up to twice as fast. Scoring and embedding models stay float32.
@@ -393,6 +396,11 @@ class BaseModel(ABC):
     def dtype(self) -> Any:
         """The requested torch dtype ("auto" resolves per device). Imports torch."""
         return resolve_torch_dtype(self.options.get("torch_dtype"), self.device, self.half_on_mps)
+
+    @property
+    def memory_device(self) -> str:
+        """The device whose memory it takes."""
+        return self.device if self.on_device else "cpu"
 
     def load_pretrained(self, auto_class: Any, trust_remote_code: bool = False) -> Any:
         """``auto_class.from_pretrained`` for this model, from its ``weights_source``, on its device, in eval mode.
@@ -496,7 +504,7 @@ class BaseModel(ABC):
         return ModelInfo(
             model_id=self.model_id,
             task=self.task,
-            device=self.device,
+            device=self.memory_device,
             max_memory=self.options.get("max_memory"),
             torch_dtype=str(self.options.get("torch_dtype") or "auto"),
         )

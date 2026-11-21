@@ -28,6 +28,8 @@ define_task("custom", EchoInput, EchoOutput, "Echo the input, prefixed with the 
 class CustomModel(BaseModel):
     """Echoes its input. Serves any "custom:<name>" ID for the "custom" task."""
 
+    on_device = False
+
     def load(self):
         self.prefix = f"Processed by {self.model_id}"
 

@@ -90,6 +90,7 @@ class AutoGluonPredictor(BaseModel):
     """A trained AutoGluon predictor, answered by a process in the autogluon environment."""
 
     kind = "server"
+    on_device = False
     serve_module = "jobs.autogluon._serve"
     startup_timeout = 600.0
     request_timeout = 600.0

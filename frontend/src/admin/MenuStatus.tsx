@@ -47,7 +47,9 @@ function Spark({ stats }: { stats: Stats }) {
  */
 function Health({ stats, error }: { stats: Stats; error: string }) {
   const cache = stats.cache;
-  const share = cache.max_memory_gb ? cache.memory_used_gb / cache.max_memory_gb : 0;
+  // Beside a CUDA GPU its memory and the RAM each have the budget: the fuller one.
+  const used = Math.max(cache.memory_used_gb, cache.ram_used_gb ?? 0);
+  const share = cache.max_memory_gb ? used / cache.max_memory_gb : 0;
   return (
     <a
       href="/admin#/running"
@@ -63,7 +65,7 @@ function Health({ stats, error }: { stats: Stats; error: string }) {
       <span className="flex items-center gap-2">
         Model memory
         <span className="health-value ml-auto tabular-nums">
-          <span className="font-medium text-foreground">{fmtGB(cache.memory_used_gb)}</span>
+          <span className="font-medium text-foreground">{fmtGB(used)}</span>
           {cache.max_memory_gb > 0 && ` of ${fmtGB(cache.max_memory_gb)}`}
         </span>
       </span>

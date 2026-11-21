@@ -3888,6 +3888,8 @@ export interface components {
             device_memory_gb: number | null;
             /** Free Memory Gb */
             free_memory_gb: number | null;
+            /** Free Ram Gb */
+            free_ram_gb?: number | null;
             /** Max Memory Gb */
             max_memory_gb: number;
             /** Memory Backend */
@@ -3898,6 +3900,8 @@ export interface components {
             model_details: {
                 [key: string]: components["schemas"]["LoadedModel"];
             };
+            /** Ram Used Gb */
+            ram_used_gb?: number | null;
         };
         /** Capture */
         Capture: {

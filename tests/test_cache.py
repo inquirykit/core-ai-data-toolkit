@@ -21,19 +21,23 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def maker(model_id, size_gb=1.0, cls=FakeModel):
+def maker(model_id, size_gb=1.0, cls=FakeModel, device="cpu"):
     def create():
-        m = cls(model_id, "t")
+        m = cls(model_id, "t", device)
         m.size_bytes = int(size_gb * GB)
         return m
     return create
 
 
-async def use(cache, model_id, size_gb=1.0):
+async def use(cache, model_id, size_gb=1.0, cls=FakeModel):
     """Check a model out and straight back in."""
-    entry, _ = await cache.checkout(model_id, maker(model_id, size_gb))
+    entry, _ = await cache.checkout(model_id, maker(model_id, size_gb, cls, cache.device))
     await cache.checkin(entry)
     return entry.model
+
+
+class RamModel(FakeModel):
+    on_device = False
 
 
 def test_lru_model_is_evicted_before_loading():
@@ -222,6 +226,36 @@ def test_plan_says_what_a_load_would_do_without_doing_it(monkeypatch):
         monkeypatch.setattr(memory, "free_bytes", lambda device: 2 * GB)
         assert cache.plan("d", 3 * GB)["evicts"] == ["a"], "evicting a frees its memory too"
         assert list(cache.entries) == ["a", "b", "c"], "planning unloads nothing"
+
+    run(scenario())
+
+
+def test_beside_a_cuda_gpu_its_memory_and_the_ram_are_counted_apart():
+    async def scenario():
+        cache = ModelCache(max_memory_gb=2, device="cuda")
+        await use(cache, "gpu1", 2)
+        await use(cache, "ram1", 2, RamModel)
+        await use(cache, "gpu2", 1)  # only the GPU's model makes room
+        assert list(cache.entries) == ["ram1", "gpu2"]
+        stats = cache.get_cache_stats()
+        assert (stats["memory_used_gb"], stats["ram_used_gb"]) == (1, 2)
+        assert stats["model_details"]["ram1"]["device"] == "cpu"
+        assert cache.plan("gpu3", 2 * GB, "cuda")["evicts"] == ["gpu2"]
+        assert await cache.set_limits(max_memory_gb=1) == ["ram1"]
+
+    run(scenario())
+
+
+def test_beside_a_cuda_gpu_each_memory_is_checked_against_its_own_free(monkeypatch):
+    monkeypatch.setattr(memory, "free_bytes", lambda device: {"cuda": 1 * GB, "cpu": 10 * GB}[device])
+
+    async def scenario():
+        cache = ModelCache(max_memory_gb=0, device="cuda")
+        await use(cache, "gpu1", 1)
+        await use(cache, "ram1", 3, RamModel)  # 3 GB of RAM fit, though the GPU has 1 GB free
+        await use(cache, "gpu2", 2)
+        assert list(cache.entries) == ["ram1", "gpu2"]
+        assert cache.plan("ram2", 14 * GB, "cpu") == {"outcome": "too_big", "evicts": ["ram1"], "reason": "free_memory"}
 
     run(scenario())
 

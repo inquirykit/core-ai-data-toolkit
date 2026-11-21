@@ -2126,6 +2126,12 @@ inference. A model server counts its `memory_gb`, and one running elsewhere
 counts nothing. A model with no estimate counts what loading actually took.
 There is no limit on how many models are loaded, only on their memory.
 
+A CUDA GPU has memory of its own, so beside one the models on it and the
+models in RAM (AutoGluon predictors, rules) are counted apart: each memory has
+the `MAX_MEMORY_GB` budget and its own free memory, and a load evicts only
+models in its own. On a Mac the GPU shares the RAM, so there is one memory, as
+on a machine without a GPU.
+
 Room is made **before** loading: idle models are evicted, least recently used
 first, until the new one fits `MAX_MEMORY_GB` and the memory actually free on
 the device (other processes included). So the old and new
@@ -2166,7 +2172,7 @@ the host sets it, and the dashboard says when it is set.
 
 ## Performance tips
 
-1. **GPU Memory**: Set `MAX_MEMORY_GB` a little below what the GPU (or, on a Mac, the unified memory) can spare
+1. **GPU Memory**: Set `MAX_MEMORY_GB` a little below what the GPU (or, on a Mac, the unified memory) can spare; beside a CUDA GPU, the RAM has the same budget
 2. **Model Selection**: Use smaller models for faster loading (e.g., `LiquidAI/LFM2.5-230M` instead of `Qwen/Qwen2.5-0.5B-Instruct`)
 3. **Generation Speed**: Serve chat and vision models through a model server: MLX on Apple Silicon, vLLM on CUDA. Both batch concurrent requests
 4. **Model Preloading**: Load frequently used models at startup

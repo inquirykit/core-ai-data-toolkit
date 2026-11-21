@@ -95,6 +95,8 @@ def find(text: str, rules: list[tuple[str, re.Pattern, str | None, float]]) -> l
 class PatternModel(BaseModel):
     """A set of rules from models/families/patterns/<name>.json, for "patterns:<name>" """
 
+    on_device = False
+
     @classmethod
     def weights_source(cls, model_id: str) -> str | None:
         return None  # rules, no files from the Hub

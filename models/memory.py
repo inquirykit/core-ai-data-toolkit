@@ -5,6 +5,10 @@ The cache budgets loaded models by their size: an estimate made before
 loading (from safetensors headers, so nothing is downloaded or allocated) or,
 when there is no estimate, what loading actually took. Free memory is the
 safety net for what the budget cannot see, such as other processes.
+
+A CUDA GPU has memory of its own, so beside one, the models on it and the
+models in RAM are counted apart (``pool``). On a Mac the GPU shares the RAM:
+one memory, as on a machine without a GPU.
 """
 
 import contextlib
@@ -150,6 +154,11 @@ def local_weights(model_id: str) -> int:
 
 
 # -------------------------------------------------------------- measurement
+def pool(device: str) -> str:
+    """The memory a model on ``device`` takes: "gpu" for a CUDA GPU's own, else "ram" (an MPS GPU shares it)."""
+    return "gpu" if device.startswith("cuda") else "ram"
+
+
 def device_bytes(device: str) -> int:
     """Memory this process holds on ``device``: what the allocator reserved, not just what tensors use."""
     torch = _torch()

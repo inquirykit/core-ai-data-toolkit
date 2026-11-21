@@ -7,6 +7,10 @@ or what loading took when it has none. Room is made *before* a model loads,
 so the old and new models never sit in memory together, and only one model
 loads at a time, so two loads cannot both decide they fit.
 
+Beside a CUDA GPU, the models on it and the models in RAM are counted apart
+(``memory.pool``): each memory up to ``max_memory_gb`` and within what it has
+free, and a load evicts only models in its own. On a Mac there is one memory.
+
 A model is never evicted while a request is using it: requests check an
 entry out and back in, and eviction only takes entries nobody holds. Nor is
 one evicted the moment it goes idle: it keeps its place for ``keep_s``, since
@@ -95,6 +99,10 @@ class Entry:
         if self.batch_wait_s > 0 and self.model.batches:
             self.batcher = Batcher(self.model, self.slots, self.note, self.batch_wait_s,
                                    max_size=getattr(self.model, "batch_size", 32))
+
+    @property
+    def pool(self) -> str:
+        return memory.pool(self.model.memory_device)
 
     @property
     def max_concurrency(self) -> int:
@@ -190,8 +198,13 @@ class ModelCache:
     def budget(self) -> int | None:
         return int(self.max_memory_gb * memory.GB) if self.max_memory_gb > 0 else None
 
-    def used(self) -> int:
-        return sum(e.size for e in self.entries.values())
+    def used(self, pool: str | None = None) -> int:
+        """The budgeted sizes of the loaded models in ``pool``, by default the device's."""
+        pool = pool or memory.pool(self.device)
+        return sum(e.size for e in self.entries.values() if e.pool == pool)
+
+    def _pools(self) -> list[str]:
+        return sorted({e.pool for e in self.entries.values()})
 
     def _shortfall(self, need: int, used: int, free: int | None) -> str | None:
         """Why ``need`` more bytes do not fit beside models using ``used`` bytes with ``free`` bytes free, or None."""
@@ -201,28 +214,30 @@ class ModelCache:
             return "free_memory"
         return None
 
-    def _victim(self, skip: Sequence[str] = (), keep: bool = True) -> str | None:
-        """The model to evict next: idle, not pinned, least recently used, not in ``skip``; None if there is none.
+    def _victim(self, pool: str, skip: Sequence[str] = (), keep: bool = True) -> str | None:
+        """The model in ``pool`` to evict next: idle, not pinned, least recently used, not in ``skip``; None if there
+        is none.
 
         With ``keep``, a model idle for less than ``keep_s`` is not one yet, unless it is draining.
         """
         now = time.monotonic()
         for key, entry in self.entries.items():
-            if entry.inflight or entry.pinned or key in skip:
+            if entry.inflight or entry.pinned or key in skip or entry.pool != pool:
                 continue
             if not keep or entry.draining or now - entry.idle_since >= self.keep_s:
                 return key
         return None
 
-    def _drain(self, priority: int, since: float) -> tuple[str, Entry] | None:
-        """Mark the least recently used model whose work a load of ``priority``, waiting since ``since``, outranks.
+    def _drain(self, priority: int, since: float, pool: str) -> tuple[str, Entry] | None:
+        """Mark the least recently used model in ``pool`` whose work a load of ``priority``, waiting since ``since``,
+        outranks.
 
         It outranks work of a lower priority at once, and work of the same priority once it has waited ``turn_s``,
         so a model with steady work cannot keep its place for ever. None when it outranks no model's work.
         """
         turn = self.turn_s > 0 and time.monotonic() - since >= self.turn_s
         for key, entry in self.entries.items():
-            if entry.pinned or entry.draining:
+            if entry.pinned or entry.draining or entry.pool != pool:
                 continue
             if entry.priority < priority or (entry.priority == priority and turn):
                 entry.draining = True
@@ -291,12 +306,13 @@ class ModelCache:
             try:
                 # None: unknown, so count what loading takes instead.
                 estimate = await model.estimate_bytes()
-                async with self._room(estimate or 0, priority, since):
-                    before = memory.device_bytes(self.device)
+                device = model.memory_device  # a model server's is known once it chose a backend, in the estimate
+                async with self._room(estimate or 0, device, priority, since):
+                    before = memory.device_bytes(device)
                     started = time.perf_counter()
                     await model.start()
                     took = time.perf_counter() - started
-                    size = estimate if estimate is not None else max(0, memory.device_bytes(self.device) - before)
+                    size = estimate if estimate is not None else max(0, memory.device_bytes(device) - before)
                     info = model.get_model_info()
                     info.loaded_at = info.last_used = time.time()
                     info.memory_usage = size / memory.GB
@@ -339,9 +355,9 @@ class ModelCache:
 
     # -------------------------------------------------------------- evict
     @asynccontextmanager
-    async def _room(self, need: int, priority: int, since: float) -> AsyncIterator[None]:
-        """Hold the load slot (``_load_lock``) with room made for ``need`` bytes, for a load of ``priority`` asked for
-        at ``since``; CapacityError when there is none ``wait_timeout`` seconds after ``since``.
+    async def _room(self, need: int, device: str, priority: int, since: float) -> AsyncIterator[None]:
+        """Hold the load slot (``_load_lock``) with room made for ``need`` bytes on ``device``, for a load of
+        ``priority`` asked for at ``since``; CapacityError when there is none ``wait_timeout`` seconds after ``since``.
 
         The waiting loads take turns by rank (priority, then age): only the first evicts and drains, and none holds
         the slot while it waits, so a more urgent load that comes later goes ahead of them.
@@ -355,7 +371,7 @@ class ModelCache:
             while True:
                 async with self._load_lock:
                     if min(self._waiting, key=self._waiting.__getitem__) is me:
-                        reason, drained = await self._evict(need, priority, since, drained)
+                        reason, drained = await self._evict(need, device, priority, since, drained)
                         if reason is None:
                             await self._leave(me, drained)
                             yield
@@ -379,10 +395,10 @@ class ModelCache:
             drained[1].draining = False
         await self._notify()
 
-    async def _evict(self, need: int, priority: int, since: float, drained: tuple[str, Entry] | None
+    async def _evict(self, need: int, device: str, priority: int, since: float, drained: tuple[str, Entry] | None
                      ) -> tuple[str | None, tuple[str, Entry] | None]:
-        """Evict idle models, least recently used first, until ``need`` bytes fit: (None, the model drained) when they
-        do, else (the limit in the way, the model drained) with only busy models left.
+        """Evict idle models of ``device``'s memory, least recently used first, until ``need`` bytes fit: (None, the
+        model drained) when they do, else (the limit in the way, the model drained) with only busy models left.
 
         Free memory is system-wide, so evicting a model may not raise it
         (the allocator keeps the pages, or another process holds the
@@ -392,16 +408,17 @@ class ModelCache:
         ``since``): one at a time for this load, the next once ``drained`` is
         gone. Another waiting load may have drained one of its own.
         """
+        pool = memory.pool(device)
         while True:
-            free = memory.free_bytes(self.device)
-            reason = self._shortfall(need, self.used(), free)
+            free = memory.free_bytes(device)
+            reason = self._shortfall(need, self.used(pool), free)
             if reason is None:
                 return None, drained
-            idle = self._victim()
+            idle = self._victim(pool)
             if idle is not None:
                 await self._unload(idle, "evict", reason)
                 if reason == "free_memory":
-                    after = memory.free_bytes(self.device)
+                    after = memory.free_bytes(device)
                     if after is not None and after <= free:
                         logger.warning(
                             "Evicting %s freed no memory; loading a model of %.2f GB with %.2f GB free",
@@ -409,14 +426,14 @@ class ModelCache:
                         )
                         return None, drained
                 continue
-            if all(e.pinned for e in self.entries.values()):
+            if all(e.pinned for e in self.entries.values() if e.pool == pool):
                 # Nothing left to evict (none, or only pinned models): the
                 # model alone exceeds the budget or free memory. Try anyway;
                 # loading reports a real failure.
                 logger.warning("Loading a model of %.2f GB that does not fit (%s)", need / memory.GB, reason)
                 return None, drained
             if drained is None or self.entries.get(drained[0]) is not drained[1]:
-                drained = self._drain(priority, since)
+                drained = self._drain(priority, since, pool)
                 if drained is not None:
                     continue  # an idle one goes at once
             return reason, drained
@@ -473,16 +490,17 @@ class ModelCache:
         async with self._load_lock:
             self.max_memory_gb = max_memory_gb
             evicted = []
-            while self.over_limits():
-                idle = self._victim(keep=False)
-                if idle is None:
-                    break
-                await self._unload(idle, "evict", "max_memory_gb")
-                evicted.append(idle)
+            for pool in self._pools():
+                while self.budget is not None and self.used(pool) > self.budget:
+                    idle = self._victim(pool, keep=False)
+                    if idle is None:
+                        break
+                    await self._unload(idle, "evict", "max_memory_gb")
+                    evicted.append(idle)
             return evicted
 
-    def plan(self, key: str, need: int) -> dict[str, Any]:
-        """What loading ``key`` (``need`` bytes) would do now, without doing it.
+    def plan(self, key: str, need: int, device: str | None = None) -> dict[str, Any]:
+        """What loading ``key`` (``need`` bytes on ``device``, by default the cache's) would do now, without doing it.
 
         Follows ``_evict``: idle models go least recently used first until
         the new one fits. ``outcome`` is "loaded" (nothing to do), "fits",
@@ -492,13 +510,16 @@ class ModelCache:
         """
         if key in self.entries:
             return {"outcome": "loaded", "evicts": [], "reason": None}
-        count, used, free = len(self.entries), self.used(), memory.free_bytes(self.device)
+        device = device or self.device
+        pool = memory.pool(device)
+        count = sum(e.pool == pool for e in self.entries.values())
+        used, free = self.used(pool), memory.free_bytes(device)
         evicts: list[str] = []
         while True:
             reason = self._shortfall(need, used, free)
             if reason is None:
                 return {"outcome": "evicts" if evicts else "fits", "evicts": evicts, "reason": None}
-            victim = self._victim(skip=evicts)
+            victim = self._victim(pool, skip=evicts)
             if victim is None:
                 outcome = "too_big" if count == 0 else "waits"
                 return {"outcome": outcome, "evicts": evicts, "reason": reason}
@@ -509,7 +530,7 @@ class ModelCache:
                 free += size
 
     def over_limits(self) -> bool:
-        return self.budget is not None and self.used() > self.budget
+        return self.budget is not None and any(self.used(pool) > self.budget for pool in self._pools())
 
     async def clear_cache(self) -> None:
         for key in list(self.entries):
@@ -546,11 +567,11 @@ class ModelCache:
         return "cuda" if self.device.startswith("cuda") else self.device if self.device == "mps" else "rss"
 
     def get_cache_stats(self) -> dict[str, Any]:
-        return {
+        stats = {
             "cached_models": list(self.entries),
             "cache_size": len(self.entries),
             "memory_backend": self.memory_backend,
-            # The budgeted sizes of the loaded models, what max_memory_gb limits.
+            # The budgeted sizes of the loaded models in the device's memory, what max_memory_gb limits.
             "memory_used_gb": self.used() / memory.GB,
             "max_memory_gb": self.max_memory_gb,
             # Loads under way or waiting for room; a 503 means they could not get it.
@@ -584,3 +605,9 @@ class ModelCache:
                 for key, e in self.entries.items()
             },
         }
+        if memory.pool(self.device) != "ram":
+            # Beside a CUDA GPU, the models in RAM (each memory has the budget).
+            free = memory.free_bytes("cpu")
+            stats["ram_used_gb"] = self.used("ram") / memory.GB
+            stats["free_ram_gb"] = None if free is None else free / memory.GB
+        return stats

@@ -152,7 +152,7 @@ class Metrics:
         ]
         metric("models_loaded", "gauge", "Models in the cache now.", [({}, cache.get("cache_size", 0))])
         metric("loads_pending", "gauge", "Model loads under way or waiting for room.", [({}, cache.get("loads_pending", 0))])
-        metric("memory_used_bytes", "gauge", "Budgeted size of the loaded models.", [({}, (cache.get("memory_used_gb") or 0) * GB)])
+        metric("memory_used_bytes", "gauge", "Budgeted size of the loaded models in the device's memory (beside a CUDA GPU, its own).", [({}, (cache.get("memory_used_gb") or 0) * GB)])
         metric("memory_budget_bytes", "gauge", "MAX_MEMORY_GB (0: no budget).", [({}, (cache.get("max_memory_gb") or 0) * GB)])
         metric("model_memory_bytes", "gauge", "Budgeted size of each loaded model.",
                per_model(lambda d: (d.get("memory_usage") or 0) * GB))

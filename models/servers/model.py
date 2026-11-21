@@ -217,6 +217,11 @@ class ServerModel(BaseModel):
         return self.choice.inner.max_concurrency if self.choice.inner else self.choice.backend.max_concurrency
 
     @property
+    def memory_device(self) -> str:
+        """An in-process backend's model's; a server this service starts is taken to use the service's device."""
+        return self.choice.inner.memory_device if self.choice and self.choice.inner else self.device
+
+    @property
     def batches(self) -> bool:
         """An in-process backend's model batches as it would alone; a server batches for itself."""
         return self.choice is not None and self.choice.inner is not None and self.choice.inner.batches

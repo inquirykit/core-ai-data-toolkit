@@ -167,7 +167,10 @@ function LimitsCard(props: { stats: Stats }) {
       <CardHeader>
         <CardTitle>Memory limits</CardTitle>
         <CardDescription>
-          {`${fmtGB(cache.memory_used_gb)} budgeted by ${cache.cache_size} loaded`}
+          {cache.ram_used_gb != null
+            ? `${fmtGB(cache.memory_used_gb)} on the GPU and ${fmtGB(cache.ram_used_gb)} in RAM`
+            : fmtGB(cache.memory_used_gb)}
+          {` budgeted by ${cache.cache_size} loaded`}
           {device ? ` · ${device}` : ""}
         </CardDescription>
       </CardHeader>

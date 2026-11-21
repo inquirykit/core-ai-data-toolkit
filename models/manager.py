@@ -470,17 +470,19 @@ class ModelManager:
         model = registry.resolve(model_id, task)(model_id, task, self.device, options)
         # A model server probes its backends here, to size the one a load would use.
         need = await model.estimate_bytes()
-        plan = self.cache.plan(self._create_model_key(model_id, task), need or 0)
-        free = memory.free_bytes(self.device)
+        device = model.memory_device
+        plan = self.cache.plan(self._create_model_key(model_id, task), need or 0, device)
+        free, pool = memory.free_bytes(device), memory.pool(device)
         return {
             "model_id": model_id,
             "task": task,
             "estimate_gb": None if need is None else need / memory.GB,
             **plan,
-            "memory_used_gb": self.cache.used() / memory.GB,
+            # The figures of the memory it would take.
+            "memory_used_gb": self.cache.used(pool) / memory.GB,
             "max_memory_gb": self.cache.max_memory_gb,
             "free_memory_gb": None if free is None else free / memory.GB,
-            "loaded_models": len(self.cache.entries),
+            "loaded_models": sum(e.pool == pool for e in self.cache.entries.values()),
         }
 
     def get_available_model_types(self) -> list[dict[str, Any]]:

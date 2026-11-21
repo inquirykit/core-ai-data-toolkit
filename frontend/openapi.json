@@ -919,6 +919,17 @@
             ],
             "title": "Free Memory Gb"
           },
+          "free_ram_gb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Ram Gb"
+          },
           "max_memory_gb": {
             "title": "Max Memory Gb",
             "type": "number"
@@ -937,6 +948,17 @@
             },
             "title": "Model Details",
             "type": "object"
+          },
+          "ram_used_gb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ram Used Gb"
           }
         },
         "required": [

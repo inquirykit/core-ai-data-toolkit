@@ -96,6 +96,9 @@ class CacheStatus(Out):
     device_memory_gb: float | None
     free_memory_gb: float | None
     max_memory_gb: float
+    # Only beside a CUDA GPU, whose memory the figures above are: the models in RAM, which have the budget too.
+    ram_used_gb: float | None = None
+    free_ram_gb: float | None = None
     model_details: dict[str, LoadedModel]
 
 

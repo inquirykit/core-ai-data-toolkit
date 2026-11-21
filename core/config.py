@@ -173,8 +173,8 @@ class Config:
     # The one-time code the wizard asks for; a random one is logged at startup when unset.
     SETUP_CODE = setting(optional, None, secret=True)
 
-    # Model cache settings. MAX_MEMORY_GB budgets the loaded models' sizes
-    # (estimated before loading); 0 means no budget, only the memory free.
+    # Model cache settings. MAX_MEMORY_GB budgets the loaded models' sizes (estimated before loading), in each
+    # memory: a CUDA GPU's and the RAM apart; 0 means no budget, only the memory free.
     MAX_MEMORY_GB = setting(float, 8.0, minimum=0, admin="now")
     # Seconds a request may wait for its model, for room to load it or behind the requests ahead of it, before a 503.
     MODEL_WAIT_TIMEOUT = setting(float, 120.0, minimum=0, admin="restart")

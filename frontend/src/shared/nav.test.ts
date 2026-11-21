@@ -19,7 +19,7 @@ describe("NAV", () => {
   });
 
   it("gives a section with tabs its own first, and lights its entry for each", () => {
-    expect(tabsOf("settings").map((t) => t.key)).toEqual(["settings", "servers", "remotes", "keys", "audit"]);
+    expect(tabsOf("settings").map((t) => t.key)).toEqual(["settings", "servers", "remotes", "keys", "audit", "backups"]);
     expect(tabsOf("models")).toEqual([]);
     expect(menuEntry("keys")).toBe("settings");
     expect(menuEntry("settings")).toBe("settings");

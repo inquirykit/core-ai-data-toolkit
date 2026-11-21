@@ -11,6 +11,7 @@ import type { AdminConfig, Stats } from "../shared/types";
 import { ActivitySection } from "./activity/ActivitySection";
 import { AuditSection } from "./audit/AuditSection";
 import { AutoGluonSection } from "./autogluon/AutoGluonSection";
+import { BackupsSection } from "./backups/BackupsSection";
 import { DataSection } from "./data/DataSection";
 import { EnrichersSection } from "./enrichers/EnrichersSection";
 import { EvalsSection } from "./evals/EvalsSection";
@@ -72,5 +73,6 @@ export const SECTIONS: Record<Section, SectionView> = {
   enrichers: { render: () => <EnrichersSection /> },
   evidence: { render: () => <EvidenceSection /> },
   keys: { render: () => <KeysSection /> },
+  backups: { render: () => <BackupsSection /> },
   settings: { render: (d) => <SettingsSection config={d.config} stats={d.stats} /> },
 };

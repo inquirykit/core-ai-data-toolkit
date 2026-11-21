@@ -11,6 +11,7 @@ import {
   CloudUpload,
   Cpu,
   Database,
+  DatabaseBackup,
   FlaskConical,
   History,
   KeyRound,
@@ -69,6 +70,7 @@ const ITEMS = [
   { key: "remotes", label: "Remotes", under: "settings", href: "/admin#/remotes", blurb: "Places outside the service that buckets' files are copied to: S3, R2, B2, a folder...", icon: CloudUpload, group: "system" },
   { key: "keys", label: "API keys", under: "settings", href: "/admin#/keys", blurb: "Client keys, one per server or machine: make them, limit them, see how much each sends, and revoke them", icon: KeyRound, group: "system" },
   { key: "audit", label: "Audit log", under: "settings", href: "/admin#/audit", blurb: "Every change made through the admin's routes, and every delete: what, with which key, from where, and how it went", icon: History, group: "system" },
+  { key: "backups", label: "Backups", under: "settings", href: "/admin#/backups", blurb: "Archives of the database and every file the service keeps, taken while it runs, now or on a schedule; restored with it stopped", icon: DatabaseBackup, group: "system" },
 ] as const satisfies readonly NavItem[];
 
 export type NavKey = (typeof ITEMS)[number]["key"];

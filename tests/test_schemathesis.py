@@ -35,8 +35,9 @@ EXCLUDED = [
     # Probes reach the network; edits write the saved servers file and may start a model server.
     ("PUT|DELETE", r"^/admin/model-servers/"),
     ("POST", r"^/admin/model-servers/probe$"),
-    # A run posts to its webhook_url when it ends, and a judge loads its model.
+    # A run posts to its webhook_url when it ends, and a judge loads its model; a schedule makes runs on its own clock.
     ("POST", r"^/admin/runs$"),
+    ("POST", r"^/admin/evals/schedules$"),
     ("POST", r"^/admin/runs/[^/]+/(resume|judge)$"),
     # The enrichers call outside APIs.
     ("POST", r"^/enrich$"),

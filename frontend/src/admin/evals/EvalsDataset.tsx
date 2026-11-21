@@ -4,7 +4,7 @@
 
 import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Download, GitCompare, LoaderCircle, Play, Plus, Trash2, Upload } from "lucide-react";
+import { CalendarClock, Download, GitCompare, LoaderCircle, Play, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -20,13 +20,13 @@ import { useTaskLabels } from "../../shared/categories";
 import { downloadResponse } from "../../shared/browser";
 import { CodeEditor } from "../../shared/code-editor";
 import { errorText, poll } from "../../shared/query";
-import { isActive, POLL_ACTIVE_MS, taskStatus } from "../../shared/tasks";
+import { cadenceBody, cadenceForm, describeCadence, isActive, POLL_ACTIVE_MS, taskStatus, type CadenceForm } from "../../shared/tasks";
 import { Pager, useCursorPages } from "../layout";
-import { ConfirmButton, Field, Notice, Pane, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
+import { CadenceFields, ConfirmButton, Field, Notice, Pane, SelectField, StatusBadge, StatusLabel, SubmitButton } from "../../shared/components";
 import type { Status } from "../../shared/types";
-import { fmtAgo, fmtInt, plural } from "../../shared/format";
+import { fmtAgo, fmtClock, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Dataset, Example, Priority, Run } from "../../shared/types";
+import type { Dataset, Example, Priority, Run, Schedule } from "../../shared/types";
 import {
   compareHref,
   DATASET,
@@ -388,6 +388,7 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
   const [priority, setPriority] = useState<Priority>("normal");
   const [passMetric, setPassMetric] = useState("");
   const [passValue, setPassValue] = useState("");
+  const [repeat, setRepeat] = useState<CadenceForm>(() => cadenceForm(null));
   const [pair, setPair] = useState<[string, string]>(["", ""]);
   const done = runs?.filter((r) => r.status === "succeeded") ?? [];
 
@@ -398,18 +399,25 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
       if (!parsed.ok) throw new Error(parsed.error);
       const threshold = thresholdBody(passMetric, passValue);
       if (typeof threshold === "string") throw new Error(threshold);
-      const run = await client.post("/admin/runs", {
-        body: { dataset_id: dataset.id, model_id: model.trim(), task: task || null, params: parsed.value, name: name.trim(), priority, threshold },
-      });
+      const cadence = cadenceBody(repeat);
+      if (typeof cadence === "string") throw new Error(cadence);
+      const body = { dataset_id: dataset.id, model_id: model.trim(), task: task || null, params: parsed.value, name: name.trim(), priority, threshold };
+      if (repeat.kind !== "none") {
+        const made = await client.post("/admin/evals/schedules", { body: { ...body, ...cadence } });
+        toast.success(`Scheduled ${made.name}: ${describeCadence(made)}`);
+        return;
+      }
+      const run = await client.post("/admin/runs", { body });
       setName("");
       location.hash = evalsHref(dataset.id, run.id);
     },
-    { notice: true, invalidates: [DATASET, DATASETS] },
+    { notice: true, invalidates: [DATASET, DATASETS, SCHEDULES] },
   );
 
   return (
     <>
       <DataGrid columns={RUN_COLUMNS} rows={runs ?? []} rowKey={(r) => r.id} loading={runs === null} rowHref={(r) => evalsHref(dataset.id, r.id)} empty="No runs yet" />
+      <Schedules dataset={dataset} />
       <div className="grid gap-5 border-t p-4 lg:grid-cols-2">
         <form className="grid gap-3" onSubmit={start.run}>
           <h3 className="text-sm font-semibold">New run</h3>
@@ -452,10 +460,13 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
             onChange={(v) => setPriority(v as Priority)}
             options={PRIORITY_OPTIONS}
           />
+          <div className="flex flex-wrap items-end gap-3">
+            <CadenceFields label="Repeat" none="Once" form={repeat} onChange={setRepeat} />
+          </div>
           <div className="flex items-center gap-3">
             <Button type="submit" size="sm" disabled={!model.trim() || !dataset.examples}>
-              <Play aria-hidden="true" />
-              Start run
+              {repeat.kind === "none" ? <Play aria-hidden="true" /> : <CalendarClock aria-hidden="true" />}
+              {repeat.kind === "none" ? "Start run" : "Schedule runs"}
             </Button>
             {!dataset.examples && <span className="text-xs text-muted-foreground">Add examples first</span>}
             <Notice notice={start.notice} />
@@ -486,6 +497,52 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
         </div>
       </div>
     </>
+  );
+}
+
+/** GET /admin/evals/schedules, which a schedule made or deleted invalidates. */
+const SCHEDULES = ["get", "/admin/evals/schedules"] as const;
+
+/** The dataset's schedules, each making a run from its template on its cadence; nothing while it has none. */
+function Schedules({ dataset }: { dataset: Dataset }) {
+  const client = useApi();
+  const query = client.useQuery("get", "/admin/evals/schedules", { params: { query: { dataset_id: dataset.id } } }, { select: (d) => d.schedules });
+  const remove = useAction((s: Schedule) => client.delete("/admin/evals/schedules/{schedule_id}", { params: { path: { schedule_id: s.id } } }), {
+    success: (_, s) => `Deleted the schedule ${s.name}; its runs are kept.`,
+    failed: (s) => `Could not delete the schedule ${s.name}`,
+    invalidates: [SCHEDULES],
+  });
+  const columns: GridColumn<Schedule>[] = [
+    {
+      key: "name",
+      label: "Schedule",
+      className: "whitespace-normal",
+      render: (s) => (
+        <>
+          <span className="font-medium">{s.name}</span>
+          <div className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{String(s.params.model_id ?? "")}</div>
+        </>
+      ),
+    },
+    { key: "cadence", label: "Cadence", className: "font-mono text-xs whitespace-nowrap", render: (s) => describeCadence(s) },
+    { key: "next", label: "Next run", className: "whitespace-nowrap tabular-nums", render: (s) => (s.next_run ? fmtClock(s.next_run, true) : "–") },
+    { key: "last", label: "Last run", render: (s) => (s.last_status ? <StatusBadge status={s.last_status} /> : <span className="text-muted-foreground">–</span>) },
+    {
+      key: "actions",
+      headClassName: "w-0",
+      render: (s) => (
+        <Button type="button" variant="ghost" size="sm" aria-label={`Delete the schedule ${s.name}`} disabled={remove.running?.[0].id === s.id} onClick={() => remove.run(s)}>
+          <Trash2 aria-hidden="true" />
+        </Button>
+      ),
+    },
+  ];
+  if (!query.data?.length) return errorText(query.error) ? <p className="border-t px-4 py-3 text-sm text-critical-text">{errorText(query.error)}</p> : null;
+  return (
+    <div className="border-t">
+      <h3 className="px-4 pt-3 text-sm font-semibold">Schedules</h3>
+      <DataGrid columns={columns} rows={query.data} rowKey={(s) => s.id} empty="No schedules" />
+    </div>
   );
 }
 

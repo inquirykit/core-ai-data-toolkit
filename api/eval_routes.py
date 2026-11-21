@@ -11,13 +11,14 @@ import json
 from collections import Counter
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import Field, StringConstraints
 
 from core.bodies import NoExtra
 from core.config import Config
-from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge, Threshold
+from evals.runner import RunTemplate
+from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
 from core.errors import NotFound, Refused
 from db.tables import decode_cursor, encode_cursor
 from . import deps
@@ -191,20 +192,18 @@ async def write_training_file(store: deps.Evals, jobs: deps.Jobs, dataset_id: st
 
 
 # ------------------------------------------------------------------ runs
-class CreateRun(BaseModel):
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
-
+class CreateRun(RunTemplate):
     dataset_id: str = Field(..., min_length=1, max_length=64)
-    model_id: str = Field(..., min_length=1, max_length=256)
-    task: str | None = Field(None, max_length=64, description="Unset: each example's own task, else text-generation")
-    params: dict[str, Any] = Field(default_factory=dict, description="Added to every example's input (temperature, max_length...)")
-    name: str = Field("", max_length=120)
     webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when the run finishes, besides WEBHOOK_URLS")
     priority: responses.Priority = Field(
         "normal", description="Queued runs start the most urgent first, then one whose model is loaded, then the oldest; "
                               "the run's requests carry it when models compete for room")
-    threshold: Threshold | None = Field(None, description="Checked when the run ends: it passes when every example was "
-                                                          "answered and the metric reaches the value")
+
+
+class ScheduleRuns(CreateRun):
+    cron: str | None = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, server local "
+                                                              "time; or interval_s")
+    interval_s: float | None = Field(None, ge=60, allow_inf_nan=False, description="Seconds between runs, at least 60")
 
 
 class ScoreRequest(NoExtra):
@@ -251,6 +250,33 @@ async def create_run(body: Annotated[CreateRun, Depends(_allowed_run)], runs: de
     """Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age)."""
     return await runs.create(body.dataset_id, body.model_id, body.task, body.params, body.name, body.webhook_url,
                              body.priority, body.threshold.model_dump() if body.threshold else None)
+
+
+@router.get("/evals/schedules", **responses.answering(responses.Schedules))
+async def list_run_schedules(runs: deps.Runs, dataset_id: str | None = None):
+    """The schedules that make runs (of one dataset with ``dataset_id``): ``job`` is the dataset's id, ``params`` what
+    each run is made from."""
+    return {"schedules": await runs.schedules(dataset_id)}
+
+
+def _allowed_schedule(body: ScheduleRuns) -> ScheduleRuns:
+    """The body, once its model is allowed: so a 403 comes before any other work."""
+    deps.check_model_allowed(body.model_id)
+    return body
+
+
+@router.post("/evals/schedules", **responses.answering(responses.Schedule), status_code=201)
+async def schedule_runs(body: Annotated[ScheduleRuns, Depends(_allowed_schedule)], runs: deps.Runs):
+    """Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
+    threshold when it ends. 400 for a cadence that is neither, 404 for no such dataset."""
+    template = RunTemplate(**body.model_dump(include=set(RunTemplate.model_fields)))
+    return await runs.schedule(body.dataset_id, template, body.cron, body.interval_s, body.webhook_url, body.priority)
+
+
+@router.delete("/evals/schedules/{schedule_id}", status_code=204, response_class=Response)
+async def delete_run_schedule(runs: deps.Runs, schedule_id: str):
+    """Stop making runs on the schedule; the runs it made are kept."""
+    await runs.unschedule(schedule_id)
 
 
 @router.get("/runs/{run_id}", **responses.answering(responses.RunSummary))

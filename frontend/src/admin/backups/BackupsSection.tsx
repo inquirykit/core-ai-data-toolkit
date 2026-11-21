@@ -6,20 +6,19 @@ import { useState, type FormEvent } from "react";
 import { DatabaseBackup, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { downloadResponse } from "../../shared/browser";
-import { CodeBlock, ConfirmButton, Field, Notice, Segmented, SelectInput, StatusBadge, SubmitButton } from "../../shared/components";
+import { CadenceFields, CodeBlock, ConfirmButton, Notice, StatusBadge, SubmitButton } from "../../shared/components";
 import { fmtAgo, fmtBytes, fmtClock, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { errorText, poll } from "../../shared/query";
-import { describeCadence, INTERVAL_UNITS, isActive, POLL_ACTIVE_MS, POLL_IDLE_MS, progressValue, type IntervalUnit } from "../../shared/tasks";
+import { cadenceBody, cadenceForm, describeCadence, isActive, POLL_ACTIVE_MS, POLL_IDLE_MS, progressValue, type CadenceForm } from "../../shared/tasks";
 import type { Schemas } from "../../shared/api";
 import type { Schedule, Task } from "../../shared/types";
 import { LoadedCard } from "../layout";
-import { BACKUPS, cadenceForm, scheduleBody, type CadenceForm, type CadenceKind } from "./backups";
+import { BACKUPS } from "./backups";
 
 type Backup = Schemas["Backup"];
 type Listing = Schemas["Backups"];
@@ -132,21 +131,14 @@ function LastTask({ task }: { task: Task }) {
   );
 }
 
-const KINDS: [CadenceKind, string][] = [
-  ["none", "By hand"],
-  ["cron", "Cron"],
-  ["interval", "Every"],
-];
-
 function ScheduleCard({ schedule }: { schedule: Schedule | null }) {
   const client = useApi();
   const [form, setForm] = useState<CadenceForm>(() => cadenceForm(schedule));
-  const set = (patch: Partial<CadenceForm>) => setForm((f) => ({ ...f, ...patch }));
   const save = useAction(
     async (body: { cron?: string; interval_s?: number }) => client.put("/admin/backups/schedule", { body }),
     { notice: true, success: (r) => (r.schedule ? `Saved: ${describeCadence(r.schedule)}` : "Backups are taken by hand only"), invalidates: [BACKUPS] },
   );
-  const body = scheduleBody(form);
+  const body = cadenceBody(form);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (typeof body !== "string") void save.run(body);
@@ -161,28 +153,7 @@ function ScheduleCard({ schedule }: { schedule: Schedule | null }) {
       </CardHeader>
       <CardContent>
         <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
-          <Field label="Take backups">
-            <Segmented<CadenceKind> label="Take backups" size="sm" options={KINDS} value={form.kind} onChange={(kind) => set({ kind })} />
-          </Field>
-          {form.kind === "cron" && (
-            <Field label="Cron" hint="minute hour day-of-month month day-of-week, server time">
-              <Input className="h-8 w-48 font-mono" placeholder="0 3 * * *" value={form.cron} onChange={(e) => set({ cron: e.target.value })} />
-            </Field>
-          )}
-          {form.kind === "interval" && (
-            <Field label="Every">
-              <span className="flex items-center gap-2">
-                <Input type="number" min={1} className="h-8 w-20" aria-label="How many" value={form.amount} onChange={(e) => set({ amount: e.target.value })} />
-                <SelectInput
-                  size="sm"
-                  aria-label="Unit"
-                  value={form.unit}
-                  onChange={(unit) => set({ unit: unit as IntervalUnit })}
-                  options={INTERVAL_UNITS.map(([value, label]) => ({ value, label }))}
-                />
-              </span>
-            </Field>
-          )}
+          <CadenceFields label="Take backups" none="By hand" form={form} onChange={setForm} />
           <SubmitButton busy={save.busy} disabled={typeof body === "string"} title={typeof body === "string" ? body : undefined}>
             Save
           </SubmitButton>

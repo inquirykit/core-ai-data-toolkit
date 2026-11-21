@@ -25,6 +25,10 @@ stopped under resumes by itself, as far as tasks/runner.py allows
 (MAX_RESUMES). After that, and for a failed or cancelled one, POST
 /admin/runs/{id}/resume submits a new task.
 
+A schedule (tasks/schedule.py) makes a new run of a dataset on a cron
+expression or every so many seconds, from a template (``RunTemplate``): the
+model, its task and params, and the threshold each run is checked against.
+
 Judging a run is a task too, of the "judge" kind (two at a time); scoring.py
 does the work. The judge is a model ID, asked through this service's own /v1.
 
@@ -41,15 +45,18 @@ from typing import Any
 from collections.abc import AsyncIterator, Callable
 
 import httpx
+from pydantic import ConfigDict, Field
 
+from core.bodies import NoExtra
 from core.errors import Forbidden, Refused, Unavailable
 from models import ModelManager
 from models.events import RequestContext, request_context
 from core.priorities import NORMAL, PRIORITIES
 from tasks.runner import FAILED, FINISHED, QUEUED, RUNNING, Kind, TaskCancelled, TaskFailed, TaskRunner
+from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
 from . import scoring
-from .scoring import Judge
+from .scoring import Judge, Threshold
 from .store import EXAMPLE_PAGE, EvalStore
 
 logger = logging.getLogger(__name__)
@@ -74,11 +81,28 @@ def _as_of(run: dict[str, Any], task: dict[str, Any] | None) -> dict[str, Any]:
 RUN_PAGE = 32
 
 
+class RunTemplate(NoExtra):
+    """What a schedule's runs of a dataset are made from."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str = Field(..., min_length=1, max_length=256)
+    task: str | None = Field(None, max_length=64, description="Unset: each example's own task, else text-generation")
+    params: dict[str, Any] = Field(default_factory=dict, description="Added to every example's input")
+    name: str = Field("", max_length=120, description="Each run's; unset: the model ID")
+    threshold: Threshold | None = None
+
+
 class RunExecutor:
-    def __init__(self, store: EvalStore, manager: ModelManager, tasks: TaskRunner):
+    def __init__(self, store: EvalStore, manager: ModelManager, tasks: TaskRunner, scheduler: Scheduler | None = None):
         self.store = store
         self.manager = manager
         self.tasks = tasks
+        # None (some tests): runs are not scheduled.
+        self.scheduler = scheduler
+        if scheduler is not None:
+            scheduler.add(Schedulable("run", check=lambda name, params: (name, RunTemplate(**params).model_dump()),
+                                      submit=self._scheduled))
         # A cancel stops a page's requests, or the scoring, under way (their work goes through TaskRunner.stoppable).
         # The webhooks hear of a run that ended as it ended (run.finished), at its own webhook_url too.
         tasks.add(Kind("run", run=self._run, event="run.finished", about=self._as_ended, on_interrupt="resume"))
@@ -104,10 +128,45 @@ class RunExecutor:
         return await self.run(run["id"])
 
     async def delete_dataset(self, dataset_id: str) -> None:
-        """The dataset with its examples, runs and scores; a run of it under way, or being judged, is stopped first."""
+        """The dataset with its examples, runs, scores and schedules; a run of it under way, or being judged, is
+        stopped first."""
+        for schedule in await self.schedules(dataset_id):
+            await self.scheduler.delete(schedule["id"])
         for run in await self.store.runs(dataset_id):
             await self.delete(run["id"])
         await self.store.delete_dataset(dataset_id)
+
+    # ------------------------------------------------------------ schedules
+    async def schedules(self, dataset_id: str | None = None) -> list[dict[str, Any]]:
+        """The schedules of runs (of one dataset), as tasks/schedule.py keeps them: ``job`` is the dataset's id,
+        ``params`` the template."""
+        if self.scheduler is None:
+            return []
+        return [s for s in await self.scheduler.list(kind="run") if dataset_id is None or s["job"] == dataset_id]
+
+    async def schedule(self, dataset_id: str, template: RunTemplate, cron: str | None, interval_s: float | None,
+                       webhook_url: str | None, priority: str) -> dict[str, Any]:
+        """Make a run of the dataset from ``template`` on ``cron`` or every ``interval_s`` seconds; NotFound for no
+        such dataset. Its runs are kept until deleted, as every run is."""
+        await self.store.dataset(dataset_id)
+        spec = ScheduleSpec(job=dataset_id, name=(template.name or template.model_id)[:240], params=template.model_dump(),
+                            cron=cron, interval_s=interval_s, webhook_url=webhook_url, priority=priority,
+                            keep_last=None)
+        return await self.scheduler.create(spec, "run")
+
+    async def unschedule(self, schedule_id: str) -> None:
+        """Delete a schedule of runs; NotFound for none (or a schedule of something else)."""
+        await self.scheduler.get(schedule_id, kind="run")
+        await self.scheduler.delete(schedule_id)
+
+    async def _scheduled(self, name: str, params: dict[str, Any], **fields: Any) -> dict[str, Any]:
+        """A schedule's run (tasks/schedule.py): a new run of the dataset ``name`` from the template ``params``,
+        queued; its task's row. A dataset gone raises, and the scheduler logs it and skips this time."""
+        template = RunTemplate(**params)
+        threshold = template.threshold.model_dump() if template.threshold else None
+        run = await self.store.create_run(name, template.model_id, template.task, template.params, template.name,
+                                          fields.get("webhook_url"), threshold)
+        return await self.submit(run["id"], fields.get("priority") or "normal", fields.get("schedule_id"))
 
     async def detail(self, run_id: str) -> dict[str, Any]:
         """The run, what it is doing now, a summary per metric, and for a run whose outputs are labels the
@@ -171,11 +230,11 @@ class RunExecutor:
         tasks = await self.tasks.latest_of("run", [run["id"] for run in runs])
         return [_as_of(run, tasks.get(run["id"])) for run in runs]
 
-    async def submit(self, run_id: str, priority: str = "normal") -> None:
-        """Queue a run: a new task of it, which goes on from what it answered."""
+    async def submit(self, run_id: str, priority: str = "normal", schedule_id: str | None = None) -> dict[str, Any]:
+        """Queue a run: a new task of it, which goes on from what it answered; the task's row."""
         run = await self.store.run(run_id)
-        await self.tasks.submit("run", ref=run_id, priority=priority, model_id=run.get("model_id"),
-                                webhook_url=run.get("webhook_url"))
+        return await self.tasks.submit("run", ref=run_id, priority=priority, model_id=run.get("model_id"),
+                                       webhook_url=run.get("webhook_url"), schedule_id=schedule_id)
 
     async def resume(self, run_id: str) -> dict[str, Any]:
         """Queue a failed or cancelled run again, at its priority; Refused otherwise. One resume at a time looks at

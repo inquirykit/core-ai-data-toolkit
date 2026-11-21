@@ -73,6 +73,37 @@ export function describeCadence(s: Pick<Schedule, "cron" | "interval_s">): strin
   return `every ${amount} ${short}`;
 }
 
+/** How a schedule's cadence is chosen: not at all (by hand, or once), a cron expression, or every so often. */
+export type CadenceKind = "none" | "cron" | "interval";
+
+/** A cadence as its fields edit it: text, so each is a plain input. */
+export interface CadenceForm {
+  kind: CadenceKind;
+  cron: string;
+  amount: string;
+  unit: IntervalUnit;
+}
+
+/** Daily at 03:00 until the admin picks another. */
+const DEFAULT_CADENCE = { cron: "0 3 * * *", amount: "1", unit: "days" as IntervalUnit };
+
+export function cadenceForm(schedule: Pick<Schedule, "cron" | "interval_s"> | null): CadenceForm {
+  if (schedule?.cron) return { ...DEFAULT_CADENCE, kind: "cron", cron: schedule.cron };
+  if (schedule?.interval_s) {
+    const { amount, unit } = intervalParts(schedule.interval_s);
+    return { ...DEFAULT_CADENCE, kind: "interval", amount: String(amount), unit };
+  }
+  return { ...DEFAULT_CADENCE, kind: "none" };
+}
+
+/** The cadence the form says ({} for none), or what is wrong with it. */
+export function cadenceBody(form: CadenceForm): { cron?: string; interval_s?: number } | string {
+  if (form.kind === "none") return {};
+  if (form.kind === "cron") return form.cron.trim() ? { cron: form.cron.trim() } : "Give a cron expression";
+  const seconds = intervalSeconds(form.amount, form.unit);
+  return seconds === null ? "Give a whole number of minutes, hours or days" : { interval_s: seconds };
+}
+
 // --------------------------------------------------------------- priority
 /** The priorities a task, schedule or eval run can be given, for a select. */
 const PRIORITY_LABEL: Record<Priority, string> = { high: "High", normal: "Normal", low: "Low" };

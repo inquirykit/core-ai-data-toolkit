@@ -331,7 +331,7 @@ def create_app() -> FastAPI:
     # The tasks of the kinds that name an event (a finished job, eval run, workflow run) are POSTed to WEBHOOK_URLS,
     # each delivery a task, so a restart does not lose it.
     webhooks = Webhooks(Config.WEBHOOK_URLS, Config.WEBHOOK_SECRET, tasks=tasks)
-    runs = RunExecutor(evals, model_manager, tasks)
+    runs = RunExecutor(evals, model_manager, tasks, scheduler)
     # The vectors a table's rows lack, its vector field made after them: a kind of task, queued when such a field is
     # added (ingest/vectors.py).
     vector_fill = VectorFill(tables, tasks)

@@ -1923,6 +1923,16 @@ curl -X POST localhost:8000/admin/runs -H "X-API-Key: $ADMIN_API_KEY" -H 'Conten
 # when it ends: {"passed": false, "measured": 0.87, ...}
 ```
 
+To watch a model over time, schedule its runs (**Repeat** in the run form): a new run of the dataset on a cron expression or every so many minutes, hours or days, each checked against the threshold and told to the webhook. A schedule's runs are kept until deleted, as every run is; deleting the dataset deletes its schedules.
+
+```bash
+curl -X POST localhost:8000/admin/evals/schedules -H "X-API-Key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"dataset_id": "'$DATASET'", "model_id": "trained:3f2a9c1e", "task": "text-classification", "name": "nightly",
+       "threshold": {"metric": "accuracy", "value": 0.9}, "cron": "0 3 * * *", "webhook_url": "https://example.com/hook"}'
+curl "localhost:8000/admin/evals/schedules?dataset_id=$DATASET" -H "X-API-Key: $ADMIN_API_KEY"
+curl -X DELETE localhost:8000/admin/evals/schedules/$SCHEDULE -H "X-API-Key: $ADMIN_API_KEY"
+```
+
 To label examples, give the dataset its labels (`positive, negative, neutral`) in its Label tab: it shows the examples without a reference one at a time, the least confident suggestion first. The suggestion is what the model a trace came from answered, or the answers of a run you pick, so a zero-shot or older classifier run over unlabeled examples pre-labels them, and the ones it was least sure of come first. Press a label's number, Enter to take the suggestion, or S to pass over one. Without labels you type each reference, starting from the suggestion: a corrected transcript, an answer. Any reference can be changed or taken away later from the Examples tab; a run's classification report follows at once, but its metric scores stay as they were scored until you score it again. The same through the API:
 
 ```bash

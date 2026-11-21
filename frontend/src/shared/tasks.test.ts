@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  cadenceBody,
+  cadenceForm,
   describeCadence,
   intervalParts,
   intervalSeconds,
@@ -60,5 +62,22 @@ describe("cadence", () => {
     expect(describeCadence({ cron: null, interval_s: 86400 })).toBe("every 1 d");
     expect(describeCadence({ cron: null, interval_s: 45 })).toBe("every 45 s");
     expect(describeCadence({ cron: null, interval_s: null })).toBe("–");
+  });
+});
+
+describe("a cadence", () => {
+  it("is read into the form and back", () => {
+    expect(cadenceBody(cadenceForm({ cron: "0 2 * * 0", interval_s: null }))).toEqual({ cron: "0 2 * * 0" });
+    expect(cadenceForm({ cron: null, interval_s: 7200 })).toMatchObject({ kind: "interval", amount: "2", unit: "hours" });
+    expect(cadenceBody(cadenceForm({ cron: null, interval_s: 86400 }))).toEqual({ interval_s: 86400 });
+    expect(cadenceForm(null).kind).toBe("none");
+    expect(cadenceBody(cadenceForm(null))).toEqual({});
+  });
+
+  it("says what is wrong rather than sending it", () => {
+    const form = cadenceForm(null);
+    expect(cadenceBody({ ...form, kind: "cron", cron: "  " })).toMatch(/cron/);
+    expect(cadenceBody({ ...form, kind: "interval", amount: "1.5" })).toMatch(/whole/);
+    expect(cadenceBody({ ...form, kind: "interval", amount: "0" })).toMatch(/whole/);
   });
 });

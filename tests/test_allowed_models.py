@@ -41,6 +41,7 @@ REQUESTS = {
     "POST /db/{workspace}": dict(json={"name": "t1", "fields": VECTOR_FIELDS}),
     "PUT /db/{workspace}/{table}/_schema": dict(json={"fields": VECTOR_FIELDS}),
     "POST /admin/runs": dict(json={"dataset_id": "d1", "model_id": OTHER}),
+    "POST /admin/evals/schedules": dict(json={"dataset_id": "d1", "model_id": OTHER, "interval_s": 3600}),
     "POST /admin/runs/{run_id}/judge": dict(json={"model": OTHER}),
 }
 

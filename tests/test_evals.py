@@ -476,6 +476,38 @@ def test_a_run_with_a_threshold_says_whether_it_passed(client, dataset):
                                             "threshold": {"metric": "bleu", "value": 1}}).status_code == 422
 
 
+def test_a_schedule_makes_runs_of_a_dataset_from_its_template(client, dataset):
+    body = {"dataset_id": dataset["id"], "model_id": "ev/model", "task": "text-generation", "name": "nightly",
+            "threshold": {"metric": "exact_match", "value": 0.5}, "interval_s": 3600}
+    made = client.post("/admin/evals/schedules", json=body)
+    assert made.status_code == 201, made.text
+    schedule = made.json()
+    assert (schedule["kind"], schedule["job"], schedule["name"]) == ("run", dataset["id"], "nightly")
+    listed = client.get(f"/admin/evals/schedules?dataset_id={dataset['id']}").json()["schedules"]
+    assert [s["id"] for s in listed] == [schedule["id"]]
+    # Run now, as when it comes due: a new run from the template, checked against its threshold.
+    runs = client.app.state.runs
+    task = client.portal.call(runs.scheduler.run, schedule["id"])
+    run = finished(client, task["ref"])
+    assert (run["name"], run["model_id"], run["passed"]) == ("nightly", "ev/model", True)
+    assert client.portal.call(runs.tasks.get, task["id"])["schedule_id"] == schedule["id"]
+
+    assert client.post("/admin/evals/schedules", json={**body, "interval_s": None}).status_code == 400
+    assert client.post("/admin/evals/schedules", json={**body, "dataset_id": "nope"}).status_code == 404
+    assert client.delete(f"/admin/evals/schedules/{schedule['id']}").status_code == 204
+    assert client.delete(f"/admin/evals/schedules/{schedule['id']}").status_code == 404
+    assert client.get(f"/admin/runs/{run['id']}").status_code == 200
+
+
+def test_deleting_a_dataset_deletes_its_schedules(client):
+    d = client.post("/admin/datasets", json={"name": "scheduled"}).json()
+    made = client.post("/admin/evals/schedules", json={"dataset_id": d["id"], "model_id": "ev/model", "cron": "0 3 * * *"})
+    assert made.status_code == 201, made.text
+    assert client.delete(f"/admin/datasets/{d['id']}").status_code == 200
+    assert client.get(f"/admin/evals/schedules?dataset_id={d['id']}").json()["schedules"] == []
+    assert client.delete(f"/admin/evals/schedules/{made.json()['id']}").status_code == 404
+
+
 class UnsureFake(FakeModel):
     """A classifier whose confidence grows with the text's length."""
 

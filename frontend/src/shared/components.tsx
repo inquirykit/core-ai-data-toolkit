@@ -24,7 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { pretty } from "./json";
 import { fromItem, toItem } from "./select";
-import { taskStatus } from "./tasks";
+import { INTERVAL_UNITS, taskStatus, type CadenceForm, type CadenceKind, type IntervalUnit } from "./tasks";
 import type { Status } from "./types";
 import { STYLES, useTheme, type StyleChoice, type ThemeChoice } from "./theme";
 
@@ -737,5 +737,45 @@ export function EmptyCard({ icon: Icon, title, body }: { icon: LucideIcon; title
       <CardTitle>{title}</CardTitle>
       <CardDescription className="max-w-md px-6">{body}</CardDescription>
     </Card>
+  );
+}
+
+/**
+ * A schedule's cadence (shared/tasks.ts' CadenceForm): ``none`` (labelled as the caller says: by hand, once), a cron
+ * expression, or every so many minutes, hours or days.
+ */
+export function CadenceFields(props: { label: string; none: string; form: CadenceForm; onChange(form: CadenceForm): void }) {
+  const { form } = props;
+  const set = (patch: Partial<CadenceForm>) => props.onChange({ ...form, ...patch });
+  const kinds: [CadenceKind, string][] = [
+    ["none", props.none],
+    ["cron", "Cron"],
+    ["interval", "Every"],
+  ];
+  return (
+    <>
+      <Field label={props.label}>
+        <Segmented<CadenceKind> label={props.label} size="sm" options={kinds} value={form.kind} onChange={(kind) => set({ kind })} />
+      </Field>
+      {form.kind === "cron" && (
+        <Field label="Cron" hint="minute hour day-of-month month day-of-week, server time">
+          <Input className="h-8 w-48 font-mono" placeholder="0 3 * * *" value={form.cron} onChange={(e) => set({ cron: e.target.value })} />
+        </Field>
+      )}
+      {form.kind === "interval" && (
+        <Field label="Every">
+          <span className="flex items-center gap-2">
+            <Input type="number" min={1} className="h-8 w-20" aria-label="How many" value={form.amount} onChange={(e) => set({ amount: e.target.value })} />
+            <SelectInput
+              size="sm"
+              aria-label="Unit"
+              value={form.unit}
+              onChange={(unit) => set({ unit: unit as IntervalUnit })}
+              options={INTERVAL_UNITS.map(([value, label]) => ({ value, label }))}
+            />
+          </span>
+        </Field>
+      )}
+    </>
   );
 }

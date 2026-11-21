@@ -2432,13 +2432,14 @@
           },
           "name": {
             "default": "",
+            "description": "Each run's; unset: the model ID",
             "maxLength": 120,
             "title": "Name",
             "type": "string"
           },
           "params": {
             "additionalProperties": true,
-            "description": "Added to every example's input (temperature, max_length...)",
+            "description": "Added to every example's input",
             "title": "Params",
             "type": "object"
           },
@@ -2474,8 +2475,7 @@
               {
                 "type": "null"
               }
-            ],
-            "description": "Checked when the run ends: it passes when every example was answered and the metric reaches the value"
+            ]
           },
           "webhook_url": {
             "anyOf": [
@@ -2492,8 +2492,8 @@
           }
         },
         "required": [
-          "dataset_id",
-          "model_id"
+          "model_id",
+          "dataset_id"
         ],
         "title": "CreateRun",
         "type": "object"
@@ -11017,6 +11017,115 @@
         "title": "ScheduleRequest",
         "type": "object"
       },
+      "ScheduleRuns": {
+        "additionalProperties": false,
+        "properties": {
+          "cron": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "minute hour day-of-month month day-of-week, server local time; or interval_s",
+            "title": "Cron"
+          },
+          "dataset_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "interval_s": {
+            "anyOf": [
+              {
+                "minimum": 60.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds between runs, at least 60",
+            "title": "Interval S"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "Each run's; unset: the model ID",
+            "maxLength": 120,
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "Added to every example's input",
+            "title": "Params",
+            "type": "object"
+          },
+          "priority": {
+            "default": "normal",
+            "description": "Queued runs start the most urgent first, then one whose model is loaded, then the oldest; the run's requests carry it when models compete for room",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unset: each example's own task, else text-generation",
+            "title": "Task"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Threshold"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "POSTed to when the run finishes, besides WEBHOOK_URLS",
+            "title": "Webhook Url"
+          }
+        },
+        "required": [
+          "model_id",
+          "dataset_id"
+        ],
+        "title": "ScheduleRuns",
+        "type": "object"
+      },
       "ScheduleSpec": {
         "additionalProperties": false,
         "description": "A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), on a\ncron expression or every ``interval_s`` seconds, and the priority, webhook, retries and timeout of what it submits.\nIts kind says the rest (Schedulable.check).",
@@ -18769,6 +18878,186 @@
           }
         ],
         "summary": "List Metrics",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/admin/evals/schedules": {
+      "get": {
+        "description": "The schedules that make runs (of one dataset with ``dataset_id``): ``job`` is the dataset's id, ``params`` what\neach run is made from.",
+        "operationId": "list_run_schedules_admin_evals_schedules_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dataset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedules"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Run Schedules",
+        "tags": [
+          "evals"
+        ]
+      },
+      "post": {
+        "description": "Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its\nthreshold when it ends. 400 for a cadence that is neither, 404 for no such dataset.",
+        "operationId": "schedule_runs_admin_evals_schedules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleRuns"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Schedule Runs",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/admin/evals/schedules/{schedule_id}": {
+      "delete": {
+        "description": "Stop making runs on the schedule; the runs it made are kept.",
+        "operationId": "delete_run_schedule_admin_evals_schedules__schedule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "title": "Schedule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Run Schedule",
         "tags": [
           "evals"
         ]

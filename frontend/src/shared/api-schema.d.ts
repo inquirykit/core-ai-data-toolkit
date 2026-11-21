@@ -329,6 +329,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/evals/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Run Schedules
+         * @description The schedules that make runs (of one dataset with ``dataset_id``): ``job`` is the dataset's id, ``params`` what
+         *     each run is made from.
+         */
+        get: operations["list_run_schedules_admin_evals_schedules_get"];
+        put?: never;
+        /**
+         * Schedule Runs
+         * @description Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
+         *     threshold when it ends. 400 for a cadence that is neither, 404 for no such dataset.
+         */
+        post: operations["schedule_runs_admin_evals_schedules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/evals/schedules/{schedule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Run Schedule
+         * @description Stop making runs on the schedule; the runs it made are kept.
+         */
+        delete: operations["delete_run_schedule_admin_evals_schedules__schedule_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/events": {
         parameters: {
             query?: never;
@@ -4308,12 +4354,13 @@ export interface components {
             model_id: string;
             /**
              * Name
+             * @description Each run's; unset: the model ID
              * @default
              */
             name?: string;
             /**
              * Params
-             * @description Added to every example's input (temperature, max_length...)
+             * @description Added to every example's input
              */
             params?: {
                 [key: string]: unknown;
@@ -4330,7 +4377,6 @@ export interface components {
              * @description Unset: each example's own task, else text-generation
              */
             task?: string | null;
-            /** @description Checked when the run ends: it passes when every example was answered and the metric reaches the value */
             threshold?: components["schemas"]["Threshold"] | null;
             /**
              * Webhook Url
@@ -7831,6 +7877,54 @@ export interface components {
              */
             interval_s?: number | null;
         };
+        /** ScheduleRuns */
+        ScheduleRuns: {
+            /**
+             * Cron
+             * @description minute hour day-of-month month day-of-week, server local time; or interval_s
+             */
+            cron?: string | null;
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Interval S
+             * @description Seconds between runs, at least 60
+             */
+            interval_s?: number | null;
+            /** Model Id */
+            model_id: string;
+            /**
+             * Name
+             * @description Each run's; unset: the model ID
+             * @default
+             */
+            name?: string;
+            /**
+             * Params
+             * @description Added to every example's input
+             */
+            params?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Priority
+             * @description Queued runs start the most urgent first, then one whose model is loaded, then the oldest; the run's requests carry it when models compete for room
+             * @default normal
+             * @enum {string}
+             */
+            priority?: "high" | "normal" | "low";
+            /**
+             * Task
+             * @description Unset: each example's own task, else text-generation
+             */
+            task?: string | null;
+            threshold?: components["schemas"]["Threshold"] | null;
+            /**
+             * Webhook Url
+             * @description POSTed to when the run finishes, besides WEBHOOK_URLS
+             */
+            webhook_url?: string | null;
+        };
         /**
          * ScheduleSpec
          * @description A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), on a
@@ -11266,6 +11360,126 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MetricsInfo"];
                 };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    list_run_schedules_admin_evals_schedules_get: {
+        parameters: {
+            query?: {
+                dataset_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedules"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    schedule_runs_admin_evals_schedules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleRuns"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    delete_run_schedule_admin_evals_schedules__schedule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The body or a parameter does not fit */
             422: {

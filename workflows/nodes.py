@@ -434,12 +434,10 @@ def chunks(text: str, size: int, overlap: int, boundary: str, most: int) -> list
             found.append((start + len(piece) - len(piece.lstrip()), piece.strip()))
         if end >= length:
             break
-        start = end
-        if overlap:
-            start = end - overlap
-            if not text[start - 1].isspace():
-                space = _SPACE.search(text, start, end)
-                start = space.end() if space else start
+        start = end - overlap
+        if overlap and not text[start - 1].isspace():  # the overlap starts at its first word's start
+            space = _SPACE.search(text, start, end)
+            start = space.end() if space else start
     return found
 
 

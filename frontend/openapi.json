@@ -4814,6 +4814,47 @@
         "title": "EnricherTest",
         "type": "object"
       },
+      "Entity": {
+        "properties": {
+          "end": {
+            "description": "Character offset where it ends (exclusive)",
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "label": {
+            "description": "What it is, as the model names it: PER, ORG, LOC, EMAIL...",
+            "title": "Label",
+            "type": "string"
+          },
+          "score": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "number"
+          },
+          "start": {
+            "description": "Character offset where it starts in the text",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The text's characters from start to end",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text",
+          "start",
+          "end",
+          "score"
+        ],
+        "title": "Entity",
+        "type": "object"
+      },
       "EntityType": {
         "description": "The kinds of value an enricher can take. classify.py tells them apart.",
         "enum": [
@@ -14363,6 +14404,241 @@
         "title": "TodosBody",
         "type": "object"
       },
+      "TokenClassificationBatchInferenceRequest": {
+        "additionalProperties": false,
+        "description": "Find the entities in a text (people, organizations, places; personal data, by the model), each with its place in the text",
+        "properties": {
+          "inputs": {
+            "description": "Run together; results come back in this order",
+            "items": {
+              "$ref": "#/components/schemas/TokenClassificationInput"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "task": {
+            "const": "token-classification",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "task",
+          "inputs"
+        ],
+        "title": "TokenClassificationBatchInferenceRequest",
+        "type": "object"
+      },
+      "TokenClassificationBatchInferenceResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which backend of a model server answered, e.g. \"ollama: qwen3.5:4b\"",
+            "title": "Backend"
+          },
+          "cold_start": {
+            "default": false,
+            "description": "True when this request had to load the model first",
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "processing_time": {
+            "title": "Processing Time",
+            "type": "number"
+          },
+          "results": {
+            "description": "One result per input, in the same order",
+            "items": {
+              "$ref": "#/components/schemas/TokenClassificationOutput"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
+            "title": "Revision"
+          },
+          "task": {
+            "const": "token-classification",
+            "title": "Task",
+            "type": "string"
+          },
+          "trace_ids": {
+            "description": "Each input's trace (GET /admin/traces/{id}), in order, when tracing is on",
+            "items": {
+              "type": "string"
+            },
+            "title": "Trace Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task",
+          "results",
+          "model_used",
+          "processing_time"
+        ],
+        "title": "TokenClassificationBatchInferenceResponse",
+        "type": "object"
+      },
+      "TokenClassificationInferenceRequest": {
+        "additionalProperties": false,
+        "description": "Find the entities in a text (people, organizations, places; personal data, by the model), each with its place in the text",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/TokenClassificationInput"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "task": {
+            "const": "token-classification",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "task",
+          "input"
+        ],
+        "title": "TokenClassificationInferenceRequest",
+        "type": "object"
+      },
+      "TokenClassificationInferenceResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which backend of a model server answered, e.g. \"ollama: qwen3.5:4b\"",
+            "title": "Backend"
+          },
+          "cold_start": {
+            "default": false,
+            "description": "True when this request had to load the model first",
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "processing_time": {
+            "title": "Processing Time",
+            "type": "number"
+          },
+          "result": {
+            "$ref": "#/components/schemas/TokenClassificationOutput"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
+            "title": "Revision"
+          },
+          "task": {
+            "const": "token-classification",
+            "title": "Task",
+            "type": "string"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This request's trace (GET /admin/traces/{id}), when tracing is on",
+            "title": "Trace Id"
+          }
+        },
+        "required": [
+          "task",
+          "result",
+          "model_used",
+          "processing_time"
+        ],
+        "title": "TokenClassificationInferenceResponse",
+        "type": "object"
+      },
+      "TokenClassificationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TokenClassificationInput",
+        "type": "object"
+      },
+      "TokenClassificationOutput": {
+        "properties": {
+          "entities": {
+            "description": "In the order they appear in the text",
+            "items": {
+              "$ref": "#/components/schemas/Entity"
+            },
+            "title": "Entities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entities"
+        ],
+        "title": "TokenClassificationOutput",
+        "type": "object"
+      },
       "TokenLogprobs": {
         "description": "Per-token log probabilities in OpenAI's completions shape: the prompt's tokens first when echoed.",
         "properties": {
@@ -14882,6 +15158,7 @@
                 "text-classification",
                 "text-generation",
                 "timeseries-forecast",
+                "token-classification",
                 "vision-language",
                 "zero-shot-classification"
               ]
@@ -14959,6 +15236,7 @@
                 "text-classification",
                 "text-generation",
                 "timeseries-forecast",
+                "token-classification",
                 "vision-language",
                 "zero-shot-classification"
               ]
@@ -15011,6 +15289,7 @@
                 "text-classification",
                 "text-generation",
                 "timeseries-forecast",
+                "token-classification",
                 "vision-language",
                 "zero-shot-classification"
               ]
@@ -15085,6 +15364,7 @@
                 "text-classification",
                 "text-generation",
                 "timeseries-forecast",
+                "token-classification",
                 "vision-language",
                 "zero-shot-classification"
               ]
@@ -27532,6 +27812,9 @@
                     "$ref": "#/components/schemas/QuestionAnsweringInferenceRequest"
                   },
                   {
+                    "$ref": "#/components/schemas/TokenClassificationInferenceRequest"
+                  },
+                  {
                     "$ref": "#/components/schemas/VisionLanguageInferenceRequest"
                   },
                   {
@@ -27582,6 +27865,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/QuestionAnsweringInferenceResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TokenClassificationInferenceResponse"
                     },
                     {
                       "$ref": "#/components/schemas/VisionLanguageInferenceResponse"
@@ -27671,6 +27957,9 @@
                     "$ref": "#/components/schemas/QuestionAnsweringBatchInferenceRequest"
                   },
                   {
+                    "$ref": "#/components/schemas/TokenClassificationBatchInferenceRequest"
+                  },
+                  {
                     "$ref": "#/components/schemas/VisionLanguageBatchInferenceRequest"
                   },
                   {
@@ -27721,6 +28010,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/QuestionAnsweringBatchInferenceResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TokenClassificationBatchInferenceResponse"
                     },
                     {
                       "$ref": "#/components/schemas/VisionLanguageBatchInferenceResponse"

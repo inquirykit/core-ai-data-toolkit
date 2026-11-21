@@ -17,7 +17,7 @@ ai_toolkit/
 ├── db/                       # Embedded DuckDB: the Database and the store bases (engine.py, specs.py), and the /db workspaces of tables, edges and vectors (tables.py, graph.py)
 ├── tasks/                    # The one queue of background work (runner.py), its schedules and webhooks
 ├── models/                   # Model management (see models/README.md): the task contracts, the registry, the cache budgeted by model size, the manager and its batching
-│   ├── families/             # The model files, a subfolder per family: generic/ (any Hub ID), vision/, decision/, autogluon/ and trained/ (what jobs trained), custom/ (the smallest example); a new model is a new file
+│   ├── families/             # The model files, a subfolder per family: generic/ (any Hub ID), vision/, decision/, autogluon/ and trained/ (what jobs trained), patterns/ (rules as JSON, no weights), custom/ (the smallest example); a new model is a new file
 │   └── servers/              # Models served by OpenAI-compatible servers, each with backends tried in order
 ├── jobs/                     # Long-running scripts in their own process and environment (see jobs/README.md): the job files, their kind of task, their files
 │   ├── autogluon/            # The AutoGluon jobs and the process that serves their predictors
@@ -65,6 +65,7 @@ ai_toolkit/
 | `text-classification` | ModernBERT and mmBERT sentiment, DistilBERT SST-2, any Hub classifier, `trained:<job id>` from the `text-classifier` job | `text` → `label`, `confidence`, `scores` | `/inference` |
 | `zero-shot-classification` | DeBERTa-v3 and ModernBERT zero-shot v2.0, mDeBERTa XNLI, BART MNLI, any Hub NLI model | `text`, `labels` (+ `multi_label`, `hypothesis`) → `label`, `confidence`, `scores` | `/inference` |
 | `question-answering` | deepset DeBERTa-v3 and TinyRoBERTa SQuAD 2.0, DistilBERT SQuAD, any Hub QA model | `question`, `context` → `answer`, `confidence`, positions | `/inference` |
+| `token-classification` | DistilBERT and BERT NER, XLM-RoBERTa NER (10 languages), any Hub token classifier; `patterns:pii` rules | `text` → `entities` (`label`, `text`, `start`, `end`, `score`) | `/inference` |
 | `embedding` | Granite Embedding R2 (English, multilingual), GTE ModernBERT, any sentence-transformers model | `texts` → `embeddings`, `tokens` | `/v1/embeddings`, `/inference` |
 | `rerank` | BGE reranker v2 m3, GTE reranker ModernBERT, mxbai rerank, any cross-encoder | `query`, `documents` (+ `top_n`) → `results` (`index`, `score`), `tokens` | `/v1/rerank`, `/inference` |
 | `speech-to-text` | Moonshine tiny and base, Parakeet TDT v3, Qwen3-ASR | `audio` (+ `language`, `prompt`) → `text`, `language` | `/v1/audio/transcriptions`, `/inference` |

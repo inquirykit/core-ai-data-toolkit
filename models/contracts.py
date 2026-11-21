@@ -406,6 +406,34 @@ define_task(
 )
 
 
+# ---------------------------------------------------- token-classification
+class TokenClassificationInput(TaskInput):
+    text: str = Text
+
+
+class Entity(TaskOutput):
+    label: str = Field(..., description="What it is, as the model names it: PER, ORG, LOC, EMAIL...")
+    text: str = Field(..., description="The text's characters from start to end")
+    start: int = Field(..., ge=0, description="Character offset where it starts in the text")
+    end: int = Field(..., ge=0, description="Character offset where it ends (exclusive)")
+    score: float = Field(..., ge=0.0, le=1.0)
+
+
+class TokenClassificationOutput(TaskOutput):
+    entities: list[Entity] = Field(..., description="In the order they appear in the text")
+
+
+define_task(
+    "token-classification",
+    TokenClassificationInput,
+    TokenClassificationOutput,
+    "Find the entities in a text (people, organizations, places; personal data, by the model), each with its place in "
+    "the text",
+    category="text",
+    label="Entities",
+)
+
+
 # --------------------------------------------------------- vision-language
 # Chat content parts in OpenAI's shape, so a chat reaches model servers
 # unchanged and Transformers processors read it as is. Media must be inline

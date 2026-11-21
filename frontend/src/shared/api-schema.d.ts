@@ -5416,6 +5416,31 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** Entity */
+        Entity: {
+            /**
+             * End
+             * @description Character offset where it ends (exclusive)
+             */
+            end: number;
+            /**
+             * Label
+             * @description What it is, as the model names it: PER, ORG, LOC, EMAIL...
+             */
+            label: string;
+            /** Score */
+            score: number;
+            /**
+             * Start
+             * @description Character offset where it starts in the text
+             */
+            start: number;
+            /**
+             * Text
+             * @description The text's characters from start to end
+             */
+            text: string;
+        };
         /**
          * EntityType
          * @description The kinds of value an enricher can take. classify.py tells them apart.
@@ -9339,6 +9364,123 @@ export interface components {
         TodosBody: {
             /** Todos */
             todos: components["schemas"]["Todo-Input"][];
+        };
+        /**
+         * TokenClassificationBatchInferenceRequest
+         * @description Find the entities in a text (people, organizations, places; personal data, by the model), each with its place in the text
+         */
+        TokenClassificationBatchInferenceRequest: {
+            /**
+             * Inputs
+             * @description Run together; results come back in this order
+             */
+            inputs: components["schemas"]["TokenClassificationInput"][];
+            /** Model Id */
+            model_id: string;
+            /**
+             * Task
+             * @constant
+             */
+            task: "token-classification";
+        };
+        /** TokenClassificationBatchInferenceResponse */
+        TokenClassificationBatchInferenceResponse: {
+            /**
+             * Backend
+             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             */
+            backend?: string | null;
+            /**
+             * Cold Start
+             * @description True when this request had to load the model first
+             * @default false
+             */
+            cold_start?: boolean;
+            /** Model Used */
+            model_used: string;
+            /** Processing Time */
+            processing_time: number;
+            /**
+             * Results
+             * @description One result per input, in the same order
+             */
+            results: components["schemas"]["TokenClassificationOutput"][];
+            /**
+             * Revision
+             * @description The Hub commit of the weights that answered; null when they are not from the Hub cache
+             */
+            revision?: string | null;
+            /**
+             * Task
+             * @constant
+             */
+            task: "token-classification";
+            /**
+             * Trace Ids
+             * @description Each input's trace (GET /admin/traces/{id}), in order, when tracing is on
+             */
+            trace_ids?: string[];
+        };
+        /**
+         * TokenClassificationInferenceRequest
+         * @description Find the entities in a text (people, organizations, places; personal data, by the model), each with its place in the text
+         */
+        TokenClassificationInferenceRequest: {
+            input: components["schemas"]["TokenClassificationInput"];
+            /** Model Id */
+            model_id: string;
+            /**
+             * Task
+             * @constant
+             */
+            task: "token-classification";
+        };
+        /** TokenClassificationInferenceResponse */
+        TokenClassificationInferenceResponse: {
+            /**
+             * Backend
+             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             */
+            backend?: string | null;
+            /**
+             * Cold Start
+             * @description True when this request had to load the model first
+             * @default false
+             */
+            cold_start?: boolean;
+            /** Model Used */
+            model_used: string;
+            /** Processing Time */
+            processing_time: number;
+            result: components["schemas"]["TokenClassificationOutput"];
+            /**
+             * Revision
+             * @description The Hub commit of the weights that answered; null when they are not from the Hub cache
+             */
+            revision?: string | null;
+            /**
+             * Task
+             * @constant
+             */
+            task: "token-classification";
+            /**
+             * Trace Id
+             * @description This request's trace (GET /admin/traces/{id}), when tracing is on
+             */
+            trace_id?: string | null;
+        };
+        /** TokenClassificationInput */
+        TokenClassificationInput: {
+            /** Text */
+            text: string;
+        };
+        /** TokenClassificationOutput */
+        TokenClassificationOutput: {
+            /**
+             * Entities
+             * @description In the order they appear in the text
+             */
+            entities: components["schemas"]["Entity"][];
         };
         /**
          * TokenLogprobs
@@ -16177,7 +16319,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TextGenerationInferenceRequest"] | components["schemas"]["TextClassificationInferenceRequest"] | components["schemas"]["ZeroShotClassificationInferenceRequest"] | components["schemas"]["QuestionAnsweringInferenceRequest"] | components["schemas"]["VisionLanguageInferenceRequest"] | components["schemas"]["EmbeddingInferenceRequest"] | components["schemas"]["RerankInferenceRequest"] | components["schemas"]["SpeechToTextInferenceRequest"] | components["schemas"]["DecisionInferenceRequest"] | components["schemas"]["TabularPredictionInferenceRequest"] | components["schemas"]["TimeseriesForecastInferenceRequest"] | components["schemas"]["CustomInferenceRequest"] | components["schemas"]["UntypedInferenceRequest"];
+                "application/json": components["schemas"]["TextGenerationInferenceRequest"] | components["schemas"]["TextClassificationInferenceRequest"] | components["schemas"]["ZeroShotClassificationInferenceRequest"] | components["schemas"]["QuestionAnsweringInferenceRequest"] | components["schemas"]["TokenClassificationInferenceRequest"] | components["schemas"]["VisionLanguageInferenceRequest"] | components["schemas"]["EmbeddingInferenceRequest"] | components["schemas"]["RerankInferenceRequest"] | components["schemas"]["SpeechToTextInferenceRequest"] | components["schemas"]["DecisionInferenceRequest"] | components["schemas"]["TabularPredictionInferenceRequest"] | components["schemas"]["TimeseriesForecastInferenceRequest"] | components["schemas"]["CustomInferenceRequest"] | components["schemas"]["UntypedInferenceRequest"];
             };
         };
         responses: {
@@ -16187,7 +16329,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TextGenerationInferenceResponse"] | components["schemas"]["TextClassificationInferenceResponse"] | components["schemas"]["ZeroShotClassificationInferenceResponse"] | components["schemas"]["QuestionAnsweringInferenceResponse"] | components["schemas"]["VisionLanguageInferenceResponse"] | components["schemas"]["EmbeddingInferenceResponse"] | components["schemas"]["RerankInferenceResponse"] | components["schemas"]["SpeechToTextInferenceResponse"] | components["schemas"]["DecisionInferenceResponse"] | components["schemas"]["TabularPredictionInferenceResponse"] | components["schemas"]["TimeseriesForecastInferenceResponse"] | components["schemas"]["CustomInferenceResponse"] | components["schemas"]["UntypedInferenceResponse"];
+                    "application/json": components["schemas"]["TextGenerationInferenceResponse"] | components["schemas"]["TextClassificationInferenceResponse"] | components["schemas"]["ZeroShotClassificationInferenceResponse"] | components["schemas"]["QuestionAnsweringInferenceResponse"] | components["schemas"]["TokenClassificationInferenceResponse"] | components["schemas"]["VisionLanguageInferenceResponse"] | components["schemas"]["EmbeddingInferenceResponse"] | components["schemas"]["RerankInferenceResponse"] | components["schemas"]["SpeechToTextInferenceResponse"] | components["schemas"]["DecisionInferenceResponse"] | components["schemas"]["TabularPredictionInferenceResponse"] | components["schemas"]["TimeseriesForecastInferenceResponse"] | components["schemas"]["CustomInferenceResponse"] | components["schemas"]["UntypedInferenceResponse"];
                 };
             };
             /** @description The body or a parameter does not fit */
@@ -16219,7 +16361,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TextGenerationBatchInferenceRequest"] | components["schemas"]["TextClassificationBatchInferenceRequest"] | components["schemas"]["ZeroShotClassificationBatchInferenceRequest"] | components["schemas"]["QuestionAnsweringBatchInferenceRequest"] | components["schemas"]["VisionLanguageBatchInferenceRequest"] | components["schemas"]["EmbeddingBatchInferenceRequest"] | components["schemas"]["RerankBatchInferenceRequest"] | components["schemas"]["SpeechToTextBatchInferenceRequest"] | components["schemas"]["DecisionBatchInferenceRequest"] | components["schemas"]["TabularPredictionBatchInferenceRequest"] | components["schemas"]["TimeseriesForecastBatchInferenceRequest"] | components["schemas"]["CustomBatchInferenceRequest"] | components["schemas"]["UntypedBatchInferenceRequest"];
+                "application/json": components["schemas"]["TextGenerationBatchInferenceRequest"] | components["schemas"]["TextClassificationBatchInferenceRequest"] | components["schemas"]["ZeroShotClassificationBatchInferenceRequest"] | components["schemas"]["QuestionAnsweringBatchInferenceRequest"] | components["schemas"]["TokenClassificationBatchInferenceRequest"] | components["schemas"]["VisionLanguageBatchInferenceRequest"] | components["schemas"]["EmbeddingBatchInferenceRequest"] | components["schemas"]["RerankBatchInferenceRequest"] | components["schemas"]["SpeechToTextBatchInferenceRequest"] | components["schemas"]["DecisionBatchInferenceRequest"] | components["schemas"]["TabularPredictionBatchInferenceRequest"] | components["schemas"]["TimeseriesForecastBatchInferenceRequest"] | components["schemas"]["CustomBatchInferenceRequest"] | components["schemas"]["UntypedBatchInferenceRequest"];
             };
         };
         responses: {
@@ -16229,7 +16371,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TextGenerationBatchInferenceResponse"] | components["schemas"]["TextClassificationBatchInferenceResponse"] | components["schemas"]["ZeroShotClassificationBatchInferenceResponse"] | components["schemas"]["QuestionAnsweringBatchInferenceResponse"] | components["schemas"]["VisionLanguageBatchInferenceResponse"] | components["schemas"]["EmbeddingBatchInferenceResponse"] | components["schemas"]["RerankBatchInferenceResponse"] | components["schemas"]["SpeechToTextBatchInferenceResponse"] | components["schemas"]["DecisionBatchInferenceResponse"] | components["schemas"]["TabularPredictionBatchInferenceResponse"] | components["schemas"]["TimeseriesForecastBatchInferenceResponse"] | components["schemas"]["CustomBatchInferenceResponse"] | components["schemas"]["UntypedBatchInferenceResponse"];
+                    "application/json": components["schemas"]["TextGenerationBatchInferenceResponse"] | components["schemas"]["TextClassificationBatchInferenceResponse"] | components["schemas"]["ZeroShotClassificationBatchInferenceResponse"] | components["schemas"]["QuestionAnsweringBatchInferenceResponse"] | components["schemas"]["TokenClassificationBatchInferenceResponse"] | components["schemas"]["VisionLanguageBatchInferenceResponse"] | components["schemas"]["EmbeddingBatchInferenceResponse"] | components["schemas"]["RerankBatchInferenceResponse"] | components["schemas"]["SpeechToTextBatchInferenceResponse"] | components["schemas"]["DecisionBatchInferenceResponse"] | components["schemas"]["TabularPredictionBatchInferenceResponse"] | components["schemas"]["TimeseriesForecastBatchInferenceResponse"] | components["schemas"]["CustomBatchInferenceResponse"] | components["schemas"]["UntypedBatchInferenceResponse"];
                 };
             };
             /** @description The body or a parameter does not fit */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  entitySegments,
   forecastInput,
   forecastStart,
   answerSpan,
@@ -217,5 +218,22 @@ describe("forecastStart and forecastInput", () => {
     expect(forecastInput('{"rows": [{"t": 1}]}')).toEqual({ input: { rows: [{ t: 1 }] }, problem: "" });
     expect(forecastInput('{"rows": []}').problem).toMatch(/history/);
     expect(forecastInput("{").problem).toMatch(/JSON/);
+  });
+});
+
+describe("entitySegments", () => {
+  const e = (start: number, end: number, label = "PER") => ({ label, text: "", start, end, score: 1 });
+
+  it("cuts the text at its entities, in order", () => {
+    expect(entitySegments("Anna met Bo.", [e(9, 11), e(0, 4)]).map((s) => [s.text, s.entity?.start ?? null])).toEqual([
+      ["Anna", 0],
+      [" met ", null],
+      ["Bo", 9],
+      [".", null],
+    ]);
+  });
+
+  it("leaves out an entity that overlaps one before it or falls outside the text", () => {
+    expect(entitySegments("Anna", [e(0, 4), e(2, 4), e(3, 9)]).map((s) => s.text)).toEqual(["Anna"]);
   });
 });

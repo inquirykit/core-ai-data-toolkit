@@ -134,8 +134,8 @@ def test_model_files_are_found_without_being_imported():
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
     assert out.stdout.strip() == str(sorted({
         "AutoGluonPredictor", "CustomModel", "FastVLMModel", "EmbeddingModel", "ImageTextToTextModel",
-        "RerankModel", "SpeechToTextModel", "StrandsDecisionModel", "TrainedClassifier", "TransformersModel",
-        "VegaDecisionModel", "ZeroShotModel",
+        "PatternModel", "RerankModel", "SpeechToTextModel", "StrandsDecisionModel", "TokenModel", "TrainedClassifier",
+        "TransformersModel", "VegaDecisionModel", "ZeroShotModel",
     }))
 
 

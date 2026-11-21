@@ -202,6 +202,16 @@ export function ClassificationInput({ ctx, onChange }: InputProps) {
   );
 }
 
+export function EntitiesInput({ ctx, onChange }: InputProps) {
+  const [text, setText] = useState("");
+  useEffect(() => onChange(classificationInput(text, ctx.limits)), [text]);
+  return (
+    <Field label="Text to search">
+      <Textarea rows={4} className={AREA} maxLength={ctx.limits.max_input_chars} value={text} onChange={(e) => setText(e.target.value)} />
+    </Field>
+  );
+}
+
 export function ZeroShotInput({ ctx, onChange }: InputProps) {
   const [text, setText] = useState("");
   const [labels, setLabels] = useState("");

@@ -663,6 +663,25 @@ response = requests.post("http://localhost:8000/inference", json={
 print(response.json()["result"]["scores"])
 ```
 
+### Entities and personal data
+```python
+response = requests.post("http://localhost:8000/inference", json={
+    "model_id": "dslim/distilbert-NER",
+    "task": "token-classification",
+    "input": {"text": "Anna Berg from Acme Corp met John Smith in São Paulo."},
+})
+
+print(response.json()["result"]["entities"])
+# [{"label": "PER", "text": "Anna Berg", "start": 0, "end": 9, "score": 0.999}, {"label": "ORG", ...}, ...]
+```
+
+Every model of the task answers in that shape, so switching is a matter of the model ID: any token classifier on
+the Hub works, with BIO, BIOES or plain tags (a personal-data model, one in another language). A text longer than
+the model reads at once is read in overlapping windows. `patterns:pii` is rules, not a model: email addresses, phone
+numbers, IBANs and card numbers (their check digits verified) and IP addresses, from
+`models/families/patterns/pii.json`; a set of your own is another JSON file there, named by `patterns:<file name>`.
+A model finds names and places and the rules find numbers, so for personal data ask both.
+
 ### Question Answering
 ```python
 response = requests.post("http://localhost:8000/inference", json={

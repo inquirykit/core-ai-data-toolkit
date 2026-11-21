@@ -28,6 +28,7 @@ const IO: Record<string, TaskIO> = {
   "text-classification": { Input: inputs.ClassificationInput, Output: outputs.ClassificationOutput },
   "zero-shot-classification": { Input: inputs.ZeroShotInput, Output: outputs.ClassificationOutput },
   "question-answering": { Input: inputs.QuestionAnsweringInput, Output: outputs.QuestionAnsweringOutput },
+  "token-classification": { Input: inputs.EntitiesInput, Output: outputs.EntitiesOutput },
   embedding: { Input: inputs.EmbeddingInput, Output: outputs.EmbeddingOutput },
   "speech-to-text": { Input: inputs.SpeechInput, Output: outputs.TranscriptOutput },
   decision: { Input: inputs.DecisionInput, Output: outputs.DecisionOutput },

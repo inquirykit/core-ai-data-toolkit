@@ -300,3 +300,27 @@ export function forecastInput(text: string): Built {
   if (!Array.isArray(rows) || !rows.length) return fail("Give the series' history as rows: one object per time step.");
   return { input: value, problem: "" };
 }
+
+// ------------------------------------------------------- token classification
+export interface FoundEntity {
+  label: string;
+  text: string;
+  start: number;
+  end: number;
+  score: number;
+}
+
+/** ``text`` cut at its entities, each piece with the entity it is, if any: what the output highlights. Entities that
+ * overlap one before them, or fall outside the text, are left out. */
+export function entitySegments(text: string, entities: FoundEntity[]): { text: string; entity?: FoundEntity }[] {
+  const out: { text: string; entity?: FoundEntity }[] = [];
+  let at = 0;
+  for (const e of [...entities].sort((a, b) => a.start - b.start)) {
+    if (e.start < at || e.end > text.length || e.end <= e.start) continue;
+    if (e.start > at) out.push({ text: text.slice(at, e.start) });
+    out.push({ text: text.slice(e.start, e.end), entity: e });
+    at = e.end;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}

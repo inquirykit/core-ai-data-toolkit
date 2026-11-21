@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { CodeBlock, Facts } from "../components";
 import { plural } from "../format";
-import { answerSpan, decisionSummary, norm, rankedScores, similarityMatrix } from "./build";
+import { answerSpan, decisionSummary, entitySegments, norm, rankedScores, similarityMatrix, type FoundEntity } from "./build";
 
 export interface OutputProps {
   result: unknown;
@@ -92,6 +92,52 @@ export function QuestionAnsweringOutput({ result, input }: OutputProps) {
       ) : (
         context && <p className="text-sm text-muted-foreground">The answer does not appear word for word in the context.</p>
       )}
+    </>
+  );
+}
+
+/** The text with its entities marked, each named by its label, then the entities in a table. */
+export function EntitiesOutput({ result, input }: OutputProps) {
+  const entities = (obj(result).entities as FoundEntity[] | undefined) ?? [];
+  const text = String(obj(input).text ?? "");
+  if (!entities.length) return <p className={headlineClass}>No entities found.</p>;
+  return (
+    <>
+      <p className={headlineClass}>{entities.length === 1 ? "1 entity" : `${entities.length} entities`}</p>
+      <blockquote className="border-l-[3px] border-grid px-3 py-2.5 text-sm leading-7 whitespace-pre-wrap wrap-anywhere">
+        {entitySegments(text, entities).map((s, i) =>
+          s.entity ? (
+            <mark key={i} className="rounded-[3px] bg-warning/35 px-0.5 text-foreground" title={`${s.entity.label} · ${pct(s.entity.score)}`}>
+              {s.text}
+              <sup className="ml-0.5 font-mono text-[10px] text-muted-foreground">{s.entity.label}</sup>
+            </mark>
+          ) : (
+            <span key={i} className="text-muted-foreground">
+              {s.text}
+            </span>
+          ),
+        )}
+      </blockquote>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Label</TableHead>
+            <TableHead>Text</TableHead>
+            <TableHead className="text-right">Where</TableHead>
+            <TableHead className="text-right">Score</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {entities.map((e, i) => (
+            <TableRow key={i}>
+              <TableCell className="font-mono text-xs">{e.label}</TableCell>
+              <TableCell className="wrap-anywhere whitespace-normal">{e.text}</TableCell>
+              <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">{`${e.start}–${e.end}`}</TableCell>
+              <TableCell className="text-right tabular-nums">{pct(e.score)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </>
   );
 }

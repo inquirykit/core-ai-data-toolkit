@@ -7,14 +7,19 @@ are the one record (Task). All of it needs the admin key.
 """
 
 
-from fastapi import APIRouter, Query
+from typing import Any
+
+from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
 from core.bodies import NoExtra
 from core.errors import Refused
+from core.net import check_public
 from tasks.runner import public
+from tasks.webhooks import Endpoint
 from . import audit, deps
 from . import responses
+from .settings import SecretRequest, check_secret_name, save_secret
 
 router = APIRouter(prefix="/queue", tags=["queue"], dependencies=deps.ADMIN)
 
@@ -45,21 +50,60 @@ async def cancel_task(tasks: deps.Tasks, id: str):
 
 # ---------------------------------------------------------------- webhooks
 class WebhookTest(NoExtra):
-    url: str = Field(..., min_length=1, max_length=2000)
+    url: str | None = Field(None, min_length=1, max_length=2000, description="A URL to try")
+    endpoint: str | None = Field(None, max_length=64, description="Or a saved endpoint, signed with its own secret")
 
 
 @router.get("/webhooks", **responses.answering(responses.Webhooks))
 async def webhooks(hooks: deps.Webhooks):
-    """The configured webhook URLs (WEBHOOK_URLS), whether a signing secret is set, the event names, and the latest
-    deliveries with how each went (those still retried are queued, with the last try's error). Finished jobs and eval
-    runs are posted to them, each delivery a task of its own."""
-    return {**hooks.describe(), "deliveries": await hooks.deliveries()}
+    """Where events go and how: WEBHOOK_URLS (told of every event), whether WEBHOOK_SECRET is set, the endpoints saved
+    here with the events each is told of, the event names, and the latest deliveries with how each went (those still
+    retried are queued, with the last try's error), each delivery a task of its own."""
+    return {**await hooks.describe(), "deliveries": await hooks.deliveries()}
+
+
+@router.put("/webhooks/endpoints/{name}", **responses.answering(responses.WebhookEndpoint))
+async def put_endpoint(hooks: deps.Webhooks, name: str, endpoint: Endpoint) -> dict[str, Any]:
+    """Create or replace an endpoint: a URL told of the events it names (every one when none). 400 for an event the
+    service never sends, for a URL that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and for a ``secret``
+    that names a setting of the service, a provider's key or a variable its child processes get."""
+    if endpoint.name != name:
+        raise Refused(f"The body names {endpoint.name!r}, the path {name!r}")
+    if endpoint.secret:
+        check_secret_name(endpoint.secret)
+    return await hooks.save_endpoint(endpoint)
+
+
+@router.delete("/webhooks/endpoints/{name}", status_code=204, response_class=Response)
+async def delete_endpoint(hooks: deps.Webhooks, name: str):
+    """Delete an endpoint. Its deliveries still queued go out; its secret's variable stays saved."""
+    await hooks.delete_endpoint(name)
+
+
+@router.put("/webhooks/endpoints/{name}/secret", **responses.answering(responses.SecretSaved))
+async def put_endpoint_secret(hooks: deps.Webhooks, keys: deps.Keys, name: str, body: SecretRequest) -> dict[str, Any]:
+    """Save the endpoint's signing secret, encrypted, in the variable its ``secret`` names; it takes effect at once.
+    400 when it names none, or a setting, a provider's key or a variable child processes get; 503 without a master
+    key (SECRETS_MASTER_KEY)."""
+    variable = (await hooks.get_endpoint(name)).get("secret")
+    if not variable:
+        raise Refused(f"{name} names no secret: give it one first")
+    check_secret_name(variable)
+    value = body.value.strip()
+    await save_secret(keys, variable, value)
+    return {"secret": variable, "secret_set": bool(value)}
 
 
 @router.post("/webhooks/test", **responses.answering(responses.WebhookTestResult))
 @audit.reads
 async def test_webhook(hooks: deps.Webhooks, body: WebhookTest):
-    """Send a ``test`` event to the URL now and report what it answered."""
-    if not body.url.startswith(("http://", "https://")):
-        raise Refused("url must start with http:// or https://")
+    """Send a ``test`` event now, to a URL or a saved endpoint, and report what it answered. A URL that is not one of
+    WEBHOOK_URLS, and an endpoint, must be a public address unless WEBHOOK_ALLOW_PRIVATE (400)."""
+    if (body.url is None) == (body.endpoint is None):
+        raise Refused("Give url or endpoint")
+    if body.endpoint is not None:
+        return await hooks.test_endpoint(body.endpoint)
+    assert body.url is not None
+    if body.url not in hooks.urls:
+        await check_public(body.url, hooks.allow_private)
     return await hooks.test(body.url)

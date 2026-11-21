@@ -59,6 +59,8 @@ class WebhookDelivery(Out):
     # The job's or run's id the event tells of
     about: str | None
     url: str | None
+    # The saved endpoint it went to; null for WEBHOOK_URLS' and a task's own webhook_url
+    endpoint: str | None = None
     status: TaskStatus
     # The last try's failure: still retried while queued
     error: str | None
@@ -70,10 +72,30 @@ class WebhookDelivery(Out):
     finished: float | None
 
 
+class WebhookEndpoint(Out):
+    """A URL saved in /admin, told of the events it names (tasks/webhooks.py)."""
+    name: str
+    url: str
+    # The events it is told of; empty: every one
+    events: list[str]
+    # The variable holding its signing secret; null: WEBHOOK_SECRET signs
+    secret: str | None
+    # Whether that variable is set (a delivery waits while it is not)
+    secret_set: bool
+    description: str
+    created: float
+    updated: float
+
+
 class Webhooks(Out):
+    # WEBHOOK_URLS: told of every event
     urls: list[str]
     secret_set: bool
+    # The events an endpoint may name, and "test"
     events: list[str]
+    endpoints: list[WebhookEndpoint]
+    # WEBHOOK_ALLOW_PRIVATE: endpoints may be on the local network
+    allow_private: bool
     # The latest deliveries, newest first
     deliveries: list[WebhookDelivery]
 

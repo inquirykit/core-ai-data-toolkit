@@ -318,11 +318,30 @@ progress and logs, and tests webhooks (`POST /queue/webhooks/test` sends a test
 event to a receiver and reports its answer).
 
 Webhooks: every finished job (`job.finished`), eval run (`run.finished`),
-workflow run (`workflow.finished`) and backup (`backup.finished`) is POSTed as `{"event", "time", "data"}` to
-the URLs in `WEBHOOK_URLS` and to the `webhook_url` the job, schedule or run
+workflow run (`workflow.finished`), backup (`backup.finished`), import
+(`import.finished`), bucket copy (`copy.finished`) and vector fill
+(`vectors.finished`) is POSTed as `{"event", "time", "data"}` to
+the URLs in `WEBHOOK_URLS`, to the endpoints saved in `/admin` that name it,
+and to the `webhook_url` the job, schedule or run
 names itself (`POST /jobs`, `POST /jobs/schedules`, `POST /admin/runs` and
 `POST /workflows/{id}/run` take one). `X-Toolkit-Event`
-names the event. Each message carries the [Standard Webhooks](https://www.standardwebhooks.com)
+names the event.
+
+An endpoint hears only the events it names (every one when it names none),
+and may sign with a secret of its own. Its URL must be a public address unless
+`WEBHOOK_ALLOW_PRIVATE` is on, since the admin key must not reach the host's
+network:
+
+```bash
+# Backups and jobs to the on-call channel, signed with its own secret
+PUT  /queue/webhooks/endpoints/on-call  {"name": "on-call", "url": "https://hooks.example.com/oncall",
+                                         "events": ["backup.finished", "job.finished"],
+                                         "secret": "ONCALL_WEBHOOK_SECRET"}
+PUT  /queue/webhooks/endpoints/on-call/secret  {"value": "..."}   # kept encrypted; deliveries wait until it is set
+POST /queue/webhooks/test               {"endpoint": "on-call"}   # signed as its deliveries are
+```
+
+Each message carries the [Standard Webhooks](https://www.standardwebhooks.com)
 headers: `webhook-id` (the same across its retries, so a receiver can drop a
 duplicate), `webhook-timestamp` (when that attempt was sent, so each retry is
 signed again) and, with `WEBHOOK_SECRET` set, `webhook-signature`

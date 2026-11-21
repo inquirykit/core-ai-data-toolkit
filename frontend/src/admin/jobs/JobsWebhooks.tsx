@@ -1,6 +1,7 @@
-// The Jobs section's webhooks: the URLs told when a job or eval run finishes,
-// whether deliveries are signed, the latest deliveries and how each went, and
-// a form that sends a test event.
+// The Jobs section's webhooks: where events go (WEBHOOK_URLS, told of every
+// event, and the endpoints saved here, each told of those it names), whether
+// deliveries are signed, the latest deliveries and how each went, and a form
+// that sends a test event.
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Send } from "lucide-react";
@@ -13,6 +14,7 @@ import { fmtAgo, fmtClock } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { WebhookDelivery, Webhooks } from "../../shared/types";
 import { fmtDeliveryTries, fmtWebhookTest } from "./jobs";
+import { EndpointsBlock } from "./JobsEndpoints";
 import { LoadedCard } from "../layout";
 
 const DELIVERY_COLUMNS: GridColumn<WebhookDelivery>[] = [
@@ -26,7 +28,13 @@ const DELIVERY_COLUMNS: GridColumn<WebhookDelivery>[] = [
       </>
     ),
   },
-  { key: "url", label: "URL", className: "max-w-64 truncate font-mono text-xs", title: (d) => d.url ?? undefined, render: (d) => d.url ?? "–" },
+  {
+    key: "url",
+    label: "To",
+    className: "max-w-64 truncate font-mono text-xs",
+    title: (d) => d.url ?? undefined,
+    render: (d) => (d.endpoint ? <span title={d.url ?? undefined}>{d.endpoint}</span> : (d.url ?? "–")),
+  },
   { key: "status", label: "Status", render: (d) => <StatusBadge status={d.status} /> },
   {
     key: "tries",
@@ -67,9 +75,10 @@ export function WebhooksCard(props: { webhooks: Webhooks | null; error: string }
       title="Webhooks"
       description={
         <>
-          Every finished job and eval run is POSTed as JSON to these URLs and to a schedule's or job's own <code>webhook_url</code>; the body is{" "}
-          <code>{"{event, time, data}"}</code> and <code>X-Toolkit-Signature</code> carries an HMAC-SHA256 of the body when <code>WEBHOOK_SECRET</code> is set. A
-          delivery that does not get a 2xx is retried for about four hours, across restarts.
+          Each event below (a job, eval run, workflow run, backup, import, copy or vector fill finished; an alert fired or resolved) is POSTed as JSON to{" "}
+          <code>WEBHOOK_URLS</code>, to the endpoints that name it, and to a job's or run's own <code>webhook_url</code>; the body is{" "}
+          <code>{"{event, time, data}"}</code>, signed (Standard Webhooks, and <code>X-Toolkit-Signature</code>) with <code>WEBHOOK_SECRET</code> or the
+          endpoint's own secret. A delivery that does not get a 2xx is retried for about four hours, across restarts.
         </>
       }
       data={webhooks}
@@ -104,7 +113,7 @@ export function WebhooksCard(props: { webhooks: Webhooks | null; error: string }
             className="gap-y-3 [&_dt]:font-medium"
             rows={[
               [
-                "URLs",
+                "WEBHOOK_URLS",
                 <span className="grid gap-1">
                   {w.urls.length ? (
                     w.urls.map((u) => (
@@ -114,7 +123,7 @@ export function WebhooksCard(props: { webhooks: Webhooks | null; error: string }
                     ))
                   ) : (
                     <span className="text-muted-foreground">
-                      None: set <code>WEBHOOK_URLS</code> (comma-separated) to be told of every finished job.
+                      None: set <code>WEBHOOK_URLS</code> (comma-separated) for URLs told of every event, or add an endpoint below.
                     </span>
                   )}
                 </span>,
@@ -148,6 +157,7 @@ export function WebhooksCard(props: { webhooks: Webhooks | null; error: string }
               ],
             ]}
           />
+          <EndpointsBlock webhooks={w} />
           <div className="grid gap-2">
             <Heading hint="Each event to each URL, newest first; kept for a week">Latest deliveries</Heading>
             <DataGrid
@@ -155,7 +165,7 @@ export function WebhooksCard(props: { webhooks: Webhooks | null; error: string }
               rows={w.deliveries}
               rowKey={(d) => d.id}
               headerClassName="bg-muted/50"
-              empty="Nothing sent yet: a delivery is listed once a job or eval run finishes"
+              empty="Nothing sent yet: a delivery is listed once an event goes out"
               aria-label="Latest webhook deliveries"
             />
           </div>

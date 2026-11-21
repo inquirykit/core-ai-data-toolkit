@@ -13,7 +13,7 @@ One line per folder; each module's docstring says what the module is. A new fold
 ```
 ai_toolkit/
 ├── main.py                   # Entry point (uvicorn)
-├── core/                     # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, the words of a page; PROJECT_ROOT
+├── core/                     # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, the words of a page, where an admin's URL may go; PROJECT_ROOT
 ├── db/                       # Embedded DuckDB: the Database and the store bases (engine.py, specs.py), and the /db workspaces of tables, edges and vectors (tables.py, graph.py)
 ├── tasks/                    # The one queue of background work (runner.py), its schedules and webhooks
 ├── models/                   # Model management (see models/README.md): the task contracts, the registry, the cache budgeted by model size, the manager and its batching
@@ -166,7 +166,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/metrics` | `metrics_routes.py` | client |
 | `/traces/{id}/feedback` (what a client made of an answer, by the trace its reply named in `X-Trace-Id`) | `trace_routes.py` | client, for the traces of its own key's requests |
 | `/evidence` | `evidence_routes.py` | client, and an `Origin`, if sent, must be an extension's; admin to make a workspace (on its way out: `POST /db`) and for time stamp retries |
-| `/queue` (the tasks of every kind on the one queue: list, cancel; the webhooks finished jobs and eval runs are posted to) | `queue_routes.py` | admin |
+| `/queue` (the tasks of every kind on the one queue: list, cancel; the webhooks that events are posted to, and the endpoints saved for them) | `queue_routes.py` | admin |
 | `/admin/backups` (backups of the database and DATA_DIR: take one, list, download, delete, and their schedule) | `backup_routes.py` | admin |
 
 ## First-Run Setup
@@ -201,7 +201,7 @@ A *workflow* takes the rows of one table through a graph of nodes, models, bucke
 
 ## Jobs (`/jobs`)
 
-A job is a long-running script, submitted and then followed (`api/job_routes.py`). It runs as its own process in its own Python environment (`jobs/runner.py`, `jobs/worker.py`), so it can use libraries the service cannot install, and a crash or an out-of-memory kill ends only the job. A job file is one file in a subfolder of `jobs/` ([jobs/README.md](jobs/README.md)); schedules are the Scheduler's (`tasks/schedule.py`), which jobs declare themselves to, and a finished job, eval run or workflow run is POSTed to the webhooks (`tasks/webhooks.py`). The AutoGluon jobs train predictors that are served as `autogluon:<job id>`, each from a process in the `autogluon` environment (`jobs/autogluon/_serve.py`) that the model cache loads, budgets and evicts like any other model. The text-classifier job fine-tunes a small encoder on the labeled examples an eval dataset writes as its training file, and its model is served as `trained:<job id>` by the generic classifier, in this process (`models/families/trained/`). The Jobs section is `frontend/src/admin/jobs/`.
+A job is a long-running script, submitted and then followed (`api/job_routes.py`). It runs as its own process in its own Python environment (`jobs/runner.py`, `jobs/worker.py`), so it can use libraries the service cannot install, and a crash or an out-of-memory kill ends only the job. A job file is one file in a subfolder of `jobs/` ([jobs/README.md](jobs/README.md)); schedules are the Scheduler's (`tasks/schedule.py`), which jobs declare themselves to, and a finished job, eval run or workflow run is POSTed to the webhooks (`tasks/webhooks.py`): WEBHOOK_URLS, and the endpoints saved in `/admin`, each told of the events it names. The AutoGluon jobs train predictors that are served as `autogluon:<job id>`, each from a process in the `autogluon` environment (`jobs/autogluon/_serve.py`) that the model cache loads, budgets and evicts like any other model. The text-classifier job fine-tunes a small encoder on the labeled examples an eval dataset writes as its training file, and its model is served as `trained:<job id>` by the generic classifier, in this process (`models/families/trained/`). The Jobs section is `frontend/src/admin/jobs/`.
 
 ## Model servers
 

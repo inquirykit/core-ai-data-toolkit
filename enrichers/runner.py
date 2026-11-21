@@ -12,17 +12,17 @@ sources on the local network), because the request templates are editable.
 
 import asyncio
 import collections
-import ipaddress
 import json
 import logging
 import os
 import re
 import time
 from typing import Any, Literal, get_args
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urljoin
 
 import httpx
 
+from core.net import check_public
 from .cache import ResultCache
 from .classify import classify, normalise
 from .spec import PLACEHOLDERS, EnricherSpec, EntityType, apply_filters, map_outputs, parse_rate
@@ -245,7 +245,7 @@ class EnrichService:
         method, headers, body = rendered["method"], rendered["headers"], rendered["body"]
         timeout = httpx.Timeout(spec.timeout)
         for _ in range(MAX_REDIRECTS + 1):
-            await self._check_host(url)
+            await check_public(url, self.allow_private)
             kwargs: dict[str, Any] = {"headers": headers, "timeout": timeout}
             if body is not None and method == "POST":
                 if rendered["body_format"] == "form":
@@ -292,25 +292,6 @@ class EnrichService:
             detail = reply if isinstance(reply, str) else json.dumps(reply)
             return _result(spec, ERROR, raw=reply, http_status=status, error=f"HTTP {status}: {detail[:300]}")
         return _result(spec, OK, outputs=map_outputs(spec.outputs, reply), raw=reply, http_status=status)
-
-    async def _check_host(self, url: str) -> None:
-        """Refuse a URL whose host resolves to a private, loopback or link-local address."""
-        parts = urlsplit(url)
-        host = parts.hostname
-        if not host:
-            raise ValueError("the URL has no host")
-        if parts.scheme not in ("http", "https"):
-            raise ValueError(f"unsupported URL scheme {parts.scheme!r}")
-        if self.allow_private:
-            return
-        try:
-            infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80))
-        except OSError as e:
-            raise ValueError(f"{host} does not resolve: {e}") from None
-        for info in infos:
-            address = ipaddress.ip_address(info[4][0])
-            if not address.is_global:
-                raise ValueError(f"{host} resolves to {address}, which is not a public address")
 
     async def close(self) -> None:
         if self._client is not None:

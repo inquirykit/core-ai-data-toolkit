@@ -4173,6 +4173,59 @@
         "title": "EmbeddingRequest",
         "type": "object"
       },
+      "Endpoint": {
+        "additionalProperties": false,
+        "description": "A URL an admin saved in /admin, told of the events it names.",
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "events": {
+            "description": "The events it is told of (GET /queue/webhooks lists them); none: every one",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Events",
+            "type": "array"
+          },
+          "name": {
+            "description": "Lowercase letters, digits, - and _",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z_][A-Z0-9_]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The environment variable holding its signing secret (set with PUT /queue/webhooks/endpoints/{name}/secret); none: WEBHOOK_SECRET signs",
+            "title": "Secret"
+          },
+          "url": {
+            "description": "Where each event is POSTed",
+            "maxLength": 2000,
+            "pattern": "^https?://",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "title": "Endpoint",
+        "type": "object"
+      },
       "EnrichRequest": {
         "additionalProperties": false,
         "properties": {
@@ -16568,6 +16621,17 @@
             "title": "Created",
             "type": "number"
           },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
           "error": {
             "anyOf": [
               {
@@ -16663,19 +16727,96 @@
         "title": "WebhookDelivery",
         "type": "object"
       },
-      "WebhookTest": {
-        "additionalProperties": false,
+      "WebhookEndpoint": {
+        "description": "A URL saved in /admin, told of the events it names (tasks/webhooks.py).",
         "properties": {
+          "created": {
+            "title": "Created",
+            "type": "number"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          },
+          "secret_set": {
+            "title": "Secret Set",
+            "type": "boolean"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          },
           "url": {
-            "maxLength": 2000,
-            "minLength": 1,
             "title": "Url",
             "type": "string"
           }
         },
         "required": [
-          "url"
+          "name",
+          "url",
+          "events",
+          "secret",
+          "secret_set",
+          "description",
+          "created",
+          "updated"
         ],
+        "title": "WebhookEndpoint",
+        "type": "object"
+      },
+      "WebhookTest": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Or a saved endpoint, signed with its own secret",
+            "title": "Endpoint"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A URL to try",
+            "title": "Url"
+          }
+        },
         "title": "WebhookTest",
         "type": "object"
       },
@@ -16718,11 +16859,22 @@
       },
       "Webhooks": {
         "properties": {
+          "allow_private": {
+            "title": "Allow Private",
+            "type": "boolean"
+          },
           "deliveries": {
             "items": {
               "$ref": "#/components/schemas/WebhookDelivery"
             },
             "title": "Deliveries",
+            "type": "array"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/WebhookEndpoint"
+            },
+            "title": "Endpoints",
             "type": "array"
           },
           "events": {
@@ -16748,6 +16900,8 @@
           "urls",
           "secret_set",
           "events",
+          "endpoints",
+          "allow_private",
           "deliveries"
         ],
         "title": "Webhooks",
@@ -30877,7 +31031,7 @@
     },
     "/queue/webhooks": {
       "get": {
-        "description": "The configured webhook URLs (WEBHOOK_URLS), whether a signing secret is set, the event names, and the latest\ndeliveries with how each went (those still retried are queued, with the last try's error). Finished jobs and eval\nruns are posted to them, each delivery a task of its own.",
+        "description": "Where events go and how: WEBHOOK_URLS (told of every event), whether WEBHOOK_SECRET is set, the endpoints saved\nhere with the events each is told of, the event names, and the latest deliveries with how each went (those still\nretried are queued, with the last try's error), each delivery a task of its own.",
         "operationId": "webhooks_queue_webhooks_get",
         "responses": {
           "200": {
@@ -30925,9 +31079,203 @@
         ]
       }
     },
+    "/queue/webhooks/endpoints/{name}": {
+      "delete": {
+        "description": "Delete an endpoint. Its deliveries still queued go out; its secret's variable stays saved.",
+        "operationId": "delete_endpoint_queue_webhooks_endpoints__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Endpoint",
+        "tags": [
+          "queue"
+        ]
+      },
+      "put": {
+        "description": "Create or replace an endpoint: a URL told of the events it names (every one when none). 400 for an event the\nservice never sends, for a URL that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and for a ``secret``\nthat names a setting of the service, a provider's key or a variable its child processes get.",
+        "operationId": "put_endpoint_queue_webhooks_endpoints__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Endpoint"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpoint"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Put Endpoint",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
+    "/queue/webhooks/endpoints/{name}/secret": {
+      "put": {
+        "description": "Save the endpoint's signing secret, encrypted, in the variable its ``secret`` names; it takes effect at once.\n400 when it names none, or a setting, a provider's key or a variable child processes get; 503 without a master\nkey (SECRETS_MASTER_KEY).",
+        "operationId": "put_endpoint_secret_queue_webhooks_endpoints__name__secret_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Put Endpoint Secret",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
     "/queue/webhooks/test": {
       "post": {
-        "description": "Send a ``test`` event to the URL now and report what it answered.",
+        "description": "Send a ``test`` event now, to a URL or a saved endpoint, and report what it answered. A URL that is not one of\nWEBHOOK_URLS, and an endpoint, must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).",
         "operationId": "test_webhook_queue_webhooks_test_post",
         "requestBody": {
           "content": {

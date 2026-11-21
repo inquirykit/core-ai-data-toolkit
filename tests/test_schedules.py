@@ -431,15 +431,88 @@ def test_finished_deliveries_are_deleted_after_their_days(own_db):
     assert delivered is None and waiting["status"] == "queued" and job["status"] == "succeeded", "jobs are kept"
 
 
-def test_webhook_test_reports_the_answer(client, receiver):
+def test_webhook_test_reports_the_answer(client, receiver, monkeypatch):
+    # A URL typed in is the admin's: not to the host's network, unless WEBHOOK_ALLOW_PRIVATE; WEBHOOK_URLS' may be.
+    r = client.post("/queue/webhooks/test", json={"url": receiver})
+    assert r.status_code == 400 and "not a public address" in r.json()["detail"]
+    monkeypatch.setattr(client.app.state.webhooks, "urls", [receiver])
     r = client.post("/queue/webhooks/test", json={"url": receiver})
     assert r.status_code == 200, r.text
     assert r.json() == {"ok": True, "status": 200, "error": None}
     assert Receiver.received[0][1]["event"] == "test"
     Receiver.status = 500
     assert client.post("/queue/webhooks/test", json={"url": receiver}).json()["ok"] is False
+    monkeypatch.setattr(client.app.state.webhooks, "allow_private", True)
     assert client.post("/queue/webhooks/test", json={"url": "http://127.0.0.1:9/nothing"}).json()["ok"] is False
     assert client.post("/queue/webhooks/test", json={"url": "ftp://x"}).status_code == 400
+    assert client.post("/queue/webhooks/test", json={}).status_code == 400
+
+
+def test_a_saved_endpoint_hears_only_the_events_it_names(client, receiver, monkeypatch):
+    hooks = client.app.state.webhooks
+    monkeypatch.setattr(hooks, "urls", [])
+    body = {"name": "ops", "url": receiver, "events": ["run.finished"]}
+    # The admin's URL goes to public addresses only, unless WEBHOOK_ALLOW_PRIVATE.
+    r = client.put("/queue/webhooks/endpoints/ops", json=body)
+    assert r.status_code == 400 and "not a public address" in r.json()["detail"]
+    monkeypatch.setattr(hooks, "allow_private", True)
+    assert client.put("/queue/webhooks/endpoints/other", json=body).status_code == 400
+    r = client.put("/queue/webhooks/endpoints/ops", json={**body, "events": ["run.finished", "nope.finished"]})
+    assert r.status_code == 400 and "nope.finished" in r.json()["detail"]
+    r = client.put("/queue/webhooks/endpoints/ops", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["secret"] is None and r.json()["secret_set"] is False
+    try:
+        assert client.portal.call(hooks.send, "job.finished", {"id": "j1"}) == 0
+        assert client.portal.call(hooks.send, "run.finished", {"id": "r1"}) == 1
+        task = delivery(client, receiver, "succeeded")
+        assert [b["event"] for _, b in Receiver.received] == ["run.finished"]
+        listed = client.get("/queue/webhooks").json()
+        assert [e["name"] for e in listed["endpoints"]] == ["ops"]
+        assert next(d for d in listed["deliveries"] if d["id"] == task["id"])["endpoint"] == "ops"
+
+        # Its address is checked again before each try: a name may resolve elsewhere since it was saved.
+        monkeypatch.setattr(hooks, "allow_private", False)
+        client.portal.call(hooks.send, "run.finished", {"id": "r2"})
+        until(lambda: (t := client.portal.call(client.app.state.tasks.find, "webhook", receiver))
+              and t["id"] != task["id"] and t["error"], 15)
+        assert len(Receiver.received) == 1
+    finally:
+        assert client.delete("/queue/webhooks/endpoints/ops").status_code == 204
+    assert client.delete("/queue/webhooks/endpoints/ops").status_code == 404
+
+
+def test_an_endpoint_signs_with_its_own_secret_and_waits_without_it(client, receiver, monkeypatch):
+    import base64, hashlib, hmac
+    import tasks.webhooks
+
+    hooks = client.app.state.webhooks
+    monkeypatch.setattr(hooks, "urls", [])
+    monkeypatch.setattr(hooks, "allow_private", True)
+    monkeypatch.setattr(hooks, "secret", "the-service-secret")
+    monkeypatch.setattr(tasks.webhooks, "RETRY_DELAY_S", 1.0)
+    body = {"name": "signed", "url": receiver, "secret": "OPS_HOOK_SECRET"}
+    # A service's setting is not an endpoint's to hold.
+    assert client.put("/queue/webhooks/endpoints/signed", json={**body, "secret": "ADMIN_API_KEY"}).status_code == 400
+    assert client.put("/queue/webhooks/endpoints/signed", json=body).status_code == 200
+    try:
+        # Not set yet: the delivery waits, never sent unsigned.
+        client.portal.call(hooks.send, "job.finished", {"id": "j1"})
+        until(lambda: (t := client.portal.call(client.app.state.tasks.find, "webhook", receiver)) and t["error"], 15)
+        assert Receiver.received == []
+        r = client.put("/queue/webhooks/endpoints/signed/secret", json={"value": "ops-secret"})
+        assert r.json() == {"secret": "OPS_HOOK_SECRET", "secret_set": True}
+        delivery(client, receiver, "succeeded")
+        headers, _ = Receiver.received[0]
+        signed = f"{headers['webhook-id']}.{headers['webhook-timestamp']}.".encode() + Receiver.raw[0]
+        assert headers["webhook-signature"] == "v1," + base64.b64encode(
+            hmac.new(b"ops-secret", signed, hashlib.sha256).digest()).decode()
+        # The test is signed as its deliveries are.
+        assert client.post("/queue/webhooks/test", json={"endpoint": "signed"}).json()["ok"] is True
+        assert Receiver.received[1][0]["webhook-signature"] != Receiver.received[0][0]["webhook-signature"]
+    finally:
+        client.put("/queue/webhooks/endpoints/signed/secret", json={"value": ""})
+        client.delete("/queue/webhooks/endpoints/signed")
 
 
 def test_signature_is_hmac_of_the_body(own_db):

@@ -1,14 +1,14 @@
 // What the Jobs section (JobsSection.tsx, Jobs*.tsx) needs that is not drawing: where
 // the model a job trained opens and the entry that serves it under a name, its result's facts, the environments to set up,
-// how long a job took, the retry and schedule forms to and from a schedule, and the
-// outcome of a webhook test and a delivery's tries in words. What every section that
+// how long a job took, the retry and schedule forms to and from a schedule, the
+// outcome of a webhook test and a delivery's tries in words, and a webhook endpoint's form. What every section that
 // lists tasks shares (statuses, polling, progress, cadence, priorities) is in
 // shared/tasks.ts. A job's params are edited by a form made from its params schema
 // (JobFields, shared/schema-form.tsx).
 
 import { AUTOGLUON_PREFIX, modelHref, TRAINED_PREFIX } from "../../shared/model-browser/catalog";
 import { intervalParts, intervalSeconds, type IntervalUnit } from "../../shared/tasks";
-import type { Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule, ScheduleBody, WebhookDelivery, WebhookTest } from "../../shared/types";
+import type { EndpointBody, Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule, ScheduleBody, WebhookDelivery, WebhookEndpoint, WebhookTest } from "../../shared/types";
 
 // ------------------------------------------------------------------- jobs
 /** The latest jobs the Jobs section lists; the menu counts the active ones among the same list (one request). */
@@ -262,4 +262,39 @@ export function fmtUntil(ts: number, now = Date.now() / 1000): string {
   if (s < 3600) return `in ${Math.round(s / 60)} min`;
   if (s < 86400) return `in ${(s / 3600).toFixed(1)} h`;
   return `in ${(s / 86400).toFixed(1)} d`;
+}
+
+// ------------------------------------------------------------ endpoints
+/** Where events go (GET /queue/webhooks), with its endpoints and deliveries: what saving or deleting one changes. */
+export const WEBHOOKS = ["get", "/queue/webhooks"] as const;
+
+/** A webhook endpoint as its form edits it: every field a string or a list, empty for what is not given. */
+export interface EndpointForm {
+  name: string;
+  url: string;
+  events: string[];
+  secret: string;
+  description: string;
+}
+
+export const EMPTY_ENDPOINT_FORM: EndpointForm = { name: "", url: "", events: [], secret: "", description: "" };
+
+export function endpointForm(e: WebhookEndpoint): EndpointForm {
+  return { name: e.name, url: e.url, events: [...e.events], secret: e.secret ?? "", description: e.description };
+}
+
+/** The form as PUT /queue/webhooks/endpoints/{name} takes it: trimmed, no secret when none is named. */
+export function endpointBody(form: EndpointForm): EndpointBody {
+  return {
+    name: form.name.trim(),
+    url: form.url.trim(),
+    events: form.events,
+    secret: form.secret.trim() || null,
+    description: form.description.trim(),
+  };
+}
+
+/** The events an endpoint hears, in words: "every event" when it names none. */
+export function fmtEndpointEvents(events: string[]): string {
+  return events.length ? events.join(", ") : "every event";
 }

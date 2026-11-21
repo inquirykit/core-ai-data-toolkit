@@ -22,6 +22,9 @@ import {
   fmtRetries,
   retryBody,
   retryFormOf,
+  endpointBody,
+  endpointForm,
+  fmtEndpointEvents,
 } from "./jobs";
 
 const job = (over: Partial<Job> = {}): Job => ({
@@ -262,5 +265,14 @@ describe("what a job made", () => {
       { env: "fine", env_ready: true, env_current: true },
     ];
     expect(envsToSetUp(types)).toEqual([{ env: "autogluon", update: false }, { env: "other", update: true }]);
+  });
+
+  it("sends an endpoint's form trimmed, with no secret when none is named", () => {
+    const form = { name: " ops ", url: " https://h.example/x ", events: ["run.finished"], secret: " ", description: " on call " };
+    expect(endpointBody(form)).toEqual({ name: "ops", url: "https://h.example/x", events: ["run.finished"], secret: null, description: "on call" });
+    const saved = { name: "ops", url: "https://h", events: [], secret: null, secret_set: false, description: "", created: 1, updated: 1 };
+    expect(endpointForm(saved).secret).toBe("");
+    expect(fmtEndpointEvents([])).toBe("every event");
+    expect(fmtEndpointEvents(["a", "b"])).toBe("a, b");
   });
 });

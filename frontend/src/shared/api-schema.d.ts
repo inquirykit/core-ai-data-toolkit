@@ -2976,12 +2976,60 @@ export interface paths {
         };
         /**
          * Webhooks
-         * @description The configured webhook URLs (WEBHOOK_URLS), whether a signing secret is set, the event names, and the latest
-         *     deliveries with how each went (those still retried are queued, with the last try's error). Finished jobs and eval
-         *     runs are posted to them, each delivery a task of its own.
+         * @description Where events go and how: WEBHOOK_URLS (told of every event), whether WEBHOOK_SECRET is set, the endpoints saved
+         *     here with the events each is told of, the event names, and the latest deliveries with how each went (those still
+         *     retried are queued, with the last try's error), each delivery a task of its own.
          */
         get: operations["webhooks_queue_webhooks_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/queue/webhooks/endpoints/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Endpoint
+         * @description Create or replace an endpoint: a URL told of the events it names (every one when none). 400 for an event the
+         *     service never sends, for a URL that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and for a ``secret``
+         *     that names a setting of the service, a provider's key or a variable its child processes get.
+         */
+        put: operations["put_endpoint_queue_webhooks_endpoints__name__put"];
+        post?: never;
+        /**
+         * Delete Endpoint
+         * @description Delete an endpoint. Its deliveries still queued go out; its secret's variable stays saved.
+         */
+        delete: operations["delete_endpoint_queue_webhooks_endpoints__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/queue/webhooks/endpoints/{name}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Endpoint Secret
+         * @description Save the endpoint's signing secret, encrypted, in the variable its ``secret`` names; it takes effect at once.
+         *     400 when it names none, or a setting, a provider's key or a variable child processes get; 503 without a master
+         *     key (SECRETS_MASTER_KEY).
+         */
+        put: operations["put_endpoint_secret_queue_webhooks_endpoints__name__secret_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3000,7 +3048,8 @@ export interface paths {
         put?: never;
         /**
          * Test Webhook
-         * @description Send a ``test`` event to the URL now and report what it answered.
+         * @description Send a ``test`` event now, to a URL or a saved endpoint, and report what it answered. A URL that is not one of
+         *     WEBHOOK_URLS, and an endpoint, must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).
          */
         post: operations["test_webhook_queue_webhooks_test_post"];
         delete?: never;
@@ -5165,6 +5214,37 @@ export interface components {
             input: string | string[];
             /** Model */
             model: string;
+        };
+        /**
+         * Endpoint
+         * @description A URL an admin saved in /admin, told of the events it names.
+         */
+        Endpoint: {
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /**
+             * Events
+             * @description The events it is told of (GET /queue/webhooks lists them); none: every one
+             */
+            events?: string[];
+            /**
+             * Name
+             * @description Lowercase letters, digits, - and _
+             */
+            name: string;
+            /**
+             * Secret
+             * @description The environment variable holding its signing secret (set with PUT /queue/webhooks/endpoints/{name}/secret); none: WEBHOOK_SECRET signs
+             */
+            secret?: string | null;
+            /**
+             * Url
+             * @description Where each event is POSTed
+             */
+            url: string;
         };
         /** EnrichRequest */
         EnrichRequest: {
@@ -10251,6 +10331,8 @@ export interface components {
             about: string | null;
             /** Created */
             created: number;
+            /** Endpoint */
+            endpoint?: string | null;
             /** Error */
             error: string | null;
             /** Event */
@@ -10273,10 +10355,40 @@ export interface components {
             /** Url */
             url: string | null;
         };
-        /** WebhookTest */
-        WebhookTest: {
+        /**
+         * WebhookEndpoint
+         * @description A URL saved in /admin, told of the events it names (tasks/webhooks.py).
+         */
+        WebhookEndpoint: {
+            /** Created */
+            created: number;
+            /** Description */
+            description: string;
+            /** Events */
+            events: string[];
+            /** Name */
+            name: string;
+            /** Secret */
+            secret: string | null;
+            /** Secret Set */
+            secret_set: boolean;
+            /** Updated */
+            updated: number;
             /** Url */
             url: string;
+        };
+        /** WebhookTest */
+        WebhookTest: {
+            /**
+             * Endpoint
+             * @description Or a saved endpoint, signed with its own secret
+             */
+            endpoint?: string | null;
+            /**
+             * Url
+             * @description A URL to try
+             */
+            url?: string | null;
         };
         /** WebhookTestResult */
         WebhookTestResult: {
@@ -10289,8 +10401,12 @@ export interface components {
         };
         /** Webhooks */
         Webhooks: {
+            /** Allow Private */
+            allow_private: boolean;
             /** Deliveries */
             deliveries: components["schemas"]["WebhookDelivery"][];
+            /** Endpoints */
+            endpoints: components["schemas"]["WebhookEndpoint"][];
             /** Events */
             events: string[];
             /** Secret Set */
@@ -18192,6 +18308,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Webhooks"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    put_endpoint_queue_webhooks_endpoints__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Endpoint"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookEndpoint"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    delete_endpoint_queue_webhooks_endpoints__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    put_endpoint_secret_queue_webhooks_endpoints__name__secret_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretSaved"];
                 };
             };
             /** @description The body or a parameter does not fit */

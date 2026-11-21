@@ -43,7 +43,7 @@ from jobs.runner import JobRunner
 from core.priorities import HIGH, PRIORITIES
 from tasks.runner import TaskRunner, TaskStore
 from tasks.schedule import POLL_S, Scheduler
-from tasks.webhooks import Webhooks
+from tasks.webhooks import Endpoints, Webhooks
 from workflows import ScriptHost, WorkflowRunner, WorkflowStore
 from enrichers import EnrichService, EnricherStore, ResultCache
 from evidence import CaptureFiles, EvidenceStore, Signer, Tsa, timestamp_pending
@@ -339,9 +339,10 @@ def create_app() -> FastAPI:
     # Files of rows imported into /db tables, each a task (ingest/imports.py), its file in DATA_DIR/imports while it
     # runs, at most MAX_FILE_BYTES; the files of imports that ended or were deleted are pruned.
     imports = Imports(tables, tasks, Config.IMPORTS_DIR, Config.MAX_FILE_BYTES)
-    # The tasks of the kinds that name an event (a finished job, eval run, workflow run) are POSTed to WEBHOOK_URLS,
-    # each delivery a task, so a restart does not lose it.
-    webhooks = Webhooks(Config.WEBHOOK_URLS, Config.WEBHOOK_SECRET, tasks=tasks)
+    # The tasks of the kinds that name an event (a finished job, eval run, workflow run) are POSTed to WEBHOOK_URLS and
+    # to the endpoints saved in /admin that name it, each delivery a task, so a restart does not lose it.
+    webhooks = Webhooks(Config.WEBHOOK_URLS, Config.WEBHOOK_SECRET, tasks=tasks, endpoints=Endpoints(database),
+                        allow_private=Config.WEBHOOK_ALLOW_PRIVATE)
     runs = RunExecutor(evals, model_manager, tasks, scheduler)
     # The vectors a table's rows lack, its vector field made after them: a kind of task, queued when such a field is
     # added (ingest/vectors.py).

@@ -112,6 +112,9 @@ export type Webhooks = Schemas["Webhooks"];
 /** One event's delivery to one URL, retried with backoff */
 export type WebhookDelivery = Schemas["WebhookDelivery"];
 export type WebhookTest = Schemas["WebhookTestResult"];
+/** A URL saved in /admin, told of the events it names; the body of PUT /queue/webhooks/endpoints/{name} is ``EndpointBody`` */
+export type WebhookEndpoint = Schemas["WebhookEndpoint"];
+export type EndpointBody = Schemas["Endpoint"];
 
 // -------------------------------------------------------------- workflows
 /** A workflow as it is saved and sent: its nodes, edges, page size and trigger */

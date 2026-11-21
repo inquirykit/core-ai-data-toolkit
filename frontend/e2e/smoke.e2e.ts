@@ -246,6 +246,31 @@ test("every kind of page of the Data section opens", async ({ page, request }) =
   }
 });
 
+test("a CSV is imported on a table's page, filtered and exported", async ({ page, request }) => {
+  await request.post("/db", { headers: { "X-API-Key": ADMIN_KEY }, data: { name: "smoke_import" } });
+  await signIn(page);
+  const seen = watch(page);
+  await opens(seen, "Import a CSV", async () => {
+    await page.goto(`/admin${dataHash({ workspace: "smoke_import", table: "goods" })}`);
+    await page.getByLabel("File of rows to import").setInputFiles({ name: "goods.csv", mimeType: "text/csv", buffer: Buffer.from("name,price\npen,2\nink,9\nbad,x\n") });
+    // Its line says what it did once it ends, and the rows load again.
+    await expect(page.getByRole("list", { name: "Imports" })).toContainText("3 rows written", { timeout: 15000 });
+    await expect(page.getByRole("cell", { name: "ink", exact: true })).toBeVisible();
+  });
+  await opens(seen, "Filter by price and export", async () => {
+    await page.getByLabel("Field").fill("price");
+    await page.getByLabel("Compare").click();
+    await page.getByRole("option", { name: ">", exact: true }).click();
+    await page.getByLabel("Value").fill("5");
+    await page.getByRole("button", { name: "Filter" }).click();
+    await expect(page.getByText("price > 5")).toBeVisible();
+    await expect(page.getByRole("cell", { name: "pen", exact: true })).toBeHidden();
+    const saved = page.waitForEvent("download");
+    await page.getByRole("button", { name: "CSV" }).click();
+    expect((await saved).suggestedFilename()).toBe("goods.csv");
+  });
+});
+
 // A workspace's views and dashboards hold nothing until made: these are seeded through the API, as an admin would, and
 // opened as a reader would: the dashboard, then each of its views.
 test("a dashboard of views and its views open", async ({ page, request }) => {

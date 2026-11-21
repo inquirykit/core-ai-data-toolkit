@@ -71,8 +71,7 @@ export function otherIdProblem(task: CatalogTask, id: string): string {
   return `${task.task} only takes the models listed.`;
 }
 
-const LIMIT: Record<string, (p: LoadPlan) => string> = {
-  max_models: (p) => `the ${p.max_models}-model limit (MAX_MODELS)`,
+const LIMIT: Record<NonNullable<LoadPlan["reason"]>, (p: LoadPlan) => string> = {
   max_memory_gb: (p) => `the ${fmtGB(p.max_memory_gb)} budget (MAX_MEMORY_GB)`,
   free_memory: (p) => `free memory (${fmtGB(p.free_memory_gb)})`,
 };

@@ -37,13 +37,13 @@ def test_values_are_parsed_and_defaulted(monkeypatch, raw, parse, default, expec
 
 
 def test_apply_reads_the_named_settings_again(monkeypatch):
-    monkeypatch.setattr(Config, "MAX_MODELS", Config.MAX_MODELS)
+    monkeypatch.setattr(Config, "MAX_MEMORY_GB", Config.MAX_MEMORY_GB)
     monkeypatch.setattr(Config, "ALLOWED_MODELS", Config.ALLOWED_MODELS)
     monkeypatch.setattr("core.config._FROM_FILE", set())
-    monkeypatch.delenv("MAX_MODELS", raising=False)
+    monkeypatch.delenv("MAX_MEMORY_GB", raising=False)
     monkeypatch.delenv("ALLOWED_MODELS", raising=False)
-    Config.apply({"MAX_MODELS": "9", "ALLOWED_MODELS": "a/b, c/d"})
-    assert Config.MAX_MODELS == 9 and Config.ALLOWED_MODELS == ["a/b", "c/d"]
+    Config.apply({"MAX_MEMORY_GB": "9", "ALLOWED_MODELS": "a/b, c/d"})
+    assert Config.MAX_MEMORY_GB == 9 and Config.ALLOWED_MODELS == ["a/b", "c/d"]
 
 
 def test_described_hides_secrets(monkeypatch):

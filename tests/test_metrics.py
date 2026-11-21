@@ -35,7 +35,7 @@ def test_metrics_count_requests_tokens_latency_and_events():
     metrics.record_request("c", "text-classification", "ok", 4.0, cold=False)
     metrics.record_event("load", "m:text-generation", duration_ms=900)
 
-    out = lines(metrics.render({"cache_size": 1, "max_models": 3, "memory_used_gb": 1, "max_memory_gb": 8,
+    out = lines(metrics.render({"cache_size": 1, "memory_used_gb": 1, "max_memory_gb": 8,
                                 "loads_pending": 0, "device": "cpu", "model_details": {}}, {"uptime_s": 5}, "1.0"))
     assert 'ai_toolkit_requests_total{model="m",task="text-generation",status="ok"} 2' in out
     assert 'ai_toolkit_requests_total{model="m",task="text-generation",status="error"} 1' in out
@@ -63,7 +63,7 @@ def test_labels_are_escaped_and_gauges_follow_the_cache():
     metrics = Metrics()
     metrics.record_request('we"ird\\', "t", "ok", 1.0, cold=False)
     cache = {
-        "cache_size": 2, "max_models": 3, "memory_used_gb": 0.5, "max_memory_gb": 0, "loads_pending": 1,
+        "cache_size": 2, "memory_used_gb": 0.5, "max_memory_gb": 0, "loads_pending": 1,
         "device_memory_gb": 16, "free_memory_gb": 4,
         "model_details": {"a:t": {"model_id": "a", "task": "t", "memory_usage": 0.5, "in_use": 1, "queued": 2, "pinned": True}},
     }

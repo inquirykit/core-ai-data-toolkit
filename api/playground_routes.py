@@ -5,9 +5,8 @@ side by side to compare their replies; the other tabs run one model of a task
 through /inference.
 
 The section talks to the existing routes (/models/catalog, /tasks, /inference
-and the OpenAI-compatible ones), and reads the limits below so it never offers
-more columns than the model cache holds; past MAX_MODELS each turn would evict
-and reload the others. These routes need the admin key, which the section
+and the OpenAI-compatible ones), and reads the limits below to size its
+controls. These routes need the admin key, which the section
 sends: the saved chats are the admin's, as under /db (client keys are for
 machines, not for the playground).
 
@@ -34,7 +33,6 @@ router = APIRouter(prefix="/playground", dependencies=deps.ADMIN)
 async def limits():
     """What the page needs to size its controls."""
     return {
-        "max_models": Config.MAX_MODELS,
         "max_generation_length": Config.MAX_GENERATION_LENGTH,
         "max_input_chars": Config.MAX_INPUT_CHARS,
     }

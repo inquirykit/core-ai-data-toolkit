@@ -147,7 +147,7 @@ function Tiles({ stats }: { stats: Stats }) {
       sub: t.requests ? `${fmtInt(t.errors)} server (${fmtPct(t.error_rate)}) · ${fmtInt(t.client_errors)} client` : "no requests",
     },
     { label: "Latency p95", icon: Timer, value: fmtMs(t.p95_ms), sub: `p50 ${fmtMs(t.p50_ms)}` },
-    { label: "Loaded models", icon: Layers, value: `${cache.cache_size} / ${cache.max_models}`, sub: `on ${stats.process.device}` },
+    { label: "Loaded models", icon: Layers, value: String(cache.cache_size), sub: `on ${stats.process.device}` },
   ] satisfies { label: string; icon: LucideIcon; value: string; sub: string }[];
   return (
     <section className={TILE_GRID} aria-label="Summary">

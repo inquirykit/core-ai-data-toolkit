@@ -119,13 +119,11 @@ function TaskSelect(props: { tasks: string[]; label(task: string): string; value
 }
 
 // ----------------------------------------------------------------- limits
-/** The PUT /admin/limits body from the form's fields, or what is wrong with them. */
-export function limitsBody(memory: string, models: string): { max_memory_gb: number; max_models: number } | string {
+/** The PUT /admin/limits body from the form's field, or what is wrong with it. */
+export function limitsBody(memory: string): { max_memory_gb: number } | string {
   const gb = Number(memory);
-  const count = Number(models);
   if (!memory.trim() || !Number.isFinite(gb) || gb < 0) return "The memory budget must be 0 GB or more.";
-  if (!Number.isInteger(count) || count < 1) return "Max models must be a whole number, 1 or more.";
-  return { max_memory_gb: gb, max_models: count };
+  return { max_memory_gb: gb };
 }
 
 /** What the device holds, to size the budget against. */
@@ -140,20 +138,17 @@ function LimitsCard(props: { stats: Stats }) {
   const client = useApi();
   const cache = props.stats.cache;
   const [memory, setMemory] = useState(String(cache.max_memory_gb));
-  const [models, setModels] = useState(String(cache.max_models));
-  // The fields follow the server's values until someone edits them.
+  // The field follows the server's value until someone edits it.
   const [edited, setEdited] = useState(false);
 
   useEffect(() => {
-    if (edited) return;
-    setMemory(String(cache.max_memory_gb));
-    setModels(String(cache.max_models));
-  }, [edited, cache.max_memory_gb, cache.max_models]);
+    if (!edited) setMemory(String(cache.max_memory_gb));
+  }, [edited, cache.max_memory_gb]);
 
   const save = useAction(
     async (event: FormEvent) => {
       event.preventDefault();
-      const body = limitsBody(memory, models);
+      const body = limitsBody(memory);
       if (typeof body === "string") throw new Error(body);
       const result = await client.put("/admin/limits", { body });
       const evicted = result.evicted.length ? `Unloaded ${result.evicted.join(", ")} to fit.` : "";
@@ -167,10 +162,6 @@ function LimitsCard(props: { stats: Stats }) {
   );
 
   const device = deviceMemory(props.stats);
-  const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => {
-    set(e.target.value);
-    setEdited(true);
-  };
   return (
     <Card>
       <CardHeader>
@@ -190,18 +181,10 @@ function LimitsCard(props: { stats: Stats }) {
               required
               className="w-[140px] tabular-nums"
               value={memory}
-              onChange={edit(setMemory)}
-            />
-          </Field>
-          <Field label="Max models">
-            <Input
-              type="number"
-              min={1}
-              step={1}
-              required
-              className="w-[110px] tabular-nums"
-              value={models}
-              onChange={edit(setModels)}
+              onChange={(e) => {
+                setMemory(e.target.value);
+                setEdited(true);
+              }}
             />
           </Field>
           <SubmitButton busy={save.busy} icon={<Gauge aria-hidden="true" />} disabled={!edited}>
@@ -209,8 +192,8 @@ function LimitsCard(props: { stats: Stats }) {
           </SubmitButton>
         </form>
         <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-          Models are budgeted by their estimated size; 0 GB means no budget, only the model count. Lower limits unload idle
-          models at once. Saved to the settings file, so they last across restarts.
+          Models are budgeted by their estimated size; 0 GB means no budget, only the memory free. A lower budget unloads
+          idle models at once. Saved to the settings file, so it lasts across restarts.
         </p>
         <Notice notice={save.notice} />
       </CardContent>

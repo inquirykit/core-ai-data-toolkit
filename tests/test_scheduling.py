@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from models import memory
 from models.batching import Slots
 from models.cache import CapacityError
 from models.events import RequestContext, request_context
@@ -16,6 +17,7 @@ from tests.fakes import FakeModel, registered
 class Slow(FakeModel):
     load_delay = 0.05
     predict_delay = 0.01
+    size_bytes = memory.GB
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +32,7 @@ def loads():
 
 def manager(**kw):
     """Room for one model."""
-    return ModelManager(device="cpu", max_models=1, **kw)
+    return ModelManager(device="cpu", max_memory_gb=1, **kw)
 
 
 async def client(mgr, model, n, gap=0.0, priority=HIGH, start=0.0):

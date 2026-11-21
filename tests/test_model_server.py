@@ -159,10 +159,10 @@ def test_server_that_fails_to_start_is_reported():
 
 
 def test_sleep_mode_keeps_the_process_and_wakes_it():
-    serve(**{"local/sleepy": {"on_evict": "sleep"}, "local/other": {}})
+    serve(**{"local/sleepy": {"on_evict": "sleep", "memory_gb": 1}, "local/other": {"memory_gb": 1}})
 
     async def scenario():
-        mgr = ModelManager(device="cpu", max_models=1)
+        mgr = ModelManager(device="cpu", max_memory_gb=1)
         await mgr.run_inference("local/sleepy", "text-generation", chat("hi"))
         process = mgr.cache.get_model("local/sleepy:text-generation").process
         # Loading another model evicts it: it sleeps instead of exiting.
@@ -178,10 +178,10 @@ def test_sleep_mode_keeps_the_process_and_wakes_it():
 
 
 def test_a_sleeping_server_whose_wake_is_cancelled_is_stopped(monkeypatch):
-    serve(**{"local/sleepy": {"on_evict": "sleep"}, "local/other": {}})
+    serve(**{"local/sleepy": {"on_evict": "sleep", "memory_gb": 1}, "local/other": {"memory_gb": 1}})
 
     async def scenario():
-        mgr = ModelManager(device="cpu", max_models=1)
+        mgr = ModelManager(device="cpu", max_memory_gb=1)
         await mgr.run_inference("local/sleepy", "text-generation", chat("hi"))
         process = mgr.cache.get_model("local/sleepy:text-generation").process
         await mgr.run_inference("local/other", "text-generation", chat("hi"))

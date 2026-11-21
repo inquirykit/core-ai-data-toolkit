@@ -23,7 +23,7 @@ const TABS_STORAGE = "ai-toolkit-playground-tabs";
 const isCategory = (key: unknown): key is CategoryKey => CATEGORIES.some((c) => c.key === key);
 
 // Until /playground/limits answers.
-const DEFAULT_LIMITS: Limits = { max_models: 3, max_generation_length: 512, max_input_chars: 10000 };
+const DEFAULT_LIMITS: Limits = { max_generation_length: 512, max_input_chars: 10000 };
 
 /** The model a link in the hash names, with its task, as one string that changes with them; "" for none. */
 const linkIn = (hash: string): string => {

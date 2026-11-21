@@ -21,24 +21,24 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def maker(model_id, size_gb=0.0):
+def maker(model_id, size_gb=1.0, cls=FakeModel):
     def create():
-        m = FakeModel(model_id, "t")
+        m = cls(model_id, "t")
         m.size_bytes = int(size_gb * GB)
         return m
     return create
 
 
-async def use(cache, model_id, size_gb=0.0):
+async def use(cache, model_id, size_gb=1.0):
     """Check a model out and straight back in."""
     entry, _ = await cache.checkout(model_id, maker(model_id, size_gb))
     await cache.checkin(entry)
     return entry.model
 
 
-def test_count_limit_evicts_lru_before_loading():
+def test_lru_model_is_evicted_before_loading():
     async def scenario():
-        cache = ModelCache(max_models=3, max_memory_gb=0)
+        cache = ModelCache(max_memory_gb=3)
         for name in ("m0", "m1", "m2"):
             await use(cache, name)
         await use(cache, "m0")  # touch m0 so m1 becomes LRU
@@ -55,7 +55,7 @@ def test_count_limit_evicts_lru_before_loading():
 
 def test_memory_budget_counts_model_sizes():
     async def scenario():
-        cache = ModelCache(max_models=10, max_memory_gb=10)
+        cache = ModelCache(max_memory_gb=10)
         await use(cache, "a", 4)
         await use(cache, "b", 4)
         await use(cache, "c", 4)  # 12 GB would not fit: a goes first
@@ -67,9 +67,21 @@ def test_memory_budget_counts_model_sizes():
     run(scenario())
 
 
+def test_a_model_that_takes_no_memory_takes_no_room():
+    # A model server running elsewhere, say: any number of them load beside the budget's models.
+    async def scenario():
+        cache = ModelCache(max_memory_gb=1)
+        await use(cache, "a")
+        for name in ("r1", "r2", "r3"):
+            await use(cache, name, 0)
+        assert list(cache.entries) == ["a", "r1", "r2", "r3"]
+
+    run(scenario())
+
+
 def test_model_larger_than_the_budget_still_loads_alone():
     async def scenario():
-        cache = ModelCache(max_models=3, max_memory_gb=2)
+        cache = ModelCache(max_memory_gb=2)
         await use(cache, "a", 1)
         await asyncio.wait_for(use(cache, "huge", 5), timeout=2)
         assert list(cache.entries) == ["huge"]
@@ -81,7 +93,7 @@ def test_low_free_memory_evicts_too(monkeypatch):
     monkeypatch.setattr(memory, "free_bytes", lambda device: 3 * GB)
 
     async def scenario():
-        cache = ModelCache(max_models=10, max_memory_gb=0)
+        cache = ModelCache(max_memory_gb=0)
         await use(cache, "a", 1)
         await use(cache, "b", 4)  # more than is free: a is evicted to try
         assert list(cache.entries) == ["b"]
@@ -91,7 +103,7 @@ def test_low_free_memory_evicts_too(monkeypatch):
 
 def test_busy_models_are_skipped_and_full_cache_waits_then_fails():
     async def scenario():
-        cache = ModelCache(max_models=2, max_memory_gb=0, wait_timeout=0.2)
+        cache = ModelCache(max_memory_gb=2, wait_timeout=0.2)
         busy, _ = await cache.checkout("busy", maker("busy"))
         await use(cache, "idle")
         await use(cache, "new")  # evicts idle, never busy
@@ -116,7 +128,7 @@ def test_busy_models_are_skipped_and_full_cache_waits_then_fails():
 def test_one_load_at_a_time():
     async def scenario():
         FakeModel.load_delay = 0.05
-        cache = ModelCache(max_models=5, max_memory_gb=0)
+        cache = ModelCache()
         await asyncio.gather(use(cache, "a"), use(cache, "b"))
         # Loads did not interleave: each finished before the next began.
         assert [kind for kind, _ in FakeModel.log] == ["load", "load"]
@@ -177,14 +189,14 @@ def test_stats_report_sizes_and_device_memory():
 
 def test_lower_limits_evict_idle_models_now():
     async def scenario():
-        cache = ModelCache(max_models=5, max_memory_gb=10)
+        cache = ModelCache(max_memory_gb=10)
         for name in ("a", "b", "c"):
             await use(cache, name, 2)
         held, _ = await cache.checkout("a", maker("a"))  # a is busy, and now most recent
         assert await cache.set_limits(max_memory_gb=3) == ["b", "c"]
         # a stays while busy, though it alone keeps the cache within 3 GB.
         assert list(cache.entries) == ["a"] and not cache.over_limits()
-        assert await cache.set_limits(max_models=1, max_memory_gb=1) == []
+        assert await cache.set_limits(max_memory_gb=1) == []
         assert cache.over_limits()  # busy a is over 1 GB, and stays until checked in
         await cache.checkin(held)
         assert await cache.set_limits(max_memory_gb=1) == ["a"]
@@ -194,14 +206,15 @@ def test_lower_limits_evict_idle_models_now():
 
 def test_plan_says_what_a_load_would_do_without_doing_it(monkeypatch):
     async def scenario():
-        cache = ModelCache(max_models=3, max_memory_gb=10)
+        cache = ModelCache(max_memory_gb=10)
         assert cache.plan("a", 4 * GB) == {"outcome": "fits", "evicts": [], "reason": None}
         await use(cache, "a", 4)
         busy, _ = await cache.checkout("b", maker("b", 4))
         await use(cache, "c", 1)
         assert cache.plan("a", 4 * GB)["outcome"] == "loaded"
-        # Full on count: the least recently used idle model goes, never the busy one.
-        assert cache.plan("d", 1 * GB) == {"outcome": "evicts", "evicts": ["a"], "reason": None}
+        assert cache.plan("d", 1 * GB) == {"outcome": "fits", "evicts": [], "reason": None}
+        # Over the budget: the least recently used idle model goes, never the busy one.
+        assert cache.plan("d", 2 * GB) == {"outcome": "evicts", "evicts": ["a"], "reason": None}
         assert cache.plan("d", 6 * GB) == {"outcome": "evicts", "evicts": ["a", "c"], "reason": None}
         assert cache.plan("d", 7 * GB) == {"outcome": "waits", "evicts": ["a", "c"], "reason": "max_memory_gb"}
         await cache.checkin(busy)
@@ -219,7 +232,7 @@ def test_free_memory_eviction_stops_once_it_frees_nothing(monkeypatch):
     monkeypatch.setattr(memory, "free_bytes", lambda device: 3 * GB)
 
     async def scenario():
-        cache = ModelCache(max_models=10, max_memory_gb=0)
+        cache = ModelCache(max_memory_gb=0)
         await use(cache, "a", 1)
         await use(cache, "b", 1)
         await use(cache, "c", 4)
@@ -230,7 +243,7 @@ def test_free_memory_eviction_stops_once_it_frees_nothing(monkeypatch):
 
 def test_free_memory_eviction_continues_while_it_helps(monkeypatch):
     async def scenario():
-        cache = ModelCache(max_models=10, max_memory_gb=0)
+        cache = ModelCache(max_memory_gb=0)
         monkeypatch.setattr(memory, "free_bytes", lambda device: 6 * GB - cache.used())
         await use(cache, "a", 1)
         await use(cache, "b", 1)
@@ -242,7 +255,7 @@ def test_free_memory_eviction_continues_while_it_helps(monkeypatch):
 
 def test_clear_cache_survives_a_concurrent_eviction():
     async def scenario():
-        cache = ModelCache(max_models=2, max_memory_gb=0)
+        cache = ModelCache(max_memory_gb=2)
         a, _ = await cache.checkout("a", maker("a"))
         await use(cache, "b")
         clearing = asyncio.create_task(cache.clear_cache())
@@ -258,13 +271,13 @@ def test_clear_cache_survives_a_concurrent_eviction():
 # ------------------------------------------------------------------ pinning
 def test_pinned_models_are_never_evicted():
     async def scenario():
-        cache = ModelCache(max_models=2, max_memory_gb=0)
+        cache = ModelCache(max_memory_gb=2)
         a = await use(cache, "a")
         cache.set_pinned("a", True)
         await use(cache, "b")
         await use(cache, "c")  # evicts b, the only candidate
         assert list(cache.entries) == ["a", "c"]
-        assert cache.plan("d", 0)["evicts"] == ["c"]
+        assert cache.plan("d", GB)["evicts"] == ["c"]
         assert cache.get_cache_stats()["model_details"]["a"]["pinned"] is True
         await cache.unload_idle(0)  # the idle timeout skips it too
         assert list(cache.entries) == ["a"] and a.unload_calls == 0
@@ -281,7 +294,7 @@ def test_pinned_models_are_never_evicted():
 
 def test_only_pinned_models_left_means_the_load_goes_ahead():
     async def scenario():
-        cache = ModelCache(max_models=1, max_memory_gb=0, wait_timeout=0.2)
+        cache = ModelCache(max_memory_gb=1, wait_timeout=0.2)
         await use(cache, "a")
         cache.set_pinned("a", True)
         # Nothing to evict and nothing to wait for: load beyond the limit rather than fail.
@@ -294,7 +307,7 @@ def test_only_pinned_models_left_means_the_load_goes_ahead():
 # -------------------------------------------------------------- queue stats
 def test_queue_and_expected_wait_are_reported():
     async def scenario():
-        cache = ModelCache(max_models=2, max_memory_gb=0)
+        cache = ModelCache()
         entry, _ = await cache.checkout("a", maker("a"))
         details = lambda: cache.get_cache_stats()["model_details"]["a"]
         assert details()["estimated_wait_ms"] is None  # nothing has finished yet
@@ -317,7 +330,7 @@ def test_queue_and_expected_wait_are_reported():
 
 def test_capacity_error_suggests_when_to_retry():
     async def scenario():
-        cache = ModelCache(max_models=1, max_memory_gb=0, wait_timeout=0.05)
+        cache = ModelCache(max_memory_gb=1, wait_timeout=0.05)
         busy, _ = await cache.checkout("busy", maker("busy"))
         with pytest.raises(CapacityError) as caught:
             await use(cache, "other")
@@ -351,7 +364,7 @@ class SlowToStop(FakeModel):
 def test_a_cancelled_load_is_undone():
     async def scenario():
         FakeModel.load_delay = 1.0
-        cache = ModelCache(max_models=2, max_memory_gb=0)
+        cache = ModelCache()
         loading = asyncio.create_task(use(cache, "a"))
         await until_async(lambda: FakeModel.instances and FakeModel.instances[0].load_calls, what="the load to start")
         loading.cancel()
@@ -367,7 +380,7 @@ def test_a_cancelled_load_is_undone():
 
 def test_a_cancelled_load_in_a_thread_is_undone_once_the_thread_ends():
     async def scenario():
-        cache = ModelCache(max_models=2, max_memory_gb=0)
+        cache = ModelCache()
         loading = asyncio.create_task(cache.checkout("a", lambda: ThreadLoaded("a", "t")))
         await until_async(lambda: FakeModel.instances and FakeModel.instances[0].load_calls, what="the load to start")
         loading.cancel()
@@ -383,8 +396,8 @@ def test_a_cancelled_load_in_a_thread_is_undone_once_the_thread_ends():
 
 def test_a_model_evicted_for_a_load_that_is_cancelled_is_stopped_all_the_same():
     async def scenario():
-        cache = ModelCache(max_models=1, max_memory_gb=0)
-        entry, _ = await cache.checkout("a", lambda: SlowToStop("a", "t"))
+        cache = ModelCache(max_memory_gb=1)
+        entry, _ = await cache.checkout("a", maker("a", cls=SlowToStop))
         await cache.checkin(entry)
         loading = asyncio.create_task(use(cache, "b"))
         await asyncio.sleep(0.05)  # a is being stopped to make room

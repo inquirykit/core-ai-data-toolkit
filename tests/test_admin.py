@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from api import app as app_module
 from core.config import Config
+from models import memory
 from models.families.generic.transformers_model import TransformersModel
 from tests.fakes import FakeModel, swapped
 
@@ -205,47 +206,45 @@ def limits(client, tmp_path, monkeypatch):
     from core import envfile
 
     manager = client.app.state.manager
-    saved = (manager.cache.max_models, manager.cache.max_memory_gb, Config.MAX_MODELS, Config.MAX_MEMORY_GB)
-    env = {k: os.environ.get(k) for k in ("MAX_MODELS", "MAX_MEMORY_GB")}
+    saved = (manager.cache.max_memory_gb, Config.MAX_MEMORY_GB)
+    env = os.environ.get("MAX_MEMORY_GB")
     env_file = tmp_path / "settings.env"
     monkeypatch.setattr(Config, "ENV_FILE", env_file)
     yield manager, lambda: envfile.parse(env_file.read_text())
-    manager.cache.max_models, manager.cache.max_memory_gb, Config.MAX_MODELS, Config.MAX_MEMORY_GB = saved
-    for key, value in env.items():
-        if value is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = value
+    manager.cache.max_memory_gb, Config.MAX_MEMORY_GB = saved
+    if env is None:
+        os.environ.pop("MAX_MEMORY_GB", None)
+    else:
+        os.environ["MAX_MEMORY_GB"] = env
 
 
 def test_limits_apply_now_and_are_saved(client, limits):
     manager, saved_file = limits
+    FakeModel.size_bytes = memory.GB
     for name in ("lim/a", "lim/b", "lim/c"):
         assert infer(client, model_id=name).status_code == 200
-    r = client.put("/admin/limits", json={"max_models": 1, "max_memory_gb": 4.5})
+    r = client.put("/admin/limits", json={"max_memory_gb": 1.5})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert (body["max_models"], body["max_memory_gb"]) == (1, 4.5)
-    # Lowering the count unloaded the least recently used models at once.
-    assert manager.get_cache_status()["cache_size"] == 1
-    assert "lim/a:text-generation" in body["evicted"] and "lim/b:text-generation" in body["evicted"]
-    assert saved_file() == {"MAX_MODELS": "1", "MAX_MEMORY_GB": "4.5"}
-    assert client.get("/playground/limits").json()["max_models"] == 1
-    assert client.get("/admin/config").json()["settings"]["MAX_MEMORY_GB"] == 4.5
+    assert body["max_memory_gb"] == 1.5
+    # Lowering the budget unloaded the least recently used models at once.
+    assert {"lim/a:text-generation", "lim/b:text-generation"} <= set(body["evicted"])
+    assert "lim/c:text-generation" in manager.get_cache_status()["cached_models"]
+    assert saved_file() == {"MAX_MEMORY_GB": "1.5"}
+    assert client.get("/admin/config").json()["settings"]["MAX_MEMORY_GB"] == 1.5
     flush(client)
     events = client.get("/admin/events").json()["events"]
-    assert any(e["kind"] == "limits" and "MAX_MODELS=1" in e["detail"] for e in events)
+    assert any(e["kind"] == "limits" and e["detail"] == "MAX_MEMORY_GB=1.5" for e in events)
 
 
-def test_limits_one_at_a_time_and_validated(client, limits):
+def test_limits_are_validated(client, limits):
     manager, saved_file = limits
     assert client.put("/admin/limits", json={"max_memory_gb": 0}).status_code == 200
     assert manager.cache.budget is None  # 0: no budget
     assert saved_file() == {"MAX_MEMORY_GB": "0.0"}
-    assert client.put("/admin/limits", json={}).status_code == 400
-    assert client.put("/admin/limits", json={"max_models": 0}).status_code == 422
+    assert client.put("/admin/limits", json={}).status_code == 422
     assert client.put("/admin/limits", json={"max_memory_gb": -1}).status_code == 422
-    assert client.put("/admin/limits", json={"max_models": 2, "colour": "red"}).status_code == 422
+    assert client.put("/admin/limits", json={"max_memory_gb": 2, "max_models": 2}).status_code == 422
 
 
 def test_limits_warn_when_the_environment_wins(client, limits, monkeypatch):
@@ -260,5 +259,5 @@ def test_limits_warn_when_the_environment_wins(client, limits, monkeypatch):
 def test_limits_need_the_admin_key(client, limits, monkeypatch):
     monkeypatch.setattr(Config, "API_KEY", "client-key")
     monkeypatch.setattr(Config, "ADMIN_API_KEY", "admin-key")
-    assert client.put("/admin/limits", json={"max_models": 2}, headers={"X-API-Key": "client-key"}).status_code == 401
-    assert client.put("/admin/limits", json={"max_models": 2}, headers={"X-API-Key": "admin-key"}).status_code == 200
+    assert client.put("/admin/limits", json={"max_memory_gb": 8}, headers={"X-API-Key": "client-key"}).status_code == 401
+    assert client.put("/admin/limits", json={"max_memory_gb": 8}, headers={"X-API-Key": "admin-key"}).status_code == 200

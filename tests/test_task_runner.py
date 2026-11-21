@@ -9,6 +9,7 @@ import pytest
 from tasks import runner as tasks_module
 from tasks.store import CANCELLED, FAILED, QUEUED, SUCCEEDED, TaskStore
 from tasks.runner import Kind, TaskCancelled, TaskFailed, TaskRunner
+from models import memory
 from models.manager import ModelManager
 from tests.fakes import FakeModel, registered
 from tests.waits import until_async
@@ -139,12 +140,13 @@ def test_each_kind_runs_up_to_its_own_limit_whatever_the_others_do(store):
 class Slow(FakeModel):
     load_delay = 0.02
     predict_delay = 0.005
+    size_bytes = memory.GB
 
 
 def owners_case(store, prefer_loaded):
     """5 tasks for model A, 10 for B, 7 for C, submitted interleaved; room for two models, A and B loaded."""
     async def scenario():
-        mgr = ModelManager(device="cpu", max_models=2)
+        mgr = ModelManager(device="cpu", max_memory_gb=2)
         started = []
 
         async def run(task):

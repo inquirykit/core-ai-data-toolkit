@@ -17,7 +17,7 @@ export const EVENT_STYLE: Record<ModelEvent["kind"], Status> = {
   unpin: { label: "Unpinned", color: "var(--axis)" },
   limits: { label: "Limits changed", color: "var(--series-1)" },
 };
-const EVICT_REASON: Record<string, string> = { max_models: "MAX_MODELS reached", max_memory_gb: "over MAX_MEMORY_GB" };
+const EVICT_REASON: Record<string, string> = { max_memory_gb: "over MAX_MEMORY_GB" };
 
 export function EventsFeed({ events }: { events: ModelEvent[] }) {
   return (

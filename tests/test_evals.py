@@ -967,7 +967,7 @@ def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_resumes
 
         async def run_inference(self, model_id, task, request):
             if self.busy and request["text"] == "q2":
-                raise CapacityError("No room for another model (max_models) and every loaded model is busy")
+                raise CapacityError("No room for another model (max_memory_gb) and every loaded model is busy")
             return {"result": {"text": "ok"}}
 
     async def scenario():

@@ -68,7 +68,6 @@ class ModelManager:
 
     def __init__(
         self,
-        max_models: int = 3,
         max_memory_gb: float = 8.0,
         device: str = "auto",
         monitor: Any = None,
@@ -84,7 +83,7 @@ class ModelManager:
         # Whether clients may use a model ID (the allow-list, api/deps.py); None allows any.
         self.allowed = allowed
         self.device = resolve_device(device)
-        self.cache = ModelCache(max_models, max_memory_gb, monitor=self.monitor, device=self.device,
+        self.cache = ModelCache(max_memory_gb, monitor=self.monitor, device=self.device,
                                 wait_timeout=wait_timeout, batch_wait_s=batch_wait_s, keep_s=keep_s, turn_s=turn_s)
         logger.info("Using device: %s", self.device)
 
@@ -378,9 +377,9 @@ class ModelManager:
         """Get current cache status"""
         return self.cache.get_cache_stats()
 
-    async def set_limits(self, max_models: int | None = None, max_memory_gb: float | None = None) -> list[str]:
-        """Change MAX_MODELS / MAX_MEMORY_GB live; returns the model keys evicted to meet them."""
-        return await self.cache.set_limits(max_models, max_memory_gb)
+    async def set_limits(self, max_memory_gb: float) -> list[str]:
+        """Change MAX_MEMORY_GB live; returns the model keys evicted to meet it."""
+        return await self.cache.set_limits(max_memory_gb)
 
     async def clear_all_models(self) -> None:
         """Clear all models from cache"""
@@ -482,7 +481,6 @@ class ModelManager:
             "max_memory_gb": self.cache.max_memory_gb,
             "free_memory_gb": None if free is None else free / memory.GB,
             "loaded_models": len(self.cache.entries),
-            "max_models": self.cache.max_models,
         }
 
     def get_available_model_types(self) -> list[dict[str, Any]]:

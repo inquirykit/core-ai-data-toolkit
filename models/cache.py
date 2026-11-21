@@ -1,5 +1,5 @@
 """
-Model cache: LRU eviction against a model count and a memory budget.
+Model cache: LRU eviction against a memory budget and the memory free.
 
 Each loaded model is an ``Entry`` with its size, counted against
 ``max_memory_gb``. The size is the model's own estimate, made before loading,
@@ -154,7 +154,6 @@ class Entry:
 class ModelCache:
     def __init__(
         self,
-        max_models: int = 3,
         max_memory_gb: float = 8.0,
         monitor: Any = None,
         device: str = "cpu",
@@ -163,8 +162,7 @@ class ModelCache:
         keep_s: float = 0.0,
         turn_s: float = 0.0,
     ):
-        self.max_models = max_models
-        # 0 or less: no memory budget, only the model count.
+        # 0 or less: no budget, only the memory free.
         self.max_memory_gb = max_memory_gb
         self.monitor = monitor or NullMonitor()
         self.device = device
@@ -195,10 +193,8 @@ class ModelCache:
     def used(self) -> int:
         return sum(e.size for e in self.entries.values())
 
-    def _shortfall(self, need: int, count: int, used: int, free: int | None) -> str | None:
-        """Why ``need`` more bytes do not fit beside ``count`` models using ``used`` bytes with ``free`` bytes free, or None."""
-        if count >= self.max_models:
-            return "max_models"
+    def _shortfall(self, need: int, used: int, free: int | None) -> str | None:
+        """Why ``need`` more bytes do not fit beside models using ``used`` bytes with ``free`` bytes free, or None."""
         if self.budget is not None and used + need > self.budget:
             return "max_memory_gb"
         if need and free is not None and need > free:
@@ -398,7 +394,7 @@ class ModelCache:
         """
         while True:
             free = memory.free_bytes(self.device)
-            reason = self._shortfall(need, len(self.entries), self.used(), free)
+            reason = self._shortfall(need, self.used(), free)
             if reason is None:
                 return None, drained
             idle = self._victim()
@@ -467,25 +463,21 @@ class ModelCache:
         if self.entries.get(key) is entry:
             await self._unload(key, "unload", detail)
 
-    async def set_limits(self, max_models: int | None = None, max_memory_gb: float | None = None) -> list[str]:
-        """Change the limits now; returns the models evicted to meet them.
+    async def set_limits(self, max_memory_gb: float) -> list[str]:
+        """Change the budget now; returns the models evicted to meet it.
 
-        Lower limits evict idle models at once, least recently used first.
+        A lower budget evicts idle models at once, least recently used first.
         Busy models stay until their requests finish; the next load makes
         room for itself as usual.
         """
         async with self._load_lock:
-            if max_models is not None:
-                self.max_models = max_models
-            if max_memory_gb is not None:
-                self.max_memory_gb = max_memory_gb
+            self.max_memory_gb = max_memory_gb
             evicted = []
             while self.over_limits():
                 idle = self._victim(keep=False)
                 if idle is None:
                     break
-                reason = "max_models" if len(self.entries) > self.max_models else "max_memory_gb"
-                await self._unload(idle, "evict", reason)
+                await self._unload(idle, "evict", "max_memory_gb")
                 evicted.append(idle)
             return evicted
 
@@ -503,7 +495,7 @@ class ModelCache:
         count, used, free = len(self.entries), self.used(), memory.free_bytes(self.device)
         evicts: list[str] = []
         while True:
-            reason = self._shortfall(need, count, used, free)
+            reason = self._shortfall(need, used, free)
             if reason is None:
                 return {"outcome": "evicts" if evicts else "fits", "evicts": evicts, "reason": None}
             victim = self._victim(skip=evicts)
@@ -517,7 +509,7 @@ class ModelCache:
                 free += size
 
     def over_limits(self) -> bool:
-        return len(self.entries) > self.max_models or (self.budget is not None and self.used() > self.budget)
+        return self.budget is not None and self.used() > self.budget
 
     async def clear_cache(self) -> None:
         for key in list(self.entries):
@@ -557,7 +549,6 @@ class ModelCache:
         return {
             "cached_models": list(self.entries),
             "cache_size": len(self.entries),
-            "max_models": self.max_models,
             "memory_backend": self.memory_backend,
             # The budgeted sizes of the loaded models, what max_memory_gb limits.
             "memory_used_gb": self.used() / memory.GB,

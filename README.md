@@ -163,8 +163,8 @@ Keys live in `.env`, which git ignores; `env.example` is the template.
 
 Settings are environment variables, read from `.env` too. `env.example` lists
 every one with its default and what it does. The ones you are most likely to change: `DEFAULT_DEVICE`
-(`auto`, `cpu`, `cuda`, `mps`), `MAX_MODELS` and `MAX_MEMORY_GB` (how many
-models stay loaded, and in how much memory), and `PRELOAD_MODELS`.
+(`auto`, `cpu`, `cuda`, `mps`), `MAX_MEMORY_GB` (how much memory the loaded
+models may take), and `PRELOAD_MODELS`.
 
 ## Documentation
 

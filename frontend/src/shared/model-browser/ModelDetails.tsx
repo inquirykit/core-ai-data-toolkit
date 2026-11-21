@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { useAction } from "../action";
 import { useApi, AuthError } from "../api";
 import { Facts, Notice, type Fact, type NoticeState } from "../components";
-import { fmtGB, fmtMs } from "../format";
+import { fmtGB, fmtMs, plural } from "../format";
 import { errorText, useReloadOn } from "../query";
 import { TryPanel } from "../task-io/TryPanel";
 import { CHAT_TASKS, LOADING_CHANGES, memoryBar, planSummary, type CatalogModel, type LoadPlan } from "./catalog";
@@ -262,7 +262,7 @@ function planFacts(plan: LoadPlan, bar: ReturnType<typeof memoryBar>, color: str
         {bar && <span className={key} style={{ background: "var(--axis)" }} />}
         In use
       </>,
-      `${fmtGB(plan.memory_used_gb)} · ${plan.loaded_models} of ${plan.max_models} models`,
+      `${fmtGB(plan.memory_used_gb)} · ${plural(plan.loaded_models, "model")}`,
     ],
   ];
   if (plan.outcome !== "loaded") {
@@ -279,7 +279,7 @@ function planFacts(plan: LoadPlan, bar: ReturnType<typeof memoryBar>, color: str
       {bar?.budget != null && bar.budget < 1 && <span className={cn(key, "w-0.5 rounded-none bg-foreground")} />}
       Budget
     </>,
-    plan.max_memory_gb > 0 ? `${fmtGB(plan.max_memory_gb)} (MAX_MEMORY_GB)` : "none, only the model count",
+    plan.max_memory_gb > 0 ? `${fmtGB(plan.max_memory_gb)} (MAX_MEMORY_GB)` : "none, only the memory free",
   ]);
   if (plan.free_memory_gb != null) facts.push(["Free on device", fmtGB(plan.free_memory_gb)]);
   return facts;

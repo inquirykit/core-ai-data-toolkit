@@ -26,6 +26,8 @@ import { SavedDialog } from "./SavedChats";
 import { streamChat } from "./stream";
 
 const PREFS_STORAGE = "ai-toolkit-playground";
+// Models compared side by side; more columns get too narrow to read.
+const MAX_COLUMNS = 4;
 
 /** Settings and model choices only; conversations are stored on the server, and only when asked (Save). */
 interface Prefs extends Settings {
@@ -56,7 +58,7 @@ export function ChatView(props: {
     };
   });
   const [columns, setColumns] = useState<Column[]>(() => {
-    const chosen = (readLocal<Prefs>(PREFS_STORAGE).models ?? []).slice(0, Math.max(1, limits.max_models));
+    const chosen = (readLocal<Prefs>(PREFS_STORAGE).models ?? []).slice(0, MAX_COLUMNS);
     if (!chosen.length) chosen.push(models[0]?.id ?? "");
     if (props.linked) chosen[0] = props.linked;
     return chosen.map((model) => ({ id: newId(), model, log: [] }));
@@ -151,8 +153,7 @@ export function ChatView(props: {
     }
   };
 
-  const maxColumns = Math.max(1, limits.max_models);
-  const atMax = columns.length >= maxColumns;
+  const atMax = columns.length >= MAX_COLUMNS;
   const setting = (name: keyof Settings) => (e: { target: { value: string } }) => {
     setSettings((s) => ({ ...s, [name]: e.target.value }));
     // Edited by hand: no longer the preset's.
@@ -201,9 +202,7 @@ export function ChatView(props: {
     inputRef.current?.focus();
   }
 
-  const addLabel = atMax
-    ? `The model cache holds ${plural(maxColumns, "model")} (MAX_MODELS); more columns would reload models every turn`
-    : "";
+  const addLabel = atMax ? `At most ${plural(MAX_COLUMNS, "model")} side by side` : "";
   const addButton = (
     <Button
       type="button"

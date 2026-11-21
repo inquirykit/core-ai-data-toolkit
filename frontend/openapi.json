@@ -819,10 +819,6 @@
             "title": "Max Memory Gb",
             "type": "number"
           },
-          "max_models": {
-            "title": "Max Models",
-            "type": "integer"
-          },
           "memory_backend": {
             "title": "Memory Backend",
             "type": "string"
@@ -842,7 +838,6 @@
         "required": [
           "cached_models",
           "cache_size",
-          "max_models",
           "memory_backend",
           "memory_used_gb",
           "device_memory_gb",
@@ -6252,14 +6247,9 @@
           "max_input_chars": {
             "title": "Max Input Chars",
             "type": "integer"
-          },
-          "max_models": {
-            "title": "Max Models",
-            "type": "integer"
           }
         },
         "required": [
-          "max_models",
           "max_generation_length",
           "max_input_chars"
         ],
@@ -6270,33 +6260,16 @@
         "additionalProperties": false,
         "properties": {
           "max_memory_gb": {
-            "anyOf": [
-              {
-                "maximum": 4096.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "Budget for loaded models; 0: none",
-            "title": "Max Memory Gb"
-          },
-          "max_models": {
-            "anyOf": [
-              {
-                "maximum": 64.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Models"
+            "maximum": 4096.0,
+            "minimum": 0.0,
+            "title": "Max Memory Gb",
+            "type": "number"
           }
         },
+        "required": [
+          "max_memory_gb"
+        ],
         "title": "LimitsRequest",
         "type": "object"
       },
@@ -6317,10 +6290,6 @@
             "title": "Max Memory Gb",
             "type": "number"
           },
-          "max_models": {
-            "title": "Max Models",
-            "type": "integer"
-          },
           "notes": {
             "items": {
               "type": "string"
@@ -6331,7 +6300,6 @@
         },
         "required": [
           "max_memory_gb",
-          "max_models",
           "evicted",
           "env_file",
           "notes"
@@ -6429,10 +6397,6 @@
             "title": "Max Memory Gb",
             "type": "number"
           },
-          "max_models": {
-            "title": "Max Models",
-            "type": "integer"
-          },
           "memory_used_gb": {
             "title": "Memory Used Gb",
             "type": "number"
@@ -6457,7 +6421,6 @@
             "anyOf": [
               {
                 "enum": [
-                  "max_models",
                   "max_memory_gb",
                   "free_memory"
                 ],
@@ -6482,8 +6445,7 @@
           "memory_used_gb",
           "max_memory_gb",
           "free_memory_gb",
-          "loaded_models",
-          "max_models"
+          "loaded_models"
         ],
         "title": "LoadPlan",
         "type": "object"
@@ -18280,7 +18242,7 @@
     },
     "/admin/limits": {
       "put": {
-        "description": "Change MAX_MEMORY_GB and MAX_MODELS now, and save them to the .env file.\n\nLower limits evict idle models at once; models busy with a request stay\nuntil it finishes.",
+        "description": "Change MAX_MEMORY_GB now, and save it to the .env file.\n\nA lower budget evicts idle models at once; models busy with a request stay\nuntil it finishes.",
         "operationId": "set_limits_admin_limits_put",
         "requestBody": {
           "content": {

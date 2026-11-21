@@ -6,6 +6,7 @@ from collections import Counter
 
 import pytest
 
+from models import memory
 from models.manager import ModelManager
 from monitoring import LogBuffer, MonitoringStore, summarize
 from monitoring.store import ACCURACY, HOUR, HOURS_KEPT_DAYS, REQUEST, latency_bucket, percentile
@@ -38,7 +39,7 @@ def test_requests_and_events_are_written_and_summarized(store):
     store.record_request("gpt2", "text-generation", "error", 50, cold=False, error="RuntimeError")
     store.record_request("vega-4b", "decision", "client_error", 5, cold=False, error="ValueError")
     store.record_event("load", "gpt2:text-generation", duration_ms=1234, detail="GPT2Model")
-    store.record_event("evict", "gpt2:text-generation", detail="max_models")
+    store.record_event("evict", "gpt2:text-generation", detail="max_memory_gb")
     store.flush()
 
     now = time.time()
@@ -251,7 +252,8 @@ def test_manager_and_cache_report_requests_and_model_events():
 
     async def scenario():
         monitor = RecordingMonitor()
-        mgr = ModelManager(device="cpu", max_models=1, monitor=monitor, sinks=[monitor.requests.append])
+        FakeModel.size_bytes = memory.GB  # room for one model
+        mgr = ModelManager(device="cpu", max_memory_gb=1, monitor=monitor, sinks=[monitor.requests.append])
         await mgr.run_inference("a", "t", "hi")           # cold
         await mgr.run_inference("a", "t", "hi")           # warm
         with pytest.raises(ValueError):
@@ -271,7 +273,7 @@ def test_manager_and_cache_report_requests_and_model_events():
     assert [(e["kind"], e["model_key"], e.get("detail")) for e in monitor.events] == [
         ("load", "a:t", "FakeModel"),
         # Room is made before b loads, so a and b are never loaded together.
-        ("evict", "a:t", "max_models"),
+        ("evict", "a:t", "max_memory_gb"),
         ("load", "b:fail", "Failing"),
         ("unload", "b:fail", "manual"),
     ]

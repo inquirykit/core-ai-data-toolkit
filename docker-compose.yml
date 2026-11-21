@@ -6,7 +6,6 @@ services:
       - "8000:8000"
     environment:
       # Empty unless set on the host, so limits saved from /admin persist.
-      - MAX_MODELS=${MAX_MODELS:-}
       - MAX_MEMORY_GB=${MAX_MEMORY_GB:-}
       - HOST=0.0.0.0
       - PORT=8000

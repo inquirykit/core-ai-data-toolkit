@@ -91,7 +91,6 @@ class LoadedModel(Out):
 class CacheStatus(Out):
     cached_models: list[str]
     cache_size: int
-    max_models: int
     memory_backend: str
     memory_used_gb: float
     device_memory_gb: float | None
@@ -266,7 +265,6 @@ class AdminConfig(Out):
 
 class LimitsResult(Out):
     max_memory_gb: float
-    max_models: int
     evicted: list[str]
     env_file: str
     notes: list[str]

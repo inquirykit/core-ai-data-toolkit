@@ -4,8 +4,8 @@ The /admin dashboard: a page (see api/pages.py) plus the JSON it polls.
 The page itself holds no data and needs no key; every /admin/* data route
 needs the admin key (see deps.require_admin_key). Loading, unloading and
 clearing models use the existing /models routes, which need the same key.
-PUT /admin/limits changes the cache's memory budget and model count live and
-saves them to the .env file.
+PUT /admin/limits changes the cache's memory budget live and saves it to the
+.env file.
 
 Live state (loaded models, memory) is this process's. The request log (each
 request, its inputs and outputs while kept) and model events come from the
@@ -175,39 +175,32 @@ async def config(client_keys: deps.ClientKeys):
 class LimitsRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
-    max_memory_gb: float | None = Field(None, ge=0, le=4096, description="Budget for loaded models; 0: none")
-    max_models: int | None = Field(None, ge=1, le=64)
+    max_memory_gb: float = Field(..., ge=0, le=4096, description="Budget for loaded models; 0: none")
 
 
 @router.put("/limits", **responses.answering(responses.LimitsResult))
 async def set_limits(store: deps.Monitoring, manager: deps.Manager, body: LimitsRequest):
-    """Change MAX_MEMORY_GB and MAX_MODELS now, and save them to the .env file.
+    """Change MAX_MEMORY_GB now, and save it to the .env file.
 
-    Lower limits evict idle models at once; models busy with a request stay
+    A lower budget evicts idle models at once; models busy with a request stay
     until it finishes.
     """
-    changes = body.model_dump(exclude_none=True)
-    if not changes:
-        raise Refused("Give max_memory_gb, max_models or both")
-    values = {name.upper(): str(value) for name, value in changes.items()}
-    # Before Config.apply, which makes them look like they came from the file.
-    notes = [
-        f"{name} is also set in the environment, which wins over the saved value when the server restarts."
-        for name in values if Config.set_by_environment(name)
-    ]
+    values = {"MAX_MEMORY_GB": str(body.max_memory_gb)}
+    notes = []
+    # Before Config.apply, which makes it look like it came from the file.
+    if Config.set_by_environment("MAX_MEMORY_GB"):
+        notes.append("MAX_MEMORY_GB is also set in the environment, which wins over the saved value when the server restarts.")
     await write_settings(values)
-    evicted = await manager.set_limits(body.max_models, body.max_memory_gb)
+    evicted = await manager.set_limits(body.max_memory_gb)
     Config.apply(values)
 
     if store is not None:
-        store.record_event(kind="limits", model_key="cache", detail=", ".join(f"{k}={v}" for k, v in values.items()))
+        store.record_event(kind="limits", model_key="cache", detail=f"MAX_MEMORY_GB={values['MAX_MEMORY_GB']}")
 
     if manager.cache.over_limits():
-        notes.append("Busy models keep the cache over the new limits until their requests finish.")
-    status = manager.get_cache_status()
+        notes.append("Busy models keep the cache over the new budget until their requests finish.")
     return {
-        "max_memory_gb": status["max_memory_gb"],
-        "max_models": status["max_models"],
+        "max_memory_gb": manager.cache.max_memory_gb,
         "evicted": evicted,
         "env_file": str(Config.ENV_FILE),
         "notes": notes,

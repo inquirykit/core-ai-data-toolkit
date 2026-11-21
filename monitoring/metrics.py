@@ -149,7 +149,6 @@ class Metrics:
             ({"model": d["model_id"], "task": d["task"]}, field(d)) for d in details.values()
         ]
         metric("models_loaded", "gauge", "Models in the cache now.", [({}, cache.get("cache_size", 0))])
-        metric("models_max", "gauge", "MAX_MODELS.", [({}, cache.get("max_models", 0))])
         metric("loads_pending", "gauge", "Model loads under way or waiting for room.", [({}, cache.get("loads_pending", 0))])
         metric("memory_used_bytes", "gauge", "Budgeted size of the loaded models.", [({}, (cache.get("memory_used_gb") or 0) * GB)])
         metric("memory_budget_bytes", "gauge", "MAX_MEMORY_GB (0: no budget).", [({}, (cache.get("max_memory_gb") or 0) * GB)])

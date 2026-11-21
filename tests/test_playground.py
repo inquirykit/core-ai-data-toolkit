@@ -14,9 +14,8 @@ def client():
 
 
 def test_limits_follow_the_config(client, monkeypatch):
-    monkeypatch.setattr(Config, "MAX_MODELS", 2)
+    monkeypatch.setattr(Config, "MAX_INPUT_CHARS", 2000)
     assert client.get("/playground/limits").json() == {
-        "max_models": 2,
         "max_generation_length": Config.MAX_GENERATION_LENGTH,
         "max_input_chars": Config.MAX_INPUT_CHARS,
     }

@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from core.errors import NotFound
-from models import UnsupportedModel
+from models import UnsupportedModel, memory
 from models.manager import ModelManager
 from tests.fakes import FakeModel, registered
 
@@ -72,7 +72,8 @@ def test_a_request_that_would_wait_too_long_for_a_slot_is_refused():
 def test_model_in_use_is_not_evicted_mid_request():
     async def scenario():
         FakeModel.predict_delay = 0.05
-        mgr = make_manager(max_models=1)
+        FakeModel.size_bytes = memory.GB  # room for one model
+        mgr = make_manager(max_memory_gb=1)
         await mgr.load_model("a", "t")
         a = FakeModel.instances[0]
         infer = asyncio.create_task(mgr.run_inference("a", "t", "hello"))

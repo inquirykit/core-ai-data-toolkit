@@ -217,7 +217,6 @@ def create_app() -> FastAPI:
     # Who changed what (api/audit.py).
     audit_log = AuditLog(database, Config.AUDIT_RETENTION_DAYS) if Config.AUDIT_RETENTION_DAYS > 0 else None
     model_manager = ModelManager(
-        max_models=Config.MAX_MODELS,
         max_memory_gb=Config.MAX_MEMORY_GB,
         device=Config.DEFAULT_DEVICE,
         monitor=metrics,

@@ -351,9 +351,9 @@ export interface paths {
         get?: never;
         /**
          * Set Limits
-         * @description Change MAX_MEMORY_GB and MAX_MODELS now, and save them to the .env file.
+         * @description Change MAX_MEMORY_GB now, and save it to the .env file.
          *
-         *     Lower limits evict idle models at once; models busy with a request stay
+         *     A lower budget evicts idle models at once; models busy with a request stay
          *     until it finishes.
          */
         put: operations["set_limits_admin_limits_put"];
@@ -3558,8 +3558,6 @@ export interface components {
             free_memory_gb: number | null;
             /** Max Memory Gb */
             max_memory_gb: number;
-            /** Max Models */
-            max_models: number;
             /** Memory Backend */
             memory_backend: string;
             /** Memory Used Gb */
@@ -5723,8 +5721,6 @@ export interface components {
             max_generation_length: number;
             /** Max Input Chars */
             max_input_chars: number;
-            /** Max Models */
-            max_models: number;
         };
         /** LimitsRequest */
         LimitsRequest: {
@@ -5732,9 +5728,7 @@ export interface components {
              * Max Memory Gb
              * @description Budget for loaded models; 0: none
              */
-            max_memory_gb?: number | null;
-            /** Max Models */
-            max_models?: number | null;
+            max_memory_gb: number;
         };
         /** LimitsResult */
         LimitsResult: {
@@ -5744,8 +5738,6 @@ export interface components {
             evicted: string[];
             /** Max Memory Gb */
             max_memory_gb: number;
-            /** Max Models */
-            max_models: number;
             /** Notes */
             notes: string[];
         };
@@ -5787,8 +5779,6 @@ export interface components {
             loaded_models: number;
             /** Max Memory Gb */
             max_memory_gb: number;
-            /** Max Models */
-            max_models: number;
             /** Memory Used Gb */
             memory_used_gb: number;
             /** Model Id */
@@ -5800,7 +5790,7 @@ export interface components {
              */
             outcome: "loaded" | "fits" | "evicts" | "waits" | "too_big";
             /** Reason */
-            reason?: ("max_models" | "max_memory_gb" | "free_memory") | null;
+            reason?: ("max_memory_gb" | "free_memory") | null;
             /** Task */
             task: string;
         };

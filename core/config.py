@@ -88,7 +88,7 @@ class Setting:
         """The value, or a ValueError naming the variable and what is wrong with it (at startup, or when
         ``Config.apply`` re-reads it): not a bare parse error at first use."""
         raw = os.environ.get(self.name)
-        # An empty number counts as unset (compose passes "${MAX_MODELS:-}"); an empty list is none.
+        # An empty number counts as unset (compose passes "${MAX_MEMORY_GB:-}"); an empty list is none.
         if raw is None or (raw == "" and self.parse in (int, float)):
             default = self.default() if callable(self.default) else self.default
             return self.parse(default) if isinstance(default, str) else default
@@ -133,8 +133,7 @@ class Config:
     SETUP_CODE = setting(optional, None, secret=True)
 
     # Model cache settings. MAX_MEMORY_GB budgets the loaded models' sizes
-    # (estimated before loading); 0 means no budget, only MAX_MODELS.
-    MAX_MODELS = setting(int, 3, minimum=1)
+    # (estimated before loading); 0 means no budget, only the memory free.
     MAX_MEMORY_GB = setting(float, 8.0, minimum=0)
     # Seconds a request may wait for its model, for room to load it or behind the requests ahead of it, before a 503.
     MODEL_WAIT_TIMEOUT = setting(float, 120.0, minimum=0)

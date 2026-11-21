@@ -89,14 +89,13 @@ describe("planSummary", () => {
     max_memory_gb: 8,
     free_memory_gb: 10,
     loaded_models: 1,
-    max_models: 3,
     ...extra,
   });
 
   it("puts each outcome in words", () => {
     expect(planSummary(plan({}))).toEqual({ text: "Needs about 2.00 GB. Fits without unloading anything.", kind: "ok" });
     expect(planSummary(plan({ outcome: "evicts", evicts: ["a:t"] })).text).toMatch(/unloads a:t first/);
-    expect(planSummary(plan({ outcome: "waits", reason: "max_models" })).text).toMatch(/3-model limit/);
+    expect(planSummary(plan({ outcome: "waits", reason: "max_memory_gb" })).text).toMatch(/8\.00 GB budget/);
     const tooBig = planSummary(plan({ outcome: "too_big", reason: "max_memory_gb", estimate_gb: null }));
     expect(tooBig.kind).toBe("bad");
     expect(tooBig.text).toMatch(/^Size unknown.*8\.00 GB budget/);
@@ -115,7 +114,6 @@ describe("memoryBar", () => {
     max_memory_gb: 8,
     free_memory_gb: null,
     loaded_models: 1,
-    max_models: 3,
     ...extra,
   });
 

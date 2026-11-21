@@ -37,10 +37,10 @@ def test_load_ignores_a_missing_file(tmp_path):
 
 def test_update_keeps_other_lines_and_replaces_every_copy(tmp_path):
     path = tmp_path / ".env"
-    path.write_text("# my settings\nMAX_MODELS=2\nAPI_KEY=old\n# API_KEY=commented\nAPI_KEY=older\n")
+    path.write_text("# my settings\nMAX_MEMORY_GB=2\nAPI_KEY=old\n# API_KEY=commented\nAPI_KEY=older\n")
     envfile.update(path, {"API_KEY": "new", "ADMIN_API_KEY": "admin"})
     assert path.read_text() == (
-        "# my settings\nMAX_MODELS=2\nAPI_KEY=new\n# API_KEY=commented\nAPI_KEY=new\n\nADMIN_API_KEY=admin\n"
+        "# my settings\nMAX_MEMORY_GB=2\nAPI_KEY=new\n# API_KEY=commented\nAPI_KEY=new\n\nADMIN_API_KEY=admin\n"
     )
     assert envfile.parse(path.read_text())["API_KEY"] == "new"
 

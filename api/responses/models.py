@@ -112,7 +112,6 @@ class ModelTypes(Out):
 
 class Limits(Out):
     """GET /playground/limits"""
-    max_models: int
     max_generation_length: int
     max_input_chars: int
 
@@ -160,9 +159,8 @@ class LoadPlan(Out):
         "waits: it waits for busy models. too_big: it does not fit even alone (loading is still tried).",
     )
     evicts: list[str] = Field(..., description="Model keys that would be unloaded, least recently used first")
-    reason: Literal["max_models", "max_memory_gb", "free_memory"] | None = None
+    reason: Literal["max_memory_gb", "free_memory"] | None = None
     memory_used_gb: float
     max_memory_gb: float
     free_memory_gb: float | None
     loaded_models: int
-    max_models: int

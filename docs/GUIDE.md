@@ -111,7 +111,7 @@ its parameters, body and reply types from there. The pytest suite fails when
 that file is out of date, so an API change cannot silently break the pages.
 
 Useful environment variables (see `env.example`): `DEFAULT_DEVICE` (auto/cpu/cuda/mps),
-`MAX_MODELS` and `MAX_MEMORY_GB` (see [Model memory](#model-memory)), `RELOAD` and
+`MAX_MEMORY_GB` (see [Model memory](#model-memory)), `RELOAD` and
 `DEBUG` (development only), `MAX_GENERATION_LENGTH`, and `IMAGE_DIR`, the only
 directory a vision-language request's `image` is read from.
 
@@ -1847,12 +1847,13 @@ read from `/app/data/model_servers.toml` and edits are saved to
 The cache budgets loaded models by their size, not by a process-wide figure.
 Before a model loads, its size is estimated from its safetensors headers (no
 download, nothing allocated), in the dtype it will load in, plus 20% for
-inference. A model server counts its `memory_gb`. A model with no estimate
-counts what loading actually took.
+inference. A model server counts its `memory_gb`, and one running elsewhere
+counts nothing. A model with no estimate counts what loading actually took.
+There is no limit on how many models are loaded, only on their memory.
 
 Room is made **before** loading: idle models are evicted, least recently used
-first, until the new one fits `MAX_MODELS`, `MAX_MEMORY_GB` and the memory
-actually free on the device (other processes included). So the old and new
+first, until the new one fits `MAX_MEMORY_GB` and the memory actually free on
+the device (other processes included). So the old and new
 model are never loaded together, and only one model loads at a time. A model
 with a request in progress is never evicted, and neither is a pinned one
 (`PINNED_MODELS`, or `pin` when loading). Nor is a model evicted the moment
@@ -1879,15 +1880,14 @@ time (each turn costs a load) and below `MODEL_WAIT_TIMEOUT`. `/models/status`
 and `/admin` show each model's budgeted size, the device's real memory use,
 what is free, and each model's queue and expected wait.
 
-**Changing the limits.** The *Memory limits* card on `/admin` (or
-`PUT /admin/limits` with the admin key, body `{"max_memory_gb": 6, "max_models": 2}`)
-changes `MAX_MEMORY_GB` and `MAX_MODELS` at once: lower limits unload idle
-models straight away, and models busy with a request stay until it finishes.
-The values are saved to the settings file (`ENV_FILE`), so they last across
-restarts, and the change shows in the dashboard's event feed. A real
-environment variable still wins over the file on restart; the compose files
-therefore leave both empty unless the host sets them, and the dashboard says
-when one is set.
+**Changing the budget.** The *Memory limits* card on `/admin` (or
+`PUT /admin/limits` with the admin key, body `{"max_memory_gb": 6}`)
+changes `MAX_MEMORY_GB`: a lower budget unloads idle models straight away,
+and models busy with a request stay until it finishes. The value is saved to
+the settings file (`ENV_FILE`), so it lasts across restarts, and the change
+shows in the dashboard's event feed. A real environment variable still wins
+over the file on restart; the compose files therefore leave it empty unless
+the host sets it, and the dashboard says when it is set.
 
 ## Performance tips
 
@@ -1899,13 +1899,13 @@ when one is set.
 ## Troubleshooting
 
 ### Out of Memory Errors
-- Reduce `MAX_MODELS` or `MAX_MEMORY_GB`
+- Reduce `MAX_MEMORY_GB`
 - Set `memory_gb` for each model server, so the budget knows its size
 - Use smaller models
 - Ensure sufficient GPU memory
 
 ### 503 "every loaded model is busy"
-- All `MAX_MODELS` slots are taken by models with requests in progress; raise `MAX_MODELS` or `MAX_MEMORY_GB`, or retry after `Retry-After` (seconds, from the busy models' recent request times). `GET /models/status` shows `loads_pending` and each model's `queued` and `estimated_wait_ms`
+- The memory is taken by models with requests in progress; raise `MAX_MEMORY_GB`, or retry after `Retry-After` (seconds, from the busy models' recent request times). `GET /models/status` shows `loads_pending` and each model's `queued` and `estimated_wait_ms`
 
 ### Model Loading Failures
 - Check internet connection for model downloads

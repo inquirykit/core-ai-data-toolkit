@@ -16,6 +16,7 @@ import type { Capture, CaptureRecord } from "../../shared/types";
 import { pretty } from "../../shared/json";
 import { DEFAULT_WORKSPACE, enrichmentLine, evidenceHash, shortHash, workspaceQuery } from "./evidence";
 import { DetailSkeleton } from "../layout";
+import { CaptureNotes, useAnnotations } from "./EvidenceNotes";
 
 export function CaptureView({ workspace, caseId, captureId }: { workspace: string; caseId: string; captureId: string }) {
   const client = useApi();
@@ -28,6 +29,7 @@ export function CaptureView({ workspace, caseId, captureId }: { workspace: strin
   );
   const capture = query.data ?? null;
   const error = errorText(query.error);
+  const notes = useAnnotations(workspace, caseId);
 
   const download = useAction(
     async (name: string) =>
@@ -131,6 +133,11 @@ export function CaptureView({ workspace, caseId, captureId }: { workspace: strin
             <div className="overflow-hidden rounded-lg border">
               <DataGrid columns={artifactColumns} rows={record.artifacts} rowKey={(a) => a.name} empty="No files" />
             </div>
+          </section>
+
+          <section className="grid gap-2">
+            <h3 className="text-sm font-medium">Tags and notes</h3>
+            <CaptureNotes annotation={notes.get(captureId)} />
           </section>
 
           <section className="grid gap-2">

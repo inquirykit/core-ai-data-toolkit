@@ -10,10 +10,11 @@ import { errorText } from "../../shared/query";
 import { Notice, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtIso, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { CaptureSummary, EvidenceCase } from "../../shared/types";
+import type { Annotation, CaptureSummary, EvidenceCase } from "../../shared/types";
 import { CASES, captureLabel, DEFAULT_WORKSPACE, evidenceHash, shortHash, timestampState, workspaceQuery } from "./evidence";
 import { ListCard, LoadedCard, NavRow } from "../layout";
 import { LedgerCard } from "./EvidenceLedger";
+import { ExportButton, Tags, TodosCard, useAnnotations } from "./EvidenceNotes";
 
 export function CasesCard(props: {
   workspace: string;
@@ -90,7 +91,8 @@ export function CasesCard(props: {
 }
 
 // ------------------------------------------------------------------ case
-const CAPTURE_COLUMNS: GridColumn<CaptureSummary>[] = [
+/** The captures' columns, each with its tags (``notes``: by capture ID). */
+const captureColumns = (notes: Map<string, Annotation>): GridColumn<CaptureSummary>[] => [
   { key: "seq", label: "#", align: "right", headClassName: "w-12", className: "text-muted-foreground", render: (c) => c.seq },
   {
     key: "page",
@@ -102,6 +104,19 @@ const CAPTURE_COLUMNS: GridColumn<CaptureSummary>[] = [
         {c.title && c.url && <div className="truncate text-xs text-muted-foreground">{c.url}</div>}
       </>
     ),
+  },
+  {
+    key: "tags",
+    label: "Tags",
+    render: (c) => {
+      const a = notes.get(c.captureId);
+      return (
+        <>
+          {a && <Tags tags={a.tags} />}
+          {a?.notes.length ? <div className="mt-0.5 text-xs text-muted-foreground">{plural(a.notes.length, "note")}</div> : null}
+        </>
+      );
+    },
   },
   { key: "received", label: "Received", className: "whitespace-nowrap tabular-nums", render: (c) => fmtIso(c.receivedAt) },
   {
@@ -131,6 +146,7 @@ export function CaseView({ workspace, current }: { workspace: string; current: E
   );
   const captures = query.data ?? null;
   const error = errorText(query.error);
+  const notes = useAnnotations(workspace, current.id);
 
   return (
     <div className="grid gap-5">
@@ -140,6 +156,7 @@ export function CaseView({ workspace, current }: { workspace: string; current: E
         data={captures}
         error={error}
         onRefresh={() => void query.refetch()}
+        actions={<ExportButton workspace={workspace} caseId={current.id} />}
         skeleton="h-40"
         isEmpty={(list) => !list.length}
         empty={
@@ -155,10 +172,11 @@ export function CaseView({ workspace, current }: { workspace: string; current: E
       >
         {(list) => (
           <div className="overflow-hidden rounded-lg border">
-            <DataGrid columns={CAPTURE_COLUMNS} rows={list} rowKey={(c) => c.captureId} rowHref={(c) => evidenceHash(workspace, current.id, c.captureId)} empty="No captures" />
+            <DataGrid columns={captureColumns(notes)} rows={list} rowKey={(c) => c.captureId} rowHref={(c) => evidenceHash(workspace, current.id, c.captureId)} empty="No captures" />
           </div>
         )}
       </LoadedCard>
+      <TodosCard workspace={workspace} caseId={current.id} />
       <LedgerCard workspace={workspace} />
     </div>
   );

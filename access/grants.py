@@ -124,6 +124,7 @@ ROUTES: dict[str, tuple[tuple[Action, ...], Where] | None] = {
     "POST /evidence/cases": (W, "evidence"),
     "GET /evidence/cases/{case_id}/annotations": (R, "evidence"),
     "GET /evidence/cases/{case_id}/captures": (R, "evidence"),
+    "GET /evidence/cases/{case_id}/export": (R, "evidence"),
     "GET /evidence/cases/{case_id}/todos": (R, "evidence"),
     "PUT /evidence/cases/{case_id}/todos": (W, "evidence"),
     "GET /evidence/public-key": None,  # the signing key's public half, of no workspace

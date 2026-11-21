@@ -127,6 +127,7 @@ export type WorkflowEdgeCount = Schemas["WorkflowEdgeCount"];
 // --------------------------------------------------------------- evidence
 export type EvidenceCase = Schemas["EvidenceCase"];
 export type CaptureSummary = Schemas["CaptureSummary"];
+export type Annotation = Schemas["Annotation"];
 /** A capture an evidence search found (GET /evidence/search), from any case of the workspace */
 export type SearchHit = Schemas["SearchHit"];
 export type VerifyReport = Schemas["VerifyReport"];

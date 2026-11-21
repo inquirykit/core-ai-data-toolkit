@@ -27,13 +27,17 @@ megabytes. Nothing here caps the body, only the metadata field
 
 import json
 import logging
+import os
+import tempfile
 import time
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import AfterValidator, BaseModel, Field, StrictBool
 from core.bodies import NoExtra
+from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
@@ -329,6 +333,24 @@ async def set_todos(case_id: str, body: TodosBody, ledger: LedgerToWrite) -> dic
     """Replace the case's to-do list (a todo left out is deleted). Never touches a record. In a workspace other than
     the default one that holds no evidence yet, the admin key alone writes (403), as the write makes its ledger."""
     return await ledger.set_todos(case_id, [t.model_dump() for t in body.todos])
+
+
+# ------------------------------------------------------------------ export
+@router.get("/cases/{case_id}/export", response_class=FileResponse, responses={200: {
+    "description": "The case as a ZIP", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}})
+async def export_case(case_id: str, ledger: WorkspaceLedger):
+    """The case as one ZIP to check without this service: each capture's signed record, signature, time stamp and
+    files as kept, the signing key's public half, case.json (the captures' hashes in order, their tags and notes, the
+    to-dos) and a README saying how to check them."""
+    fd, name = tempfile.mkstemp(prefix="evidence-", suffix=".zip")
+    os.close(fd)
+    try:
+        await ledger.export_case(case_id, Path(name))
+    except BaseException:
+        os.unlink(name)
+        raise
+    return FileResponse(name, media_type="application/zip", filename=f"evidence-{ledger.workspace}-{case_id}.zip",
+                        background=BackgroundTask(os.unlink, name))
 
 
 # ------------------------------------------------------------------ ledger

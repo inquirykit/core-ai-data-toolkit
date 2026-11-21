@@ -26758,6 +26758,98 @@
         ]
       }
     },
+    "/evidence/cases/{case_id}/export": {
+      "get": {
+        "description": "The case as one ZIP to check without this service: each capture's signed record, signature, time stamp and\nfiles as kept, the signing key's public half, case.json (the captures' hashes in order, their tags and notes, the\nto-dos) and a README saying how to check them.",
+        "operationId": "export_case_evidence_cases__case_id__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The workspace, by its name (GET /db); the default one when left out",
+            "in": "query",
+            "name": "workspace",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "description": "The workspace, by its name (GET /db); the default one when left out",
+              "maxLength": 48,
+              "minLength": 1,
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The case as a ZIP"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "ClientKey": []
+          },
+          {
+            "ClientBearer": []
+          }
+        ],
+        "summary": "Export Case",
+        "tags": [
+          "evidence"
+        ]
+      }
+    },
     "/evidence/cases/{case_id}/todos": {
       "get": {
         "description": "The case's to-do list, in its order; empty for a case that never had one.",

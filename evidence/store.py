@@ -49,6 +49,7 @@ import base64
 import json
 import logging
 import threading
+from pathlib import Path
 from typing import Any
 
 from core.errors import NotFound
@@ -56,6 +57,7 @@ from db import SEQUENCE, Database, DocumentStore, Where, on_long_pool, on_pool
 from db.tables import (DEFAULT, TableSchema, TableStore, decode_cursor, encode_cursor, schema_of, search_query,
                        table_type)
 
+from .export import write_case
 from .files import CaptureFiles
 from .record import (
     DEFAULT_CASE_ID,
@@ -359,8 +361,7 @@ class Ledger(DocumentStore):
         return {"captureId": row["capture_id"], "tags": list(row.get("tags") or []), "notes": notes,
                 "updatedAt": row["updated_at"]}
 
-    @on_pool
-    def annotations_by_case(self, case_id: str) -> list[dict[str, Any]]:
+    def _annotations_by_case(self, case_id: str) -> list[dict[str, Any]]:
         """The annotations of the case's captures that have any, oldest capture first."""
         if not self._case_exists(case_id):
             raise NotFound("unknown case")
@@ -372,6 +373,8 @@ class Ledger(DocumentStore):
             f"SELECT seq, capture_id FROM {self._captures} WHERE case_id = $c", {"c": case_id})}
         rows.sort(key=lambda r: order.get(r["capture_id"], 0))
         return [self._annotation(r) for r in rows]
+
+    annotations_by_case = on_pool(_annotations_by_case)
 
     @on_pool
     def get_annotation(self, capture_id: str) -> dict[str, Any] | None:
@@ -433,8 +436,7 @@ class Ledger(DocumentStore):
                   "updatedAt": t.get("updated_at"), "doneAt": t.get("done_at")} for t in row.get("items") or []]
         return {"caseId": case_id, "todos": todos, "updatedAt": row.get("updated_at")}
 
-    @on_pool
-    def todos_of(self, case_id: str) -> dict[str, Any]:
+    def _todos_of(self, case_id: str) -> dict[str, Any]:
         """The case's to-do list, empty when it never had one; 404 for an unknown case."""
         if not self._case_exists(case_id):
             raise NotFound("unknown case")
@@ -442,6 +444,8 @@ class Ledger(DocumentStore):
             return self._todo_list(case_id, None)
         return self._todo_list(case_id, self._one(f"SELECT items, updated_at FROM {self._todos} WHERE case_id = $c",
                                                   {"c": case_id}))
+
+    todos_of = on_pool(_todos_of)
 
     @on_pool
     def set_todos(self, case_id: str, todos: list[dict[str, Any]]) -> dict[str, Any]:
@@ -480,6 +484,21 @@ class Ledger(DocumentStore):
             return doc
 
         return self._todo_list(case_id, self._commit(db, write))
+
+    @on_long_pool
+    def export_case(self, case_id: str, path: Path) -> None:
+        """Write the case to ``path`` as a ZIP that can be checked without this service (export.py); 404 for an
+        unknown case."""
+        if not self._case_exists(case_id):
+            raise NotFound("unknown case")
+        found = self._one(f"SELECT id, name, created_at FROM {self._cases} WHERE id = $id",
+                          {"id": case_id}) if self._made else None
+        case = self._case(found) if found else {"id": case_id, "name": DEFAULT_CASE_NAME, "createdAt": None}
+        rows = self._select(f"SELECT {CAPTURE_COLUMNS} FROM {self._captures} WHERE case_id = $c ORDER BY seq",
+                            {"c": case_id}) if self._made else []
+        write_case(path, workspace=self.workspace, case=case, rows=rows, files=self.files,
+                   annotations=self._annotations_by_case(case_id), todos=self._todos_of(case_id)["todos"],
+                   public_pem=self.signer.public_pem)
 
     def _all_records(self) -> list[dict[str, Any]]:
         if not self._opened():

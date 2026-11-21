@@ -2096,6 +2096,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/evidence/cases/{case_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Case
+         * @description The case as one ZIP to check without this service: each capture's signed record, signature, time stamp and
+         *     files as kept, the signing key's public half, case.json (the captures' hashes in order, their tags and notes, the
+         *     to-dos) and a README saying how to check them.
+         */
+        get: operations["export_case_evidence_cases__case_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/evidence/cases/{case_id}/todos": {
         parameters: {
             query?: never;
@@ -15770,6 +15792,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureSummaries"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    export_case_evidence_cases__case_id__export_get: {
+        parameters: {
+            query?: {
+                /** @description The workspace, by its name (GET /db); the default one when left out */
+                workspace?: string;
+            };
+            header?: {
+                origin?: string | null;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The case as a ZIP */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
             /** @description The body or a parameter does not fit */

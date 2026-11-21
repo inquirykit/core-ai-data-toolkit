@@ -427,6 +427,38 @@ def test_two_changes_to_one_annotation_at_once_keep_both(client, monkeypatch):
     assert annotations[cid]["tags"] == ["urgent"] and [n["text"] for n in annotations[cid]["notes"]] == ["seen twice"]
 
 
+def test_a_case_exports_as_a_zip_that_checks_without_the_service(client):
+    import io
+    import zipfile
+
+    case_id = client.post("/evidence/cases", json={"name": "Export case"}).json()["case"]["id"]
+    capture = upload(client, metadata(case_id)).json()["captureId"]
+    client.put(f"/evidence/captures/{capture}/annotations", json={"tags": ["phishing"], "notes": [{"text": "seen twice"}]})
+    client.put(f"/evidence/cases/{case_id}/todos", json={"todos": [{"text": "ask for logs"}]})
+    r = client.get(f"/evidence/cases/{case_id}/export")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "application/zip"
+    bundle = zipfile.ZipFile(io.BytesIO(r.content))
+    about = json.loads(bundle.read("case.json"))
+    assert about["case"]["name"] == "Export case" and about["todos"][0]["text"] == "ask for logs"
+    assert about["annotations"][0]["tags"] == ["phishing"]
+    [entry] = about["captures"]
+    record = bundle.read(f"{entry['folder']}/record.json")
+    assert sha(record) == entry["recordHash"]
+    public = serialization.load_pem_public_key(bundle.read("public-key.pem"))
+    public.verify(bundle.read(f"{entry['folder']}/record.sig"), record)  # raises if the signature is not the key's
+    for artifact in json.loads(record)["artifacts"]:
+        assert sha(bundle.read(f"{entry['folder']}/artifacts/{artifact['name']}")) == artifact["sha256"]
+    assert "README.txt" in bundle.namelist()
+
+    assert client.get("/evidence/cases/nope/export").status_code == 404
+    # A workspace whose ledger is not made yet exports its inbox, empty.
+    assert client.post("/db", json={"name": "export_empty"}).status_code == 201
+    empty = zipfile.ZipFile(io.BytesIO(client.get("/evidence/cases/inbox/export?workspace=export_empty").content))
+    assert json.loads(empty.read("case.json"))["captures"] == []
+    client.delete("/db/export_empty?confirm=export_empty")
+
+
 def test_todos_belong_to_the_case(client):
     case_id = client.post("/evidence/cases", json={"name": "Todo case"}).json()["case"]["id"]
     a = upload(client, metadata(case_id)).json()

@@ -106,7 +106,7 @@ class ClientKeys(DocumentStore):
 
     def names(self) -> dict[str, str]:
         """Each key's name by its id."""
-        return {k.id: k.name for k in self._keys().values()}
+        return {k.id: k.name for k in list(self._keys().values())}
 
     def made_any(self) -> bool:
         """Whether a key was ever made, live or not: from the first, the client routes need a key."""
@@ -143,7 +143,8 @@ class ClientKeys(DocumentStore):
     make = on_pool(_make)
 
     def _by_id(self, key_id: str) -> ClientKey:
-        key = next((k for k in self._keys().values() if k.id == key_id), None)
+        # Over a copy, here and below: _make may add a key on another thread meanwhile.
+        key = next((k for k in list(self._keys().values()) if k.id == key_id), None)
         if key is None:
             raise NotFound(f"No client key {key_id!r}")
         return key
@@ -174,23 +175,28 @@ class ClientKeys(DocumentStore):
     def _listed(self, state: str | None = None, before: int | None = None) -> list[ClientKey]:
         """Every key, or those in ``state``, newest first; with ``before``, those made before the one of that seq."""
         now = time.time()
-        found = [k for k in self._keys().values()
+        found = [k for k in list(self._keys().values())
                  if (state is None or k.state(now) == state) and (before is None or k.seq < before)]
         return sorted(found, key=lambda k: k.seq, reverse=True)
 
     listed = on_pool(_listed)
 
-    def _flush(self) -> None:
-        """Write the last uses noted since the last flush."""
-        if not self._used:
-            return
+    async def flush(self) -> None:
+        """Write the last uses noted since the last flush: taken on the event loop, where ``find`` notes them, and
+        given back if the write fails."""
         used, self._used = self._used, {}
-        db = self._db()
-
-        def work() -> None:
+        if not used:
+            return
+        try:
+            await self.write_uses(used)
+        except BaseException:
             for key_id, at in used.items():
-                db.execute(f"UPDATE {TABLE} SET last_used_at = $at WHERE id = $id", {"at": at, "id": key_id})
+                self._used.setdefault(key_id, at)
+            raise
 
-        self._commit(db, work)
+    def _write_uses(self, used: dict[str, float]) -> None:
+        self._command(f"UPDATE {TABLE} SET last_used_at = u.at FROM (SELECT unnest($ids::VARCHAR[]) AS id, "
+                      f"unnest($ats::DOUBLE[]) AS at) u WHERE {TABLE}.id = u.id",
+                      {"ids": list(used), "ats": list(used.values())})
 
-    flush = on_pool(_flush)
+    write_uses = on_pool(_write_uses)

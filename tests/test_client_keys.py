@@ -1,6 +1,7 @@
 """Client keys (access/keys.py, api/key_routes.py, the rule in api/deps.py): one per machine, each expiring or revoked
 on its own, opening the client routes only; the admin's stay with ADMIN_API_KEY."""
 
+import asyncio
 import time
 
 import pytest
@@ -75,7 +76,7 @@ def test_last_use_is_written_by_the_flush(own_db):
     key, token = keys._make("worker-1")
     keys.find(token)
     assert ClientKeys(own_db)._listed()[0].last_used_at is None
-    keys._flush()
+    asyncio.run(keys.flush())
     assert ClientKeys(own_db)._listed()[0].last_used_at == pytest.approx(key.last_used_at)
 
 

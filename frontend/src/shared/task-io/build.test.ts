@@ -233,6 +233,10 @@ describe("entitySegments", () => {
     ]);
   });
 
+  it("counts code points, as the server does", () => {
+    expect(entitySegments("😀😀 Anna", [e(3, 7)]).map((s) => s.text)).toEqual(["😀😀 ", "Anna"]);
+  });
+
   it("leaves out an entity that overlaps one before it or falls outside the text", () => {
     expect(entitySegments("Anna", [e(0, 4), e(2, 4), e(3, 9)]).map((s) => s.text)).toEqual(["Anna"]);
   });

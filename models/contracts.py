@@ -414,13 +414,14 @@ class TokenClassificationInput(TaskInput):
 class Entity(TaskOutput):
     label: str = Field(..., description="What it is, as the model names it: PER, ORG, LOC, EMAIL...")
     text: str = Field(..., description="The text's characters from start to end")
-    start: int = Field(..., ge=0, description="Character offset where it starts in the text")
-    end: int = Field(..., ge=0, description="Character offset where it ends (exclusive)")
-    score: float = Field(..., ge=0.0, le=1.0)
+    start: int = Field(..., ge=0, description="Where it starts in the text, in Unicode code points (as Python counts; "
+                                              "JavaScript counts UTF-16 units)")
+    end: int = Field(..., ge=0, description="Where it ends (exclusive), in code points")
+    score: float = Field(..., ge=0.0, le=1.0, description="A model's probability; a rule's fixed confidence")
 
 
 class TokenClassificationOutput(TaskOutput):
-    entities: list[Entity] = Field(..., description="In the order they appear in the text")
+    entities: list[Entity] = Field(..., description="In the order they appear in the text, none overlapping")
 
 
 define_task(

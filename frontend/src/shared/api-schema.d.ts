@@ -5420,7 +5420,7 @@ export interface components {
         Entity: {
             /**
              * End
-             * @description Character offset where it ends (exclusive)
+             * @description Where it ends (exclusive), in code points
              */
             end: number;
             /**
@@ -5428,11 +5428,14 @@ export interface components {
              * @description What it is, as the model names it: PER, ORG, LOC, EMAIL...
              */
             label: string;
-            /** Score */
+            /**
+             * Score
+             * @description A model's probability; a rule's fixed confidence
+             */
             score: number;
             /**
              * Start
-             * @description Character offset where it starts in the text
+             * @description Where it starts in the text, in Unicode code points (as Python counts; JavaScript counts UTF-16 units)
              */
             start: number;
             /**
@@ -9478,7 +9481,7 @@ export interface components {
         TokenClassificationOutput: {
             /**
              * Entities
-             * @description In the order they appear in the text
+             * @description In the order they appear in the text, none overlapping
              */
             entities: components["schemas"]["Entity"][];
         };

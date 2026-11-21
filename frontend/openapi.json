@@ -4817,7 +4817,7 @@
       "Entity": {
         "properties": {
           "end": {
-            "description": "Character offset where it ends (exclusive)",
+            "description": "Where it ends (exclusive), in code points",
             "minimum": 0.0,
             "title": "End",
             "type": "integer"
@@ -4828,13 +4828,14 @@
             "type": "string"
           },
           "score": {
+            "description": "A model's probability; a rule's fixed confidence",
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Score",
             "type": "number"
           },
           "start": {
-            "description": "Character offset where it starts in the text",
+            "description": "Where it starts in the text, in Unicode code points (as Python counts; JavaScript counts UTF-16 units)",
             "minimum": 0.0,
             "title": "Start",
             "type": "integer"
@@ -14625,7 +14626,7 @@
       "TokenClassificationOutput": {
         "properties": {
           "entities": {
-            "description": "In the order they appear in the text",
+            "description": "In the order they appear in the text, none overlapping",
             "items": {
               "$ref": "#/components/schemas/Entity"
             },

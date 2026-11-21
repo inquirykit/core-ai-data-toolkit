@@ -676,11 +676,12 @@ print(response.json()["result"]["entities"])
 ```
 
 Every model of the task answers in that shape, so switching is a matter of the model ID: any token classifier on
-the Hub works, with BIO, BIOES or plain tags (a personal-data model, one in another language). A text longer than
-the model reads at once is read in overlapping windows. `patterns:pii` is rules, not a model: email addresses, phone
-numbers, IBANs and card numbers (their check digits verified) and IP addresses, from
-`models/families/patterns/pii.json`; a set of your own is another JSON file there, named by `patterns:<file name>`.
-A model finds names and places and the rules find numbers, so for personal data ask both.
+the Hub works, with BIO, BIOES or plain tags (a personal-data model, one in another language). A text is read in
+overlapping windows of up to 256 tokens, so any length works. Offsets count Unicode code points (JavaScript strings
+count UTF-16 units: use `Array.from(text)`). `patterns:pii` is rules, not a model: email addresses, phone numbers
+(international with `+`, or North American), IBANs and card numbers (their check digits verified) and IP addresses,
+from `models/families/patterns/pii.json`; a set of your own is another JSON file there, named by
+`patterns:<file name>`. A model finds names and places and the rules find numbers, so for personal data ask both.
 
 ### Question Answering
 ```python

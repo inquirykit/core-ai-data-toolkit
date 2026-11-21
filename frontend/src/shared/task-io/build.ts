@@ -310,17 +310,20 @@ export interface FoundEntity {
   score: number;
 }
 
-/** ``text`` cut at its entities, each piece with the entity it is, if any: what the output highlights. Entities that
- * overlap one before them, or fall outside the text, are left out. */
+/** ``text`` cut at its entities, each piece with the entity it is, if any: what the output highlights. Offsets count
+ * code points, as the server does (a string here counts UTF-16 units). Entities that overlap one before them, or fall
+ * outside the text, are left out. */
 export function entitySegments(text: string, entities: FoundEntity[]): { text: string; entity?: FoundEntity }[] {
+  const chars = Array.from(text);
+  const slice = (from: number, to?: number) => chars.slice(from, to).join("");
   const out: { text: string; entity?: FoundEntity }[] = [];
   let at = 0;
   for (const e of [...entities].sort((a, b) => a.start - b.start)) {
-    if (e.start < at || e.end > text.length || e.end <= e.start) continue;
-    if (e.start > at) out.push({ text: text.slice(at, e.start) });
-    out.push({ text: text.slice(e.start, e.end), entity: e });
+    if (e.start < at || e.end > chars.length || e.end <= e.start) continue;
+    if (e.start > at) out.push({ text: slice(at, e.start) });
+    out.push({ text: slice(e.start, e.end), entity: e });
     at = e.end;
   }
-  if (at < text.length) out.push({ text: text.slice(at) });
+  if (at < chars.length) out.push({ text: slice(at) });
   return out;
 }

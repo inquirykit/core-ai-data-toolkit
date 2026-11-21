@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,18 +9,23 @@ from fastapi.testclient import TestClient
 
 from api import app as app_module
 from models import contracts
-from models.families.generic.token_model import TokenModel, Word, entities, split_tag, words_of
+from models.families.generic.token_model import TokenModel, Word, entities, positional, split_tag, words_of
 from models.families.patterns.patterns_model import PatternModel, find, iban, luhn, phone, rules_of
 
 PII = json.loads((Path(__file__).parent.parent / "models/families/patterns/pii.json").read_text())
 
 
 @pytest.mark.parametrize("tag, split", [
-    ("B-PER", ("B", "PER")), ("I-PER", ("I", "PER")), ("S-EMAIL", ("S", "EMAIL")), ("E_LOC", ("E", "LOC")),
+    ("B-PER", ("B", "PER")), ("I-PER", ("I", "PER")), ("S-EMAIL", ("S", "EMAIL")), ("E-LOC", ("E", "LOC")),
     ("O", ("O", "")), ("PER", ("I", "PER")), ("B-private_person", ("B", "private_person")),
 ])
 def test_a_tag_splits_into_position_and_type(tag, split):
     assert split_tag(tag) == split
+
+
+def test_a_model_without_a_bio_scheme_keeps_its_tags_whole():
+    assert not positional(["O", "E-MAIL", "U-NAME"]) and positional(["O", "B-PER", "I-PER"])
+    assert split_tag("E-MAIL", positional=False) == ("I", "E-MAIL")
 
 
 def test_words_become_entities_by_their_tags():
@@ -41,18 +47,28 @@ def test_words_become_entities_by_their_tags():
     assert entities(text, [Word(0, 4, "B-PER", 0.5), Word(5, 9, "I-PER", 0.7)])[0].score == pytest.approx(0.6)
 
 
-def test_an_entity_starts_at_its_first_letter():
-    [found] = entities("met  Anna", [Word(3, 9, "B-PER", 1.0)])
-    assert (found.text, found.start, found.end) == ("Anna", 5, 9)
-
-
 def test_a_word_takes_its_first_tokens_tag_and_a_token_its_most_central_reading():
     tokens = [
         (0, 2, 0, "B-PER", 0.9, 3), (2, 4, 0, "O", 0.6, 3),  # "Anna" as two tokens: the word is the first's
-        (5, 9, 1, "O", 0.5, 0),  # at a window's edge...
-        (5, 9, 1, "I-PER", 0.8, 2),  # ...and inside the next one: this reading wins
+        (4, 9, 1, "O", 0.5, 0),  # " Berg" (its space is not its) at a window's edge...
+        (4, 9, 1, "I-PER", 0.8, 2),  # ...and inside the next one: this reading wins
     ]
-    assert words_of(tokens) == [Word(0, 4, "B-PER", 0.9), Word(5, 9, "I-PER", 0.8)]
+    assert words_of("Anna Berg", tokens) == [Word(0, 4, "B-PER", 0.9), Word(5, 9, "I-PER", 0.8)]
+
+
+def test_punctuation_a_tokenizer_glues_to_a_word_is_a_word_of_its_own():
+    # SentencePiece gives '"John' one word, its first token the quote.
+    text = 'He met "John Smith" in São Paulo.'
+    tokens = [(0, 2, 0, "O", 1, 5), (3, 6, 1, "O", 1, 5), (7, 8, 2, "O", 1, 5), (8, 12, 2, "B-PER", 1, 5),
+              (13, 18, 3, "I-PER", 1, 5), (18, 19, 3, "O", 1, 5), (20, 22, 4, "O", 1, 5),
+              (23, 24, 5, "B-LOC", 1, 5), (24, 26, 5, "O", 1, 5), (27, 32, 6, "I-LOC", 1, 5), (32, 33, 6, "O", 1, 5)]
+    assert [(e.label, e.text) for e in entities(text, words_of(text, tokens))] == [("PER", "John Smith"), ("LOC", "São Paulo")]
+
+
+def test_each_token_of_a_script_without_spaces_stands_alone():
+    text = "我见了王伟"  # XLM-R gives the run one word
+    tokens = [(i, i + 1, 0, tag, 1, 2) for i, tag in enumerate(["O", "O", "O", "B-PER", "I-PER"])]
+    assert [(e.label, e.text) for e in entities(text, words_of(text, tokens))] == [("PER", "王伟")]
 
 
 class Windows(dict):
@@ -109,7 +125,7 @@ def test_predict_batch_reads_long_texts_in_windows_and_keeps_each_tokens_central
             return SimpleNamespace(logits=torch.tensor(rows))
 
     model = TokenModel("m", "token-classification")
-    model.tokenizer, model.model, model.tags = Tokenizer(), Model(), {0: "O", 1: "B-PER", 2: "I-PER"}
+    model.tokenizer, model.model, model.tags, model.positions = Tokenizer(), Model(), {0: "O", 1: "B-PER", 2: "I-PER"}, True
     parse = contracts.get("token-classification").parse_input
     long_text = "on monday we spoke and Anna said it was fine"  # Anna ends the first window, and is inside the second
     first, second = model.predict_batch([parse({"text": long_text}), parse({"text": "Bo left early"})])
@@ -120,8 +136,32 @@ def test_predict_batch_reads_long_texts_in_windows_and_keeps_each_tokens_central
 
 def test_checks_of_numbers():
     assert luhn("4111111111111111") and not luhn("4111111111111112") and not luhn("411111111111")
-    assert iban("DE89 3704 0044 0532 0130 00") and iban("GB82WEST12345698765432") and not iban("DE88370400440532013000")
+    assert iban("DE89 3704 0044 0532 0130 00") and iban("gb82west12345698765432") and not iban("DE88370400440532013000")
     assert phone("+44 20 7946 0958") and not phone("2026-11-21")
+
+
+def labels(text):
+    return [(e.label, e.text) for e in find(text, rules_of(PII))]
+
+
+@pytest.mark.parametrize("text, found", [
+    ("+14155552671", [("PHONE", "+14155552671")]),
+    ("call +49 170 1234567 now", [("PHONE", "+49 170 1234567")]),
+    ("(415) 555-2671", [("PHONE", "(415) 555-2671")]),
+    ("pay BE68 5390 0754 7034 EUR 100", [("IBAN", "BE68 5390 0754 7034")]),
+    ("AT61 1904 3002 3457 3201 BIC ABC", [("IBAN", "AT61 1904 3002 3457 3201")]),
+    ("Logged 2026-11-21 14:30:05, SSN 123-45-6789, 123.456.789 EUR, 12.50 34.99 56.00, 1234-5678-9012", []),
+    ("from 192.168.100.200", [("IP", "192.168.100.200")]),
+])
+def test_rules_against_lookalikes(text, found):
+    assert labels(text) == found
+
+
+def test_rules_take_linear_time_on_long_runs():
+    started = time.perf_counter()
+    for run in ("a" * 20_000, "1" * 20_000, "a@" * 10_000, "+1 " * 7_000):
+        labels(run)
+    assert time.perf_counter() - started < 1
 
 
 def test_rules_find_fixed_shapes_checked_and_without_overlaps():

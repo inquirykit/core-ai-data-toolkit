@@ -77,6 +77,21 @@ def test_unload_drops_everything_load_created():
     asyncio.run(scenario())
 
 
+def test_an_unload_imports_no_torch_that_nothing_imported(monkeypatch):
+    # Importing it takes a second, which held up the next model's load (tests/test_scheduling.py).
+    import sys
+
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+
+    async def scenario():
+        model = Tiny("tiny", "t")
+        await model.start()
+        await model.stop()
+
+    asyncio.run(scenario())
+    assert "torch" not in sys.modules
+
+
 def test_task_defaults_to_the_registered_one():
     assert FastVLMModel("apple/FastVLM-1.5B").task == "vision-language"
 

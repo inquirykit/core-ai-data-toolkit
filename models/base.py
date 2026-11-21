@@ -263,14 +263,15 @@ def generated_text(decoder: Any, sequence: Any, prompt_length: int) -> Generated
 def release_torch_memory() -> None:
     """Run the GC, drop cached device allocations and hand freed heap back to the OS."""
     import gc
+    import sys
 
     from .memory import trim_heap
 
     gc.collect()
-    try:
-        import torch
-    except ImportError:
+    # Not imported yet, torch holds no memory to give back; importing it here would hold up the next load a second.
+    if "torch" not in sys.modules:
         return
+    import torch
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
     mps = getattr(torch.backends, "mps", None)

@@ -453,6 +453,28 @@ export interface ListQuery {
   cursor?: string;
 }
 
+/** What a filter compares, written after its field with a colon (``price:gte``; db/schema.py's OPERATORS): "" is
+ * equality, written without one. */
+export const FILTER_OPERATORS = [
+  ["", "="],
+  ["ne", "≠"],
+  ["gt", ">"],
+  ["gte", "≥"],
+  ["lt", "<"],
+  ["lte", "≤"],
+] as const;
+export type FilterOperator = (typeof FILTER_OPERATORS)[number][0];
+
+/** A filter's key as the list takes it: the field, then its operator after a colon unless it is equality. */
+export const filterKey = (field: string, op: FilterOperator): string => (op ? `${field}:${op}` : field);
+
+/** A filter's key as words: "price ≥" for ``price:gte``, "price =" for ``price``. */
+export function filterLabel(key: string): string {
+  const [field, op = ""] = key.split(":");
+  const sign = FILTER_OPERATORS.find(([o]) => o === op)?.[1] ?? `:${op}`;
+  return `${field} ${sign}`;
+}
+
 /** The query of GET /db/{ws}/{table}/_count: each filter as ``field=value``, a field filtered twice under its key twice. */
 export function filterQuery(filters: ListQuery["filters"]): Record<string, string[]> {
   const query = new Map<string, string[]>();

@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAction } from "../../../shared/action";
 import { useApi, queryString } from "../../../shared/api";
 import { errorText } from "../../../shared/query";
@@ -24,6 +25,10 @@ import {
   columnsOf,
   countQuery,
   dataHash,
+  FILTER_OPERATORS,
+  filterKey,
+  filterLabel,
+  type FilterOperator,
   keeperOf,
   listQuery,
   nextSort,
@@ -210,8 +215,8 @@ export function TableBrowser(props: {
 }
 
 /**
- * A table's rows, or those a search finds (the best match first unless sorted), filtered by field = value and sorted
- * by the server (GET /db/{ws}/{table}); a condition of any other kind is the SQL query's.
+ * A table's rows, or those a search finds (the best match first unless sorted), filtered by field = value (or ≠, >,
+ * ≥, <, ≤) and sorted by the server (GET /db/{ws}/{table}); a condition of any other kind is the SQL query's.
  */
 function TableRows(props: {
   workspace: string;
@@ -304,7 +309,7 @@ function TableRows(props: {
         <div className="flex flex-wrap items-center gap-1.5">
           {filters.map(([field, value], i) => (
             <Badge key={i} variant="secondary" className="gap-1 pr-1 font-mono">
-              {field} = {value}
+              {filterLabel(field)} {value}
               <button
                 type="button"
                 aria-label={`Remove filter ${field}`}
@@ -423,14 +428,17 @@ function SearchForm(props: { fields: string[]; search: string; onSearch(search: 
   );
 }
 
-function FilterForm({ columns, onAdd }: { columns: string[]; onAdd(field: string, value: string): void }) {
+/** A filter to add: a field, what it compares (= by default) and a value; ``onAdd`` gets its key (``price:gte``). */
+function FilterForm({ columns, onAdd }: { columns: string[]; onAdd(key: string, value: string): void }) {
   const [field, setField] = useState("");
+  const [op, setOp] = useState<FilterOperator>("");
   const [value, setValue] = useState("");
   const listId = "data-columns";
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onAdd(field.trim(), value);
+    onAdd(filterKey(field.trim(), op), value);
     setField("");
+    setOp("");
     setValue("");
   };
   return (
@@ -447,7 +455,19 @@ function FilterForm({ columns, onAdd }: { columns: string[]; onAdd(field: string
         value={field}
         onChange={(e) => setField(e.target.value)}
       />
-      <span className="text-sm text-muted-foreground">=</span>
+      {/* "" is equality: a Select item cannot have an empty value, so it is "=" there. */}
+      <Select value={op || "="} onValueChange={(v) => setOp(v === "=" ? "" : (v as FilterOperator))}>
+        <SelectTrigger size="sm" className="w-16 font-mono" aria-label="Compare" title="≠ keeps the rows without the field too; > ≥ < ≤ compare numbers, or texts (2026-01-01 before 2026-02-01)">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {FILTER_OPERATORS.map(([o, sign]) => (
+            <SelectItem key={sign} value={o || "="}>
+              {sign}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <Input
         aria-label="Value"
         placeholder='value, 30, true, null, "30"'

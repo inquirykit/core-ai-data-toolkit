@@ -38,7 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from core.bodies import NoExtra
 from core.errors import Refused
-from db.tables import FIELD, MAX_K, MAX_NAME, MAX_SEARCH, NAME
+from db.tables import FILTER, MAX_K, MAX_NAME, MAX_SEARCH, NAME
 
 # A parameter's name: also a DuckDB named parameter ($name) and a key of the page's hash, which keeps the names
 # starting with _ for itself.
@@ -106,7 +106,8 @@ class SearchSource(NoExtra):
     filters: dict[str, FilterValue | ParamRef] = Field(
         default_factory=dict, max_length=64,
         description="field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is "
-                    "that text, null a field with no value); one whose $param has no value is left out")
+                    "that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's "
+                    "filters do; one whose $param has no value is left out")
     q: Words | ParamRef | None = Field(None, description="Words the full-text fields hold, as the list's "
                                                                   "_search")
     hybrid: bool = Field(False, description="Rank by the text's words too, as POST .../_search does; each row gets "
@@ -123,7 +124,8 @@ class RowsSource(NoExtra):
     filters: dict[str, FilterValue | ParamRef] = Field(
         default_factory=dict, max_length=64,
         description="field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is "
-                    "that text, null a field with no value); one whose $param has no value is left out")
+                    "that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's "
+                    "filters do; one whose $param has no value is left out")
     sort: Sort | ParamRef | None = Field(None, description="As the list's _sort: fields, comma-separated, "
                                                                     "-field descending")
     search: Words | ParamRef | None = Field(None, description="Words the full-text fields hold, as _search")
@@ -381,9 +383,9 @@ class ViewSpec(NoExtra):
         if missing:
             raise ValueError(f"The source's $param {missing[0]!r} is not one of the params ({', '.join(names) or 'none'})")
         if isinstance(self.source, (SearchSource, RowsSource)):
-            bad = [f for f in self.source.filters if not FIELD.match(f)]
+            bad = [f for f in self.source.filters if not FILTER.match(f)]
             if bad:
-                raise ValueError(f"Bad field name {bad[0]!r} in filters")
+                raise ValueError(f"Bad filter {bad[0]!r}: a field's name, then maybe :gt, :gte, :lt, :lte or :ne")
         if isinstance(self.display, GraphDisplay) and not isinstance(self.source, SqlSource):
             raise ValueError("A graph is drawn from SQL that returns edges (from_table, from_id, to_table, to_id), "
                              "as a workspace's _edges table holds them")

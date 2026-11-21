@@ -417,7 +417,8 @@ EXPAND = Query(None, alias="_expand", max_length=1000,
 
 @router.get("/{workspace}/{table}/_count", **responses.answering(responses.RowCount))
 async def count_rows(store: deps.Tables, request: Request, workspace: str, table: str, search: str | None = SEARCH):
-    """How many rows the filters (``field=value``) and the search (``_search``), as in the list, select."""
+    """How many rows the filters (``field=value``, ``field:gte=value``...) and the search (``_search``), as in the
+    list, select."""
     filters = _filters(request, {"_search"})
     return {"count": await store.count(workspace, table, filters, search)}
 
@@ -524,11 +525,14 @@ async def list_rows(
 ):
     """A page of rows, filtered by ``field=value`` query parameters (all must hold).
 
-    On a declared field the value is read as its type (an index, if it has
-    one, finds the rows). On other fields values are JSON when they parse as a number,
+    On a declared field (and ``id``) the value is read as its type (an index, if
+    it has one, finds the rows). On other fields values are JSON when they parse as a number,
     true, false or null (quote a string that looks like one: ``code="30"``),
     else text, and every row is scanned. A list field matches when it holds
-    the value. ``_search`` finds the rows whose full-text fields hold its words
+    the value. An operator after the field compares instead: ``price:gte=10``,
+    ``price:lt=20``, ``created:gt=2026-01-01`` (gt, gte, lt, lte: a number or a
+    text, as the field's type on a declared one, else with the rows' values of
+    the same kind), ``status:ne=done`` (not equal, rows without it too). ``_search`` finds the rows whose full-text fields hold its words
     (400 for a table without one): words as the index splits them, case aside,
     a domain such as site.example.com being one word. ``next`` is the next
     page's cursor, absent on the last page. Rows come without their vector

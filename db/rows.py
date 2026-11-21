@@ -10,12 +10,15 @@ together in ``_rest`` (a JSON object), and ``_seq``, the number of the write
 that last changed it (from one sequence, so it grows with every write). Read
 back, a row holds the fields it has a value for, as it was written.
 
-Filters are equality on top-level fields. On a declared field the value is read
-as the field's type, and the filter is the one predicate it needs (``=``, or
-``list_contains`` for a list), which the field's index serves when it has one.
-On a field kept in ``_rest``, a list matches when it holds the value, and any
-other value must equal it. Field names and sort keys are checked against FIELD
-before they reach SQL, and values always go in as parameters.
+Filters are on top-level fields: equality, or the operator written after the
+field (``price:gte``, schema.OPERATORS). On a declared field the value is read
+as the field's type, and the filter is the one predicate it needs (``=``, a
+comparison, or ``list_contains`` for a list), which the field's index serves
+when it has one. On a field kept in ``_rest``, a list matches when it holds the
+value, and any other value must equal it; a comparison takes the values of its
+value's kind (numbers, or texts). Field names and sort keys are checked against
+FIELD (filters against FILTER) before they reach SQL, and values always go in
+as parameters.
 
 A table's ``fulltext`` fields share one index (DuckDB's fts, BM25). A search
 (``_search``, read by schema.search_query) finds the rows that hold its words
@@ -49,8 +52,8 @@ import duckdb
 
 from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
 from .refs import expand_tree
-from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_name, check_row, Conflict, EMPTY, encode_cursor,
-    filter_value, IGNORE, MAX_ANY_WORDS, merge_patch, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
+from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
+    Field, filter_value, IGNORE, MAX_ANY_WORDS, merge_patch, OPERATORS, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
 import builtins
 
 logger = logging.getLogger(__name__)
@@ -69,7 +72,9 @@ NO_ROWS = -1
 HELD = "tk_held"
 
 
-Filters = Sequence[tuple[str, str]]  # (field, the value as the query string gives it)
+Filters = Sequence[tuple[str, str]]  # (field, or field:operator; the value as the query string gives it)
+# A row's id, filtered as a declared string field is.
+ID = Field("id", "string")
 
 
 Sort = Sequence[tuple[str, bool]]  # (field, descending)
@@ -248,34 +253,64 @@ class Rows:
     # ---------------------------------------------------------------- filters
     @staticmethod
     def _where(filters: Filters, schema: TableSchema) -> tuple[list[str], dict[str, Any]]:
-        """The filters as conditions and their parameters: on a declared field, equality as its type (a list
-        holding the value); on another, its JSON value equal to the value's, or a list of them holding it."""
+        """The filters as conditions and their parameters: on a declared field (``id`` among them), equality as its
+        type (a list holding the value); on another, its JSON value equal to the value's, or a list of them holding
+        it. ``field:ne`` is the opposite of equality, a row without the field among those it keeps; ``field:gt`` (gte,
+        lt, lte) compares a number or a text, as the field's type on a declared one, else with the values of the same
+        kind (a number with numbers, a text with texts)."""
         terms, params = [], {}
-        for i, (name, raw) in enumerate(filters):
-            check_field(name)
-            declared = schema.fields.get(name)
+        for i, (key, raw) in enumerate(filters):
+            name, op = check_filter(key)
+            declared = ID if name == "id" else schema.fields.get(name)
             value = declared.parse(raw) if declared else filter_value(raw)
+            if op not in (None, "ne"):
+                terms.append(Rows._compared(name, declared, op, value, f"v{i}"))
+                params[f"v{i}"] = value
+                continue
             if declared and column_type(declared) != "JSON":
                 col = quote(name)
                 if value is None:
-                    terms.append(f"{col} IS NULL")
+                    term = f"{col} IS NULL"
                 elif declared.list:
                     params[f"v{i}"] = value
-                    terms.append(f"list_contains({col}, $v{i})")
+                    term = f"list_contains({col}, $v{i})"
                 else:
                     params[f"v{i}"] = value
-                    terms.append(f"{col} = $v{i}")
-                continue
-            # Read back through ->, which writes the JSON as to_json does: a letter beyond ASCII as itself, where
-            # json.dumps wrote an escape.
-            json_value = f"({quote(name)} -> '$')" if declared else f"(_rest -> '$.\"{name}\"')"
-            if value is None:
-                terms.append(f"({json_value} IS NULL OR json_type({json_value}) = 'NULL')")
-                continue
-            params[f"v{i}"] = value
-            terms.append(f"(CASE WHEN json_type({json_value}) = 'ARRAY' THEN list_contains(CAST({json_value} AS JSON[]), "
-                         f"to_json($v{i})) ELSE {json_value} = to_json($v{i}) END)")
+                    term = f"{col} = $v{i}"
+            else:
+                json_value = Rows._json_value(name, declared)
+                if value is None:
+                    term = f"({json_value} IS NULL OR json_type({json_value}) = 'NULL')"
+                else:
+                    params[f"v{i}"] = value
+                    term = (f"(CASE WHEN json_type({json_value}) = 'ARRAY' THEN list_contains(CAST({json_value} AS "
+                            f"JSON[]), to_json($v{i})) ELSE {json_value} = to_json($v{i}) END)")
+            # NULL (no value to compare) counts as not equal.
+            terms.append(f"({term}) IS NOT TRUE" if op == "ne" else term)
         return terms, params
+
+    @staticmethod
+    def _json_value(name: str, declared: Field | None) -> str:
+        """SQL for a field's value as JSON: a declared JSON column's, or the field's in ``_rest``. Read back through
+        ->, which writes the JSON as to_json does: a letter beyond ASCII as itself, where json.dumps wrote an
+        escape."""
+        return f"({quote(name)} -> '$')" if declared else f"(_rest -> '$.\"{name}\"')"
+
+    @staticmethod
+    def _compared(name: str, declared: Field | None, op: str, value: Any, param: str) -> str:
+        """The condition that the field's value is greater (or less...) than ``$param``, ``value``."""
+        if value is None or isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise TableError(f"Filter {name}:{op}: compare a number or a text")
+        if declared and declared.list:
+            raise TableError(f"Filter {name}:{op}: {name} is a list, filtered by = and :ne")
+        sign = OPERATORS[op]
+        if declared and column_type(declared) != "JSON":
+            return f"{quote(name)} {sign} ${param}"
+        json_value = Rows._json_value(name, declared)
+        if isinstance(value, str):
+            return f"(CASE WHEN json_type({json_value}) = 'VARCHAR' THEN {json_value} ->> '$' END) {sign} ${param}"
+        return (f"(CASE WHEN json_type({json_value}) IN ('UBIGINT', 'BIGINT', 'DOUBLE') THEN ({json_value} ->> '$')"
+                f"::DOUBLE END) {sign} ${param}")
 
     @staticmethod
     def _sort_keys(schema: TableSchema, name: str, desc: bool) -> list[str]:

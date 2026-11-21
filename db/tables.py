@@ -88,7 +88,7 @@ from .workspaces import (DEFAULT, FILES, KEPT_PREFIX, UNDECLARED, FileKeeper, Ma
 # PUBLIC: db/ is theirs as db, db.tables, db.graph and db.specs).
 from .schema import (EMPTY, Conflict, Field, TableError, check_id, decode_cursor, encode_cursor, make_schema,  # noqa: F401
                      merge_patch, schema_of, search_query, sort_keys, table_type)
-from .schema import (DIRECTIONS, FIELD, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS, MAX_FILE_NAME,  # noqa: F401
+from .schema import (DIRECTIONS, FIELD, FILTER, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS, MAX_FILE_NAME,  # noqa: F401
                      MAX_K, MAX_NAME, MAX_PROMPT, MAX_SEARCH, NAME, ON_DELETE, SIMILARITIES, TYPES)
 
 

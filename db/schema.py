@@ -57,6 +57,11 @@ RESERVED = ("main", "temp", "system", "memory", "information_schema", "pg_catalo
 RESERVED_PREFIX = "fts_"
 MAX_NAME = 48
 FIELD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+# What a filter compares beyond equality, written after its field with a colon (``price:gte=10``): a colon is in no
+# field's name, so a filter's name never takes one for the other. ne is not equal; a row without the field is not
+# equal to any value.
+OPERATORS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "ne": "<>"}
+FILTER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}(:(" + "|".join(OPERATORS) + "))?$")
 # Declared fields: also filterable, so not starting with _ (the API's parameters do).
 DECLARED_FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,127}$")
 MAX_ID = 256
@@ -429,6 +434,15 @@ def check_field(name: str) -> str:
     if not FIELD.match(name):
         raise TableError(f"Bad field name {name!r}: letters, digits and underscores, not starting with a digit")
     return name
+
+
+def check_filter(name: str) -> tuple[str, str | None]:
+    """A filter's name as its field and its operator (None: equality): ``price:gte`` is (price, gte)."""
+    if not FILTER.match(name):
+        raise TableError(f"Bad filter {name!r}: a field's name, then maybe a colon and one of "
+                         f"{', '.join(OPERATORS)} (price:gte=10)")
+    field, _, op = name.partition(":")
+    return field, op or None
 
 
 def check_id(value: Any) -> str:

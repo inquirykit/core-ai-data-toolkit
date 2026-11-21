@@ -9,6 +9,8 @@ import {
   dataHash,
   describeField,
   countQuery,
+  filterKey,
+  filterLabel,
   filterQuery,
   groupOfTable,
   groupsOf,
@@ -247,6 +249,15 @@ describe("the list's query", () => {
     expect(filterQuery(q.filters)).toEqual({ tags: ["shop"], n: ["3"] });
     expect(queryString(filterQuery([["tags", "a"], ["tags", "b"]]))).toBe("tags=a&tags=b");
     expect(filterQuery([])).toEqual({});
+  });
+
+  it("writes an operator after its field, equality without one", () => {
+    expect(filterKey("price", "gte")).toBe("price:gte");
+    expect(filterKey("price", "")).toBe("price");
+    expect(filterLabel("price:gte")).toBe("price ≥");
+    expect(filterLabel("status:ne")).toBe("status ≠");
+    expect(filterLabel("status")).toBe("status =");
+    expect(queryString(filterQuery([["price:gte", "10"], ["price:lt", "20"]]))).toBe("price:gte=10&price:lt=20");
   });
 
   it("adds the search to the list and the count, trimmed, when there is one", () => {

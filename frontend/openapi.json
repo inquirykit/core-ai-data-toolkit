@@ -31076,7 +31076,7 @@
     },
     "/v1/decisions": {
       "post": {
-        "description": "Typed decisions in the request and response format of Perplexity's Decisions API, served by a decision model\n(vegaml with ``uv sync --extra vega``): a state and up to 128 named questions in, each answer with its\nprobabilities out. A state longer than MAX_INPUT_CHARS is 413.",
+        "description": "Typed decisions in the request and response format of Perplexity's Decisions API, served by a decision model\n(vegaml with ``uv sync --extra vega``, Strands Decider with ``--extra strands``): a state and up to 128 named\nquestions in, each answer with its probabilities out. A state longer than MAX_INPUT_CHARS is 413.",
         "operationId": "decisions_v1_decisions_post",
         "requestBody": {
           "content": {

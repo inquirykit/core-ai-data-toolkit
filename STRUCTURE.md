@@ -69,7 +69,7 @@ ai_toolkit/
 | `rerank` | BGE reranker v2 m3, GTE reranker ModernBERT, mxbai rerank, any cross-encoder | `query`, `documents` (+ `top_n`) → `results` (`index`, `score`), `tokens` | `/v1/rerank`, `/inference` |
 | `speech-to-text` | Moonshine tiny and base, Parakeet TDT v3, Qwen3-ASR | `audio` (+ `language`, `prompt`) → `text`, `language` | `/v1/audio/transcriptions`, `/inference` |
 | `vision-language` | Qwen3.5, LFM2.5-VL, MiniCPM-V 4.6, SmolVLM2, Qwen3-VL, Apple FastVLM | `text`, `image` (+ generation fields) → `text` | `/inference` |
-| `decision` | vegaml (`vega-0.8b`, `vega-4b`) | `state` or `image`, `questions` → `answers`, `n_tokens` | `/v1/decisions`, `/inference` |
+| `decision` | vegaml (`vega-0.8b`, `vega-4b`), Strands Decider (`StrandsAgents/strands-decider-*`) | `state` or `image`, `questions` → `answers`, `n_tokens` | `/v1/decisions`, `/inference` |
 | `custom` | `custom:*` echo example | `text` → `text` | `/inference` |
 | `tabular-prediction` | `autogluon:<job id>` from the `autogluon-tabular` job | `rows` (+ `probabilities`) → `predictions`, `probabilities` | `/inference` |
 | `timeseries-forecast` | `autogluon:<job id>` from the `autogluon-timeseries` job | `rows` (history), `known_covariates` → `forecast` | `/inference` |
@@ -215,7 +215,7 @@ A browser extension (not part of this repository) captures a web page and upload
 
 ## Decisions (`/v1/decisions`)
 
-`POST /v1/decisions` (`api/decision_routes.py`) takes requests in the format of Perplexity's Decisions API and answers them with vegaml (`models/families/decision/vega.py`; it needs `uv sync --extra vega`): a `state` and up to 128 named questions in, probabilities instead of text out.
+`POST /v1/decisions` (`api/decision_routes.py`) takes requests in the format of Perplexity's Decisions API, which is the decision task's own, and answers them with vegaml (`models/families/decision/vega.py`, which translates; `uv sync --extra vega`) or Strands Decider (`strands.py`; `--extra strands`): a `state` and up to 128 named questions in, probabilities instead of text out.
 
 ```json
 {

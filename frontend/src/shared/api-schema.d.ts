@@ -3224,8 +3224,8 @@ export interface paths {
         /**
          * Decisions
          * @description Typed decisions in the request and response format of Perplexity's Decisions API, served by a decision model
-         *     (vegaml with ``uv sync --extra vega``): a state and up to 128 named questions in, each answer with its
-         *     probabilities out. A state longer than MAX_INPUT_CHARS is 413.
+         *     (vegaml with ``uv sync --extra vega``, Strands Decider with ``--extra strands``): a state and up to 128 named
+         *     questions in, each answer with its probabilities out. A state longer than MAX_INPUT_CHARS is 413.
          */
         post: operations["decisions_v1_decisions_post"];
         delete?: never;

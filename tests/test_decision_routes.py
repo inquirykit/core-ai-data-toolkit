@@ -1,5 +1,6 @@
 import base64
 import io
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 from api import app as app_module
 from core.config import Config
 from models import contracts
+from models.families.decision.strands import StrandsDecisionModel
 from models.families.decision.vega import VegaDecisionModel
 from tests.fakes import FakeModel, swapped
 
@@ -120,6 +122,20 @@ def test_vega_translates_questions_and_answers():
     urgency = out["answers"]["urgency"]
     assert (urgency["score"], urgency["confidence"]) == (1.2, 0.8)
     assert urgency["legend"] == {"0": "not urgent", "1": "soon", "2": "today"}
+
+
+def test_strands_takes_the_questions_as_they_are():
+    model = StrandsDecisionModel("StrandsAgents/strands-decider-2B-qwen3.5-v1-2610", "decision")
+    sent = []
+    answer = SimpleNamespace(model_dump=lambda: {"type": "noul", "noul": 0.9})
+    model.request_type = SimpleNamespace(model_validate=lambda payload: payload)
+    model.engine = SimpleNamespace(evaluate=lambda request: sent.append(request) or SimpleNamespace(
+        answers={"spam": answer}, usage=SimpleNamespace(input_tokens=12)))
+    request = contracts.get("decision").parse_input(
+        {"image": "iVBORw==", "questions": {"spam": {"type": "noul", "criteria": {"true": "an advert"}}}})
+    assert model.predict(request) == {"answers": {"spam": {"type": "noul", "noul": 0.9}}, "n_tokens": 12}
+    assert sent == [{"state": "", "images": ["iVBORw=="],
+                     "questions": {"spam": {"type": "noul", "instructions": "", "criteria": {"true": "an advert"}}}}]
 
 
 def test_text_parts_are_joined(client):

@@ -8,7 +8,7 @@ and returns probabilities instead of text. The decision task's contract
 (models/contracts.py) is in the same format, so the route only splits an
 image out of the state. Differences from Perplexity:
 
-- models are the toolkit's (vega-*), not pplx-decider-*;
+- models are the toolkit's (vega-*, StrandsAgents/strands-decider-*), not pplx-decider-*;
 - validation errors are FastAPI's 422 {"detail": ...}, like every other route;
 - an image state is one image with no text parts;
 - an answer may carry the model's own fields (vegaml's abstain, prediction_set and unbound).
@@ -76,8 +76,8 @@ def split_state(state: Any) -> tuple[Any, str | None]:
 @router.post("/decisions")
 async def decisions(manager: deps.Manager, request: DecisionRequest):
     """Typed decisions in the request and response format of Perplexity's Decisions API, served by a decision model
-    (vegaml with ``uv sync --extra vega``): a state and up to 128 named questions in, each answer with its
-    probabilities out. A state longer than MAX_INPUT_CHARS is 413."""
+    (vegaml with ``uv sync --extra vega``, Strands Decider with ``--extra strands``): a state and up to 128 named
+    questions in, each answer with its probabilities out. A state longer than MAX_INPUT_CHARS is 413."""
     state, image = split_state(request.state)
     if image is None:
         text = state if isinstance(state, str) else json.dumps(state, ensure_ascii=False)

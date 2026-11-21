@@ -140,7 +140,7 @@ class Whisper(BaseModel):
 
 `@register` alone also works: the task then has no contract, `input` reaches `predict()` exactly as the client sent it, and the result is returned unchecked. Add a contract before anyone depends on the task.
 
-A dedicated route is only needed to match an external API's request format, as `/v1/decisions` does for vega.
+A dedicated route is only needed to match an external API's request format, as `/v1/decisions` does for Perplexity's.
 
 ## What's here
 
@@ -155,7 +155,7 @@ models/
 └── families/       # The model files, found at first use:
     ├── generic/    # Fallbacks for any Hub ID: text tasks, vision-language (Qwen3.5, LFM2.5-VL, ...), embeddings, speech
     ├── vision/     # Apple FastVLM (text + image)
-    ├── decision/   # vegaml typed decisions
+    ├── decision/   # Typed decisions: vegaml, Strands Decider
     ├── autogluon/  # Predictors trained by the AutoGluon jobs
     ├── trained/    # Classifiers fine-tuned by the text-classifier job, served as trained:<job id>
     └── custom/     # CustomModel: the smallest example, no weights, defines its own task

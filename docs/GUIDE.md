@@ -81,7 +81,7 @@ The API works without the page build; the pages then explain how to build them.
 Optional extras:
 
 ```bash
-uv sync --extra vega                 # vegaml, for POST /v1/decisions
+uv sync --extra vega --extra strands # the decision models for POST /v1/decisions: vegaml, Strands Decider
 scripts/setup_job_env.sh autogluon   # the AutoGluon jobs' own environment (Python 3.13)
 make lock                            # after editing pyproject.toml: refresh uv.lock and the requirements files
 ```

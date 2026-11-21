@@ -73,6 +73,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+strands = [
+    { name = "strands-decider" },
+]
 vega = [
     { name = "vegaml", extra = ["vision"] },
 ]
@@ -118,6 +121,7 @@ requires-dist = [
     { name = "sentence-transformers", specifier = ">=6.2.0" },
     { name = "sentencepiece", specifier = ">=0.1.99" },
     { name = "soundfile", specifier = ">=0.13" },
+    { name = "strands-decider", marker = "extra == 'strands'", specifier = ">=0.4.0" },
     { name = "timm", specifier = ">=1.0.30" },
     { name = "tokenizers", specifier = ">=0.15.0" },
     { name = "transformers", specifier = ">=4.56.0" },
@@ -125,7 +129,7 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = "==0.54.0" },
     { name = "vegaml", extras = ["vision"], marker = "extra == 'vega'", specifier = ">=0.8.0" },
 ]
-provides-extras = ["vega"]
+provides-extras = ["vega", "strands"]
 
 [package.metadata.requires-dev]
 cpu = [
@@ -1979,6 +1983,29 @@ wheels = [
 ]
 
 [[package]]
+name = "peft"
+version = "0.22.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "accelerate" },
+    { name = "huggingface-hub" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "packaging" },
+    { name = "psutil" },
+    { name = "pyyaml" },
+    { name = "safetensors" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' or extra != 'group-10-ai-toolkit-cpu' or extra == 'group-10-ai-toolkit-cuda'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'linux' and extra == 'group-10-ai-toolkit-cpu') or (extra == 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda')" },
+    { name = "tqdm" },
+    { name = "transformers" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/14/47/277ac750804eb771f8b7d3126870c01bb1270121b63e5b0a12e6e19b8fe4/peft-0.22.0.tar.gz", hash = "sha256:e7fca396b98e6c1b0b02538e45efd84875c4d0d074c29c837e372cd7c845647a", size = 1108661, upload-time = "2026-11-19T14:55:41.595Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/60/f2/107e752b64f5636ff92aed4010bad2448d9dd15d9fcf6c1c01b1075dfd76/peft-0.22.0-py3-none-any.whl", hash = "sha256:397f09710e3e1b6ad730211468839aa271732b51a50e99d4f44f2a6e8d9a9f0b", size = 886740, upload-time = "2026-11-19T14:55:39.08Z" },
+]
+
+[[package]]
 name = "pillow"
 version = "13.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3226,6 +3253,36 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e9/0c/6efb252d091ecccd7d62048ae11f0ea35cd75a4fbaeea5e30f9c3bf91d10/starlette-1.8.0.tar.gz", hash = "sha256:1565dc0b35d5737a271ed1e0e04e949f4e81198799f216d2667b0a0fb9cf9522", size = 2730457, upload-time = "2026-10-13T07:54:39.53Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c1/b0/5742e4ac7af5eb58ec3470a537a49d7aa507e5539413e504b3a65ef50ba8/starlette-1.8.0-py3-none-any.whl", hash = "sha256:dfdd6b29c26483288088d990eee59631dedadd66ce20d203402a7ca8e3c4656f", size = 79612, upload-time = "2026-10-13T07:54:38.019Z" },
+]
+
+[[package]]
+name = "strands-decider"
+version = "0.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "accelerate" },
+    { name = "fastapi" },
+    { name = "huggingface-hub" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "peft" },
+    { name = "pillow" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "rich" },
+    { name = "safetensors" },
+    { name = "tokenizers" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' or extra != 'group-10-ai-toolkit-cpu' or extra == 'group-10-ai-toolkit-cuda'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'linux' and extra == 'group-10-ai-toolkit-cpu') or (extra == 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda')" },
+    { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' or extra != 'group-10-ai-toolkit-cpu' or extra == 'group-10-ai-toolkit-cuda'" },
+    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'linux' and extra == 'group-10-ai-toolkit-cpu') or (extra == 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda')" },
+    { name = "transformers" },
+    { name = "typer" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4c/9c/0c8b405efe46110c6639890701baffd7294af830e7adddf1181e168a46ea/strands_decider-0.4.0.tar.gz", hash = "sha256:11d2d1891636875108feee58d1181262984668a2be297138aab89cba6f39ee57", size = 34175354, upload-time = "2026-11-20T15:18:54.999Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d5/1d/e63ad72e092747a467c90f01ab5e41cee75ec2fe6a7a033f5e03b5f8c591/strands_decider-0.4.0-py3-none-any.whl", hash = "sha256:6484657659f8ca9a5faa9263cb791d3463c8a5d683f367072a294489efd4c4d5", size = 112085, upload-time = "2026-11-20T15:18:53.227Z" },
 ]
 
 [[package]]

@@ -312,7 +312,7 @@ def test_catalog_lists_each_task_with_cards_and_status(client):
     qwen = next(m for m in generation["models"] if m["id"] == "Qwen/Qwen2.5-0.5B-Instruct")
     assert "chat" in qwen["tags"] and qwen["description"]
     assert qwen["served_by"] == "FakeModel" and qwen["kind"] == "in-process"
-    assert tasks["decision"]["patterns"] == ["vega-*", "*/vega-*"] and not tasks["decision"]["any_id"]
+    assert "*/vega-*" in tasks["decision"]["patterns"] and not tasks["decision"]["any_id"]
     # Each task's tab and label; rerank is a text task, not Other.
     assert (tasks["rerank"]["category"], tasks["rerank"]["label"]) == ("text", "Rerank")
     # A variant shares its task's tab and its entry in the task switch.

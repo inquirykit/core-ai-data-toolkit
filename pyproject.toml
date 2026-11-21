@@ -51,6 +51,8 @@ dependencies = [
 [project.optional-dependencies]
 # The vegaml backend for POST /v1/decisions: uv sync --extra vega
 vega = ["vegaml[vision]>=0.8.0"]
+# The Strands Decider backend for POST /v1/decisions: uv sync --extra strands
+strands = ["strands-decider>=0.4.0"]
 
 [dependency-groups]
 dev = [

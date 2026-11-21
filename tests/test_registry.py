@@ -6,6 +6,7 @@ import pytest
 
 from models import BaseModel, UnsupportedModel, registry
 from models.families.custom.custom_model import CustomModel
+from models.families.decision.strands import StrandsDecisionModel
 from models.families.decision.vega import VegaDecisionModel
 from models.families.generic.transformers_model import TransformersModel
 from models.families.generic.vision_model import ImageTextToTextModel
@@ -25,6 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
     ("apple/FastVLM-0.5B", "vision-language", FastVLMModel),
     ("vega-4b", "decision", VegaDecisionModel),
     ("nandakishorm/vega-08b-public-intents", "decision", VegaDecisionModel),
+    ("StrandsAgents/strands-decider-2B-qwen3.5-v1-2610", "decision", StrandsDecisionModel),
+    ("StrandsAgents/strands-decider-E2B-gemma4-v2-2611", "decision", StrandsDecisionModel),
+    ("amazon/strands-decider-E4B-gemma4-v1-2610", "decision", StrandsDecisionModel),
     ("custom:thing", "custom", CustomModel),
     # Nobody claims these IDs, so the generic Hugging Face model serves them.
     ("Qwen/Qwen2-0.5B-Instruct", "text-generation", TransformersModel),
@@ -130,7 +134,8 @@ def test_model_files_are_found_without_being_imported():
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
     assert out.stdout.strip() == str(sorted({
         "AutoGluonPredictor", "CustomModel", "FastVLMModel", "EmbeddingModel", "ImageTextToTextModel",
-        "RerankModel", "SpeechToTextModel", "TrainedClassifier", "TransformersModel", "VegaDecisionModel", "ZeroShotModel",
+        "RerankModel", "SpeechToTextModel", "StrandsDecisionModel", "TrainedClassifier", "TransformersModel",
+        "VegaDecisionModel", "ZeroShotModel",
     }))
 
 

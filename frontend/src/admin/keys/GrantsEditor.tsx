@@ -73,7 +73,7 @@ export function GrantsEditor({ form, onChange }: { form: GrantsForm; onChange(fo
           <Limit label="Requests at once" value={form.inFlight} onChange={(inFlight) => set({ inFlight })} />
         </div>
         <p className="text-xs text-muted-foreground">
-          Empty: no limit. Past one, the key's requests get 429 with <code>Retry-After</code>. Each input of a batch counts, once the request ran.
+          Empty: no limit. Past one, the key's requests get 429 with <code>Retry-After</code>. Each input of a batch counts, once the request was answered.
         </p>
       </div>
     </div>

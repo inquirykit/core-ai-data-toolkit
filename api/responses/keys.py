@@ -36,7 +36,7 @@ class KeyUsageRow(Out):
     key_id: str
     # The client key's name; null for api_key and unknown
     name: str | None
-    # "GET /db/{workspace}/{table}", or "(no route)" for a path no route takes
+    # "GET /db/{workspace}/{table}", or "(no route)" for a path and method no route takes
     route: str
     ok: int
     # 4xx but 429

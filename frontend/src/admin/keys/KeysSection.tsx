@@ -308,7 +308,14 @@ const USAGE_COLUMNS: GridColumn<KeyUsageRow>[] = [
   { key: "refused", label: "Refused", align: "right", className: "tabular-nums", render: (r) => count(r.refused) },
   { key: "throttled", label: "Throttled", align: "right", className: "tabular-nums", render: (r) => count(r.throttled) },
   { key: "failed", label: "Failed", align: "right", className: "tabular-nums", render: (r) => count(r.failed) },
-  { key: "time", label: "Average", align: "right", className: "whitespace-nowrap tabular-nums text-muted-foreground", render: (r) => fmtMs(r.duration_ms / requestsOf(r)) },
+  {
+    key: "time",
+    label: "Average",
+    align: "right",
+    className: "whitespace-nowrap tabular-nums text-muted-foreground",
+    title: () => "Of the requests that were not throttled",
+    render: (r) => (requestsOf(r) > r.throttled ? fmtMs(r.duration_ms / (requestsOf(r) - r.throttled)) : "–"),
+  },
 ];
 
 function UsageCard() {
@@ -333,7 +340,17 @@ function UsageCard() {
       skeleton="h-32"
       top={
         <>
-          <SelectInput size="sm" className="w-36" aria-label="Range" value={range} onChange={setRange} options={USAGE_RANGES} />
+          <SelectInput
+            size="sm"
+            className="w-36"
+            aria-label="Range"
+            value={range}
+            onChange={(r) => {
+              setRange(r);
+              setKey("");
+            }}
+            options={USAGE_RANGES}
+          />
           <SelectInput size="sm" className="w-40" aria-label="Key" value={key} none="Every key" onChange={setKey} options={usageKeys(rows ?? [])} />
         </>
       }

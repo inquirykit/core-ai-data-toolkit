@@ -6237,7 +6237,7 @@
                 "type": "null"
               }
             ],
-            "description": "Inputs its requests give models a minute, a batch's each: taken once a request ran. Null: no limit",
+            "description": "Inputs its requests give models a minute, a batch's each: taken once a request was answered. Null: no limit",
             "title": "Inputs Per Minute"
           },
           "requests_per_minute": {

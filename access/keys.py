@@ -189,7 +189,7 @@ class ClientKeys(DocumentStore):
             return
         try:
             await self.write_uses(used)
-        except BaseException:
+        except Exception:
             for key_id, at in used.items():
                 self._used.setdefault(key_id, at)
             raise

@@ -5736,7 +5736,7 @@ export interface components {
             in_flight?: number | null;
             /**
              * Inputs Per Minute
-             * @description Inputs its requests give models a minute, a batch's each: taken once a request ran. Null: no limit
+             * @description Inputs its requests give models a minute, a batch's each: taken once a request was answered. Null: no limit
              */
             inputs_per_minute?: number | null;
             /**

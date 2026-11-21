@@ -24,7 +24,7 @@ from . import (public_routes, inference_routes, openai_routes, decision_routes, 
 from . import audit
 from .pages import STATIC_DIR
 from access import ClientKeys, KeyUsage, usage
-from access.limits import Limiter
+from access.limits import Limiter, limited
 from buckets import BucketFiles, Copies, Namings, Remotes
 from buckets.copies import CHECK_S as COPY_CHECK_S
 from core.keystore import KeyStore
@@ -162,16 +162,21 @@ class Requests:
         try:
             context = _context(request)
             if context is None:
+                _route_asked(request)
                 await _answer(request, "X-Priority must be high, normal or low", 400)(scope, receive, sending)
                 return
             who = deps.caller(request)
             if who.level == "client" and who.key is not None:
-                wait = request.app.state.limiter.admit(who.key, who.grants.limits)
-                if wait is not None:
+                limiter = request.app.state.limiter
+                if not limited(who.grants.limits):
+                    limiter.forget(who.key)
+                elif (wait := limiter.admit(who.key, who.grants.limits)) is not None:
+                    _route_asked(request)
                     await _answer(request, f"This key is over its limits: try again in {wait} s", 429,
                                   {"Retry-After": str(wait)})(scope, receive, sending)
                     return
-                held = who.key
+                else:
+                    held = who.key
             # Given back after: an in-process caller (the judge, through httpx's ASGITransport) runs the app in its own
             # task, whose own context it keeps.
             token = request_context.set(context)
@@ -202,18 +207,23 @@ def _count_usage(request: Request, status: int, started: float) -> None:
     if key is None:
         return
     route = getattr(request.scope.get("route"), "path", None)
-    if route is None and status == 429:  # refused before it was routed: the route it asked for
-        route = next((path for regex, methods, path in _templates(request.app)
-                      if request.method in methods and regex.match(request.url.path)), None)
     request.app.state.key_usage.count(key, f"{request.method} {route}" if route else usage.NO_ROUTE, status,
                                       (time.time() - started) * 1000, started)
 
 
+def _route_asked(request: Request) -> None:
+    """For a request answered before it was routed (a bad X-Priority, a 429): the route the router would have
+    matched, which the audit log and the usage read."""
+    found = next((ctx for regex, ctx in _templates(request.app)
+                  if request.method in (ctx.methods or ()) and regex.match(request.url.path)), None)
+    if found is not None:
+        request.scope["route"] = found
+
+
 @functools.cache
-def _templates(app: FastAPI) -> list[tuple[Any, frozenset[str], str]]:
-    """Each route's path pattern, methods and path, in the order the router tries them."""
-    return [(compile_path(ctx.path)[0], frozenset(ctx.methods), ctx.path)
-            for ctx in iter_route_contexts(app.routes) if ctx.path and ctx.methods]
+def _templates(app: FastAPI) -> list[tuple[Any, Any]]:
+    """Each route's path pattern and context, in the order the router tries them."""
+    return [(compile_path(ctx.path)[0], ctx) for ctx in iter_route_contexts(app.routes) if ctx.path and ctx.methods]
 
 
 def _context(request: Request) -> RequestContext | None:

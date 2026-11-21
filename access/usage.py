@@ -63,7 +63,7 @@ class KeyUsage(DocumentStore):
             return
         try:
             await self.add(counts)
-        except BaseException:
+        except Exception:
             for key, values in counts.items():
                 kept = self._counts.setdefault(key, [0, 0, 0, 0, 0.0])
                 for i, value in enumerate(values):
@@ -90,7 +90,7 @@ class KeyUsage(DocumentStore):
     def totals(self, since: float, until: float | None = None, key_id: str | None = None) -> list[dict[str, Any]]:
         """Each key's counts by route over the hours from the one ``since`` falls in to ``until``, the busiest route
         of each key first."""
-        where = (Where().add("hour", ">=", int(since // 3600 * 3600)).add("hour", "<=", until)
+        where = (Where().add("hour", ">=", since // 3600 * 3600).add("hour", "<=", until)
                  .add("key_id", "=", key_id))
         sums = ", ".join(f"sum({c})::BIGINT AS {c}" for c in OUTCOMES)
         return self._select(

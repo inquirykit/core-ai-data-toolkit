@@ -108,4 +108,5 @@ def test_the_usage_route_names_each_key_over_a_range(client, stores):
         (key.id, "worker-1", "POST /inference", 2), (key.id, "worker-1", "GET /tasks", 1), ("unknown", None, "GET /tasks", 0)]
     week = client.get("/admin/keys/usage", params={"since": now - 7 * 86400, "key_id": key.id}, headers=ADMIN).json()
     assert [(r["route"], r["ok"]) for r in week["usage"]] == [("GET /tasks", 2), ("POST /inference", 2)]
+    assert client.get("/admin/keys/usage", params={"since": 1e300}, headers=ADMIN).json()["usage"] == []
     assert client.get("/admin/keys/usage", headers={"X-API-Key": "nope"}).status_code == 401

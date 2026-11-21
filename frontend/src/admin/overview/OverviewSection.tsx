@@ -132,8 +132,10 @@ function Tile(props: { label: string; icon: LucideIcon; value: string; meter?: R
 function Tiles({ stats }: { stats: Stats }) {
   const t = stats.totals;
   const cache = stats.cache;
-  // Beside a CUDA GPU its memory and the RAM each have the budget: the fuller one.
-  const share = cache.max_memory_gb ? Math.max(cache.memory_used_gb, cache.ram_used_gb ?? 0) / cache.max_memory_gb : 0;
+  // Beside a CUDA GPU its memory and the RAM each have the budget: the value and meter are the fuller one's.
+  const used = Math.max(cache.memory_used_gb, cache.ram_used_gb ?? 0);
+  const share = cache.max_memory_gb ? used / cache.max_memory_gb : 0;
+  const free = (gb: number | null | undefined) => (gb != null ? ` (${fmtGB(gb)} free)` : "");
   const tiles = [
     {
       label: "Requests",
@@ -160,7 +162,7 @@ function Tiles({ stats }: { stats: Stats }) {
       <Tile
         label="Model memory"
         icon={HardDrive}
-        value={fmtGB(cache.memory_used_gb)}
+        value={fmtGB(used)}
         className={MEMORY_SPAN}
         meter={
           <Progress
@@ -171,9 +173,12 @@ function Tiles({ stats }: { stats: Stats }) {
           />
         }
       >
-        {cache.max_memory_gb > 0 ? `of ${fmtGB(cache.max_memory_gb)}` : "no budget"}
-        {cache.free_memory_gb != null ? ` · ${fmtGB(cache.free_memory_gb)} free` : ""}
-        {cache.ram_used_gb != null ? ` · ${fmtGB(cache.ram_used_gb)} in RAM` : ""}
+        {cache.max_memory_gb > 0 ? `of ${fmtGB(cache.max_memory_gb)}${cache.ram_used_gb != null ? " each" : ""}` : "no budget"}
+        {cache.ram_used_gb != null
+          ? ` · GPU ${fmtGB(cache.memory_used_gb)}${free(cache.free_memory_gb)} · RAM ${fmtGB(cache.ram_used_gb)}${free(cache.free_ram_gb)}`
+          : cache.free_memory_gb != null
+            ? ` · ${fmtGB(cache.free_memory_gb)} free`
+            : ""}
         {share >= 1 ? " · over limit" : ""}
       </Tile>
     </section>

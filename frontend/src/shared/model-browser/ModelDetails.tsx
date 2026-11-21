@@ -281,6 +281,6 @@ function planFacts(plan: LoadPlan, bar: ReturnType<typeof memoryBar>, color: str
     </>,
     plan.max_memory_gb > 0 ? `${fmtGB(plan.max_memory_gb)} (MAX_MEMORY_GB)` : "none, only the memory free",
   ]);
-  if (plan.free_memory_gb != null) facts.push(["Free on device", fmtGB(plan.free_memory_gb)]);
+  if (plan.free_memory_gb != null) facts.push(["Free memory", fmtGB(plan.free_memory_gb)]);
   return facts;
 }

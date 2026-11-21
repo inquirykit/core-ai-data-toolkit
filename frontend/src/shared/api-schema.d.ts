@@ -3175,7 +3175,8 @@ export interface paths {
         put?: never;
         /**
          * Embeddings
-         * @description One vector per input, L2-normalized (see the embedding task).
+         * @description One vector per input, L2-normalized (see the embedding task); ``dimensions`` shortens them, 400 when it is more
+         *     than the model gives.
          */
         post: operations["embeddings_v1_embeddings_post"];
         delete?: never;
@@ -5046,7 +5047,10 @@ export interface components {
         };
         /** EmbeddingRequest */
         EmbeddingRequest: {
-            /** Dimensions */
+            /**
+             * Dimensions
+             * @description Keep each vector's first this many values, L2-normalized again: made for models trained to be shortened (Matryoshka), such as EmbeddingGemma and Qwen3-Embedding
+             */
             dimensions?: number | null;
             /**
              * Encoding Format

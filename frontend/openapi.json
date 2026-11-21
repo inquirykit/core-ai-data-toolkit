@@ -4099,6 +4099,7 @@
                 "type": "null"
               }
             ],
+            "description": "Keep each vector's first this many values, L2-normalized again: made for models trained to be shortened (Matryoshka), such as EmbeddingGemma and Qwen3-Embedding",
             "title": "Dimensions"
           },
           "encoding_format": {
@@ -30644,7 +30645,7 @@
     },
     "/v1/embeddings": {
       "post": {
-        "description": "One vector per input, L2-normalized (see the embedding task).",
+        "description": "One vector per input, L2-normalized (see the embedding task); ``dimensions`` shortens them, 400 when it is more\nthan the model gives.",
         "operationId": "embeddings_v1_embeddings_post",
         "requestBody": {
           "content": {

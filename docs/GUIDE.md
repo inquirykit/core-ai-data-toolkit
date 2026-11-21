@@ -761,7 +761,9 @@ same fields exist on the `text-generation` task (`tokens`, `logprobs`, `echo`,
 
 `POST /v1/embeddings` takes OpenAI's request (`input` is a string or a list
 of strings; `encoding_format` `float` or `base64`) and returns one
-L2-normalized vector per input. Any model sentence-transformers loads works,
+L2-normalized vector per input; `dimensions` keeps each vector's first values,
+normalized again, which suits models trained to be shortened (EmbeddingGemma,
+Qwen3-Embedding: Matryoshka). Any model sentence-transformers loads works,
 run as its repo declares: its pooling (mean for all-MiniLM, CLS for BGE,
 the last token for Qwen3-Embedding) and any layer after it. A plain Hub
 encoder that declares none is pooled by mean.

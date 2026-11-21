@@ -41,6 +41,7 @@ loaded first, and ``usage`` with the token counts when the model reports them.
 import asyncio
 import base64
 import json
+import math
 import struct
 import time
 import uuid
@@ -573,17 +574,30 @@ class EmbeddingRequest(BaseModel):
     # Token-ID arrays, which OpenAI also takes, are not supported.
     input: str | list[str]
     encoding_format: Literal["float", "base64"] = "float"
-    dimensions: int | None = Field(None, ge=1)
+    dimensions: int | None = Field(None, ge=1, description="Keep each vector's first this many values, L2-normalized "
+                                                           "again: made for models trained to be shortened "
+                                                           "(Matryoshka), such as EmbeddingGemma and Qwen3-Embedding")
+
+
+def shortened(vector: list[float], dimensions: int) -> list[float]:
+    """The vector's first ``dimensions`` values, L2-normalized again."""
+    head = vector[:dimensions]
+    norm = math.sqrt(sum(v * v for v in head))
+    return [v / norm for v in head] if norm else head
 
 
 @router.post("/embeddings", **responses.answering(responses.OpenAIEmbeddings))
 async def embeddings(manager: deps.Manager, request: EmbeddingRequest):
-    """One vector per input, L2-normalized (see the embedding task)."""
-    if request.dimensions is not None:
-        raise Refused("dimensions is not supported")
+    """One vector per input, L2-normalized (see the embedding task); ``dimensions`` shortens them, 400 when it is more
+    than the model gives."""
     texts = [request.input] if isinstance(request.input, str) else request.input
     output = await manager.run_inference(request.model, EMBEDDING_TASK, {"texts": texts})
     result = output["result"]
+    vectors = result.embeddings
+    if request.dimensions is not None and vectors:
+        if request.dimensions > len(vectors[0]):
+            raise Refused(f"dimensions is {request.dimensions}, but {request.model} gives {len(vectors[0])}")
+        vectors = [shortened(v, request.dimensions) for v in vectors]
 
     def encode(vector: list[float]) -> Any:
         if request.encoding_format == "float":
@@ -593,7 +607,7 @@ async def embeddings(manager: deps.Manager, request: EmbeddingRequest):
 
     return {
         "object": "list",
-        "data": [{"object": "embedding", "index": i, "embedding": encode(v)} for i, v in enumerate(result.embeddings)],
+        "data": [{"object": "embedding", "index": i, "embedding": encode(v)} for i, v in enumerate(vectors)],
         "model": request.model,
         "usage": {"prompt_tokens": result.tokens, "total_tokens": result.tokens},
         "toolkit": _toolkit_fields(output),

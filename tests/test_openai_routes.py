@@ -343,8 +343,16 @@ def test_embeddings_as_base64_floats(client):
     assert struct.unpack("<2f", raw) == (2.0, 0.5)
 
 
+def test_embeddings_shortened_to_dimensions(client):
+    with registered(EmbedModel, task="embedding", match="embed:*"):
+        r = client.post("/v1/embeddings", json={"model": "embed:m", "input": ["abc", "d"], "dimensions": 1})
+    assert r.status_code == 200, r.text
+    # The first value, normalized again.
+    assert [d["embedding"] for d in r.json()["data"]] == [[1.0], [1.0]]
+
+
 @pytest.mark.parametrize("payload, status", [
-    ({"model": "embed:m", "input": "hi", "dimensions": 64}, 400),
+    ({"model": "embed:m", "input": "hi", "dimensions": 3}, 400),
     ({"model": "embed:m", "input": []}, 400),
     ({"model": "embed:m", "input": [[1, 2, 3]]}, 422),
     ({"model": "Qwen/Qwen2.5-0.5B-Instruct", "input": "hi"}, 400),  # listed for text-generation only

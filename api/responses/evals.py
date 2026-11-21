@@ -80,9 +80,11 @@ class Run(Out):
     error: str | None
     activity: RunActivity | None = None
     threshold: Threshold | None = None
-    # Whether it reached its threshold, and the metric's value it measured; null until a run with one has ended
+    # Whether it reached its threshold, and the metric's value it measured; null until a run with one has succeeded
     passed: bool | None = None
     measured: float | None = None
+    # The schedule that made it, if one did
+    schedule_id: str | None = None
 
 
 class Runs(Out):

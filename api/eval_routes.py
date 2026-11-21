@@ -18,6 +18,7 @@ from pydantic import Field, StringConstraints
 from core.bodies import NoExtra
 from core.config import Config
 from evals.runner import RunTemplate
+from tasks.schedule import KEEP_LAST
 from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
 from core.errors import NotFound, Refused
 from db.tables import decode_cursor, encode_cursor
@@ -92,7 +93,8 @@ async def update_dataset(store: deps.Evals, dataset_id: str, body: UpdateDataset
 
 @router.delete("/datasets/{dataset_id}", **responses.answering(responses.Deleted))
 async def delete_dataset(runs: deps.Runs, dataset_id: str):
-    """The dataset with its examples, runs and scores; a run of it under way, or being judged, is stopped first."""
+    """The dataset with its examples, runs, scores and schedules; a run of it under way, or being judged, is stopped
+    first."""
     await runs.delete_dataset(dataset_id)
     return {"deleted": dataset_id}
 
@@ -204,6 +206,8 @@ class ScheduleRuns(CreateRun):
     cron: str | None = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, server local "
                                                               "time; or interval_s")
     interval_s: float | None = Field(None, ge=60, allow_inf_nan=False, description="Seconds between runs, at least 60")
+    keep_last: int | None = Field(KEEP_LAST, ge=1, le=100_000, description="The newest of the runs it made that are "
+                                                                         "kept, the older deleted; null keeps every one")
 
 
 class ScoreRequest(NoExtra):
@@ -259,18 +263,15 @@ async def list_run_schedules(runs: deps.Runs, dataset_id: str | None = None):
     return {"schedules": await runs.schedules(dataset_id)}
 
 
-def _allowed_schedule(body: ScheduleRuns) -> ScheduleRuns:
-    """The body, once its model is allowed: so a 403 comes before any other work."""
-    deps.check_model_allowed(body.model_id)
-    return body
-
-
 @router.post("/evals/schedules", **responses.answering(responses.Schedule), status_code=201)
-async def schedule_runs(body: Annotated[ScheduleRuns, Depends(_allowed_schedule)], runs: deps.Runs):
+async def schedule_runs(body: ScheduleRuns, runs: deps.Runs):
     """Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
-    threshold when it ends. 400 for a cadence that is neither, 404 for no such dataset."""
+    threshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither, 404 for no such
+    dataset."""
+    deps.check_model_allowed(body.model_id)
     template = RunTemplate(**body.model_dump(include=set(RunTemplate.model_fields)))
-    return await runs.schedule(body.dataset_id, template, body.cron, body.interval_s, body.webhook_url, body.priority)
+    return await runs.schedule(body.dataset_id, template, body.cron, body.interval_s, body.webhook_url, body.priority,
+                               body.keep_last)
 
 
 @router.delete("/evals/schedules/{schedule_id}", status_code=204, response_class=Response)

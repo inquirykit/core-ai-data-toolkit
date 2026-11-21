@@ -17,6 +17,7 @@ from evals import scoring  # noqa: E402
 from models.capture import compact, compacted, input_text, output_text, text_of  # noqa: E402
 from evals.scoring import METRICS, score_metric  # noqa: E402
 from evals.store import EvalStore  # noqa: E402
+from tasks.schedule import Scheduler  # noqa: E402
 from models.families.generic.transformers_model import TransformersModel  # noqa: E402
 from models.manager import ModelManager  # noqa: E402
 from tests.fakes import FakeModel, registered, swapped  # noqa: E402
@@ -489,7 +490,7 @@ def test_a_schedule_makes_runs_of_a_dataset_from_its_template(client, dataset):
     runs = client.app.state.runs
     task = client.portal.call(runs.scheduler.run, schedule["id"])
     run = finished(client, task["ref"])
-    assert (run["name"], run["model_id"], run["passed"]) == ("nightly", "ev/model", True)
+    assert (run["name"], run["model_id"], run["passed"], run["schedule_id"]) == ("nightly", "ev/model", True, schedule["id"])
     assert client.portal.call(runs.tasks.get, task["id"])["schedule_id"] == schedule["id"]
 
     assert client.post("/admin/evals/schedules", json={**body, "interval_s": None}).status_code == 400
@@ -497,6 +498,21 @@ def test_a_schedule_makes_runs_of_a_dataset_from_its_template(client, dataset):
     assert client.delete(f"/admin/evals/schedules/{schedule['id']}").status_code == 204
     assert client.delete(f"/admin/evals/schedules/{schedule['id']}").status_code == 404
     assert client.get(f"/admin/runs/{run['id']}").status_code == 200
+
+
+def test_a_schedule_keeps_its_newest_runs_and_makes_none_for_a_model_no_longer_allowed(client, dataset, monkeypatch):
+    made = client.post("/admin/evals/schedules", json={"dataset_id": dataset["id"], "model_id": "ev/model",
+                                                       "interval_s": 3600, "keep_last": 1}).json()
+    runs = client.app.state.runs
+    first = finished(client, client.portal.call(runs.scheduler.run, made["id"])["ref"])
+    second = finished(client, client.portal.call(runs.scheduler.run, made["id"])["ref"])
+    assert client.get(f"/admin/runs/{first['id']}").status_code == 404
+    assert client.portal.call(runs.store.schedule_runs, made["id"]) == [second["id"]]
+    monkeypatch.setattr(runs.manager, "allowed", lambda model_id: False)
+    with pytest.raises(Exception, match="not allowed"):
+        client.portal.call(runs.scheduler.run, made["id"])
+    assert client.portal.call(runs.store.schedule_runs, made["id"]) == [second["id"]]
+    client.delete(f"/admin/evals/schedules/{made['id']}")
 
 
 def test_deleting_a_dataset_deletes_its_schedules(client):
@@ -657,7 +673,7 @@ def test_a_run_cancelled_while_queued_is_reported_once(own_db):
         hooks = Hooks()
         store = Store()
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=None, tasks=tasks)
+        runner = RunExecutor(store, manager=None, tasks=tasks, scheduler=Scheduler(tasks.store))
         tasks.announce = hooks.send  # as tasks/webhooks.py sets it
         store.rows["r1"] = {"id": "r1"}  # as POST /admin/runs creates it
         await runner.submit("r1")  # the task runner is not started, so it stays queued
@@ -712,7 +728,7 @@ def test_a_resumed_run_skips_the_examples_it_answered(own_db):
     async def scenario():
         store = Store()
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=Manager(), tasks=tasks)
+        runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks.store))
         await runner.submit("r1")
         await tasks.start()
         await until_async(lambda: run_is(tasks, "succeeded"), 2, lambda: f"run {store.rows['r1']}")
@@ -747,7 +763,7 @@ def test_a_judge_queued_before_a_restart_runs_after_it(own_db, monkeypatch):
     monkeypatch.setattr(RunExecutor, "run", finished_run)
 
     def executor(tasks):
-        runner = RunExecutor(store=None, manager=None, tasks=tasks)
+        runner = RunExecutor(store=None, manager=None, tasks=tasks, scheduler=Scheduler(tasks.store))
         runner.local_client = lambda priority: None
         return runner
 
@@ -779,7 +795,7 @@ def test_cancelling_a_judge_stops_its_scoring(own_db, monkeypatch):
 
     async def scenario():
         tasks = task_runner(own_db)
-        runner = RunExecutor(store=None, manager=None, tasks=tasks)
+        runner = RunExecutor(store=None, manager=None, tasks=tasks, scheduler=Scheduler(tasks.store))
         runner.local_client = lambda priority: None
         await tasks.start()
         await runner.judge("r1", Judge(model="local/judge"), priority="low")
@@ -857,7 +873,7 @@ def test_a_run_the_service_stopped_under_goes_on_by_itself(own_db):
         # The first service answers e1 and e3 (a page goes at once), then stops while it works on e2.
         tasks = task_runner(own_db)
         first = Manager(stall_on="q2")
-        runner = RunExecutor(store, manager=first, tasks=tasks)
+        runner = RunExecutor(store, manager=first, tasks=tasks, scheduler=Scheduler(tasks.store))
         await runner.submit("r1")
         await tasks.start()
         await until_async(lambda: len(first.answered) == 2, 4, lambda: f"answered {first.answered}")
@@ -866,7 +882,7 @@ def test_a_run_the_service_stopped_under_goes_on_by_itself(own_db):
         # The next one goes on from there.
         tasks = task_runner(own_db)
         second = Manager()
-        runner = RunExecutor(store, manager=second, tasks=tasks)
+        runner = RunExecutor(store, manager=second, tasks=tasks, scheduler=Scheduler(tasks.store))
         await tasks.start()
         await until_async(lambda: run_is(tasks, "succeeded"), 4, lambda: f"run {store.rows['r1']}")
         await tasks.stop()
@@ -926,7 +942,7 @@ def test_a_run_sends_its_examples_a_page_at_a_time_so_they_share_forward_passes(
     async def scenario():
         store = PageStore(64)
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=ModelManager(device="cpu", batch_wait_s=0.005), tasks=tasks)
+        runner = RunExecutor(store, manager=ModelManager(device="cpu", batch_wait_s=0.005), tasks=tasks, scheduler=Scheduler(tasks.store))
         await run_to_the_end(runner, tasks, store)
         return store
 
@@ -956,7 +972,7 @@ def test_cancelling_a_run_drops_the_requests_of_its_page_still_waiting(own_db):
     async def scenario():
         store = PageStore(5)
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=Manager(), tasks=tasks)
+        runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks.store))
         store.rows["r1"] = {"id": "r1", "dataset_id": "d", "model_id": "m", "failed": 0}
         await runner.submit("r1")
         await tasks.start()
@@ -993,7 +1009,7 @@ def test_a_model_that_answers_one_at_a_time_gets_the_run_one_at_a_time(own_db):
     async def scenario():
         store = PageStore(40)
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=manager, tasks=tasks)
+        runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store))
         await run_to_the_end(runner, tasks, store)
         return store
 
@@ -1025,12 +1041,12 @@ def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_resumes
         store = PageStore(5)
         manager = Manager()
         tasks = task_runner(own_db)
-        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks), tasks, store)
+        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, store)
         stopped = dict(store.rows["r1"]), list(store.items)
         # Resumed (run_to_the_end queues it again): the answers kept are skipped, the refused one is asked again.
         manager.busy = False
         tasks = task_runner(own_db)
-        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks), tasks, store)
+        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, store)
         return stopped, store
 
     (stopped, items), store = asyncio.run(scenario())
@@ -1067,7 +1083,7 @@ def test_a_page_widens_once_an_answer_has_loaded_the_model(own_db):
     async def scenario():
         store = PageStore(20)
         tasks = task_runner(own_db)
-        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks), tasks, store)
+        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, store)
         return store
 
     store = asyncio.run(scenario())
@@ -1088,7 +1104,7 @@ def test_resumes_at_once_queue_one_task_and_a_run_never_queued_resumes(own_db):
 
     async def scenario():
         tasks = task_runner(own_db)
-        runner = RunExecutor(Store(), manager=None, tasks=tasks)
+        runner = RunExecutor(Store(), manager=None, tasks=tasks, scheduler=Scheduler(tasks.store))
         never = (await runner.run("r2"))["status"]
         await runner.submit("r1")
         await runner.cancel("r1")
@@ -1124,7 +1140,7 @@ def test_a_run_whose_model_is_no_longer_allowed_stops(own_db):
     async def scenario():
         store = PageStore(5)
         tasks = task_runner(own_db)
-        await run_to_the_end(RunExecutor(store, manager=Manager(), tasks=tasks), tasks, store)
+        await run_to_the_end(RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, store)
         return store
 
     store = asyncio.run(scenario())

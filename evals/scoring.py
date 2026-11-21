@@ -190,7 +190,9 @@ class Threshold(NoExtra):
 
     metric: Literal[THRESHOLD_METRICS] = Field(..., description="A metric of GET /admin/evals/metrics, or the "  # type: ignore[valid-type]
                                                                "classification report's accuracy or macro_f1")
-    value: float = Field(..., allow_inf_nan=False, description="The least it may be; the most, for wer")
+    value: float = Field(..., allow_inf_nan=False, description="The least it may be (the most, for wer), measured as "
+                                                               "the run's report or summary is: over the examples "
+                                                               "with a reference")
 
 
 def passes(threshold: dict[str, Any], measured: float | None, failed: int) -> bool:

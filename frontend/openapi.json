@@ -10121,6 +10121,17 @@
             ],
             "title": "Passed"
           },
+          "schedule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Id"
+          },
           "started": {
             "anyOf": [
               {
@@ -10487,6 +10498,17 @@
               }
             ],
             "title": "Passed"
+          },
+          "schedule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Id"
           },
           "started": {
             "anyOf": [
@@ -11051,6 +11073,21 @@
             ],
             "description": "Seconds between runs, at least 60",
             "title": "Interval S"
+          },
+          "keep_last": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 100,
+            "description": "The newest of the runs it made that are kept, the older deleted; null keeps every one",
+            "title": "Keep Last"
           },
           "model_id": {
             "maxLength": 256,
@@ -13896,7 +13933,7 @@
             "type": "string"
           },
           "value": {
-            "description": "The least it may be; the most, for wer",
+            "description": "The least it may be (the most, for wer), measured as the run's report or summary is: over the examples with a reference",
             "title": "Value",
             "type": "number"
           }
@@ -18114,7 +18151,7 @@
     },
     "/admin/datasets/{dataset_id}": {
       "delete": {
-        "description": "The dataset with its examples, runs and scores; a run of it under way, or being judged, is stopped first.",
+        "description": "The dataset with its examples, runs, scores and schedules; a run of it under way, or being judged, is stopped\nfirst.",
         "operationId": "delete_dataset_admin_datasets__dataset_id__delete",
         "parameters": [
           {
@@ -18951,7 +18988,7 @@
         ]
       },
       "post": {
-        "description": "Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its\nthreshold when it ends. 400 for a cadence that is neither, 404 for no such dataset.",
+        "description": "Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its\nthreshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither, 404 for no such\ndataset.",
         "operationId": "schedule_runs_admin_evals_schedules_post",
         "requestBody": {
           "content": {

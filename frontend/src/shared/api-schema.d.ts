@@ -185,7 +185,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Dataset
-         * @description The dataset with its examples, runs and scores; a run of it under way, or being judged, is stopped first.
+         * @description The dataset with its examples, runs, scores and schedules; a run of it under way, or being judged, is stopped
+         *     first.
          */
         delete: operations["delete_dataset_admin_datasets__dataset_id__delete"];
         options?: never;
@@ -346,7 +347,8 @@ export interface paths {
         /**
          * Schedule Runs
          * @description Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
-         *     threshold when it ends. 400 for a cadence that is neither, 404 for no such dataset.
+         *     threshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither, 404 for no such
+         *     dataset.
          */
         post: operations["schedule_runs_admin_evals_schedules_post"];
         delete?: never;
@@ -7575,6 +7577,8 @@ export interface components {
             };
             /** Passed */
             passed?: boolean | null;
+            /** Schedule Id */
+            schedule_id?: string | null;
             /** Started */
             started: number | null;
             /**
@@ -7678,6 +7682,8 @@ export interface components {
             };
             /** Passed */
             passed?: boolean | null;
+            /** Schedule Id */
+            schedule_id?: string | null;
             /** Started */
             started: number | null;
             /**
@@ -7913,6 +7919,12 @@ export interface components {
              * @description Seconds between runs, at least 60
              */
             interval_s?: number | null;
+            /**
+             * Keep Last
+             * @description The newest of the runs it made that are kept, the older deleted; null keeps every one
+             * @default 100
+             */
+            keep_last?: number | null;
             /** Model Id */
             model_id: string;
             /**
@@ -9139,7 +9151,7 @@ export interface components {
             metric: "accuracy" | "macro_f1" | "exact_match" | "contains" | "json_valid" | "wer" | "mrr" | "ndcg_at_10";
             /**
              * Value
-             * @description The least it may be; the most, for wer
+             * @description The least it may be (the most, for wer), measured as the run's report or summary is: over the examples with a reference
              */
             value: number;
         };

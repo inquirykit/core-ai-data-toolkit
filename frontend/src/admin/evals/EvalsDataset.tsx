@@ -403,22 +403,22 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
       const cadence = cadenceBody(repeat);
       if (typeof cadence === "string") throw new Error(cadence);
       const body = { dataset_id: dataset.id, model_id: model.trim(), task: task || null, params: parsed.value, name: name.trim(), priority, threshold };
-      if (repeat.kind !== "none") {
-        const made = await client.post("/admin/evals/schedules", { body: { ...body, ...cadence } });
-        toast.success(`Scheduled ${made.name}: ${describeCadence(made)}`);
-        return;
-      }
+      if (repeat.kind !== "none") return client.post("/admin/evals/schedules", { body: { ...body, ...cadence } });
       const run = await client.post("/admin/runs", { body });
       setName("");
       location.hash = evalsHref(dataset.id, run.id);
     },
-    { notice: true, invalidates: [DATASET, DATASETS, SCHEDULES] },
+    {
+      notice: true,
+      success: (made) => (made ? `Scheduled ${made.name}: ${describeCadence(made)}` : undefined),
+      invalidates: [DATASET, DATASETS, SCHEDULES],
+    },
   );
 
   return (
     <>
       <DataGrid columns={RUN_COLUMNS} rows={runs ?? []} rowKey={(r) => r.id} loading={runs === null} rowHref={(r) => evalsHref(dataset.id, r.id)} empty="No runs yet" />
-      <Schedules dataset={dataset} />
+      <Schedules dataset={dataset} runs={runs ?? []} />
       <div className="grid gap-5 border-t p-4 lg:grid-cols-2">
         <form className="grid gap-3" onSubmit={start.run}>
           <h3 className="text-sm font-semibold">New run</h3>
@@ -504,8 +504,9 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
 /** GET /admin/evals/schedules, which a schedule made or deleted invalidates. */
 const SCHEDULES = ["get", "/admin/evals/schedules"] as const;
 
-/** The dataset's schedules, each making a run from its template on its cadence; nothing while it has none. */
-function Schedules({ dataset }: { dataset: Dataset }) {
+/** The dataset's schedules, each making a run from its template on its cadence, with its newest run among ``runs``;
+ * nothing while it has none. */
+function Schedules({ dataset, runs }: { dataset: Dataset; runs: Run[] }) {
   const client = useApi();
   const query = client.useQuery("get", "/admin/evals/schedules", { params: { query: { dataset_id: dataset.id } } }, { select: (d) => d.schedules });
   const remove = useAction((s: Schedule) => client.delete("/admin/evals/schedules/{schedule_id}", { params: { path: { schedule_id: s.id } } }), {
@@ -530,7 +531,21 @@ function Schedules({ dataset }: { dataset: Dataset }) {
     },
     { key: "cadence", label: "Cadence", className: "font-mono text-xs whitespace-nowrap", render: (s) => describeCadence(s) },
     { key: "next", label: "Next run", className: "whitespace-nowrap tabular-nums", render: (s) => (s.next_run ? fmtClock(s.next_run, true) : "–") },
-    { key: "last", label: "Last run", render: (s) => (s.last_status ? <StatusBadge status={s.last_status} /> : <span className="text-muted-foreground">–</span>) },
+    {
+      key: "last",
+      label: "Last run",
+      render: (s) => {
+        const last = runs.find((r) => r.schedule_id === s.id);
+        return last ? (
+          <a href={evalsHref(dataset.id, last.id)} className="grid gap-0.5">
+            <StatusBadge status={last.status} />
+            <Verdict run={last} />
+          </a>
+        ) : (
+          <span className="text-muted-foreground">–</span>
+        );
+      },
+    },
     {
       key: "actions",
       headClassName: "w-0",

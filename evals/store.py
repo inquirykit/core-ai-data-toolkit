@@ -45,9 +45,10 @@ TABLES: dict[str, TableSchema] = {
                         "source_output:object"),
     # A run's status, times and error are its newest task's (evals/runner.py).
     # threshold: {metric, value}, checked when the run ends: passed, and the metric's value it measured.
+    # schedule_id: the schedule that made it, if one did.
     "runs": schema_of("dataset_id:string+", "name:string", "model_id:string", "task:string", "params:object",
                     "created:number", "total:integer", "done:integer", "failed:integer", "webhook_url:string",
-                    "threshold:object", "passed:boolean", "measured:number"),
+                    "threshold:object", "passed:boolean", "measured:number", "schedule_id:string+"),
     "items": schema_of("run_id:string+", "example_id:string+", "created:number", "output:object", "text:string",
                      "status:string", "error:string", "duration_ms:number", "cold:boolean"),
     "scores": schema_of("run_id:string+", "item_id:string+", "example_id:string+", "metric:string", "value:number",
@@ -297,7 +298,8 @@ class EvalStore(DocumentStore):
     # ------------------------------------------------------------------ runs
     @on_pool
     def create_run(self, dataset_id: str, model_id: str, task: str | None, params: dict[str, Any], name: str = "",
-                   webhook_url: str | None = None, threshold: dict[str, Any] | None = None) -> dict[str, Any]:
+                   webhook_url: str | None = None, threshold: dict[str, Any] | None = None,
+                   schedule_id: str | None = None) -> dict[str, Any]:
         """A run, to be queued (RunExecutor.submit); ``webhook_url`` is POSTed to when it finishes, besides
         WEBHOOK_URLS."""
         db = self._db()
@@ -306,6 +308,7 @@ class EvalStore(DocumentStore):
             "id": new_id(), "dataset_id": dataset_id, "name": name or model_id, "model_id": model_id, "task": task,
             "params": params or {}, "created": time.time(), "total": 0, "done": 0, "failed": 0,
             "webhook_url": webhook_url, "threshold": threshold, "passed": None, "measured": None,
+            "schedule_id": schedule_id,
         }
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "runs", doc))
         return doc
@@ -325,6 +328,12 @@ class EvalStore(DocumentStore):
         rows = self._select(f"SELECT * FROM {RUN}{where} ORDER BY _seq DESC LIMIT {int(limit) + 1}", where.params)
         after = encode_cursor(rows[limit - 1]["_seq"], "s") if len(rows) > limit else None
         return [decoded(r) for r in rows[:limit]], after
+
+    @on_pool
+    def schedule_runs(self, schedule_id: str) -> list[str]:
+        """The ids of the runs a schedule made, newest first."""
+        rows = self._select(f"SELECT id FROM {RUN} WHERE schedule_id = $s ORDER BY _seq DESC", {"s": schedule_id})
+        return [r["id"] for r in rows]
 
     def _get_run(self, run_id: str) -> dict[str, Any]:
         run = self._one(f"SELECT * FROM {RUN} WHERE id = $id", {"id": run_id})

@@ -159,7 +159,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/db` | `table_routes.py` | client for rows, vector searches (`_search`) and the list of workspaces; admin to make, label and drop workspaces (never `default`) and tables (buckets among them), change schemas (vector fields among them) and edge types, fill a table's missing vectors (`_vectors`) and run queries, and for the service's own workspaces (listed with `?all=true`) and kept tables, which are read-only |
 | `/jobs` | `job_routes.py` | admin |
 | `/workflows` (workflows, their node types, dry runs, runs and invokes) | `workflow_routes.py` | admin, but for invoking a saved one (`POST /workflows/{id}/invoke`, which writes nothing), which is the client's |
-| `/admin/datasets`, `runs`, `evals/metrics` | `eval_routes.py` | admin |
+| `/admin/datasets`, `runs`, `evals/metrics`, `evals/schedules` | `eval_routes.py` | admin |
 | `/enrich`, `/enrichers` | `enrich_routes.py` | client to look up; admin to edit, test, set keys and clear the cache |
 | `/admin/model-servers` | `model_server_routes.py` | admin |
 | `/metrics` | `metrics_routes.py` | client |

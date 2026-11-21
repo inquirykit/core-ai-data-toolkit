@@ -1747,10 +1747,14 @@ A File node reads the bucket file each row names (`file`, a JMESPath, `id` by
 default, which is the file's when the rows are the bucket's own) and puts it
 under the node's id: `content`, `name`, `content_type` and `size`. Its
 `encoding` says what `content` is: `text` (an HTML or MHTML page's visible
-text, else the file as UTF-8), `base64` (the audio speech-to-text takes), or
-`data_url` (an image for a vision-language chat). A file that is gone, larger
-than `max_bytes` (10 MiB unless said, 25 MiB at most: every row of a page holds
-its file at once) or not text goes to its `error` output. So the recordings
+text, a PDF's or a Word document's text, else the file as UTF-8), `base64` (the
+audio speech-to-text takes), or `data_url` (an image for a vision-language
+chat). A file that is gone, larger than `max_bytes` (10 MiB unless said, 25 MiB
+at most: every row of a page holds its file at once) or not text goes to its
+`error` output, as does a PDF or a Word document locked by a password, broken,
+or longer than 2,000 pages or 10 million characters. A PDF's pages are apart
+by a blank line, a Word document's paragraphs a line each; a scanned PDF,
+pictures of its pages, has no text to give. So the recordings
 uploaded to a bucket are transcribed into a table, a page of files at a time:
 
 ```bash

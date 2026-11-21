@@ -328,9 +328,9 @@ class FileNode(Settings):
     file: str = Field("id", min_length=1, max_length=2000, description="The file's id, from a JMESPath on the row: id "
                                                                        "when the rows are the bucket's own")
     encoding: Literal["text", "base64", "data_url"] = Field(
-        "text", description="How the content goes on the row: text (an HTML or MHTML page's visible text, else the "
-                            "file as UTF-8), base64 (speech-to-text's audio), or a data URL (an image for a "
-                            "vision-language chat's image_url)")
+        "text", description="How the content goes on the row: text (an HTML or MHTML page's visible text, a PDF's or "
+                            "a Word document's text, else the file as UTF-8), base64 (speech-to-text's audio), or a "
+                            "data URL (an image for a vision-language chat's image_url)")
     max_bytes: int = Field(FILE_BYTES, ge=1, le=MAX_FILE_BYTES,
                            description="Larger files go to the error output: every row of a page holds its file at once")
 

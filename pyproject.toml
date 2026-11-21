@@ -44,6 +44,8 @@ dependencies = [
     "pydantic-ai-slim[openai,retries]>=2.61.0",
     # A bucket's remote (S3, R2, B2, GCS, Azure, a folder...): its files are copied there (buckets/remotes.py)
     "opendal==0.47.12",
+    # A PDF's text, for a workflow's File node (core/text.py): pure Python, decrypts with cryptography
+    "pypdf>=6.0",
     # Installs the job environments (scripts/setup_job_env.sh, run by the setup-env job): every install has it
     "uv>=0.9.0",
 ]

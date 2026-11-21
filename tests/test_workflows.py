@@ -503,6 +503,20 @@ def test_a_file_it_cannot_read_takes_the_error_way(client, media):
     assert r.status_code == 400 and "Node 'F'" in r.json()["detail"]
 
 
+def test_a_file_node_reads_a_pdfs_text_and_sends_a_locked_one_the_error_way(client, media):
+    from tests.test_file_text import encrypted, pdf
+
+    for name, data in (("report.pdf", pdf("Quarterly numbers")), ("locked.pdf", encrypted(pdf("x"), "pw", "pw"))):
+        r = client.post("/db/wf/media/_files", params={"name": name}, content=data,
+                        headers={"Content-Type": "application/pdf"})
+        assert r.status_code == 201, r.text
+    nodes = [media_read(), only("application/pdf"), read_file("text"), write("E", "unread")]
+    edges = [edge("A", "I"), edge("I", "F", "true"), edge("F", "E", "error")]
+    out = client.post("/workflows/dry-run", json={"spec": spec(nodes, edges)}).json()["nodes"]["F"]
+    assert [s["F"]["content"] for s in out["samples"] if "F" in s] == ["Quarterly numbers"]
+    assert out["failed"] == 1 and "locked.pdf is encrypted with a password" in out["error"]
+
+
 def test_a_sql_that_fails_says_which_node(client, tickets):
     bad = {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": "SELECT nope FROM rows"}}
     r = client.post("/workflows/dry-run", json={"spec": spec([read(), bad], [edge("A", "Q")])})

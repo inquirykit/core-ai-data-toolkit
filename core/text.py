@@ -2,27 +2,48 @@
 The words of files: the visible text of HTML and MHTML pages and the content of
 plain text. ``capture_text`` gives an evidence capture's, for its workspace's
 search (evidence/store.py's ``search`` table): its artifacts' text as one, at
-most MAX_TEXT characters, screenshots and other files having none to give.
-``file_text`` gives one file's, for a workflow's File node (workflows/). Only
-the standard library: a page that does not parse gives what it can, never an
-error.
+most MAX_TEXT characters, screenshots and other files having none to give. A
+page that does not parse gives what it can, never an error.
+
+``file_text`` gives one file's, for a workflow's File node (workflows/): a
+page's, a text's, and a PDF's (pypdf) or a Word document's (DOCX, the standard
+library), a paragraph a line and a PDF's pages apart by a blank line. Those two
+are refused (Refused, saying why) when they do not parse, are encrypted with a
+password, or hold more than MAX_PAGES pages or MAX_EXTRACTED characters: their
+bytes, compressed, say little of how long their text is. Nothing in a file is
+run: a PDF's scripts and a document's macros are never read.
 
 ``snippet`` cuts the part of a text around the first word a search looks for.
 """
 
 import email
 import email.policy
+import io
 import re
+import zipfile
+from xml.etree import ElementTree
 from html import unescape
 from html.parser import HTMLParser
 from collections.abc import Iterable, Sequence
+
+from .errors import Refused
 
 # Characters of a capture's text kept for the search: a long page's first ones.
 MAX_TEXT = 500_000
 # Characters around a search's first word in a snippet.
 SNIPPET = 160
 
+# What file_text reads of a PDF or a Word document at most: its pages, and its text's characters.
+MAX_PAGES = 2000
+MAX_EXTRACTED = 10_000_000
+
 HTML_TYPES = ("text/html", "application/xhtml+xml")
+PDF_TYPES = ("application/pdf",)
+DOCX_TYPES = ("application/vnd.openxmlformats-officedocument.wordprocessingml.document",)
+# A Word document's body, and the most of it read (its XML is many times its text).
+DOCX_BODY = "word/document.xml"
+DOCX_XML_BYTES = 200 * 1024 ** 2
+WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MHTML_TYPES = ("multipart/related", "message/rfc822", "application/x-mimearchive")
 # Elements whose content is not text a reader sees.
 HIDDEN = {"script", "style", "noscript", "template", "svg", "head"}
@@ -111,6 +132,10 @@ def _kind(name: str, media_type: str) -> str | None:
         return "mhtml"
     if media_type == "text/plain" or name.endswith(".txt"):
         return "text"
+    if media_type in PDF_TYPES or name.endswith(".pdf"):
+        return "pdf"
+    if media_type in DOCX_TYPES or name.endswith(".docx"):
+        return "docx"
     return None
 
 
@@ -128,14 +153,91 @@ def capture_text(artifacts: Iterable[tuple[str, str, bytes]]) -> str:
     return "\n".join(t for t in texts if t)[:MAX_TEXT]
 
 
+def _paragraphs(text: str) -> str:
+    """Spaces collapsed within lines, and the empty lines between paragraphs one blank line."""
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _capped(name: str, length: int) -> None:
+    if length > MAX_EXTRACTED:
+        raise Refused(f"{name} holds more than {MAX_EXTRACTED:,} characters of text, more than this reads")
+
+
+def pdf_text(name: str, data: bytes) -> str:
+    """A PDF's text, its pages apart by a blank line. One that only an owner's password locks (against copying or
+    printing) is read, as a viewer reads it."""
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise Refused(f"{name} is encrypted with a password")
+        pages = len(reader.pages)
+        if pages > MAX_PAGES:
+            raise Refused(f"{name} has {pages:,} pages, more than the {MAX_PAGES:,} this reads")
+        texts, length = [], 0
+        for page in reader.pages:
+            text = _paragraphs(page.extract_text() or "")
+            length += len(text)
+            _capped(name, length)
+            texts.append(text)
+    except Refused:
+        raise
+    except Exception as e:  # pypdf's errors, and what a broken file makes of its parser
+        raise Refused(f"{name} is not a PDF this can read ({type(e).__name__}: {str(e)[:200]})") from None
+    return "\n\n".join(t for t in texts if t)
+
+
+def docx_text(name: str, data: bytes) -> str:
+    """A Word document's text, a paragraph a line (a table's cells each one), tabs and line breaks kept."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive, archive.open(DOCX_BODY) as body:
+            xml = body.read(DOCX_XML_BYTES + 1)
+    except (zipfile.BadZipFile, KeyError, OSError, RuntimeError) as e:  # RuntimeError: an encrypted member
+        raise Refused(f"{name} is not a Word document this can read ({type(e).__name__}: {str(e)[:200]})") from None
+    if len(xml) > DOCX_XML_BYTES:
+        raise Refused(f"{name}'s body is larger than the {DOCX_XML_BYTES // 1024 ** 2} MiB this reads")
+    if b"<!DOCTYPE" in xml:  # a Word document declares no entities: one that does is a trap (billion laughs)
+        raise Refused(f"{name} declares XML entities, which a Word document does not")
+    try:
+        root = ElementTree.fromstring(xml)
+    except ElementTree.ParseError as e:
+        raise Refused(f"{name} is not a Word document this can read (its body: {e})") from None
+    lines, length = [], 0
+    for paragraph in root.iter(f"{WORD}p"):
+        # Its runs' text, but not a paragraph within it (a text box's), which is a line of its own.
+        parts, stack = [], list(reversed(paragraph))
+        while stack:
+            node = stack.pop()
+            if node.tag == f"{WORD}t":
+                parts.append(node.text or "")
+            elif node.tag == f"{WORD}tab":
+                parts.append("\t")
+            elif node.tag in (f"{WORD}br", f"{WORD}cr"):
+                parts.append("\n")
+            elif node.tag != f"{WORD}p":
+                stack.extend(reversed(node))
+        line = "".join(parts).strip()
+        if line:
+            length += len(line) + 1
+            _capped(name, length)
+            lines.append(line)
+    return "\n".join(lines)
+
+
 def file_text(name: str, media_type: str, data: bytes) -> str:
-    """The words of one file: an HTML or MHTML page's visible text, else its bytes as UTF-8 text
-    (UnicodeDecodeError when they are not)."""
+    """The words of one file: an HTML or MHTML page's visible text, a PDF's or a Word document's text (Refused when
+    it cannot be read), else its bytes as UTF-8 text (UnicodeDecodeError when they are not)."""
     kind = _kind(name, media_type)
     if kind == "html":
         return html_text(_decode(data))
     if kind == "mhtml":
         return mhtml_text(data)
+    if kind == "pdf":
+        return pdf_text(name, data)
+    if kind == "docx":
+        return docx_text(name, data)
     return data.decode("utf-8")
 
 

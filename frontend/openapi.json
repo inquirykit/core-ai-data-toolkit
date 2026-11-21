@@ -7779,6 +7779,7 @@
               "table.read",
               "task",
               "enrich",
+              "file",
               "if",
               "switch",
               "set",

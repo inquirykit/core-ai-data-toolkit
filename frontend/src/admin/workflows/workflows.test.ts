@@ -203,6 +203,7 @@ describe("nodeSummary", () => {
     expect(nodeSummary("set", { fields: { a: "x", b: "y" } })).toBe("a, b");
     expect(nodeSummary("merge", {})).toBe("");
     expect(nodeSummary("sql", { query: "SELECT * FROM rows" })).toBe("SELECT * FROM rows");
+    expect(nodeSummary("file", { workspace: "calls", bucket: "recordings" })).toBe("calls / recordings");
   });
 });
 

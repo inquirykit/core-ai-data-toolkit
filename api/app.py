@@ -352,9 +352,10 @@ def create_app() -> FastAPI:
     Config.apply({name: value for name, value in saved.items() if not Config.set_by_environment(name)})
 
     # Workflows: a table's rows through a graph of models, enrichers and conditions, written back; a kind of task, each
-    # trigger a schedule. They read and write tables as the admin does through /db.
+    # trigger a schedule. They read and write tables as the admin does through /db, and a bucket's files whole.
     workflows = WorkflowRunner(WorkflowStore(database), tables, model_manager, tasks, scheduler,
-                               enrich=enrichers.enrich, debug=Config.DEBUG, keep_days=Config.WORKFLOW_RUN_DAYS)
+                               enrich=enrichers.enrich, debug=Config.DEBUG, keep_days=Config.WORKFLOW_RUN_DAYS,
+                               read_file=buckets.read)
 
     # Evidence capture (/evidence) shares the database too; its files and key live in DATA_DIR/evidence.
     evidence_tsa = Tsa(Config.EVIDENCE_TSA_URL, version=APP_VERSION)

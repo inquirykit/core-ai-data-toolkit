@@ -1599,7 +1599,7 @@ GET  /workflows/runs/{run}                               # its status, rows alon
 
 The node types, with each one's settings as a JSON Schema, are
 `GET /workflows/nodes`: Table read, Task (any task of `GET /tasks`, its inputs
-JMESPaths on the row), Enrich, IF (outputs `true` and `false`), Switch (a
+JMESPaths on the row), File (below), Enrich, IF (outputs `true` and `false`), Switch (a
 case's number each, and `default`), Set, Merge (puts back together the rows
 of one source row that went different ways), SQL and Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
@@ -1623,6 +1623,34 @@ keeps its place (for a Merge after, and in an invoke's answer) by keeping
 `_row`; a row the SQL makes (a count) is one of its own. It sees one page at a
 time (`page_size`, at most 1,000 rows), so a count or a dedupe is of a page,
 not of the whole table; a join reads the whole of the other table.
+A File node reads the bucket file each row names (`file`, a JMESPath, `id` by
+default, which is the file's when the rows are the bucket's own) and puts it
+under the node's id: `content`, `name`, `content_type` and `size`. Its
+`encoding` says what `content` is: `text` (an HTML or MHTML page's visible
+text, else the file as UTF-8), `base64` (the audio speech-to-text takes), or
+`data_url` (an image for a vision-language chat). A file that is gone, larger
+than `max_bytes` (10 MiB unless said, 25 MiB at most: every row of a page holds
+its file at once) or not text goes to its `error` output. So the recordings
+uploaded to a bucket are transcribed into a table, a page of files at a time:
+
+```bash
+POST /workflows {"name": "Transcribe calls", "page_size": 10, "trigger": {"interval_s": 600},
+  "nodes": [
+    {"id": "A", "type": "table.read", "settings": {"workspace": "calls", "table": "recordings", "only_new": true}},
+    {"id": "F", "type": "file", "settings": {"workspace": "calls", "bucket": "recordings", "encoding": "base64"}},
+    {"id": "S", "type": "task", "settings": {"task": "speech-to-text", "model": "openai/whisper-small",
+                                             "inputs": {"audio": "F.content", "filename": "name"}}},
+    {"id": "K", "type": "table.write", "settings": {"workspace": "calls", "table": "transcripts",
+                                                    "fields": {"file": "id", "name": "name", "text": "S.text"}}}],
+  "edges": [{"source": "A", "target": "F"}, {"source": "F", "target": "S"}, {"source": "S", "target": "K"}]}
+```
+
+An image reaches a vision-language model as a chat whose `image_url` is the
+data URL: `"inputs": {"text": "'Describe it'", "messages": "[{role: 'user',
+content: [{type: 'text', text: 'Describe it'}, {type: 'image_url', image_url:
+{url: F.content}}]}]"}`. An invokable workflow with a File node reads its
+bucket's files for whoever invokes it, by the ids they send.
+
 Saving checks the graph: one Table read, no cycle, every node reached, every
 JMESPath, each task known, given every input it needs and its model in
 `ALLOWED_MODELS`, and each node's result read only after it and by the fields

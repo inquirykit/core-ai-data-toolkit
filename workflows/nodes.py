@@ -18,10 +18,11 @@ for the rows it could not do, each with ``_error`` saying why.
 """
 
 import asyncio
+import base64
 import functools
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 from collections.abc import Awaitable, Callable
 
 import jmespath
@@ -29,6 +30,7 @@ from pydantic import Field
 
 from core.bodies import NoExtra
 from core.errors import Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
+from core.text import file_text
 from models import contracts, registry
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,9 @@ ERROR_CHARS = 500
 # What a SQL node's query may give for a page, and take.
 SQL_ROWS = 10_000
 SQL_TIME_MS = 30_000
+# A File node's files: the largest it reads unless told, and the largest it may be told (MAX_AUDIO_BYTES' default).
+FILE_BYTES = 10 * 1024 ** 2
+MAX_FILE_BYTES = 25 * 1024 ** 2
 # A JMESPath, as a setting's schema says it.
 Path = Field(..., min_length=1, max_length=2000, description="A JMESPath on the row")
 # An enricher's result status (enrichers/runner.py, Status, which this cannot import; tests/test_vocabularies.py ties
@@ -124,7 +129,7 @@ class Settings(NoExtra):
 @dataclass
 class Step:
     """A node at work: its id and checked settings, the graph it is in, the runner whose services it uses (``manager``,
-    ``enrich``, ``tables``, ``store``), whether the run writes (a dry run does not), the run's id, whether its rows go
+    ``enrich``, ``read_file``, ``tables``, ``store``), whether the run writes (a dry run does not), the run's id, whether its rows go
     back to a client (an invoke), and its counts, which ``run`` may add to (a Table write's ``written``, a Task's
     ``revisions``)."""
 
@@ -290,6 +295,53 @@ async def _enrich(step: Step, items: list[Row]) -> Outputs:
     return await each(step, items, one)
 
 
+# File ----------------------------------------------------------------
+class FileNode(Settings):
+    workspace: str = Field(..., min_length=1, description="The workspace the bucket is in")
+    bucket: str = Field(..., min_length=1, description="The bucket the files are in")
+    file: str = Field("id", min_length=1, max_length=2000, description="The file's id, from a JMESPath on the row: id "
+                                                                       "when the rows are the bucket's own")
+    encoding: Literal["text", "base64", "data_url"] = Field(
+        "text", description="How the content goes on the row: text (an HTML or MHTML page's visible text, else the "
+                            "file as UTF-8), base64 (speech-to-text's audio), or a data URL (an image for a "
+                            "vision-language chat's image_url)")
+    max_bytes: int = Field(FILE_BYTES, ge=1, le=MAX_FILE_BYTES,
+                           description="Larger files go to the error output: every row of a page holds its file at once")
+
+
+async def _check_file(step: Step) -> None:
+    await _workspace_there(step)
+    try:
+        await step.runner.tables.check_bucket(step.settings.workspace, step.settings.bucket)
+    except (Refused, NotFound) as e:
+        raise type(e)(f"Node {step.id!r}: {e}") from None
+
+
+async def _file(step: Step, items: list[Row]) -> Outputs:
+    s = step.settings
+    if step.runner.read_file is None:
+        raise NodeFailed(step.id, "This service reads no bucket files")
+
+    async def one(row: Row) -> dict[str, Any]:
+        file_id = search(s.file, row)
+        if not isinstance(file_id, str) or not file_id:
+            raise RowFailed(f"{s.file} is not a file's id on this row")
+        found, data = await step.runner.read_file(s.workspace, s.bucket, file_id, s.max_bytes)
+        name, media_type = found["name"], found["content_type"]
+        if s.encoding == "text":
+            try:
+                content = await asyncio.to_thread(file_text, name, media_type, data)
+            except UnicodeDecodeError:
+                raise RowFailed(f"{name} is not text ({media_type}): read it as base64 or a data URL") from None
+        else:
+            content = base64.b64encode(data).decode("ascii")
+            if s.encoding == "data_url":
+                content = f"data:{media_type};base64,{content}"
+        return {"content": content, "name": name, "content_type": media_type, "size": len(data)}
+
+    return await each(step, items, one)
+
+
 # IF and Switch -------------------------------------------------------
 class IfNode(Settings):
     condition: str = Path
@@ -417,6 +469,10 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="enrich", label="Enrich", settings=EnrichNode, run=_enrich, result=True,
              outputs=lambda s: ["out", "error"], expressions=lambda s: [s.value],
              description="Look a value of the row up with the enrichers; what they found goes under the node's id"),
+    NodeType(type="file", label="File", settings=FileNode, run=_file, check=_check_file, result=True,
+             gives=lambda s: ["content", "name", "content_type", "size"], outputs=lambda s: ["out", "error"],
+             expressions=lambda s: [s.file],
+             description="Read the bucket file the row names; its content goes under the node's id"),
     NodeType(type="if", label="IF", settings=IfNode, run=_if, outputs=lambda s: ["true", "false"],
              expressions=lambda s: [s.condition],
              description="Rows the condition holds for go one way, the rest the other"),

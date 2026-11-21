@@ -272,6 +272,14 @@ class BucketFiles:
             path, found = await asyncio.to_thread(self._stat, workspace, bucket, file_id)
         return rows[0], path, found
 
+    async def read(self, workspace: str, bucket: str, file_id: str, max_bytes: int) -> tuple[Row, bytes]:
+        """The file's row and its bytes, whole, for work that reads a file at once (a workflow's File node, which
+        api/app.py gives this): TooLarge past ``max_bytes``, else as ``locate``."""
+        row, path, found = await self.locate(workspace, bucket, file_id)
+        if found.st_size > max_bytes:
+            raise TooLarge(f"The file {file_id} is {found.st_size} bytes, past the {max_bytes} it may be read at")
+        return row, await asyncio.to_thread(path.read_bytes)
+
     def _stat(self, workspace: str, bucket: str, file_id: str) -> tuple[Path, os.stat_result]:
         path = self.path(workspace, bucket, file_id)
         try:

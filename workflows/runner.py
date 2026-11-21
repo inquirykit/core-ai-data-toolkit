@@ -59,6 +59,9 @@ import builtins
 
 logger = logging.getLogger(__name__)
 
+# A bucket file's row and bytes: (workspace, bucket, file id, the most bytes it may have) -> (row, bytes).
+ReadFile = Callable[[str, str, str, int], Awaitable[tuple[dict[str, Any], bytes]]]
+
 KIND = "workflow"
 # Runs of different workflows at once.
 CONCURRENCY = 2
@@ -72,12 +75,14 @@ INVOKE_ROWS = 100
 class WorkflowRunner:
     """The workflows in ``store``, their runs on ``tasks`` and schedules on ``scheduler``. Rows are read from and
     written to ``tables`` (the TableStore, as an admin writes through /db: never a table the service keeps), models
-    run through ``manager``, and ``enrich`` is the enrichers' ``EnrichService.enrich``."""
+    run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich``, and ``read_file`` the buckets'
+    ``BucketFiles.read`` (a File node's; None: none can run)."""
 
     def __init__(self, store: WorkflowStore, tables: GraphStore, manager: ModelManager, tasks: TaskRunner,
                  scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]], debug: bool = False,
-                 keep_days: float = 0):
+                 keep_days: float = 0, read_file: ReadFile | None = None):
         self.store = store
+        self.read_file = read_file
         # DEBUG: an invoke's rows say the text of an error nobody expected, as the service's answers do.
         self.debug = debug
         self.tables = tables

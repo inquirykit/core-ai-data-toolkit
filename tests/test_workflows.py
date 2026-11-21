@@ -73,7 +73,7 @@ def edge(source, target, output="out"):
 # ------------------------------------------------------------------- the spec
 def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     nodes = {n["type"]: n for n in client.get("/workflows/nodes").json()["nodes"]}
-    assert set(nodes) == {"table.read", "task", "enrich", "if", "switch", "set", "merge", "sql",
+    assert set(nodes) == {"table.read", "task", "file", "enrich", "if", "switch", "set", "merge", "sql",
                           "table.write"}
     assert nodes["if"]["outputs"] == ["true", "false"] and nodes["switch"]["outputs"] is None
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
@@ -403,6 +403,90 @@ def test_a_sql_node_joins_the_rows_with_a_table_filters_and_reshapes_them(client
                                                   invokable=True)).json()
     rows = client.post(f"/workflows/{counted['id']}/invoke", json={"rows": [{"x": 1}, {"x": 2}]}).json()["rows"]
     assert rows == [{"x": 1}, {"x": 2}, {"n": 2}]
+
+
+# --------------------------------------------------------------------- files
+class Listener(FakeModel):
+    """Hears how many bytes of audio it was given."""
+
+    async def predict(self, request):
+        return {"text": f"heard {len(request.audio)} bytes of {request.filename}", "language": "en"}
+
+
+class Looker(FakeModel):
+    """Says what the chat's image was."""
+
+    async def predict(self, request):
+        url = request.messages[0].content[1].image_url.url
+        return {"text": f"saw {url.split(';')[0]}"}
+
+
+@pytest.fixture
+def media(client, tickets):
+    """A bucket of the wf workspace with a page, a recording and an image."""
+    assert client.post("/db/wf", json={"name": "media", "bucket": True}).status_code == 201
+    files = {"page.html": ("text/html", b"<html><head><title>x</title></head><body><p>spam offer</p></body></html>"),
+             "call.wav": ("audio/wav", b"RIFF" + bytes(96)), "cat.png": ("image/png", b"\x89PNG" + bytes(28))}
+    for name, (kind, data) in files.items():
+        r = client.post("/db/wf/media/_files", params={"name": name}, content=data, headers={"Content-Type": kind})
+        assert r.status_code == 201, r.text
+    return "media"
+
+
+def media_read():
+    return {"id": "A", "type": "table.read", "settings": {"workspace": "wf", "table": "media"}}
+
+
+def only(kind):
+    return {"id": "I", "type": "if", "settings": {"condition": f"starts_with(content_type, '{kind}')"}}
+
+
+def read_file(encoding, **more):
+    return {"id": "F", "type": "file", "settings": {"workspace": "wf", "bucket": "media", "encoding": encoding, **more}}
+
+
+def test_a_file_node_takes_a_buckets_files_to_a_model_as_text_audio_or_an_image(client, media):
+    def dry(kind, *nodes):
+        ids = ["A", "I", *(n["id"] for n in nodes)]
+        edges = [edge(a, b, "true" if a == "I" else "out") for a, b in zip(ids, ids[1:])]
+        r = client.post("/workflows/dry-run", json={"spec": spec([media_read(), only(kind), *nodes], edges)})
+        assert r.status_code == 200, r.text
+        return r.json()["nodes"]
+
+    # A page's visible text, to a text task.
+    out = dry("text/", read_file("text"), {**CLASSIFY, "settings": {**CLASSIFY["settings"], "inputs": {"text": "F.content"}}})
+    assert out["F"]["samples"][0]["F"] == {"content": "spam offer", "name": "page.html", "content_type": "text/html",
+                                           "size": 72}
+    assert out["B"]["samples"][0]["B"]["label"] == "SPAM"
+    # A recording, as base64, to speech-to-text.
+    with registered(Listener, task="speech-to-text", match="stt:*"):
+        hear = {"id": "S", "type": "task", "settings": {"task": "speech-to-text", "model": "stt:m",
+                                                        "inputs": {"audio": "F.content", "filename": "F.name"}}}
+        out = dry("audio/", read_file("base64"), hear)
+    assert out["S"]["samples"][0]["S"]["text"] == "heard 100 bytes of call.wav"
+    # An image, as a data URL, in a vision-language chat.
+    with registered(Looker, task="vision-language", match="vlm:*"):
+        chat = ("[{role: 'user', content: [{type: 'text', text: 'What is it?'}, "
+                "{type: 'image_url', image_url: {url: F.content}}]}]")
+        look = {"id": "V", "type": "task", "settings": {"task": "vision-language", "model": "vlm:m",
+                                                        "inputs": {"text": "'What is it?'", "messages": chat}}}
+        out = dry("image/", read_file("data_url"), look)
+    assert out["V"]["samples"][0]["V"]["text"] == "saw data:image/png"
+
+
+def test_a_file_it_cannot_read_takes_the_error_way(client, media):
+    nodes = [media_read(), read_file("text", max_bytes=80), write("K", "texts"), write("E", "unread")]
+    edges = [edge("A", "F"), edge("F", "K"), edge("F", "E", "error")]
+    out = client.post("/workflows/dry-run", json={"spec": spec(nodes, edges)}).json()["nodes"]["F"]
+    # The page fits, the recording is too large, the image is not text.
+    assert out["rows_out"] == 1 and out["failed"] == 2
+    missing = client.post("/workflows/dry-run", json={"spec": spec(
+        [read(), {**read_file("text"), "settings": {**read_file("text")["settings"], "file": "id"}},
+         write("E", "unread")], [edge("A", "F"), edge("F", "E", "error")])}).json()["nodes"]["F"]
+    assert missing["failed"] == 5 and "file id" in missing["error"]
+    r = client.post("/workflows", json=spec([read(), {**read_file("text"), "settings": {
+        **read_file("text")["settings"], "bucket": "tickets"}}], [edge("A", "F")]))
+    assert r.status_code == 400 and "Node 'F'" in r.json()["detail"]
 
 
 def test_a_sql_that_fails_says_which_node(client, tickets):

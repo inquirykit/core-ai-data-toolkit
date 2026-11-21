@@ -13,7 +13,7 @@ One line per folder; each module's docstring says what the module is. A new fold
 ```
 ai_toolkit/
 ├── main.py                   # Entry point (uvicorn)
-├── core/                     # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes; PROJECT_ROOT
+├── core/                     # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, the words of a page; PROJECT_ROOT
 ├── db/                       # Embedded DuckDB: the Database and the store bases (engine.py, specs.py), and the /db workspaces of tables, edges and vectors (tables.py, graph.py)
 ├── tasks/                    # The one queue of background work (runner.py), its schedules and webhooks
 ├── models/                   # Model management (see models/README.md): the task contracts, the registry, the cache budgeted by model size, the manager and its batching
@@ -192,7 +192,7 @@ The manager records every request (model, task, outcome, duration, whether it ha
 
 ## Workflows (`/workflows`)
 
-A *workflow* takes the rows of one table through a graph of nodes, models, enrichers, conditions, SQL and writes, as a JSON spec (`workflows/spec.py`; each node type one entry in `workflows/nodes.py`; `api/workflow_routes.py`). A run is a kind of task that reads the table a page at a time and takes each page through the graph in memory, each Task node's rows sent one request each through the model manager as wide as the model takes them (`ModelManager.width`), at low priority; it keeps how far it read on its task after each page, so it resumes after a restart (`workflows/runner.py`). A trigger is a schedule of its own kind (`tasks/schedule.py`). The Workflows section (`frontend/src/admin/workflows/`) draws a workflow on a canvas (React Flow), its node types' settings as forms from their schemas, and shows a dry run's or a run's rows along each edge.
+A *workflow* takes the rows of one table through a graph of nodes, models, bucket files, enrichers, conditions, SQL and writes, as a JSON spec (`workflows/spec.py`; each node type one entry in `workflows/nodes.py`; `api/workflow_routes.py`). A run is a kind of task that reads the table a page at a time and takes each page through the graph in memory, each Task node's rows sent one request each through the model manager as wide as the model takes them (`ModelManager.width`), at low priority; it keeps how far it read on its task after each page, so it resumes after a restart (`workflows/runner.py`). A trigger is a schedule of its own kind (`tasks/schedule.py`). The Workflows section (`frontend/src/admin/workflows/`) draws a workflow on a canvas (React Flow), its node types' settings as forms from their schemas, and shows a dry run's or a run's rows along each edge.
 
 ## Jobs (`/jobs`)
 

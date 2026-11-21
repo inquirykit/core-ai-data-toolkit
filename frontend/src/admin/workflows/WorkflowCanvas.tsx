@@ -24,7 +24,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "../../shared/flow.css";
-import { Cpu, Database, Merge, PenLine, Route, ScanSearch, Sheet, Split, TableProperties, Workflow, type LucideIcon } from "lucide-react";
+import { Cpu, Database, FileText, Merge, PenLine, Route, ScanSearch, Sheet, Split, TableProperties, Workflow, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,7 @@ import { COLUMN, edgeLabel, flowEdge, freePlace, linkProblem, nextNodeId, nodeBa
 const ICONS: Record<string, LucideIcon> = {
   "table.read": Sheet,
   task: Cpu,
+  file: FileText,
   enrich: ScanSearch,
   if: Split,
   switch: Route,

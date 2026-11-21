@@ -9,7 +9,8 @@ loads at a time, so two loads cannot both decide they fit.
 
 Beside a CUDA GPU, the models on it and the models in RAM are counted apart
 (``memory.pool``): each memory up to ``max_memory_gb`` and within what it has
-free, and a load evicts only models in its own. On a Mac there is one memory.
+free, and a load evicts only models in its own and waits only behind loads for
+its own. On a Mac there is one memory.
 
 A model is never evicted while a request is using it: requests check an
 entry out and back in, and eviction only takes entries nobody holds. Nor is
@@ -188,8 +189,8 @@ class ModelCache:
         self._locks: dict[str, tuple[asyncio.Lock, list[int]]] = {}
         # Across keys: one load (and the room-making before it) at a time.
         self._load_lock = asyncio.Lock()
-        # Loads waiting for room -> their rank, (-priority, since): the lowest makes room first.
-        self._waiting: dict[object, tuple[int, float]] = {}
+        # Loads waiting for room -> (their memory's pool, -priority, since): in each pool the lowest makes room first.
+        self._waiting: dict[object, tuple[str, int, float]] = {}
         # Notified whenever an entry is checked in or removed.
         self._changed = asyncio.Condition()
 
@@ -359,18 +360,19 @@ class ModelCache:
         """Hold the load slot (``_load_lock``) with room made for ``need`` bytes on ``device``, for a load of
         ``priority`` asked for at ``since``; CapacityError when there is none ``wait_timeout`` seconds after ``since``.
 
-        The waiting loads take turns by rank (priority, then age): only the first evicts and drains, and none holds
-        the slot while it waits, so a more urgent load that comes later goes ahead of them.
+        The loads waiting for the same memory take turns by rank (priority, then age): only the first evicts and
+        drains, and none holds the slot while it waits, so a more urgent load that comes later goes ahead of them.
         """
-        me = object()
-        self._waiting[me] = (-priority, since)
+        me, pool = object(), memory.pool(device)
+        self._waiting[me] = (pool, -priority, since)
         deadline = since + self.wait_timeout
         drained: tuple[str, Entry] | None = None
         reason: str | None = "more urgent loads are waiting"
         try:
             while True:
                 async with self._load_lock:
-                    if min(self._waiting, key=self._waiting.__getitem__) is me:
+                    same_pool = [w for w, rank in self._waiting.items() if rank[0] == pool]
+                    if min(same_pool, key=self._waiting.__getitem__) is me:
                         reason, drained = await self._evict(need, device, priority, since, drained)
                         if reason is None:
                             await self._leave(me, drained)

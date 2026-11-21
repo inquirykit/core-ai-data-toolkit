@@ -260,6 +260,21 @@ def test_beside_a_cuda_gpu_each_memory_is_checked_against_its_own_free(monkeypat
     run(scenario())
 
 
+def test_beside_a_cuda_gpu_a_load_waits_only_behind_loads_for_its_own_memory():
+    async def scenario():
+        cache = ModelCache(max_memory_gb=2, device="cuda", wait_timeout=5)
+        await cache.checkout("busy", maker("busy", 2, device="cuda"))
+        waiting = asyncio.create_task(cache.checkout("gpu", maker("gpu", 1, device="cuda")))
+        await until_async(lambda: cache._waiting, what="the GPU load waiting for room")
+        await asyncio.wait_for(use(cache, "rules", 0, RamModel), 1)
+        assert not waiting.done()
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+
+    run(scenario())
+
+
 def test_free_memory_eviction_stops_once_it_frees_nothing(monkeypatch):
     # Free memory is system-wide: when evicting a model does not raise it,
     # evicting the rest would not either, so the load goes ahead.

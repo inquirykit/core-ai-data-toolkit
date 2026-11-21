@@ -226,6 +226,19 @@ def test_cancelling_a_running_task_asks_its_kind_to_stop_and_waits(store):
     assert recorder.order == ["long", "next"]
 
 
+def test_a_cancel_written_as_the_task_is_claimed_is_kept(store):
+    # The claim and the cancel at once, on two threads: the claim's update of the status must not put cancel back.
+    async def scenario():
+        kept = []
+        for n in range(40):
+            await store.insert(f"race-{n}", None, {}, kind="thing")
+            await asyncio.gather(store.claim(f"race-{n}"), store.request_cancel(f"race-{n}"))
+            kept.append((await store.get(f"race-{n}"))["cancel"])
+        return kept
+
+    assert all(asyncio.run(scenario()))
+
+
 async def _status(store, id, status):
     return (await store.get(id))["status"] == status
 

@@ -13,6 +13,7 @@ concurrent one is run again.
 """
 
 import json
+import threading
 import time
 from typing import Any, Literal, get_args
 from collections.abc import Sequence
@@ -104,6 +105,14 @@ class TaskStore(DocumentStore):
 
     def __init__(self, database: Database, tables: TableStore):
         super().__init__(database, tables)
+        self._writes = threading.Lock()
+
+    def _command(self, sql: str, params: dict[str, Any] | None = None) -> int:
+        # One write at a time. Two at once on a task's row can lose one: DuckDB makes an update of an indexed column
+        # (status) a delete and an insert of the whole row as that write saw it, so a cancel written while a claim was
+        # under way came back false, and the job ran on. The service is one process, so a lock keeps them apart.
+        with self._writes:
+            return super()._command(sql, params)
 
     @on_pool
     def insert(self, id: str, job: str | None, params: dict[str, Any], schedule_id: str | None = None,

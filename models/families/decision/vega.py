@@ -36,7 +36,7 @@ class VegaDecisionModel(BaseModel):
         try:
             import vegaml
         except ImportError:
-            raise RuntimeError("vegaml is not installed: uv sync --extra vega  (or: pip install vegaml[vision])") from None
+            raise RuntimeError("vegaml is not installed: uv sync --extra vega --extra strands  (or: pip install vegaml[vision])") from None
 
         source = self.variants.get(self.model_id, self.model_id)
         self.engine = vegaml.load(source, device=self.device, mode="engine")

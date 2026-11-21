@@ -32,7 +32,7 @@ class StrandsDecisionModel(BaseModel):
         try:
             from strands_decider.decision import is_model_checkpoint, load_decision_engine
         except ImportError:
-            raise RuntimeError("strands-decider is not installed: uv sync --extra strands") from None
+            raise RuntimeError("strands-decider is not installed: uv sync --extra vega --extra strands  (or: pip install strands-decider)") from None
 
         if is_model_checkpoint(self.model_id):
             from strands_decider.core import Request

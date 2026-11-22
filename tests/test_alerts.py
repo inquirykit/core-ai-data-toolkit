@@ -118,6 +118,23 @@ def test_a_rule_fires_once_resolves_and_keeps_its_state(world, own_db, tmp_path)
     assert again.webhooks.sent == []
 
 
+def test_a_change_whose_event_could_not_be_sent_is_told_at_the_next_check(world):
+    alerts, requests, tasks, heard = world
+    sending = heard.send
+
+    async def fails_once(event, data, extra_urls=()):
+        heard.send = sending
+        raise RuntimeError("the queue is down")
+
+    heard.send = fails_once
+    asyncio.run(alerts.put(rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)))
+    now = time.time()
+    asyncio.run(alerts.tick(now))  # the loop logs the failure
+    assert heard.sent == [] and asyncio.run(alerts.get("disk"))["state"] != "firing"
+    asyncio.run(alerts.tick(now + 31))
+    assert [e for e, _ in heard.sent] == [FIRED] and asyncio.run(alerts.get("disk"))["state"] == "firing"
+
+
 def test_a_measure_that_cannot_be_read_keeps_the_state_and_says_why(own_db, tmp_path):
     alerts = Alerts(own_db, Sources(TaskRunner(TaskStore(own_db, TableStore(own_db))), tmp_path), Heard())
     asyncio.run(alerts.put(rule(name="errors", measure="error_rate", threshold=5)))

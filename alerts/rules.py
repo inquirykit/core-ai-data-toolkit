@@ -170,7 +170,12 @@ class Alerts(SpecStore):
             return
         event = FIRED if state == FIRING else RESOLVED
         measure = MEASURES[rule.measure]
-        await self.webhooks.send(event, {
-            "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit,
-            "state": state, "value": _finite(value), "since": since,
-        })
+        try:
+            await self.webhooks.send(event, {
+                "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit,
+                "state": state, "value": _finite(value), "since": since,
+            })
+        except Exception:
+            # Not told: back to the state it was in, so the next check finds the change again and tells it.
+            await self._note(rule.name, {"state": was, "since": saved["since"]})
+            raise

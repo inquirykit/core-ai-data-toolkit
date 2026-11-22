@@ -211,10 +211,10 @@ class BucketFiles:
         await self._changed(workspace, bucket)
         return row
 
-    async def _changed(self, workspace: str, bucket: str) -> None:
-        """Tell what copies the files (if anything does) that the bucket's files changed."""
+    async def _changed(self, workspace: str, bucket: str, deleted: bool = False) -> None:
+        """Tell what copies the files (if anything does) that the bucket's files changed: one uploaded, or ``deleted``."""
         if self.copies is not None:
-            await self.copies.changed(workspace, bucket)
+            await self.copies.changed(workspace, bucket, deleted)
 
     async def locate(self, workspace: str, bucket: str, file_id: str,
                      max_bytes: int | None = None) -> tuple[Row, Path, os.stat_result]:
@@ -270,4 +270,4 @@ class BucketFiles:
         except Exception:
             logger.exception("Deleted the file %s of %s/%s, but could not remove its bytes (%s)", file_id, workspace,
                              bucket, path)
-        await self._changed(workspace, bucket)
+        await self._changed(workspace, bucket, deleted=True)

@@ -17,6 +17,13 @@ was changed) never marks a file after it, and nothing is marked as copied to a
 place it is not at. The number is kept with the naming, so this holds across
 restarts.
 
+The record also counts the deletes in the bucket not yet done at its remote
+(``prune``): each delete of a file adds one (``deleted``), and a naming starts
+at one, as its remote may hold objects of files deleted while it named none.
+A copy lists the remote only when the count is not 0 (``prune_due``), and sets
+it back to 0 after, unless a delete came meanwhile (``pruned``). So an upload's
+copy does not list every object the bucket has there.
+
 A bucket's record goes when the bucket does (``forget``, which copies.py asks
 for when files.py tells it). One left by an earlier bucket of the same name is
 forgotten before a bucket is made, so a new bucket names no remote.
@@ -43,7 +50,8 @@ class Namings(DocumentStore):
     there are."""
 
     # A bucket's record, by its workspace and its name.
-    SCHEMA = {NAMING: {"props": {"workspace": "VARCHAR", "name": "VARCHAR", "remote": "VARCHAR", "version": "BIGINT"},
+    SCHEMA = {NAMING: {"props": {"workspace": "VARCHAR", "name": "VARCHAR", "remote": "VARCHAR", "version": "BIGINT",
+                                 "prune": "BIGINT"},
                        "indexes": [("workspace, name", True), ("remote", False)]}}
 
     def __init__(self, database: Database, tables: TableStore):
@@ -86,10 +94,33 @@ class Namings(DocumentStore):
             db = self._db()
             self._commit(db, lambda: (
                 db.execute(f"DELETE FROM {NAMING} WHERE workspace = $w AND name = $b", {"w": workspace, "b": bucket}),
-                self._insert(db, NAMING, {"workspace": workspace, "name": bucket, "remote": remote, "version": version})))
+                self._insert(db, NAMING, {"workspace": workspace, "name": bucket, "remote": remote, "version": version,
+                                         "prune": 1})))
             return True
 
     name = on_pool(_name)
+
+    @on_pool
+    def deleted(self, workspace: str, bucket: str) -> None:
+        """A file of the bucket was deleted: its copy at the remote is to be deleted too."""
+        self._command(f"UPDATE {NAMING} SET prune = coalesce(prune, 0) + 1 WHERE workspace = $w AND name = $b",
+                      {"w": workspace, "b": bucket})
+
+    @on_pool
+    def prune_due(self, workspace: str, bucket: str) -> int | None:
+        """The deletes not yet done at the bucket's remote: 0 when there are none (None, from a record made before
+        they were counted, is some)."""
+        row = self._one(f"SELECT prune FROM {NAMING} WHERE workspace = $w AND name = $b",
+                        {"w": workspace, "b": bucket})
+        return row["prune"] if row else 0
+
+    @on_pool
+    def pruned(self, workspace: str, bucket: str, naming: Naming, seen: int | None) -> None:
+        """The deletes counted as ``seen`` (``prune_due``, before the remote was listed) are done at the remote of
+        ``naming``: the count goes back to 0, unless another came since or the bucket was named again."""
+        self._command(f"UPDATE {NAMING} SET prune = 0 WHERE workspace = $w AND name = $b AND version = $v "
+                      "AND prune IS NOT DISTINCT FROM $seen",
+                      {"w": workspace, "b": bucket, "v": naming[1], "seen": seen})
 
     def _mark_copied(self, workspace: str, bucket: str, ids: list[str], naming: Naming, when: float) -> bool:
         """Say that the files with these ids reached the remote of ``naming`` (``named``, as the copy began) at

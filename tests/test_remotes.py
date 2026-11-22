@@ -341,6 +341,39 @@ def test_files_are_copied_deleted_there_and_read_back(client, workspace, tmp_pat
     assert client.delete("/remotes/rm_copy").status_code == 204
 
 
+def test_a_copy_lists_the_remote_only_when_a_file_was_deleted(client, workspace, tmp_path, monkeypatch):
+    root = tmp_path / "remote"
+    fs_remote(client, "rm_list", root)
+    remotes, namings = app_module.app.state.copies.remotes, app_module.app.state.copies.namings
+    listed = []
+    real = remotes.file_names
+    monkeypatch.setattr(remotes, "file_names", lambda *args: listed.append(args[2]) or real(*args))
+    # A naming's first copy looks at what the remote held under the prefix, then uploads leave it unlisted.
+    set_remote(client, workspace, "rm_list")
+    first = upload(client, workspace, b"first")
+    all_copied(client, workspace, 1)
+    assert len(listed) == 1
+    upload(client, workspace, b"second", name="second.txt")
+    all_copied(client, workspace, 2)
+    assert len(listed) == 1
+    # A delete has the next copy list it, and delete the file's copy there.
+    assert client.delete(f"/db/{workspace}/docs/_files/{first['id']}").status_code == 204
+    waits.until(lambda: not (root / workspace / "docs" / first["id"]).exists(), 20, "its copy is still at the remote")
+    all_copied(client, workspace, 1)
+    assert len(listed) == 2
+    # A delete counted while the remote was being listed is left for the next copy.
+    naming = client.portal.call(namings.named, workspace, "docs")
+    client.portal.call(namings.deleted, workspace, "docs")
+    seen = client.portal.call(namings.prune_due, workspace, "docs")
+    client.portal.call(namings.deleted, workspace, "docs")
+    client.portal.call(namings.pruned, workspace, "docs", naming, seen)
+    assert client.portal.call(namings.prune_due, workspace, "docs") == seen + 1
+    client.portal.call(namings.pruned, workspace, "docs", naming, seen + 1)
+    assert client.portal.call(namings.prune_due, workspace, "docs") == 0
+    set_remote(client, workspace, None)
+    assert client.delete("/remotes/rm_list").status_code == 204
+
+
 def test_a_new_remote_gets_every_file_and_the_old_keeps_its_copies(client, workspace, tmp_path):
     fs_remote(client, "rm_old", tmp_path / "old")
     fs_remote(client, "rm_new", tmp_path / "new")

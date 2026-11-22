@@ -31,8 +31,9 @@ marks files against the naming of the bucket's remote it began with
 again, nothing more is marked and the copy ends there; nothing is deleted at
 the old remote.
 
-Then it lists the remote's objects under the bucket's prefix and deletes those
-whose file is gone here, so a file deleted here is deleted there. A remote that
+Then, when a file was deleted here since the last time (naming.py's
+``prune_due``), it lists the remote's objects under the bucket's prefix and
+deletes those whose file is gone here, so a file deleted here is deleted there. A remote that
 fails fails the task with its message, which the runner retries RETRIES times,
 the wait doubling from RETRY_DELAY_S.
 
@@ -116,21 +117,23 @@ class Copies:
         if now and task["status"] == QUEUED and (task["not_before"] or 0) > time.time():
             await self.tasks.due_now(task["id"])
 
-    async def changed(self, workspace: str, bucket: str) -> None:
-        """A file of the bucket was uploaded or deleted: ask for its copy, when it has a remote. One that cannot be
+    async def changed(self, workspace: str, bucket: str, deleted: bool = False) -> None:
+        """A file of the bucket was uploaded or ``deleted``: ask for its copy, when it has a remote. One that cannot be
         asked for is logged, as the file is kept: the bucket's next change asks again, or the hourly look."""
         if await self.namings.remote_of(workspace, bucket) is None:
             return
         try:
+            if deleted:
+                await self.namings.deleted(workspace, bucket)
             await self.submit(workspace, bucket)
         except Exception:
             logger.exception("Could not queue the copy of %s/%s to its remote: it is queued with the bucket's next "
                              "change, or within the hour", workspace, bucket)
 
     async def _behind(self, workspace: str, bucket: str) -> bool:
-        """Whether the bucket's copy is behind: files wait, or its last copy failed, was cancelled or waits for a
-        retry (a delete it may not have done at the remote)."""
-        if await self.namings.uncopied(workspace, bucket, "", 1):
+        """Whether the bucket's copy is behind: files wait, or deletes, or its last copy failed, was cancelled or waits
+        for a retry."""
+        if await self.namings.uncopied(workspace, bucket, "", 1) or await self.namings.prune_due(workspace, bucket) != 0:
             return True
         last = await self.tasks.find(KIND, _ref(workspace, bucket))
         return last is not None and (last["status"] in (FAILED, CANCELLED)
@@ -222,9 +225,11 @@ class Copies:
             raise TaskFailed(str(e), retry=False) from None
         try:
             op = await asyncio.to_thread(self.remotes.operator, spec)
-            if await self._copy_files(task_id, spec, op, naming, workspace, bucket, stop, done):
+            if (await self._copy_files(task_id, spec, op, naming, workspace, bucket, stop, done)
+                    and (seen := await self.namings.prune_due(workspace, bucket)) != 0):
                 await self.tasks.progress(task_id, None, "deleting what was deleted here")
                 done["deleted"] += await self._prune(spec, op, naming, workspace, bucket, stop)
+                await self.namings.pruned(workspace, bucket, naming, seen)
         except (RemoteError, Unavailable) as e:
             # The remote's own message (a variable not set, among them): what the task fails with.
             raise TaskFailed(str(e)) from None

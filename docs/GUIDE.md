@@ -514,7 +514,7 @@ Every change made through a route that needs the admin key or through the
 setup wizard (`POST`, `PUT`, `PATCH`, `DELETE`), and every delete whatever
 key it takes (a `DELETE`, a `POST` to `_bulk-delete` or `_edges/_delete`, and
 a `_transaction`, which may delete), goes in the audit log, refused attempts too: a client key's
-`DELETE` it has no grant for is there with its `401`. One without a key, or with a key that opens
+`DELETE` it has no grant for is there with its `403`. One without a key, or with a key that opens
 nothing, changed nothing and is not kept: the key usage counts it by the hour (`none`, `unknown`),
 so strangers cannot fill the log. An entry holds the method, the route
 (`/db/{workspace}/{table}`) and the path asked for with its query, the

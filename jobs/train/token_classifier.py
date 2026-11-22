@@ -10,7 +10,8 @@ DATA_DIR/datasets. Each entity's first token is tagged B-<label> and its others
 I-<label>, every other token O; a text past max_length tokens is cut. A share
 of the rows is held out: the model is scored on them after every epoch (the
 micro F1 over their entities, an entity right when its label and tokens are)
-and the best epoch is kept.
+and the best epoch is kept (by its held-out loss when those texts hold no
+entity, where F1 says nothing).
 
 The model is saved to model/ and served afterwards as model ID
 "trained:<job id>" for token-classification (models/families/trained/), by the
@@ -94,11 +95,14 @@ def read_rows(path: str, text_column: str, entities_column: str) -> list[tuple[s
                 entities = json.loads(entities)
             except ValueError:
                 entities = None
+        # Those with whole-number offsets, sorted: one without is left out before it could not be sorted.
+        given = [e for e in (entities if isinstance(entities, list) else [])
+                 if isinstance(e, dict) and type(e.get("start")) is int and type(e.get("end")) is int]
         spans: list[Span] = []
-        for e in sorted((e for e in entities or [] if isinstance(e, dict)), key=lambda e: (e.get("start"), e.get("end"))):
-            label, start, end = e.get("label"), e.get("start"), e.get("end")
-            if (isinstance(label, str) and label.strip() and type(start) is int and type(end) is int
-                    and 0 <= start < end <= len(text) and (not spans or start >= spans[-1][2])):
+        for e in sorted(given, key=lambda e: (e["start"], e["end"])):
+            label, start, end = e.get("label"), e["start"], e["end"]
+            if (isinstance(label, str) and label.strip() and 0 <= start < end <= len(text)
+                    and (not spans or start >= spans[-1][2])):
                 spans.append((label.strip(), start, end))
         rows.append((text, spans))
     return rows
@@ -209,11 +213,14 @@ class TrainTokenClassifier(Job):
 
         checkpoints = ctx.path("checkpoints")
         every_epoch = "epoch" if held else "no"
+        # The best epoch by its held-out F1; by its held-out loss when those texts hold no entity, where F1 is 0 at
+        # every epoch and the first would be kept.
+        best_by = "f1" if any(spans for _, spans in held) else "loss"
         args = TrainingArguments(
             output_dir=str(checkpoints), num_train_epochs=p.epochs, learning_rate=p.learning_rate,
             per_device_train_batch_size=p.batch_size, per_device_eval_batch_size=p.batch_size,
             eval_strategy=every_epoch, save_strategy=every_epoch, logging_strategy="epoch",
-            load_best_model_at_end=bool(held), metric_for_best_model="f1", save_total_limit=1,
+            load_best_model_at_end=bool(held), metric_for_best_model=best_by, save_total_limit=1,
             seed=p.seed, report_to="none", disable_tqdm=True, dataloader_num_workers=0,
             use_cpu=ctx.device == "cpu",
         )

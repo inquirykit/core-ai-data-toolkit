@@ -724,9 +724,13 @@ def test_the_token_job_reads_its_rows_and_tags_and_scores_tokens(tmp_path):
                                     {"label": "PER", "start": 1, "end": 3}, {"label": "X", "start": 18, "end": 40}]},
         {"text": "nobody", "entities": json.dumps([])},
         {"text": "", "entities": [{"label": "PER", "start": 0, "end": 1}]},
+        # One without a start, or entities that are no list, written by hand: left out, not a crash.
+        {"text": "Rome", "entities": [{"label": "LOC", "start": 0, "end": 4}, {"label": "LOC", "end": 2}]},
+        {"text": "odd", "entities": 7},
     ]))
     # Sorted; one overlapping the one before it, or past the text, is left out; a text without entities stays.
-    assert tk.read_rows(str(lines), "text", "entities") == [(text, [("PER", 0, 3), ("LOC", 15, 20)]), ("nobody", [])]
+    assert tk.read_rows(str(lines), "text", "entities") == [(text, [("PER", 0, 3), ("LOC", 15, 20)]), ("nobody", []),
+                                                            ("Rome", [("LOC", 0, 4)]), ("odd", [])]
 
     # Tokens as a word-piece tokenizer gives them: [CLS], "Ada", "met", " Bob" (its space), "in", "Par", "is", [SEP].
     offsets = [(0, 0), (0, 3), (4, 7), (7, 11), (12, 14), (15, 18), (18, 20), (0, 0)]

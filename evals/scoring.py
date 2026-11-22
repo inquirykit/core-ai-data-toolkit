@@ -289,11 +289,13 @@ def entity_report(count: int, labels: Sequence[tuple[str, int, int, int]]) -> di
     """For a run whose outputs are entities (token classification), over its ``count`` examples with entities in
     both the output and the reference, from each label's (spelling, hits, predicted, support) (EvalStore.entity_counts):
     the micro precision, recall and F1 over every entity, and each label's, with its support (the reference's entities
-    of it). An entity is a hit when the reference has one of its label, start and end. None when no item has both."""
+    of it). An entity is a hit when the reference has one of its label, start and end. None when no item has both.
+    Examples with no entities in either are all right, as entity_f1 scores each: 1 throughout."""
     if not count:
         return None
     hits, predicted, support = (sum(row[i] for row in labels) for i in (1, 2, 3))
-    return {"count": count, **_figures(hits, predicted, support),
+    micro = _figures(hits, predicted, support) if predicted or support else {"precision": 1.0, "recall": 1.0, "f1": 1.0}
+    return {"count": count, **micro,
             "labels": [{"label": label, **_figures(h, p, s), "support": s} for label, h, p, s in labels]}
 
 

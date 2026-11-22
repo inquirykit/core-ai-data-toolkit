@@ -278,6 +278,9 @@ def test_entity_report_counts_entities_against_references(evals_store):
     assert by_label["ORG"]["precision"] == 0.0 and by_label["ORG"]["support"] == 0
     assert by_label["PER"]["f1"] == 1.0
     assert scoring.entity_report(0, []) is None
+    # Examples none of which has an entity, found or wanted, are all right, as entity_f1 scores each.
+    assert scoring.entity_report(3, [])["f1"] == 1.0 and scoring.entity_f1("", None, {"output": {"entities": []},
+                                                                                     "reference": {"entities": []}}) == 1.0
 
 
 # ------------------------------------- traces (the request log's, monitoring/: datasets copy them)

@@ -570,6 +570,13 @@ def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(clie
     assert "is empty on this row" in whys[0] and "is not a text" in whys[1]
 
 
+def test_a_split_breaks_at_a_blank_line_as_windows_ends_lines_too():
+    from workflows.nodes import chunks
+
+    text = "First paragraph here is long enough.\r\n\r\nSecond paragraph follows with words.\r\nA line in it."
+    assert [c for _, c in chunks(text, 60, 0, "paragraph", 10)][0] == "First paragraph here is long enough."
+
+
 def test_a_split_refuses_an_overlap_too_long_and_a_text_of_too_many_chunks(client, tickets):
     split = {"id": "S", "type": "split", "settings": {"text": "body", "size": 100, "overlap": 50}}
     r = client.post("/workflows", json=spec([read(), split], [edge("A", "S")]))
@@ -646,6 +653,14 @@ def test_a_search_node_finds_the_rows_nearest_each_rows_text_within_its_filters(
     near = {s["id"]: s["S"]["results"] for s in asked(client, ask(k=2))["samples"] if "S" in s}["q1"]
     assert [hit["row"]["id"] for hit in near] == ["c1", "c2"] and "v" not in near[0]["row"]
     assert near[0]["row"]["lang"] == "en"
+
+
+def test_a_search_nodes_filter_takes_a_rows_text_as_text(client, kb):
+    # "123" and "null" are texts on the row, not a number and nothing.
+    assert client.put("/db/wf/kb/n1", json={"text": "my cat counts", "lang": "null", "code": "123"}).status_code == 201
+    for settings in ({"code": "'123'"}, {"lang": "'null'"}):
+        found = {s["id"]: s["S"]["results"] for s in asked(client, ask(k=5, filters=settings))["samples"] if "S" in s}
+        assert [hit["row"]["id"] for hit in found["q1"]] == ["n1"], settings
 
 
 def test_a_search_node_reranks_what_it_found(client, kb):

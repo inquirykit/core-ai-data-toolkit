@@ -379,8 +379,10 @@ SPLIT_ROWS = 10_000
 # sentence's, a space.
 _SENTENCE = re.compile(r"[.!?\u3002\uff01\uff1f\u2026][\"'\u201d\u2019)\]]*\s")
 _SPACE = re.compile(r"\s")
+# A blank line, as Unix or Windows ends lines (a text from a Word document or a form: \r\n).
+_PARAGRAPH = re.compile(r"\r?\n[ \t]*\r?\n")
 BREAKS: dict[str, tuple[str | re.Pattern[str], ...]] = {
-    "paragraph": ("\n\n", "\n", _SENTENCE, _SPACE), "sentence": (_SENTENCE, "\n", _SPACE), "word": (_SPACE,)}
+    "paragraph": (_PARAGRAPH, "\n", _SENTENCE, _SPACE), "sentence": (_SENTENCE, "\n", _SPACE), "word": (_SPACE,)}
 
 
 # A field of a row, or a field within one (F.text): what a Split node cuts, and leaves out of its chunks' rows.
@@ -549,8 +551,9 @@ async def _nearest(step: Step, items: list[Row]) -> Outputs:
         filters = []
         for name, path in s.filters.items():
             value = search(path, row)
-            # As the search route takes a filter's value: a string as it is, anything else as JSON.
-            filters.append((name, value if isinstance(value, str) else json.dumps(value)))
+            # As JSON, which the search route reads a filter's value as when it can: a row's "123" or "null" is that
+            # text, not the number or nothing.
+            filters.append((name, json.dumps(value)))
         async with width:
             found = await tables.search(s.workspace, s.table, text=text, k=s.k, filters=filters, hybrid=s.hybrid,
                                         rerank=s.rerank)

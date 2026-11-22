@@ -21,6 +21,8 @@ import email
 import email.policy
 import io
 import re
+import threading
+import time
 import zipfile
 from html import unescape
 from html.parser import HTMLParser
@@ -40,6 +42,8 @@ MAX_EXTRACTED = 10_000_000
 # to it: Linux): a small file can draw one form a million times, each read again.
 PDF_SECONDS = 60
 PDF_MEMORY = 2 * 1024 ** 3
+# Seconds the reader started ahead for the next PDF waits for one before it ends.
+READER_IDLE_S = 600
 
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 PDF_TYPES = ("application/pdf",)
@@ -177,27 +181,59 @@ def _capped(name: str, length: int, most: int | None = None) -> None:
         raise Refused(f"{name} holds more than {most:,} characters of text, more than this reads")
 
 
-def pdf_text(name: str, data: bytes, seconds: float = PDF_SECONDS) -> str:
-    """A PDF's text, its pages apart by a blank line. One that only an owner's password locks (against copying or
-    printing) is read, as a viewer reads it. It is read in a process of its own (core/pdf_reader.py), killed past
-    ``seconds`` (Refused): pypdf can spend hours on a small file (a form drawn a million times, a font named ten
-    thousand times), which on a thread of this one nothing could stop."""
-    import json
+_spare = None  # the reader started ahead (subprocess.Popen), its imports done, and when (time.monotonic())
+_spare_lock = threading.Lock()
+
+
+def _start_reader():
     import subprocess
     import sys
 
     from . import PROJECT_ROOT, procs
 
+    return subprocess.Popen([sys.executable, "-m", "core.pdf_reader", str(READER_IDLE_S)], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=PROJECT_ROOT,
+                            env=procs.python_env(cpu_only=True), start_new_session=True)
+
+
+def _reader():
+    """A reader for one PDF: the one started ahead, and another started ahead for the next. One that has waited half
+    of READER_IDLE_S is ended instead, so none is taken as its own alarm ends it."""
+    global _spare
+    with _spare_lock:
+        taken = None
+        if _spare is not None:
+            ahead, started = _spare
+            if ahead.poll() is None and time.monotonic() - started < READER_IDLE_S / 2:
+                taken = ahead
+            else:
+                ahead.kill()
+                ahead.wait()
+        _spare = (_start_reader(), time.monotonic())
+    return taken or _start_reader()
+
+
+def pdf_text(name: str, data: bytes, seconds: float = PDF_SECONDS) -> str:
+    """A PDF's text, its pages apart by a blank line. One that only an owner's password locks (against copying or
+    printing) is read, as a viewer reads it. It is read in a process of its own (core/pdf_reader.py), killed past
+    ``seconds`` (Refused): pypdf can spend hours on a small file (a form drawn a million times, a font named ten
+    thousand times), which on a thread of this one nothing could stop. Each process reads one PDF; the next is
+    started as one is taken, so its start (a tenth of a second, most of it pypdf's import) is not the read's."""
+    import json
+    import subprocess
+
+    reader = _reader()
+    ask = json.dumps({"name": name, "max_pages": MAX_PAGES, "max_chars": MAX_EXTRACTED, "seconds": seconds})
     try:
-        done = subprocess.run([sys.executable, "-m", "core.pdf_reader", name, str(MAX_PAGES), str(MAX_EXTRACTED),
-                               str(seconds)], input=data, capture_output=True, timeout=seconds, cwd=PROJECT_ROOT,
-                              env=procs.python_env(cpu_only=True), start_new_session=True)
+        out, err = reader.communicate(ask.encode() + b"\n" + data, timeout=seconds)
     except subprocess.TimeoutExpired:
+        reader.kill()
+        reader.communicate()
         raise Refused(f"{name} takes longer than {seconds:g} s to read") from None
     try:
-        answer = json.loads(done.stdout)
+        answer = json.loads(out)
     except ValueError:  # killed (out of memory: PDF_MEMORY), or it crashed
-        reason = done.stderr.decode(errors="replace").strip().splitlines()[-1:] or [f"exit {done.returncode}"]
+        reason = err.decode(errors="replace").strip().splitlines()[-1:] or [f"exit {reader.returncode}"]
         raise Refused(f"{name} is not a PDF this can read (its reader stopped: {reason[0][:200]})") from None
     if "refused" in answer:
         raise Refused(answer["refused"])

@@ -132,6 +132,27 @@ def test_a_pdf_whose_fonts_take_long_to_read_is_refused_in_time():
     assert time.monotonic() - started < 5
 
 
+def test_each_pdf_is_read_by_a_reader_started_ahead_and_one_that_waited_long_is_passed_over(monkeypatch):
+    data = pdf("Hello there")
+    assert text.pdf_text("a.pdf", data) == "Hello there"
+    ahead, _ = text._spare
+    assert ahead.poll() is None  # waiting, its imports done, for the next PDF
+    assert text.pdf_text("b.pdf", data) == "Hello there"
+    assert ahead.wait(5) == 0 and text._spare[0] is not ahead  # it read that one and ended; another waits
+    # One that has waited half its time is ended, and the PDF read by a reader of its own.
+    waited, _ = text._spare
+    monkeypatch.setattr(text, "READER_IDLE_S", 0)
+    assert text.pdf_text("c.pdf", data) == "Hello there"
+    assert waited.returncode is not None and waited.returncode != 0
+    # One that ended by itself as it waited is passed over too.
+    monkeypatch.setattr(text, "READER_IDLE_S", 600)
+    assert text.pdf_text("d.pdf", data) == "Hello there"
+    gone, _ = text._spare
+    gone.kill()
+    gone.wait()
+    assert text.pdf_text("e.pdf", data) == "Hello there"
+
+
 def test_a_word_documents_paragraphs_are_its_lines():
     body = ("<w:p><w:r><w:t>Title</w:t></w:r></w:p>"
             "<w:p><w:r><w:t xml:space=\"preserve\">Split </w:t></w:r><w:r><w:t>runs</w:t><w:tab/><w:t>tab</w:t></w:r></w:p>"

@@ -27,8 +27,6 @@ Path segments and query parameters starting with ``_`` belong to the API
 with one.
 """
 
-import csv
-import io
 import json
 import os
 import time
@@ -47,8 +45,9 @@ from db.tables import (
     check_id, decode_cursor, make_schema, sort_keys,
 )
 from core.config import Config
-from core.errors import NotFound, Refused
+from core.errors import Refused
 from ingest import FORMATS, format_of
+from ingest.exports import exported
 from tasks.runner import public
 from . import audit, deps
 from . import responses
@@ -81,8 +80,6 @@ admin_router = APIRouter(prefix="/db", tags=["tables"], dependencies=deps.ADMIN)
 # Rows or ids in one bulk request or transaction.
 MAX_BATCH = 1000
 MAX_LIMIT = 1000
-# Rows an export reads at a time.
-EXPORT_PAGE = 1000
 LIST_PARAMS = {"_limit", "_cursor", "_sort", "_search", "_expand"}
 EDGE_PARAMS = {"_type", "_direction", "_limit", "_cursor"}
 TRAVERSE_PARAMS = {"_type", "_direction", "_depth", "_limit"}
@@ -562,49 +559,11 @@ async def export_rows(
     and an import replaces rows whole, so importing an export again drops the vectors that were given rather than made
     by the field's model (those are made again). Read a page at a time as it is sent, so any number of rows takes
     little memory; rows written meanwhile may or may not be in it. 404 for a table that is not there."""
-    if not await store.table_there(workspace, table):
-        raise NotFound(f"No table {workspace}/{table}")
-    filters = _filters(request, {"_format", "_search"})
-    # Read before the answer starts, so a bad filter is a 400, not a cut file.
-    first = await store.page_after(workspace, table, filters, search, None, EXPORT_PAGE)
-    columns = []
-    if format == "csv":
-        schema = await store.schema(workspace, table, 0)
-        vector = next((f["name"] for f in schema["fields"] if f["type"] == "vector"), None)
-        declared = [f["name"] for f in schema["fields"] if f["name"] != vector]
-        columns = ["id", *declared, *await store.undeclared(workspace, table, filters, search)]
-
-    async def lines():
-        page = first
-        if columns:
-            yield _csv_line(columns)
-        while page:
-            yield "".join(_csv_line([_cell(row.get(c)) for c in columns]) if columns else
-                          json.dumps(row, ensure_ascii=False) + "\n" for row in page)
-            if len(page) < EXPORT_PAGE:
-                break
-            page = await store.page_after(workspace, table, filters, search, page[-1]["id"], EXPORT_PAGE)
-
+    # Its first page read before the answer starts, so a bad filter is a 400, not a cut file.
+    lines = await exported(store, workspace, table, format, _filters(request, {"_format", "_search"}), search)
     media = "text/csv; charset=utf-8" if format == "csv" else "application/jsonl"
-    return StreamingResponse(lines(), media_type=media,
+    return StreamingResponse(lines, media_type=media,
                              headers={"Content-Disposition": f'attachment; filename="{table}.{format}"'})
-
-
-def _cell(value: Any) -> str:
-    """A value as a CSV cell: text as it is, a list or an object as its JSON, nothing (null) empty."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (list, dict)):
-        return json.dumps(value, ensure_ascii=False)
-    return str(value)
-
-
-def _csv_line(cells: list[str]) -> str:
-    out = io.StringIO()
-    csv.writer(out).writerow(cells)
-    return out.getvalue()
 
 
 @router.get("/{workspace}/{table}", **responses.answering(responses.RowsPage))

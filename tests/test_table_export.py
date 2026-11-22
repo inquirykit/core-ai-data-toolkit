@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from access import ClientKeys, Grants
 from api import app as app_module
-from api import table_routes
+from ingest import exports
 from core.config import Config
 
 
@@ -30,7 +30,7 @@ def client():
 @pytest.fixture
 def small_pages(monkeypatch):
     """Pages of 4 rows, so an export of 25 reads 7."""
-    monkeypatch.setattr(table_routes, "EXPORT_PAGE", 4)
+    monkeypatch.setattr(exports, "PAGE", 4)
 
 
 def test_csv_has_every_row_by_id_with_the_declared_fields_first(client, small_pages):

@@ -741,14 +741,14 @@ export function EmptyCard({ icon: Icon, title, body }: { icon: LucideIcon; title
 }
 
 /**
- * A schedule's cadence (shared/tasks.ts' CadenceForm): ``none`` (labelled as the caller says: by hand, once), a cron
- * expression, or every so many minutes, hours or days.
+ * A schedule's cadence (shared/tasks.ts' CadenceForm): ``none`` (labelled as the caller says: by hand, once; left out
+ * when there must be a cadence), a cron expression, or every so many minutes, hours or days.
  */
-export function CadenceFields(props: { label: string; none: string; form: CadenceForm; onChange(form: CadenceForm): void }) {
+export function CadenceFields(props: { label: string; none?: string; form: CadenceForm; onChange(form: CadenceForm): void }) {
   const { form } = props;
   const set = (patch: Partial<CadenceForm>) => props.onChange({ ...form, ...patch });
   const kinds: [CadenceKind, string][] = [
-    ["none", props.none],
+    ...(props.none ? [["none", props.none] as [CadenceKind, string]] : []),
     ["cron", "Cron"],
     ["interval", "Every"],
   ];

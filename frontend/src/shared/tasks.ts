@@ -87,7 +87,7 @@ export interface CadenceForm {
 /** Daily at 03:00 until the admin picks another. */
 const DEFAULT_CADENCE = { cron: "0 3 * * *", amount: "1", unit: "days" as IntervalUnit };
 
-export function cadenceForm(schedule: Pick<Schedule, "cron" | "interval_s"> | null): CadenceForm {
+export function cadenceForm(schedule: Partial<Pick<Schedule, "cron" | "interval_s">> | null): CadenceForm {
   if (schedule?.cron) return { ...DEFAULT_CADENCE, kind: "cron", cron: schedule.cron };
   if (schedule?.interval_s) {
     const { amount, unit } = intervalParts(schedule.interval_s);
@@ -96,10 +96,10 @@ export function cadenceForm(schedule: Pick<Schedule, "cron" | "interval_s"> | nu
   return { ...DEFAULT_CADENCE, kind: "none" };
 }
 
-/** The cadence the form says ({} for none), or what is wrong with it. */
+/** The cadence the form says ({} for none), its cron's spacing tidied, or what is wrong with it. */
 export function cadenceBody(form: CadenceForm): { cron?: string; interval_s?: number } | string {
   if (form.kind === "none") return {};
-  if (form.kind === "cron") return form.cron.trim() ? { cron: form.cron.trim() } : "Give a cron expression";
+  if (form.kind === "cron") return form.cron.trim() ? { cron: form.cron.trim().split(/\s+/).join(" ") } : "Give a cron expression";
   const seconds = intervalSeconds(form.amount, form.unit);
   return seconds === null ? "Give a whole number of minutes, hours or days" : { interval_s: seconds };
 }

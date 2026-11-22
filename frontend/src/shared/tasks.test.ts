@@ -67,7 +67,7 @@ describe("cadence", () => {
 
 describe("a cadence", () => {
   it("is read into the form and back", () => {
-    expect(cadenceBody(cadenceForm({ cron: "0 2 * * 0", interval_s: null }))).toEqual({ cron: "0 2 * * 0" });
+    expect(cadenceBody(cadenceForm({ cron: " 0   2 * * 0 ", interval_s: null }))).toEqual({ cron: "0 2 * * 0" });
     expect(cadenceForm({ cron: null, interval_s: 7200 })).toMatchObject({ kind: "interval", amount: "2", unit: "hours" });
     expect(cadenceBody(cadenceForm({ cron: null, interval_s: 86400 }))).toEqual({ interval_s: 86400 });
     expect(cadenceForm(null).kind).toBe("none");

@@ -11,10 +11,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { ConfirmButton, Field, Segmented, SubmitButton } from "../../shared/components";
+import { CadenceFields, ConfirmButton, Field, SubmitButton } from "../../shared/components";
 import { valueKey } from "../../shared/form-schema";
 import { plural } from "../../shared/format";
 import { poll } from "../../shared/query";
+import { cadenceBody } from "../../shared/tasks";
 import type { TasksResponse } from "../../shared/task-io/schema";
 import type { WorkflowDryRun, WorkflowInfo, WorkflowNodeType, WorkflowRun } from "../../shared/types";
 import { WorkflowCanvas } from "./WorkflowCanvas";
@@ -33,7 +34,6 @@ import {
   type Counts,
   type StepEdge,
   type StepNode,
-  type TriggerKind,
   type WorkflowFields,
 } from "./workflows";
 
@@ -75,6 +75,8 @@ export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; sa
 
   const save = useAction(
     async () => {
+      const cadence = cadenceBody(fields.trigger);
+      if (typeof cadence === "string") throw new Error(cadence);
       if (id) await client.put("/workflows/{id}", { params: { path: { id } }, body: spec });
       else {
         const made = await client.post("/workflows", { body: spec });
@@ -190,42 +192,7 @@ export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; sa
             <Input type="number" min={1} max={1000} value={fields.page_size} onChange={(e) => set({ page_size: e.target.value })} />
           </Field>
           <div className="flex flex-wrap items-end gap-3 md:col-span-3">
-            <Field label="Trigger">
-              <Segmented<TriggerKind>
-                label="Trigger"
-                size="sm"
-                options={[
-                  ["none", "By hand"],
-                  ["cron", "Cron"],
-                  ["interval", "Every"],
-                ]}
-                value={fields.trigger.kind}
-                onChange={(kind) => set({ trigger: { ...fields.trigger, kind } })}
-              />
-            </Field>
-            {fields.trigger.kind === "cron" && (
-              <Input
-                className="h-8 w-48 font-mono"
-                aria-label="Cron expression"
-                placeholder="0 3 * * *"
-                value={fields.trigger.cron}
-                onChange={(e) => set({ trigger: { ...fields.trigger, cron: e.target.value } })}
-              />
-            )}
-            {fields.trigger.kind === "interval" && (
-              <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Input
-                  type="number"
-                  min={60}
-                  className="h-8 w-28"
-                  aria-label="Seconds between runs"
-                  value={fields.trigger.interval}
-                  onChange={(e) => set({ trigger: { ...fields.trigger, interval: e.target.value } })}
-                />
-                seconds, at least 60
-              </span>
-            )}
-            {fields.trigger.kind === "cron" && <span className="pb-2 text-xs text-muted-foreground">minute hour day-of-month month day-of-week, server time</span>}
+            <CadenceFields label="Trigger" none="By hand" form={fields.trigger} onChange={(trigger) => set({ trigger })} />
             <label className="flex items-start gap-2 pb-2 text-sm md:ml-auto" title="Its SQL nodes read as the admin: open it only when what they read is the clients' to see">
               <Checkbox checked={fields.invokable} onCheckedChange={(on) => set({ invokable: on === true })} className="mt-0.5" />
               <span>

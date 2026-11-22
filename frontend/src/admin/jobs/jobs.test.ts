@@ -114,7 +114,7 @@ describe("cadence", () => {
 describe("the schedule form", () => {
   it("round-trips a cron schedule", () => {
     const form = formFromSchedule(schedule({ webhook_url: "https://x.test/hook" }));
-    expect(form).toMatchObject({ name: "nightly", job: "train", cadence: "cron", cron: "0 3 * * *", webhook_url: "https://x.test/hook", enabled: true });
+    expect(form).toMatchObject({ name: "nightly", job: "train", cadence: { kind: "cron", cron: "0 3 * * *" }, webhook_url: "https://x.test/hook", enabled: true });
     expect(form.params).toEqual({ data: "x.csv" });
     expect(validateScheduleForm(form)).toEqual([]);
     expect(scheduleBody(form)).toEqual({
@@ -135,23 +135,24 @@ describe("the schedule form", () => {
 
   it("round-trips an interval schedule", () => {
     const form = formFromSchedule(schedule({ cron: null, interval_s: 5400, enabled: false, priority: "low" }));
-    expect(form).toMatchObject({ cadence: "every", every: "90", unit: "minutes", enabled: false, priority: "low" });
+    expect(form).toMatchObject({ cadence: { kind: "interval", amount: "90", unit: "minutes" }, enabled: false, priority: "low" });
     expect(scheduleBody(form)).toMatchObject({ cron: null, interval_s: 5400, enabled: false, webhook_url: null, priority: "low" });
   });
 
   it("lists what is missing", () => {
     expect(validateScheduleForm(EMPTY_SCHEDULE_FORM)).toEqual(["The schedule needs a name", "Pick a job"]);
     // A cron expression is the server's to take or refuse; only an empty one is held back here.
-    const errors = validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", cron: " ", webhook_url: "ftp://x" });
+    const cadence = EMPTY_SCHEDULE_FORM.cadence;
+    const errors = validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", cadence: { ...cadence, cron: " " }, webhook_url: "ftp://x" });
     expect(errors).toEqual(["Give a cron expression", "The webhook URL starts with https:// or http://"]);
-    expect(validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", cron: "* * *" })).toEqual([]);
-    expect(validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", cadence: "every", every: "0" })).toEqual([
-      "Every takes a whole number of minutes, hours or days, at least 1",
+    expect(validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", cadence: { ...cadence, cron: "* * *" } })).toEqual([]);
+    expect(validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", cadence: { ...cadence, kind: "interval", amount: "0" } })).toEqual([
+      "Give a whole number of minutes, hours or days",
     ]);
   });
 
-  it("tidies the cron's spacing and trims the name", () => {
-    expect(scheduleBody({ ...EMPTY_SCHEDULE_FORM, name: " x ", job: "train", cron: " 0   3 * * * " })).toMatchObject({ name: "x", cron: "0 3 * * *" });
+  it("trims the name", () => {
+    expect(scheduleBody({ ...EMPTY_SCHEDULE_FORM, name: " x ", job: "train" })).toMatchObject({ name: "x", cron: "0 3 * * *" });
   });
 
   it("toggles only enabled", () => {

@@ -7,7 +7,7 @@
 // (JobFields, shared/schema-form.tsx).
 
 import { AUTOGLUON_PREFIX, modelHref, TRAINED_PREFIX } from "../../shared/model-browser/catalog";
-import { intervalParts, intervalSeconds, type IntervalUnit } from "../../shared/tasks";
+import { cadenceBody, cadenceForm, type CadenceForm } from "../../shared/tasks";
 import type { EndpointBody, Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule, ScheduleBody, WebhookDelivery, WebhookEndpoint, WebhookTest } from "../../shared/types";
 
 // ------------------------------------------------------------------- jobs
@@ -154,10 +154,7 @@ export interface ScheduleForm extends RetryForm {
   job: string;
   /** The job's params, as its form (made from the job's params schema) edits them */
   params: Record<string, unknown>;
-  cadence: "cron" | "every";
-  cron: string;
-  every: string;
-  unit: IntervalUnit;
+  cadence: CadenceForm;
   webhook_url: string;
   priority: Priority;
   enabled: boolean;
@@ -169,10 +166,7 @@ export const EMPTY_SCHEDULE_FORM: ScheduleForm = {
   name: "",
   job: "",
   params: {},
-  cadence: "cron",
-  cron: "0 3 * * *",
-  every: "1",
-  unit: "hours",
+  cadence: { ...cadenceForm(null), kind: "cron" },
   webhook_url: "",
   priority: "normal",
   enabled: true,
@@ -182,15 +176,11 @@ export const EMPTY_SCHEDULE_FORM: ScheduleForm = {
 
 /** The form prefilled from a schedule, to edit it. */
 export function formFromSchedule(s: Schedule): ScheduleForm {
-  const every = s.interval_s ? intervalParts(s.interval_s) : null;
   return {
     name: s.name,
     job: s.job,
     params: s.params ?? {},
-    cadence: s.cron ? "cron" : every ? "every" : EMPTY_SCHEDULE_FORM.cadence,
-    cron: s.cron ?? EMPTY_SCHEDULE_FORM.cron,
-    every: every ? String(every.amount) : EMPTY_SCHEDULE_FORM.every,
-    unit: every?.unit ?? EMPTY_SCHEDULE_FORM.unit,
+    cadence: cadenceForm(s),
     webhook_url: s.webhook_url ?? "",
     priority: s.priority,
     enabled: s.enabled,
@@ -205,9 +195,8 @@ export function validateScheduleForm(form: ScheduleForm): string[] {
   if (!form.name.trim()) errors.push("The schedule needs a name");
   if (!form.job) errors.push("Pick a job");
   // A cron expression the server takes or refuses, saying why.
-  if (form.cadence === "cron") {
-    if (!form.cron.trim()) errors.push("Give a cron expression");
-  } else if (intervalSeconds(form.every, form.unit) === null) errors.push("Every takes a whole number of minutes, hours or days, at least 1");
+  const cadence = cadenceBody(form.cadence);
+  if (typeof cadence === "string") errors.push(cadence);
   if (form.webhook_url.trim() && !/^https?:\/\//.test(form.webhook_url.trim())) errors.push("The webhook URL starts with https:// or http://");
   if (form.keep_last.trim() && !/^[1-9]\d*$/.test(form.keep_last.trim())) errors.push("Keep takes a whole number of jobs, at least 1, or nothing");
   errors.push(...validateRetryForm(form));
@@ -216,12 +205,13 @@ export function validateScheduleForm(form: ScheduleForm): string[] {
 
 /** The body of POST or PUT /jobs/schedules: check it with ``validateScheduleForm`` first. */
 export function scheduleBody(form: ScheduleForm): ScheduleBody {
+  const cadence = cadenceBody(form.cadence) as { cron?: string; interval_s?: number };
   return {
     name: form.name.trim(),
     job: form.job,
     params: form.params,
-    cron: form.cadence === "cron" ? form.cron.trim().split(/\s+/).join(" ") : null,
-    interval_s: form.cadence === "every" ? intervalSeconds(form.every, form.unit) : null,
+    cron: cadence.cron ?? null,
+    interval_s: cadence.interval_s ?? null,
     enabled: form.enabled,
     webhook_url: form.webhook_url.trim() || null,
     priority: form.priority,

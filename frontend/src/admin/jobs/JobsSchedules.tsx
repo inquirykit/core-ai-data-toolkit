@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { ConfirmButton, Field, Notice, Segmented, SelectField, StatusDot, SubmitButton, StatusBadge } from "../../shared/components";
+import { CadenceFields, ConfirmButton, Field, Notice, SelectField, StatusDot, SubmitButton, StatusBadge } from "../../shared/components";
 import { fmtAgo, fmtClock } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { SchemaFormHandle } from "../../shared/schema-form";
@@ -32,9 +32,7 @@ import {
 } from "./jobs";
 import { JobFields, RetryFields } from "./JobsSubmit";
 import { LoadedCard } from "../layout";
-import { describeCadence, INTERVAL_UNITS, PRIORITY_OPTIONS, type IntervalUnit } from "../../shared/tasks";
-
-const CRON_HINT = "minute hour day-of-month month day-of-week, e.g. 0 3 * * * is daily at 03:00 (server time)";
+import { describeCadence, PRIORITY_OPTIONS } from "../../shared/tasks";
 
 export function SchedulesCard(props: {
   schedules: Schedule[] | null;
@@ -236,45 +234,8 @@ function ScheduleDialog(props: {
             <Input placeholder="nightly training" autoComplete="off" autoFocus value={form.name} onChange={(e) => set({ name: e.target.value })} />
           </Field>
           <JobFields types={props.types} typesError={props.typesError} job={form.job} params={form.params} paramsForm={paramsForm} onChange={set} />
-          <div className="grid gap-2">
-            <span className="text-sm leading-none font-medium">Cadence</span>
-            <div className="flex flex-wrap items-start gap-2">
-              <Segmented<"cron" | "every">
-                label="Cadence"
-                options={[
-                  ["cron", "Cron"],
-                  ["every", "Every"],
-                ]}
-                value={form.cadence}
-                onChange={(cadence) => set({ cadence })}
-              />
-              {form.cadence === "cron" ? (
-                <Field className="min-w-48 flex-1" label={<span className="sr-only">Cron expression</span>} hint={CRON_HINT}>
-                  <Input
-                    placeholder="0 3 * * *"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono text-[13px]"
-                    value={form.cron}
-                    onChange={(e) => set({ cron: e.target.value })}
-                  />
-                </Field>
-              ) : (
-                <div className="flex flex-1 items-start gap-2">
-                  <Field className="w-24" label={<span className="sr-only">Every</span>}>
-                    <Input type="number" min={1} step={1} inputMode="numeric" value={form.every} onChange={(e) => set({ every: e.target.value })} />
-                  </Field>
-                  <SelectField
-                    className="w-32"
-                    label={<span className="sr-only">Unit</span>}
-                    aria-label="Unit"
-                    value={form.unit}
-                    onChange={(v) => set({ unit: v as IntervalUnit })}
-                    options={INTERVAL_UNITS.map(([value, label]) => ({ value, label }))}
-                  />
-                </div>
-              )}
-            </div>
+          <div className="flex flex-wrap items-start gap-3">
+            <CadenceFields label="Cadence" form={form.cadence} onChange={(cadence) => set({ cadence })} />
           </div>
           <SelectField
             label="Priority"

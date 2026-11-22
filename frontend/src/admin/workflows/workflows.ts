@@ -2,8 +2,8 @@
 // is not drawing: where the hash points, the keys its loads are cached under,
 // a spec as React Flow's nodes and edges and back, each node's outputs, the
 // checks a new edge must pass, where a node with no place of its own goes, the
-// next free node id, a trigger as its form, and the counts of a dry run or a
-// run as words on the canvas.
+// next free node id, the trigger its cadence form says, and the counts of a
+// dry run or a run as words on the canvas.
 
 import type { Edge, Node, XYPosition } from "@xyflow/react";
 import { parseHash } from "../../shared/browser";
@@ -18,7 +18,7 @@ import type {
   WorkflowSpec,
   WorkflowTrigger,
 } from "../../shared/types";
-import { isActive, POLL_ACTIVE_MS } from "../../shared/tasks";
+import { cadenceBody, cadenceForm, isActive, POLL_ACTIVE_MS, type CadenceForm } from "../../shared/tasks";
 
 // ------------------------------------------------------------------- hash
 export type WorkflowLocation = { view: "list" } | { view: "new" } | { view: "edit"; id: string };
@@ -261,27 +261,10 @@ export function nodeSummary(type: NodeKind, settings: Settings): string {
 }
 
 // --------------------------------------------------------------- the spec
-export type TriggerKind = "none" | "cron" | "interval";
-
-/** The trigger as its fields edit it: text, so each is a plain input. */
-export interface TriggerForm {
-  kind: TriggerKind;
-  cron: string;
-  /** Seconds */
-  interval: string;
-}
-
-export function triggerForm(trigger: WorkflowTrigger | null | undefined): TriggerForm {
-  if (trigger?.cron) return { kind: "cron", cron: trigger.cron, interval: "3600" };
-  if (trigger?.interval_s) return { kind: "interval", cron: "", interval: String(trigger.interval_s) };
-  return { kind: "none", cron: "", interval: "3600" };
-}
-
-/** The trigger a form says; the server says what is wrong with it (a cron that does not parse, under 60 seconds). */
-export function triggerOf(form: TriggerForm): WorkflowTrigger | null {
-  if (form.kind === "cron") return { cron: form.cron.trim() };
-  if (form.kind === "interval") return { interval_s: Number(form.interval) };
-  return null;
+/** The trigger a cadence says: null for none, and {} for one not given right, which the server refuses (saving says why first). */
+export function triggerOf(form: CadenceForm): WorkflowTrigger | null {
+  const cadence = cadenceBody(form);
+  return form.kind === "none" ? null : typeof cadence === "string" ? {} : cadence;
 }
 
 /** The fields of a workflow other than its graph, as the editor holds them. */
@@ -289,7 +272,7 @@ export interface WorkflowFields {
   name: string;
   description: string;
   page_size: string;
-  trigger: TriggerForm;
+  trigger: CadenceForm;
   /** Whether a client key may invoke it. */
   invokable: boolean;
 }
@@ -299,7 +282,7 @@ export function fieldsOf(spec: Partial<WorkflowSpec>): WorkflowFields {
     name: spec.name ?? "",
     description: spec.description ?? "",
     page_size: String(spec.page_size ?? 100),
-    trigger: triggerForm(spec.trigger),
+    trigger: cadenceForm(spec.trigger ?? null),
     invokable: spec.invokable ?? false,
   };
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cadenceForm } from "../../shared/tasks";
 import type { WorkflowNodeType, WorkflowSpec } from "../../shared/types";
 import {
   COLUMN,
@@ -24,7 +25,6 @@ import {
   specOf,
   taskInputs,
   toFlow,
-  triggerForm,
   triggerOf,
   workflowHash,
   type StepEdge,
@@ -211,11 +211,10 @@ describe("nodeSummary", () => {
 });
 
 describe("the trigger", () => {
-  it("goes to its form and back", () => {
-    expect(triggerOf(triggerForm(null))).toBeNull();
-    expect(triggerOf(triggerForm({ cron: "0 3 * * *" }))).toEqual({ cron: "0 3 * * *" });
-    expect(triggerOf(triggerForm({ interval_s: 3600 }))).toEqual({ interval_s: 3600 });
-    expect(triggerOf({ kind: "cron", cron: " 5 * * * * ", interval: "" })).toEqual({ cron: "5 * * * *" });
+  it("is the cadence its form says, none by hand", () => {
+    expect(triggerOf(cadenceForm(null))).toBeNull();
+    expect(triggerOf(cadenceForm({ interval_s: 3600 }))).toEqual({ interval_s: 3600 });
+    expect(triggerOf({ ...cadenceForm(null), kind: "interval", amount: "" })).toEqual({});
   });
 });
 

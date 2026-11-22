@@ -786,7 +786,7 @@ export function CadenceFields(props: { label: string; none?: string; form: Caden
       {form.kind === "interval" && (
         <Field label="Every">
           <span className="flex items-center gap-2">
-            <Input type="number" min={1} className="h-8 w-20" aria-label="How many" value={form.amount} onChange={(e) => set({ amount: e.target.value })} />
+            <Input type="number" min={0} step="any" className="h-8 w-20" aria-label="How many" value={form.amount} onChange={(e) => set({ amount: e.target.value })} />
             <SelectInput
               size="sm"
               aria-label="Unit"

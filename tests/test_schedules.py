@@ -140,6 +140,15 @@ def test_bad_schedules_are_refused(client, body, detail):
     assert detail in r.json()["detail"]
 
 
+def test_an_interval_is_whole_seconds(client):
+    """The pages show it in minutes, hours or days and save it back as whole seconds, so it stays as it was saved."""
+    r = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "x"}, "interval_s": 90.5})
+    assert r.status_code == 422, r.text
+    r = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "x"}, "interval_s": 90.0})
+    assert r.status_code == 201 and r.json()["interval_s"] == 90, r.text
+    client.delete(f"/jobs/schedules/{r.json()['id']}")
+
+
 def test_due_schedules_submit_their_job_once(client):
     runner = client.app.state.jobs
     sched = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "tick", "steps": 1}, "interval_s": 60}).json()

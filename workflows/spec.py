@@ -46,7 +46,7 @@ class Edge(NoExtra):
 
 class Trigger(NoExtra):
     cron: str | None = Field(None, max_length=120, description="Five fields, server local time")
-    interval_s: float | None = Field(None, allow_inf_nan=False, description="Seconds between runs, at least 60")
+    interval_s: int | None = Field(None, description="Seconds between runs, at least 60")
 
 
 class WorkflowSpec(NoExtra):

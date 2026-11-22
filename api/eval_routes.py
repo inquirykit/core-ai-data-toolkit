@@ -215,7 +215,7 @@ class CreateRun(RunTemplate):
 class ScheduleRuns(CreateRun):
     cron: str | None = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, server local "
                                                               "time; or interval_s")
-    interval_s: float | None = Field(None, ge=60, allow_inf_nan=False, description="Seconds between runs, at least 60")
+    interval_s: int | None = Field(None, ge=60, description="Seconds between runs, at least 60")
     keep_last: int | None = Field(KEEP_LAST, ge=1, le=100_000, description="The newest of the runs it made that are "
                                                                          "kept, the older deleted; null keeps every one")
 

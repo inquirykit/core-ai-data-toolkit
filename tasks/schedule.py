@@ -170,8 +170,7 @@ class ScheduleSpec(Retries):
     job: str = Field(..., min_length=1, max_length=128, description="What it runs: a job's name, for a job")
     params: dict[str, Any] = Field(default_factory=dict)
     cron: str | None = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, local time")
-    interval_s: float | None = Field(None, ge=1, allow_inf_nan=False,
-                                        description="Seconds between runs (at least 60), instead of cron")
+    interval_s: int | None = Field(None, ge=1, description="Seconds between runs (at least 60), instead of cron")
     enabled: bool = True
     webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when what it submits finishes; a public address, "
                                                                        "unless WEBHOOK_ALLOW_PRIVATE")

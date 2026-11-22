@@ -19,7 +19,7 @@ router = APIRouter(prefix="/admin/backups", tags=["backups"], dependencies=deps.
 
 class ScheduleRequest(NoExtra):
     cron: str | None = Field(None, max_length=120, description="Five fields, server local time; or interval_s")
-    interval_s: float | None = Field(None, ge=60, allow_inf_nan=False, description="Seconds between backups, at least 60")
+    interval_s: int | None = Field(None, ge=60, description="Seconds between backups, at least 60")
 
 
 @router.get("", **responses.answering(responses.Backups))

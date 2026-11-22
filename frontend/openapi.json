@@ -11477,7 +11477,7 @@
             "anyOf": [
               {
                 "minimum": 1.0,
-                "type": "number"
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -11671,7 +11671,7 @@
             "anyOf": [
               {
                 "minimum": 60.0,
-                "type": "number"
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -11710,7 +11710,7 @@
             "anyOf": [
               {
                 "minimum": 60.0,
-                "type": "number"
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -11834,7 +11834,7 @@
             "anyOf": [
               {
                 "minimum": 1.0,
-                "type": "number"
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -15773,7 +15773,7 @@
           "interval_s": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "integer"
               },
               {
                 "type": "null"

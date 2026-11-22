@@ -187,12 +187,13 @@ def test_metrics_score_off_the_event_loop(client, monkeypatch):
     async def loop_thread():
         return threading.get_ident()
 
-    async def no_items(run_id, limit, cursor):
-        return [], None
+    async def one_item(run_id, batch, after):
+        return [{"id": "i", "example_id": "e", "_seq": 0}] if after < 0 else []
 
     runs = client.app.state.runs
     monkeypatch.setattr(scoring, "score_metric", recording)
-    monkeypatch.setattr(runs.store, "item_page", no_items)
+    monkeypatch.setattr(runs.store, "items", one_item)
+    monkeypatch.setattr(runs.store, "replace_scores", lambda *args: asyncio.sleep(0))
     client.portal.call(runs.score, "a-run", ["wer"])
     assert where["scored"] != client.portal.call(loop_thread)
 
@@ -488,6 +489,33 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     assert first["rows"] + rest["rows"] == compare["rows"] and rest.get("next") is None
     assert rest["rows"][0]["a"]["scores"] and rest["a"]["summary"] == compare["a"]["summary"]
     assert client.get(f"/admin/datasets/{dataset['id']}").json()["run_list"][0]["id"] == run_b["id"]
+
+
+def test_scoring_reads_every_item_once_though_an_example_goes_meanwhile(client, monkeypatch):
+    dataset = client.post("/admin/datasets", json={"name": "going"}).json()  # its own: an example of it goes
+    client.post(f"/admin/datasets/{dataset['id']}/examples", json={"examples": [
+        {"input": {"text": t}, "reference": f"echo: {t}"} for t in ("one", "two", "three")]})
+    run = client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model", "task": "text-generation"}).json()
+    finished(client, run["id"])
+    store = client.app.state.runs.store
+    examples = client.get(f"/admin/datasets/{dataset['id']}/examples").json()["examples"]
+    monkeypatch.setattr("evals.runner.EXAMPLE_PAGE", 1)
+    real = store.items
+
+    async def deleting_the_first(run_id, *args, **kwargs):
+        got = await real(run_id, *args, **kwargs)
+        if kwargs.get("after") == -1:  # the first batch read: its example goes before the next is
+            await store.delete_example(dataset["id"], examples[0]["id"])
+        return got
+
+    monkeypatch.setattr(store, "items", deleting_the_first)
+    # A metric named twice is scored once.
+    r = client.post(f"/admin/runs/{run['id']}/score", json={"metrics": ["exact_match", "exact_match"]})
+    assert r.status_code == 200, r.text
+    summary = r.json()["summary"]
+    scores = client.get(f"/admin/runs/{run['id']}/items").json()["items"]
+    assert len(scores) == 2 and all(len(item["scores"]) == 1 for item in scores)
+    assert summary["exact_match"]["count"] == 2  # not the deleted one's, though it was read
 
 
 def test_a_classifier_run_reports_its_labels_against_the_references(client):

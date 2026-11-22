@@ -217,15 +217,11 @@ class RunExecutor:
         """Score the run's items with ``metrics``, which need no model, replacing their earlier scores; the summary
         of all its scores. The items are read a page at a time, and scored off the event loop: a word error rate over
         long transcripts takes seconds."""
-        rows: dict[str, list[dict[str, Any]]] = {metric: [] for metric in metrics}
-        cursor = None
-        while True:
-            items, cursor = await self.store.item_page(run_id, EXAMPLE_PAGE, cursor)
-            for metric in metrics:
+        rows: dict[str, list[dict[str, Any]]] = {metric: [] for metric in metrics}  # a metric named twice is one
+        async for items in self.store.every_item(run_id, EXAMPLE_PAGE):
+            for metric in rows:
                 rows[metric] += await asyncio.to_thread(scoring.score_metric, items, scoring.METRICS[metric][1])
-            if cursor is None:
-                break
-        for metric in metrics:
+        for metric in rows:
             await self.store.replace_scores(run_id, metric, rows[metric])
         return scoring.summarize(await self.store.score_counts(run_id))
 
@@ -484,13 +480,11 @@ class RunExecutor:
             # A page of the run's items at a time, each beside the other run's of its example.
             total, before = max((await self.store.run(run_id))["done"], 1), 0
             rows: list[dict[str, Any]] = []
-            cursor = None
-            while True:
-                items, cursor = await self.store.item_page(run_id, EXAMPLE_PAGE, cursor)
+            async for items in self.store.every_item(run_id, EXAMPLE_PAGE):
                 others = None
                 if against:
                     examples = [i["example_id"] for i in items]
-                    others = {i["example_id"]: i for i in await self.store.items(against, examples=examples)} if items else {}
+                    others = {i["example_id"]: i for i in await self.store.items(against, examples=examples)}
 
                 async def progress(done: int) -> None:
                     await self.tasks.progress(task["id"], min((before + done) / total, 1.0), "judging")
@@ -499,8 +493,6 @@ class RunExecutor:
                                                   concurrency=task["params"].get("concurrency") or 4,
                                                   retry=judging.JUDGE_RETRY, progress=progress)
                 before += len(items)
-                if cursor is None:
-                    break
             for row in rows:
                 row.update(judge=judge.name, against=against)
             await self.store.replace_scores(run_id, metric, rows)

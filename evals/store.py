@@ -25,7 +25,7 @@ import logging
 import time
 import uuid
 from typing import Any
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 from core.errors import NotFound, Refused
 from db import Database, DocumentStore, Where, on_pool
@@ -439,21 +439,34 @@ class EvalStore(DocumentStore):
         return {r["example_id"] for r in self._select(f"SELECT example_id FROM {ITEM} WHERE run_id = $r", {"r": run_id})}
 
     def _items(self, run_id: str, limit: int | None = None, offset: int = 0,
-               examples: list[str] | None = None) -> list[dict[str, Any]]:
+               examples: list[str] | None = None, after: int | None = None) -> list[dict[str, Any]]:
         """The run's items with their example's input and reference, in the examples' order (``limit`` of them from
-        ``offset``; of these ``examples`` only): one join, which reads the run's examples only. NotFound for no such
-        run. Blocking."""
+        ``offset``; of these ``examples`` only), or with ``after`` in the order they were written, from the first
+        after the one whose ``_seq`` it is (each with its ``_seq``): one join, which reads the run's examples only.
+        NotFound for no such run. Blocking."""
         self._get_run(run_id)
         page = "" if limit is None else f" LIMIT {int(limit)} OFFSET {int(offset)}"
-        where = Where().add("i.run_id", "=", run_id).among("i.example_id", examples)
+        where = Where().add("i.run_id", "=", run_id).among("i.example_id", examples).add("i._seq", ">", after)
+        order = "e.created, e.id" if after is None else "i._seq"
         rows = self._select(
             f"SELECT i.* EXCLUDE (text), e.input, e.reference, e.task, e.source_output, e.source_model_id "
             f"FROM {ITEM} AS i JOIN {EXAMPLE} AS e ON e.id = i.example_id{where} "
-            f"ORDER BY e.created, e.id{page}", where.params)
+            f"ORDER BY {order}{page}", where.params)
         return [{**decoded(r), "input": r["input"], "reference": _loads(r["reference"]), "task": r["task"],
-                 "source_output": r["source_output"], "source_model_id": r["source_model_id"]} for r in rows]
+                 "source_output": r["source_output"], "source_model_id": r["source_model_id"],
+                 **({"_seq": r["_seq"]} if after is not None else {})} for r in rows]
 
     items = on_pool(_items)
+
+    async def every_item(self, run_id: str, batch: int) -> AsyncIterator[list[dict[str, Any]]]:
+        """The run's items, ``batch`` at a time, in the order they were written: for work over all of them (scoring,
+        judging), which an example deleted meanwhile does not make skip another, as an offset would."""
+        after = -1
+        while items := await self.items(run_id, batch, after=after):
+            yield items
+            after = items[-1]["_seq"]
+            if len(items) < batch:
+                break
 
     @on_pool
     def item_page(self, run_id: str, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
@@ -465,7 +478,8 @@ class EvalStore(DocumentStore):
     # ---------------------------------------------------------------- scores
     @on_pool
     def replace_scores(self, run_id: str, metric: str, scores: list[dict[str, Any]]) -> None:
-        """Store ``scores`` for ``metric`` on the run, in place of any it had."""
+        """Store ``scores`` for ``metric`` on the run, in place of any it had; not those of items gone meanwhile (their
+        example deleted while they were scored)."""
         db = self._db()
         docs = [{
             "id": new_id(), "run_id": run_id, "item_id": s["item_id"], "example_id": s["example_id"], "metric": metric,
@@ -475,6 +489,8 @@ class EvalStore(DocumentStore):
         def work():
             db.execute(f"DELETE FROM {SCORE} WHERE run_id = $r AND metric = $m", {"r": run_id, "m": metric})
             self._t.write_rows(db, WORKSPACE, "scores", docs)
+            db.execute(f"DELETE FROM {SCORE} WHERE run_id = $r AND metric = $m AND item_id NOT IN "
+                       f"(SELECT id FROM {ITEM} WHERE run_id = $r)", {"r": run_id, "m": metric})
 
         self._commit(db, work)
 

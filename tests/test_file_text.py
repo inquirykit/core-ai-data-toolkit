@@ -1,6 +1,7 @@
 """A file's text (core/text.py's file_text): PDFs and Word documents read, refused plainly when they cannot be."""
 
 import io
+import time
 import zipfile
 
 import pytest
@@ -21,6 +22,11 @@ def pdf(*pages: str) -> bytes:
         objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
                        b"/Resources << /Font << /F1 3 0 R >> >> >>" % (5 + 2 * i))
         objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+    return written(objects)
+
+
+def written(objects: list[bytes]) -> bytes:
+    """A PDF of ``objects``, numbered from 1, the first its catalog."""
     out, offsets = io.BytesIO(b"%PDF-1.4\n"), []
     out.seek(0, io.SEEK_END)
     for number, body in enumerate(objects, 1):
@@ -83,6 +89,25 @@ def test_a_pdf_that_does_not_parse_or_is_too_long_is_refused(monkeypatch):
         file_text("long.pdf", "application/pdf", data)
 
 
+def stream(data: bytes, extra: bytes = b"") -> bytes:
+    return b"<< /Length %d %s>>\nstream\n%s\nendstream" % (len(data), extra, data)
+
+
+def test_a_pdf_that_draws_one_form_over_and_over_is_refused_in_time():
+    # A form of many operators (and a text, so it is read), drawn again and again: each draw parses it again.
+    form = b"BT /F1 12 Tf (a) Tj ET " + b"0 0 m " * 100_000
+    data = written([b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+                    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+                    b"/Resources << /Font << /F1 3 0 R >> /XObject << /X0 6 0 R >> >> >>",
+                    stream(b"/X0 Do " * 1000),
+                    stream(form, b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> ")])
+    started = time.monotonic()
+    with pytest.raises(Refused, match="takes longer than 0.5 s to read"):
+        text.pdf_text("drawn.pdf", data, seconds=0.5)
+    assert time.monotonic() - started < 5
+
+
 def test_a_word_documents_paragraphs_are_its_lines():
     body = ("<w:p><w:r><w:t>Title</w:t></w:r></w:p>"
             "<w:p><w:r><w:t xml:space=\"preserve\">Split </w:t></w:r><w:r><w:t>runs</w:t><w:tab/><w:t>tab</w:t></w:r></w:p>"
@@ -107,6 +132,28 @@ def test_a_word_document_that_is_not_one_or_declares_entities_is_refused():
     laughs = '<!DOCTYPE lol [<!ENTITY lol "lol">]>'
     with pytest.raises(Refused, match="declares XML entities"):
         file_text("memo.docx", "", docx("<w:p><w:r><w:t>&lol;</w:t></w:r></w:p>", prolog=laughs))
+
+
+def test_a_text_box_word_keeps_twice_is_read_once():
+    mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    box = "<w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r></w:p></w:txbxContent>"
+    body = (f"<w:p><w:r><w:t>Outer</w:t></w:r><w:r><mc:AlternateContent {mc}><mc:Choice Requires=\"wps\">{box}"
+            f"</mc:Choice><mc:Fallback>{box}</mc:Fallback></mc:AlternateContent></w:r></w:p>")
+    assert file_text("memo.docx", "", docx(body)) == "Outer\nBoxed"
+
+
+def test_a_word_documents_body_is_read_as_a_stream():
+    # Millions of empty runs: no text, and no tree of them in memory.
+    assert file_text("empty.docx", "", docx("<w:p>" + "<w:r/>" * 2_000_000 + "</w:p>")) == ""
+    # Entities declared in a body that is not UTF-8 are refused as well.
+    laughs = '<!DOCTYPE d [<!ENTITY lol "lol">]>'
+    body = f'<?xml version="1.0" encoding="UTF-16"?>{laughs}<w:document {W}><w:body><w:p><w:r><w:t>&lol;</w:t>' \
+           "</w:r></w:p></w:body></w:document>"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("word/document.xml", body.encode("utf-16"))
+    with pytest.raises(Refused, match="declares XML entities"):
+        file_text("memo.docx", "", out.getvalue())
 
 
 def test_other_files_are_read_as_before():

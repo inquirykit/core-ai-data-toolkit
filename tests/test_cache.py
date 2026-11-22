@@ -199,9 +199,9 @@ def test_lower_limits_evict_idle_models_now():
         held, _ = await cache.checkout("a", maker("a"))  # a is busy, and now most recent
         assert await cache.set_limits(max_memory_gb=3) == ["b", "c"]
         # a stays while busy, though it alone keeps the cache within 3 GB.
-        assert list(cache.entries) == ["a"] and not cache.over_limits()
-        assert await cache.set_limits(max_memory_gb=1) == []
-        assert cache.over_limits()  # busy a is over 1 GB, and stays until checked in
+        assert list(cache.entries) == ["a"]
+        # Busy a is over 1 GB, and stays until checked in.
+        assert await cache.set_limits(max_memory_gb=1) == [] and list(cache.entries) == ["a"]
         await cache.checkin(held)
         assert await cache.set_limits(max_memory_gb=1) == ["a"]
 

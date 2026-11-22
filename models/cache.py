@@ -531,9 +531,6 @@ class ModelCache:
             if free is not None:
                 free += size
 
-    def over_limits(self) -> bool:
-        return self.budget is not None and any(self.used(pool) > self.budget for pool in self._pools())
-
     async def clear_cache(self) -> None:
         for key in list(self.entries):
             with suppress(KeyError):  # evicted or unloaded meanwhile

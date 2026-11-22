@@ -141,15 +141,25 @@ def test_a_table_embedding_its_rows_or_a_search_is_data_in_the_request_log(clien
     assert rows and {r["source"] for r in rows} == {"data"}
 
 
-def test_an_import_embeds_as_data_untraced(client, docs):
+def test_an_import_embeds_a_batch_once_whatever_its_rows_refused(client, docs):
+    fields = [{"name": "text", "type": "string"}, {"name": "code", "type": "string", "unique": True},
+              {"name": "embedding", "type": "vector", "model": "kw:embed", "from": "text"}]
+    assert client.post("/db/vectors", json={"name": "coded", "graph": False, "fields": fields}).status_code == 201
+    lines = [{"code": c, "text": f"a cat {c}"} for c in "ABCDEF"] + [{"code": "A", "text": "a dog"},
+                                                                      {"code": "G", "text": "x" * 30_000}]
+    KeywordEmbedder.batches.clear()
     started = time.time()
-    body = "\n".join(json.dumps({"id": f"i{n}", "text": "a cat"}) for n in range(3))
-    task = client.post("/db/vectors/docs/_import", content=body, headers={"Content-Type": "application/jsonl"}).json()
-    until(lambda: any(t["id"] == task["id"] and t["status"] == "succeeded"
-                      for t in client.get("/queue?kind=import&ref=vectors/docs").json()["tasks"]), what="the import")
+    body = "\n".join(json.dumps(line) for line in lines)
+    task = client.post("/db/vectors/coded/_import", content=body, headers={"Content-Type": "application/jsonl"}).json()
+    ended = until(lambda: next((t for t in client.get("/queue?kind=import&ref=vectors/coded").json()["tasks"]
+                                if t["id"] == task["id"] and t["status"] == "succeeded"), None), what="the import")
+    assert (ended["result"]["written"], ended["result"]["skipped"]) == (6, 2)
+    # The long text is refused before the model runs, the second A by the write: the rest are embedded together.
+    assert KeywordEmbedder.batches == [7]
+    assert [e.split(":")[0] for e in ended["result"]["errors"]] == ["line 7", "line 8"]
     client.app.state.monitoring.flush()
-    rows = client.get(f"/admin/requests?model=kw:embed&since={started}").json()["requests"]
-    assert rows and all(r["source"] == "data" and r["trace_id"] is None for r in rows)
+    requests = client.get(f"/admin/requests?model=kw:embed&since={started}").json()["requests"]
+    assert requests and all(r["source"] == "data" and r["trace_id"] is None for r in requests)
 
 
 def test_writes_embed_the_text_they_set(client, docs):

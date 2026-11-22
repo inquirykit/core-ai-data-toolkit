@@ -273,7 +273,8 @@ class Vectors:
         return (ranked + unread)[:k], tokens
 
     async def _embedded(self, workspace: str, puts: dict[str, list[Row]], owner: str | None,
-                        patch: bool = False, touched: Sequence[str] = ()) -> dict[str, list[Row]]:
+                        patch: bool = False, touched: Sequence[str] = (),
+                        refused: list[tuple[int, str]] | None = None) -> dict[str, list[Row]]:
         """``puts`` (table -> rows) with the vector of each table's field with a model embedded from the row's text,
         or null for a row without one: one batch per model, whatever the rows' tables. As a ``patch``, a row that
         leaves the text out leaves the vector as it is. TableError for a row that sends the vector itself, or whose
@@ -282,7 +283,8 @@ class Vectors:
         transaction's deletes and edges), and, when there are texts to embed, the rows as their tables' schemas
         have them (not a patch's, which is merged into a row first) and the room left in a table with a vector
         field (``vector_max_rows``). What only the write itself finds (an insert's id taken, a unique value) comes
-        after the model has run. The rows given are not changed."""
+        after the model has run. The rows given are not changed. With ``refused``, a row those checks refuse is
+        None in its place, and its index and why are added to it."""
         await self._loaded_now()
         tables = self._tables(workspace)
         self._check_owner(workspace, [*puts, *touched], owner)
@@ -295,24 +297,21 @@ class Vectors:
         for table, rows in puts.items():
             schema, field = tables.get(check_name("table", table), EMPTY), fields.get(table)
             out[table] = []
-            for row in rows:
-                if field is not None and isinstance(row, dict):
-                    if row.get(field.name) is not None:
-                        raise TableError(f"{field.name} is embedded from {field.from_}: a row does not send it")
-                    if not patch or field.from_ in row:
-                        row = {**row, field.name: None}
-                        text = row.get(field.from_)
-                        if isinstance(text, str) and text.strip():
-                            text = (field.document_prompt or "") + text
-                            self._check_text(table, row, field, text)
-                            wanted.setdefault(field.model, []).append((row, field, text))
-                if not patch:
-                    check_row(row, schema)
+            for i, row in enumerate(rows):
+                try:
+                    row, text = self._prepared(table, schema, field, row, patch)
+                except TableError as e:
+                    if refused is None:
+                        raise
+                    refused.append((i, str(e)))
+                    row, text = None, None
+                if text is not None:
+                    wanted.setdefault(field.model, []).append((row, field, text))
                 out[table].append(row)
         if wanted and not patch:
             def check_room() -> None:
                 for table in fields:
-                    self._check_room(workspace, table, tables[table], [row["id"] for row in out[table]])
+                    self._check_room(workspace, table, tables[table], [row["id"] for row in out[table] if row])
             await self._run(check_room)
         for model, items in wanted.items():
             vectors, _ = await self._embedding(model, [text for _, _, text in items])
@@ -322,6 +321,24 @@ class Vectors:
                                      f"{field.dimensions}")
                 row[field.name] = embedded
         return out
+
+    def _prepared(self, table: str, schema: TableSchema, field: Field | None, row: Row,
+                  patch: bool) -> tuple[Row, str | None]:
+        """A row as ``_embedded`` writes it, its vector to be embedded, with the text to embed (None for none).
+        TableError for a row that sends the vector itself, whose text is too long, or that breaks its schema."""
+        text = None
+        if field is not None and isinstance(row, dict):
+            if row.get(field.name) is not None:
+                raise TableError(f"{field.name} is embedded from {field.from_}: a row does not send it")
+            if not patch or field.from_ in row:
+                row = {**row, field.name: None}
+                found = row.get(field.from_)
+                if isinstance(found, str) and found.strip():
+                    text = (field.document_prompt or "") + found
+                    self._check_text(table, row, field, text)
+        if not patch:
+            check_row(row, schema)
+        return row, text
 
     # ------------------------------------------------------------- filling
     def _model_field(self, workspace: str, table: str) -> Field:

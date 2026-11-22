@@ -50,6 +50,8 @@ from collections.abc import Iterable, Iterator, Sequence
 
 import duckdb
 
+from core.errors import Refused
+
 from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
 from .refs import expand_tree
 from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
@@ -728,6 +730,29 @@ class Rows:
     async def bulk_put(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
                        owner: str | None = None) -> None:
         await self.transaction(workspace, puts={table: rows}, owner=owner)
+
+    async def put_fitting(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
+                          owner: str | None = None) -> builtins.list[tuple[int, str]]:
+        """``bulk_put`` of the rows the table takes, their vectors embedded once for all of them: the index of each
+        it refuses (a rule broken, a unique value taken, a ref to no row) and why, found by halving the write."""
+        refused: builtins.list[tuple[int, str]] = []
+        embedded = (await self._embedded(workspace, {table: rows}, owner, refused=refused))[table]
+
+        async def write(items: builtins.list[tuple[int, dict[str, Any]]]) -> None:
+            try:
+                await self._run(functools.partial(self._transaction, workspace, {table: [row for _, row in items]},
+                                                  owner=owner))
+            except (Refused, Conflict) as e:
+                if len(items) == 1:
+                    refused.append((items[0][0], str(e)))
+                    return
+                await write(items[:len(items) // 2])
+                await write(items[len(items) // 2:])
+
+        kept = [(i, row) for i, row in enumerate(embedded) if row is not None]
+        if kept:
+            await write(kept)
+        return sorted(refused)
 
     async def bulk_merge(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
                          owner: str | None = None) -> None:

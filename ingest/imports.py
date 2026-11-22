@@ -29,7 +29,8 @@ table's row of that id, as a bulk write does.
 A row that does not fit (a cell not of its field's type, a rule, a unique
 value taken, a ref to no row) is skipped and counted, the first MAX_ERRORS
 kept with their line. A batch the table refuses is halved until the rows it
-refuses are found, so the others are written. What stops the whole import: a
+refuses are found, so the others are written, its vectors embedded once
+(the table store's ``put_fitting``). What stops the whole import: a
 file that cannot be read (not UTF-8, a CSV without a header, JSON that is not an
 array of objects), a table it may not write (a bucket, a kept table, the
 service's own, past VECTOR_MAX_ROWS), or the service.
@@ -57,7 +58,7 @@ from typing import Any, BinaryIO, TextIO
 from collections.abc import AsyncIterator, Iterator
 
 from core.csvfiles import dialect
-from core.errors import Conflict, Forbidden, NotFound, Refused, TooLarge
+from core.errors import Forbidden, NotFound, Refused, TooLarge
 from core.priorities import LOW
 from db.tables import TableStore, check_name, filter_value
 from models.events import RequestContext, request_context
@@ -83,8 +84,6 @@ KEEP_DAYS = 30
 WRITE_BYTES = 1024 * 1024
 # Seconds after which an upload's partial file, left by a service that stopped during it, is deleted.
 PARTIAL_S = 86400.0
-# What a row that does not fit is refused with; anything else stops the import.
-ROW_ERRORS = (Refused, Conflict)
 BOOLEANS = {"true": True, "1": True, "yes": True, "false": False, "0": False, "no": False}
 NOT_NAME = re.compile(r"[^A-Za-z0-9_]+")
 
@@ -405,18 +404,11 @@ class Imports:
             return False
 
     async def _put(self, workspace: str, table: str, rows: list[tuple[str, Row]]) -> list[str]:
-        """Write the rows, all at once when they fit, else halves of them down to the rows that do not: what each
-        of those is refused with, by where it is in the file."""
+        """Write the rows that fit: what each of the others is refused with, by where it is in the file."""
         if not rows:
             return []
-        try:
-            await self.tables.bulk_put(workspace, table, [row for _, row in rows])
-            return []
-        except ROW_ERRORS as e:
-            if len(rows) == 1:
-                return [f"{rows[0][0]}: {e}"]
-        half = len(rows) // 2
-        return [*await self._put(workspace, table, rows[:half]), *await self._put(workspace, table, rows[half:])]
+        refused = await self.tables.put_fitting(workspace, table, [row for _, row in rows])
+        return [f"{rows[i][0]}: {why}" for i, why in refused]
 
     # ------------------------------------------------------------------ files
     async def _ended(self, task: dict[str, Any]) -> None:

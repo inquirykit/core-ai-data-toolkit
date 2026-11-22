@@ -91,6 +91,12 @@ def test_a_tsv_and_a_new_table(client):
     assert rows(client, "fresh") == [{"id": "w1", "word": "hello world"}]
 
 
+def test_a_csv_split_by_semicolons_with_decimal_commas(client):
+    task = imported(client, "goods", b"n;price;code\n7;1,5;S1\n8;2;S2\n")
+    assert task["result"]["written"] == 2
+    assert {r["code"]: r["price"] for r in rows(client, "goods", "&code=S1")} == {"S1": 1.5}
+
+
 @pytest.mark.parametrize("body,fmt,error", [
     (b'{"rows": []}', "json", "not an array"),
     (b'[{"n": 1}, oops]', "json", "cannot be read"),

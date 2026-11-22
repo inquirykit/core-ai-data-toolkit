@@ -56,6 +56,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 from collections.abc import AsyncIterator, Iterator
 
+from core.csvfiles import dialect
 from core.errors import Conflict, Forbidden, NotFound, Refused, TooLarge
 from core.priorities import LOW
 from db.tables import TableStore, check_name, filter_value
@@ -113,8 +114,9 @@ def row_id(started_ms: int, salt: int, n: int) -> str:
     return f"{value:032x}"
 
 
-def _cell(text: str, field: dict[str, Any] | None) -> Any:
-    """A CSV cell as its field's type (ValueError when it is not one), or as a filter reads it on an undeclared field."""
+def _cell(text: str, field: dict[str, Any] | None, decimal: str = ".") -> Any:
+    """A CSV cell as its field's type (ValueError when it is not one), or as a filter reads it on an undeclared field.
+    ``decimal`` is the file's decimal mark."""
     if field is None:
         try:
             return filter_value(text)
@@ -127,7 +129,7 @@ def _cell(text: str, field: dict[str, Any] | None) -> Any:
         if kind == "integer":
             return int(text)
         if kind == "number":
-            return float(text)
+            return float(text.replace(",", ".") if decimal == "," else text)
         if kind == "boolean":
             return BOOLEANS[text.strip().lower()]
     except (ValueError, KeyError, RecursionError):
@@ -146,8 +148,12 @@ class Reader:
         self.text: TextIO = io.TextIOWrapper(self.raw, encoding="utf-8-sig", newline="")
         # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB by default.
         csv.field_size_limit(max(csv.field_size_limit(), self.size))
-        self.rows = {"csv": self._csv, "tsv": self._csv, "jsonl": self._lines, "json": self._array}[format](
-            fields, "\t" if format == "tsv" else ",")
+        if format in ("csv", "tsv"):
+            # As the trainers and a data file's summary split it (core/csvfiles.py): a spreadsheet saved in many
+            # locales writes ";" between fields and "1,5" in numbers.
+            self.rows = self._csv(fields, *dialect(str(path), "\t" if format == "tsv" else ","))
+        else:
+            self.rows = {"jsonl": self._lines, "json": self._array}[format](fields)
 
     def batch(self, size: int) -> list[tuple[str, Row | str]]:
         """The next ``size`` rows at most; none at the end."""
@@ -177,7 +183,7 @@ class Reader:
     def close(self) -> None:
         self.text.close()
 
-    def _csv(self, fields: dict[str, dict[str, Any]], delimiter: str) -> Iterator[tuple[str, Row | str]]:
+    def _csv(self, fields: dict[str, dict[str, Any]], delimiter: str, decimal: str) -> Iterator[tuple[str, Row | str]]:
         reader = csv.reader(self.text, delimiter=delimiter)
         header = next(reader, None)
         if header is None:
@@ -194,12 +200,12 @@ class Reader:
                 yield where, f"{len(record)} cells, where the header names {len(names)}"
                 continue
             try:
-                yield where, {n: (cell if n == "id" else _cell(cell, fields.get(n))) for n, cell in zip(names, record)
+                yield where, {n: (cell if n == "id" else _cell(cell, fields.get(n), decimal)) for n, cell in zip(names, record)
                               if cell != ""}
             except ValueError as e:
                 yield where, str(e)
 
-    def _lines(self, fields: dict[str, dict[str, Any]], _: str) -> Iterator[tuple[str, Row | str]]:
+    def _lines(self, fields: dict[str, dict[str, Any]]) -> Iterator[tuple[str, Row | str]]:
         for number, line in enumerate(self.text, 1):
             if not line.strip():
                 continue
@@ -213,7 +219,7 @@ class Reader:
                 continue
             yield f"line {number}", row if isinstance(row, dict) else "not a JSON object"
 
-    def _array(self, fields: dict[str, dict[str, Any]], _: str) -> Iterator[tuple[str, Row | str]]:
+    def _array(self, fields: dict[str, dict[str, Any]]) -> Iterator[tuple[str, Row | str]]:
         """The objects of a JSON array, decoded one at a time from a window of the file, never all of it at once."""
         decoder, text, at, ended, number = json.JSONDecoder(), "", 0, False, 0
 

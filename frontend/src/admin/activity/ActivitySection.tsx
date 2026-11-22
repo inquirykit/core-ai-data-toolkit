@@ -23,7 +23,7 @@ import { fmtInt, fmtMs, fmtPct, plural } from "../../shared/format";
 import { errorText, poll } from "../../shared/query";
 import type { FeedbackFilter, LogLine, Logs, ModelEvent, Timeline, TraceCapture } from "../../shared/types";
 import {
-  CONTEXT_SPAN_S,
+  contextSpan,
   DEFAULT_SPAN,
   LOG_LEVELS,
   PRESETS,
@@ -56,6 +56,7 @@ import { TraceDialog } from "./TraceDialog";
 // How long typing in a text filter pauses before it is sent.
 const TYPING_PAUSE_MS = 300;
 const REFRESH_MS = 5000;
+const CONTEXT_REFRESH_MS = 60_000;
 /** How many requests of the range the table lists. */
 const REQUEST_LIMIT = 200;
 const LOG_LIMIT = 2000;
@@ -81,7 +82,6 @@ interface Fetched {
   /** When it was loaded, in Unix seconds: where a live range ends */
   at: number;
   data: Timeline | null;
-  context: Timeline | null;
   events: ModelEvent[];
   requests: RequestItem[];
   /** Whether the requests were found by their words (only those with kept inputs and outputs can be) */
@@ -92,7 +92,7 @@ interface Fetched {
 
 /** What shows before the first load. */
 const NO_LINES: LogLine[] = [];
-const NOTHING: Fetched = { key: "", at: 0, data: null, context: null, events: [], requests: [], searched: false, capture: null };
+const NOTHING: Fetched = { key: "", at: 0, data: null, events: [], requests: [], searched: false, capture: null };
 
 /** The server log so far: each load adds the lines after the last one. */
 interface FetchedLogs {
@@ -153,7 +153,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
   // --------------------------------------------------------------- fetching
   // After a pause (a drag changes the range many times a second, typing a
   // filter many times a minute) when the range, resolution or filters change,
-  // and every few seconds, or when the tab comes back.
+  // and every few seconds while it is live, or when the tab comes back.
   const key = `${view.span}|${view.until}|${buckets}|${status}|${model}|${words}|${tag}|${keyId}|${feedback}`;
   const settledKey = useDebounced(key, 150);
   const activity = useQuery({
@@ -161,21 +161,29 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
     queryFn: async ({ signal }): Promise<Fetched> => {
       const at = now();
       const r = rangeOf(view, at);
-      // The navigator shows at least a week, and always contains the range.
-      const contextSpan = Math.max(CONTEXT_SPAN_S, at - r.since);
-      const [data, events, [requests, capture], context] = await Promise.all([
+      const [data, events, [requests, capture]] = await Promise.all([
         client.get("/admin/timeline", { params: { query: { since: r.since, until: r.until, buckets } }, signal }),
         client.get("/admin/events", { params: { query: { since: r.since, until: r.until, limit: 500 } }, signal }),
         fetchRequests(client, r, status, model, words, tag, keyId, feedback, signal),
-        client.get("/admin/timeline", { params: { query: { since: at - contextSpan, until: at, buckets: 120 } }, signal }),
       ]);
-      return { key, at, data, context, events: events.events, requests, searched: Boolean(words), capture };
+      return { key, at, data, events: events.events, requests, searched: Boolean(words), capture };
     },
-    ...poll(REFRESH_MS),
+    ...poll(live ? REFRESH_MS : 0),
   });
+  // The navigator strip: up to now, back as far as contextSpan says, loaded again when that changes and each minute.
+  const reach = useDebounced(contextSpan(view, now()), 150);
+  const context =
+    useQuery({
+      queryKey: ["admin", "navigator", reach],
+      queryFn: ({ signal }) => {
+        const at = now();
+        return client.get("/admin/timeline", { params: { query: { since: at - reach, until: at, buckets: 120 } }, signal });
+      },
+      ...poll(CONTEXT_REFRESH_MS),
+    }).data ?? null;
   const fetched = activity.data ?? NOTHING;
   const activityError = errorText(activity.error);
-  // The log, whatever the range: each poll asks for the lines after the last one the cache holds.
+  // The log, whatever the range, polled while its tab shows: each load asks for the lines after the last one the cache holds.
   const queries = useQueryClient();
   const logsLoad = useQuery({
     queryKey: ["admin", "logs"],
@@ -184,7 +192,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
       const log = await client.get("/admin/logs", { params: { query: { after_id: lines.length ? lines[lines.length - 1].id : 0, limit: LOG_LIMIT } }, signal });
       return { lines: mergeLogs(lines, log.lines, log.capacity), info: { capacity: log.capacity, level: log.level } };
     },
-    ...poll(REFRESH_MS),
+    ...poll(tab === "logs" ? REFRESH_MS : 0),
   });
   const logs = logsLoad.data?.lines ?? NO_LINES;
   const logsInfo = logsLoad.data?.info ?? null;
@@ -204,7 +212,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
   };
   const reset = () => choosePreset(presetSpan);
 
-  const { data, context, events, requests, searched, capture } = fetched;
+  const { data, events, requests, searched, capture } = fetched;
   const totals = data?.totals;
   const failed = totals ? totals.client_errors + totals.errors : 0;
   const visibleLogs = useMemo(
@@ -307,7 +315,14 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
       </Card>
 
       <Card className="gap-0 overflow-hidden py-0">
-        <Tabs value={tab} onValueChange={setTab} className="gap-0">
+        <Tabs
+          value={tab}
+          onValueChange={(t) => {
+            setTab(t);
+            if (t === "logs") void logsLoad.refetch();
+          }}
+          className="gap-0"
+        >
           <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
             <TabsList className="max-w-full justify-start overflow-x-auto">
               <TabsTrigger value="requests">

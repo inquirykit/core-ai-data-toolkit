@@ -113,7 +113,8 @@ export function ActivityChart(props: ActivityChartProps) {
     const points = data?.timeline ?? [];
     const bucketS = data?.bucket_s ?? (range.until - range.since) / 60;
     const span = range.until - range.since;
-    const ctx = context ? { since: context.since, until: context.until } : range;
+    // The strip is loaded less often than the range: it reaches the range's ends whatever its own say.
+    const ctx = context ? { since: Math.min(context.since, range.since), until: Math.max(context.until, range.until) } : range;
     const dim = props.loading ? 0.45 : 1;
     const text = { color: c["muted-foreground"], fontSize: 11.5, fontFamily: c.font };
     const grid = (box: { top: number; height: number }, extra: object = {}) => ({ left: M.l, right: M.r, ...box, ...extra });

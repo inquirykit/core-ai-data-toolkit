@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bucketsFor,
   clusterByX,
+  contextSpan,
   filterLogs,
   fmtRange,
   fromRequestRow,
@@ -49,6 +50,11 @@ describe("views and ranges", () => {
     expect(zoomRange(range, 2, 0, NOW)).toEqual({ since: NOW - 2000, until: NOW });
     // Not tighter than a minute.
     expect(zoomRange(range, 0.001, 0.5, NOW).until - zoomRange(range, 0.001, 0.5, NOW).since).toBe(60);
+  });
+
+  it("reaches the navigator a week back, or to the range's start in whole days", () => {
+    expect(contextSpan(presetView(3600), NOW)).toBe(7 * 86400);
+    expect(contextSpan({ span: 3600, until: NOW - 10 * 86400 }, NOW)).toBe(11 * 86400);
   });
 
   it("pans without passing now", () => {

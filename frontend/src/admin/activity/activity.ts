@@ -34,13 +34,18 @@ const MAX_SPAN_S = 90 * 86400;
 /** A range ending this close to now is live: it follows the clock. */
 const LIVE_TOLERANCE_S = 20;
 /** The navigator strip shows at least this long. */
-export const CONTEXT_SPAN_S = 7 * 86400;
+const CONTEXT_SPAN_S = 7 * 86400;
 
 export const presetView = (span: number): View => ({ span, until: null });
 
 export function rangeOf(view: View, now: number): Range {
   const until = view.until ?? now;
   return { since: until - view.span, until };
+}
+
+/** How far back from now the navigator strip reaches: a week, or to the range's start in whole days, so it changes seldom. */
+export function contextSpan(view: View, now: number): number {
+  return Math.max(CONTEXT_SPAN_S, Math.ceil((now - rangeOf(view, now).since) / 86400) * 86400);
 }
 
 /** The view showing ``range``, within the span limits and never past now; live when it reaches now. */

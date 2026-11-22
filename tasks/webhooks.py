@@ -245,11 +245,12 @@ class Webhooks:
 
     async def _attempt(self, task: dict[str, Any]) -> dict[str, Any]:
         """One try at a delivery (its task's run): the status the receiver took it with, else TaskFailed, tried again
-        later unless the receiver answered 410 Gone. A saved endpoint's URL is checked first, since its name may
-        resolve elsewhere since it was saved."""
+        later unless the receiver answered 410 Gone. A URL the admin gave (a saved endpoint's, a job's, a run's or a
+        workflow run's ``webhook_url``) must be public, unless WEBHOOK_ALLOW_PRIVATE: checked at each try, since its
+        name may resolve elsewhere since. WEBHOOK_URLS are the host's, and may be any."""
         p = task["params"]
         body = p["body"].encode()
-        if p.get("endpoint"):
+        if p["url"] not in self.urls:
             try:
                 await check_public(p["url"], self.allow_private)
             except ValueError as e:

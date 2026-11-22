@@ -284,7 +284,9 @@ class Receiver(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def receiver():
+def receiver(monkeypatch):
+    # A receiver on this host: one the admin names is let through as WEBHOOK_ALLOW_PRIVATE lets it.
+    monkeypatch.setattr(app_module.app.state.webhooks, "allow_private", True)
     server = HTTPServer(("127.0.0.1", 0), Receiver)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -298,6 +300,18 @@ def receiver():
 
 def wait_received(n, timeout=10.0):
     until(lambda: len(Receiver.received) >= n, timeout, lambda: f"received {Receiver.received}")
+
+
+def test_a_webhook_url_the_admin_gives_reaches_no_private_address(client):
+    r = client.post("/jobs", json={"job": "test-echo", "params": {"text": "hook", "steps": 1},
+                                   "webhook_url": "http://127.0.0.1:9/internal"})
+    wait(client, r.json()["id"])
+
+    def tried():
+        found = [d for d in client.get("/queue/webhooks").json()["deliveries"] if d["about"] == r.json()["id"]]
+        return found[0] if found and found[0]["error"] else None
+
+    assert "not a public address" in until(tried)["error"]
 
 
 def test_finished_jobs_are_posted_to_webhooks(client, receiver, monkeypatch):
@@ -433,6 +447,7 @@ def test_finished_deliveries_are_deleted_after_their_days(own_db):
 
 def test_webhook_test_reports_the_answer(client, receiver, monkeypatch):
     # A URL typed in is the admin's: not to the host's network, unless WEBHOOK_ALLOW_PRIVATE; WEBHOOK_URLS' may be.
+    monkeypatch.setattr(client.app.state.webhooks, "allow_private", False)
     r = client.post("/queue/webhooks/test", json={"url": receiver})
     assert r.status_code == 400 and "not a public address" in r.json()["detail"]
     monkeypatch.setattr(client.app.state.webhooks, "urls", [receiver])
@@ -451,6 +466,7 @@ def test_webhook_test_reports_the_answer(client, receiver, monkeypatch):
 def test_a_saved_endpoint_hears_only_the_events_it_names(client, receiver, monkeypatch):
     hooks = client.app.state.webhooks
     monkeypatch.setattr(hooks, "urls", [])
+    monkeypatch.setattr(hooks, "allow_private", False)
     body = {"name": "ops", "url": receiver, "events": ["run.finished"]}
     # The admin's URL goes to public addresses only, unless WEBHOOK_ALLOW_PRIVATE.
     r = client.put("/queue/webhooks/endpoints/ops", json=body)

@@ -302,8 +302,8 @@ class Config:
     # endpoints of its own, each told of the events it names.
     WEBHOOK_URLS = setting(items, "", admin="restart")
     WEBHOOK_SECRET = setting(optional, None, secret=True)
-    # Let the webhook endpoints /admin saves be private and local addresses (a receiver on the LAN). WEBHOOK_URLS
-    # may always be: they are the host's.
+    # Let the webhook URLs the admin gives (the endpoints /admin saves, a job's, a run's or a workflow run's
+    # webhook_url) be private and local addresses (a receiver on the LAN). WEBHOOK_URLS may always be: the host's.
     WEBHOOK_ALLOW_PRIVATE = setting(flag, False)
     # Largest file POST /jobs/data accepts.
     JOB_MAX_UPLOAD_BYTES = setting(int, 2 * 1024 ** 3, minimum=1, admin="restart")

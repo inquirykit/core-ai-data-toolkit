@@ -14,7 +14,6 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from fastapi.routing import iter_route_contexts
 from starlette.routing import compile_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -23,7 +22,7 @@ from . import (public_routes, inference_routes, openai_routes, decision_routes, 
                eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes,
                backup_routes, trace_routes, alert_routes)
 from . import audit
-from .pages import STATIC_DIR
+from . import pages
 from access import ClientKeys, KeyUsage, Limiter, usage
 from access.limits import limited
 from alerts import TICK_S as ALERT_TICK_S, Alerts, Sources as AlertSources
@@ -573,7 +572,7 @@ def create_app() -> FastAPI:
             if r is not None:
                 app.include_router(r, responses=refusals)
     # The built pages' scripts and styles; missing until frontend/ is built (see api/pages.py).
-    app.mount("/admin/static", StaticFiles(directory=STATIC_DIR, check_dir=False), name="admin-static")
+    app.mount("/admin/static", pages.files(), name="admin-static")
     return app
 
 

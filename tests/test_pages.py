@@ -31,3 +31,18 @@ def test_an_unbuilt_page_says_how_to_build_it(client, monkeypatch, tmp_path, pat
     r = client.get(path)
     assert r.status_code == 503
     assert "npm run build" in r.text
+
+
+def test_built_files_are_compressed_and_the_hashed_ones_kept_for_good(tmp_path, monkeypatch):
+    from api import pages
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "admin-abc123.js").write_text("console.log('page');\n" * 200)
+    (tmp_path / "favicon.svg").write_text("<svg/>")
+    monkeypatch.setattr(pages, "STATIC_DIR", tmp_path)
+    files = TestClient(pages.files())  # a mount, which has no lifespan
+    r = files.get("/assets/admin-abc123.js", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers["content-encoding"] == "gzip" and r.text.startswith("console.log")
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+    r = files.get("/favicon.svg", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and "content-encoding" not in r.headers and "cache-control" not in r.headers

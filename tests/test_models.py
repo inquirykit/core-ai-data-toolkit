@@ -283,9 +283,9 @@ def test_a_batch_gets_the_answers_single_requests_get(model_id, task, inputs):
     asyncio.run(model.stop())
 
 
-def test_auto_is_the_cpu_for_torchs_cpu_build_without_importing_torch(monkeypatch):
-    """Linux installs torch's CPU build by default: its version says there is no GPU to find, so starting the service
-    does not import torch (about a second and 200 MB) to ask."""
+def test_auto_is_told_without_importing_torch_where_the_install_or_host_says_it(monkeypatch, tmp_path):
+    """Starting the service does not import torch (about a second and 175 MB) to ask what the host says."""
+    import platform
     import sys
     from importlib import metadata
     from types import SimpleNamespace
@@ -294,8 +294,19 @@ def test_auto_is_the_cpu_for_torchs_cpu_build_without_importing_torch(monkeypatc
 
     gpu = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True), backends=SimpleNamespace())
     monkeypatch.setitem(sys.modules, "torch", gpu)  # what importing torch would give, were it asked
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(base, "NVIDIA_DRIVER", str(tmp_path / "nvidia"))
     monkeypatch.setattr(metadata, "version", lambda name: "2.9.1+cpu")
     assert base.resolve_device("auto") == "cpu"
     monkeypatch.setattr(metadata, "version", lambda name: "2.9.1")
+    assert base.resolve_device("auto") == "cpu"  # no NVIDIA driver
+    monkeypatch.setattr(metadata, "version", lambda name: "2.9.1+rocm6.4")
     assert base.resolve_device("auto") == "cuda"
-    assert base.resolve_device("mps") == "mps"
+    monkeypatch.setattr(metadata, "version", lambda name: "2.9.1")
+    (tmp_path / "nvidia").write_text("NVRM version")
+    assert base.resolve_device("auto") == "cuda"
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    del sys.modules["torch"]
+    assert base.resolve_device("auto") == "mps" and "torch" not in sys.modules
+    assert base.resolve_device("cpu") == "cpu"

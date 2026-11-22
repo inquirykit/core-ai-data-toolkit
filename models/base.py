@@ -14,6 +14,9 @@ import inspect
 import logging
 import threading
 from abc import ABC, abstractmethod
+import os
+import platform
+import sys
 from importlib import metadata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -48,16 +51,26 @@ def _one_at_a_time(fn: Callable, *args, **kwargs) -> Any:
         return fn(*args, **kwargs)
 
 
+# There on a Linux host with NVIDIA's kernel driver, and in a container given its GPUs.
+NVIDIA_DRIVER = "/proc/driver/nvidia/version"
+
+
 def resolve_device(requested: str = "auto") -> str:
-    """Resolve 'auto' to the best available torch device, else honor the request. torch's CPU build (Linux's default
-    install) has no other, which its version says without importing torch: about a second and 200 MB at startup, for
-    a service that may only ever forward to model servers."""
+    """Resolve 'auto' to the best available torch device, else honor the request. Told without importing torch
+    (about a second and 175 MB at startup, for a service that may only ever forward to model servers) where the install
+    or the host says it: torch's CPU build (Linux's default install), Apple silicon (MPS), a Linux host without
+    NVIDIA's driver (unless torch is a ROCm build, which finds AMD's GPUs as CUDA)."""
     if requested and requested != "auto":
         return requested
     try:
-        if metadata.version("torch").endswith("+cpu"):
-            return "cpu"
+        version = metadata.version("torch")
     except metadata.PackageNotFoundError:
+        return "cpu"
+    if version.endswith("+cpu"):
+        return "cpu"
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return "mps"
+    if sys.platform == "linux" and "+rocm" not in version and not os.path.exists(NVIDIA_DRIVER):
         return "cpu"
     try:
         import torch

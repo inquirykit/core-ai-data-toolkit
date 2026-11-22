@@ -47,12 +47,11 @@ from typing import Any, BinaryIO
 from collections.abc import AsyncIterator, Sequence
 
 from core.errors import Conflict, NotFound, Refused, TooLarge
+from core.uploads import receive
 from db.tables import FILES, MAX_FILE_NAME, TableError, TableStore
 
 logger = logging.getLogger(__name__)
 
-# Bytes gathered from the request before each write: a thread hop per mebibyte, not per network read.
-WRITE_BYTES = 1024 * 1024
 # A file's id, the row's: made here, never given by a client.
 FILE_ID = re.compile(r"[0-9a-f]{32}")
 # The start of an upload's temporary file's name, in its bucket's folder while its bytes arrive.
@@ -93,26 +92,6 @@ def check_file_id(file_id: Any) -> str:
     if not isinstance(file_id, str) or not FILE_ID.fullmatch(file_id):
         raise TableError("Bad file id: a file's id is the 32 hex digits its upload gave it")
     return file_id
-
-
-def _write(out: BinaryIO, hasher: Any, parts: list[bytes]) -> None:
-    data = b"".join(parts)
-    hasher.update(data)
-    out.write(data)
-
-
-def _finish(out: BinaryIO, hasher: Any, parts: list[bytes]) -> None:
-    """Write what is left, and close the file."""
-    with out:
-        _write(out, hasher, parts)
-
-
-def _discard(out: BinaryIO, path: Path) -> None:
-    """Close and remove an upload's temporary file."""
-    try:
-        out.close()
-    finally:
-        path.unlink(missing_ok=True)
 
 
 class BucketFiles:
@@ -197,24 +176,7 @@ class BucketFiles:
         row_id = uuid.uuid4().hex
         out, temp, final = await asyncio.to_thread(self.open_new, workspace, bucket, row_id)
         hasher = hashlib.sha256()
-        size = 0
-        try:
-            held: list[bytes] = []
-            waiting = 0
-            async for chunk in body:
-                size += len(chunk)
-                if size > self.max_bytes:
-                    raise TooLarge(self._too_large("more"))
-                held.append(chunk)
-                waiting += len(chunk)
-                if waiting >= WRITE_BYTES:
-                    await asyncio.to_thread(_write, out, hasher, held)
-                    held, waiting = [], 0
-            await asyncio.to_thread(_finish, out, hasher, held)
-        except BaseException:
-            # Run to its end on its thread even if this request is cancelled meanwhile.
-            await asyncio.to_thread(_discard, out, temp)
-            raise
+        size = await receive(body, out, temp, self.max_bytes, self._too_large("more"), hasher=hasher)
         row = {"id": row_id, "name": name, "size": size, "sha256": hasher.hexdigest(), "content_type": content_type,
                "created": time.time()}
         # Shielded: a request cancelled now (a client gone) still ends with the row and its bytes, or neither.

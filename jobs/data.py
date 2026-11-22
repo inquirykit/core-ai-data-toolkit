@@ -26,7 +26,8 @@ from typing import Any, BinaryIO
 from collections.abc import AsyncIterator
 
 from core.csvfiles import dialect
-from core.errors import NotFound, Refused, TooLarge
+from core.errors import NotFound, Refused
+from core.uploads import receive
 import builtins
 
 # An uploaded file's name: no folders, no hidden files.
@@ -114,13 +115,6 @@ def _open_temp(root: Path) -> tuple[BinaryIO, Path]:
     return os.fdopen(fd, "wb"), Path(temp)
 
 
-def _discard(out: BinaryIO, temp: Path) -> None:
-    try:
-        out.close()
-    finally:
-        temp.unlink(missing_ok=True)
-
-
 def _write_lines(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
@@ -149,19 +143,8 @@ class DataFiles:
         # Made here, not on a thread: a cancel comes only at an await, so none comes between the file's making and the
         # try that removes it.
         out, temp = _open_temp(self.root)
-        size = 0
-        try:
-            async for chunk in chunks:
-                size += len(chunk)
-                if size > self.max_bytes:
-                    raise TooLarge("File is larger than JOB_MAX_UPLOAD_BYTES")
-                await asyncio.to_thread(out.write, chunk)
-            await asyncio.to_thread(out.close)
-            await asyncio.to_thread(os.replace, temp, self.root / name)
-        except BaseException:
-            # Run to its end on its thread even if this request is cancelled meanwhile.
-            await asyncio.to_thread(_discard, out, temp)
-            raise
+        size = await receive(chunks, out, temp, self.max_bytes, "File is larger than JOB_MAX_UPLOAD_BYTES",
+                             final=self.root / name)
         return {"path": name, "bytes": size}
 
     async def delete(self, path: str) -> None:

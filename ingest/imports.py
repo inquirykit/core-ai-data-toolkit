@@ -59,6 +59,7 @@ from collections.abc import AsyncIterator, Iterator
 
 from core.csvfiles import dialect
 from core.errors import Forbidden, NotFound, Refused, TooLarge
+from core.uploads import receive
 from core.priorities import LOW
 from db.tables import TableStore, check_name, filter_value
 from models.events import RequestContext, request_context
@@ -80,8 +81,6 @@ MAX_ERRORS = 10
 CONCURRENCY = 2
 # Days an ended import is kept (TaskRunner.prune deletes it then).
 KEEP_DAYS = 30
-# Bytes gathered from the request before each write: a thread hop per mebibyte, not per network read.
-WRITE_BYTES = 1024 * 1024
 # Seconds after which an upload's partial file, left by a service that stopped during it, is deleted.
 PARTIAL_S = 86400.0
 BOOLEANS = {"true": True, "1": True, "yes": True, "false": False, "0": False, "no": False}
@@ -263,17 +262,6 @@ class Reader:
             at += 1
 
 
-def _write(out: BinaryIO, parts: list[bytes]) -> None:
-    out.write(b"".join(parts))
-
-
-def _discard(out: BinaryIO, path: Path) -> None:
-    try:
-        out.close()
-    finally:
-        path.unlink(missing_ok=True)
-
-
 class Imports:
     """The imports of files of rows into the /db tables of ``tables``: the "import" kind of task on ``tasks``, their
     files kept in ``folder`` (DATA_DIR/imports) while they run, each at most ``max_bytes`` (MAX_FILE_BYTES)."""
@@ -324,25 +312,8 @@ class Imports:
         await asyncio.to_thread(self.folder.mkdir, parents=True, exist_ok=True)
         partial = self.folder / f".{task_id}"
         out = await asyncio.to_thread(open, partial, "wb")
-        size, held, waiting = 0, [], 0
-        try:
-            async for chunk in body:
-                size += len(chunk)
-                if size > self.max_bytes:
-                    raise TooLarge(f"The file is larger than MAX_FILE_BYTES ({self.max_bytes} bytes)")
-                held.append(chunk)
-                waiting += len(chunk)
-                if waiting >= WRITE_BYTES:
-                    await asyncio.to_thread(_write, out, held)
-                    held, waiting = [], 0
-            await asyncio.to_thread(_write, out, held)
-            await asyncio.to_thread(out.close)
-            await asyncio.to_thread(os.replace, partial, self._path(task_id))
-        except BaseException:
-            # Run to its end on its thread even if this request is cancelled meanwhile.
-            await asyncio.to_thread(_discard, out, partial)
-            raise
-        return size
+        return await receive(body, out, partial, self.max_bytes,
+                             f"The file is larger than MAX_FILE_BYTES ({self.max_bytes} bytes)", final=self._path(task_id))
 
     # ------------------------------------------------------------------ a run
     async def _run(self, task: dict[str, Any]) -> dict[str, Any]:

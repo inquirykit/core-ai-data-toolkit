@@ -13,7 +13,7 @@ One line per folder; each module's docstring says what the module is. A new fold
 ```
 ai_toolkit/
 ├── main.py                   # Entry point (uvicorn)
-├── core/                     # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, the words of a page, where an admin's URL may go; PROJECT_ROOT
+├── core/                     # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, the words of a page, where an admin's URL may go, an upload to disk; PROJECT_ROOT
 ├── db/                       # Embedded DuckDB: the Database and the store bases (engine.py, specs.py), and the /db workspaces of tables, edges and vectors (tables.py, graph.py)
 ├── tasks/                    # The one queue of background work (runner.py), its schedules and webhooks
 ├── models/                   # Model management (see models/README.md): the task contracts, the registry, the cache budgeted by model size, the manager and its batching

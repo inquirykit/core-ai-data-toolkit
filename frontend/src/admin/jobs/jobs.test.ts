@@ -145,7 +145,7 @@ describe("the schedule form", () => {
     expect(errors).toEqual(["Give a cron expression", "The webhook URL starts with https:// or http://"]);
     expect(validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", cadence: { ...cadence, cron: "* * *" } })).toEqual([]);
     expect(validateScheduleForm({ ...EMPTY_SCHEDULE_FORM, name: "x", job: "train", cadence: { ...cadence, kind: "interval", amount: "0" } })).toEqual([
-      "Give a whole number of minutes, hours or days",
+      "Give a number of minutes, hours or days",
     ]);
   });
 

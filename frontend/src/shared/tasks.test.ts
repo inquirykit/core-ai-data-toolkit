@@ -49,10 +49,13 @@ describe("cadence", () => {
     expect(intervalSeconds(3, "days")).toBe(259200);
     expect(intervalSeconds("", "minutes")).toBeNull();
     expect(intervalSeconds("0", "minutes")).toBeNull();
-    expect(intervalSeconds("1.5", "hours")).toBeNull();
+    expect(intervalSeconds("1.5", "hours")).toBe(5400);
+    expect(intervalSeconds("x", "hours")).toBeNull();
     expect(intervalParts(7200)).toEqual({ amount: 2, unit: "hours" });
     expect(intervalParts(86400 * 3)).toEqual({ amount: 3, unit: "days" });
     expect(intervalParts(90)).toEqual({ amount: 1.5, unit: "minutes" });
+    // A saved interval of seconds comes back as it was.
+    expect(cadenceBody(cadenceForm({ interval_s: 100 }))).toEqual({ interval_s: 100 });
   });
 
   it("describes a schedule's cadence", () => {
@@ -77,7 +80,7 @@ describe("a cadence", () => {
   it("says what is wrong rather than sending it", () => {
     const form = cadenceForm(null);
     expect(cadenceBody({ ...form, kind: "cron", cron: "  " })).toMatch(/cron/);
-    expect(cadenceBody({ ...form, kind: "interval", amount: "1.5" })).toMatch(/whole/);
-    expect(cadenceBody({ ...form, kind: "interval", amount: "0" })).toMatch(/whole/);
+    expect(cadenceBody({ ...form, kind: "interval", amount: "x" })).toMatch(/number of minutes/);
+    expect(cadenceBody({ ...form, kind: "interval", amount: "0" })).toMatch(/number of minutes/);
   });
 });

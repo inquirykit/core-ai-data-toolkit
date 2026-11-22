@@ -48,11 +48,13 @@ export const INTERVAL_UNITS: [IntervalUnit, string][] = [
 
 const UNIT_SECONDS: Record<IntervalUnit, number> = { minutes: 60, hours: 3600, days: 86400 };
 
-/** ``amount`` of ``unit`` in seconds, or null unless it is a whole positive number. */
+/** ``amount`` of ``unit`` in whole seconds (1.5 minutes is 90, as ``intervalParts`` shows 90), or null unless it is a
+ * positive number. */
 export function intervalSeconds(amount: string | number, unit: IntervalUnit): number | null {
   const n = typeof amount === "number" ? amount : Number(String(amount).trim());
-  if (!String(amount).trim() || !Number.isInteger(n) || n <= 0) return null;
-  return n * UNIT_SECONDS[unit];
+  if (!String(amount).trim() || !Number.isFinite(n)) return null;
+  const seconds = Math.round(n * UNIT_SECONDS[unit]);
+  return seconds > 0 ? seconds : null;
 }
 
 /** Seconds as the largest unit that divides them: 7200 is 2 hours, 90 is 90 seconds (shown as minutes, 1.5). */
@@ -101,7 +103,7 @@ export function cadenceBody(form: CadenceForm): { cron?: string; interval_s?: nu
   if (form.kind === "none") return {};
   if (form.kind === "cron") return form.cron.trim() ? { cron: form.cron.trim().split(/\s+/).join(" ") } : "Give a cron expression";
   const seconds = intervalSeconds(form.amount, form.unit);
-  return seconds === null ? "Give a whole number of minutes, hours or days" : { interval_s: seconds };
+  return seconds === null ? "Give a number of minutes, hours or days" : { interval_s: seconds };
 }
 
 // --------------------------------------------------------------- priority

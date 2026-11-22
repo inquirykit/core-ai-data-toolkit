@@ -1,7 +1,9 @@
 """Vector fields in /db tables: embedded with a model or given, searched by nearness within filters and full-text
 words, left out of lists."""
 
+import json
 import math
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -137,6 +139,17 @@ def test_a_table_embedding_its_rows_or_a_search_is_data_in_the_request_log(clien
     client.app.state.monitoring.flush()
     rows = client.get("/admin/requests?model=kw:embed&limit=5").json()["requests"]
     assert rows and {r["source"] for r in rows} == {"data"}
+
+
+def test_an_import_embeds_as_data_untraced(client, docs):
+    started = time.time()
+    body = "\n".join(json.dumps({"id": f"i{n}", "text": "a cat"}) for n in range(3))
+    task = client.post("/db/vectors/docs/_import", content=body, headers={"Content-Type": "application/jsonl"}).json()
+    until(lambda: any(t["id"] == task["id"] and t["status"] == "succeeded"
+                      for t in client.get("/queue?kind=import&ref=vectors/docs").json()["tasks"]), what="the import")
+    client.app.state.monitoring.flush()
+    rows = client.get(f"/admin/requests?model=kw:embed&since={started}").json()["requests"]
+    assert rows and all(r["source"] == "data" and r["trace_id"] is None for r in rows)
 
 
 def test_writes_embed_the_text_they_set(client, docs):

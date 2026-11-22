@@ -57,7 +57,9 @@ from typing import Any, BinaryIO, TextIO
 from collections.abc import AsyncIterator, Iterator
 
 from core.errors import Conflict, Forbidden, NotFound, Refused, TooLarge
+from core.priorities import LOW
 from db.tables import TableStore, check_name, filter_value
+from models.events import RequestContext, request_context
 from tasks.runner import FINISHED, Kind, TaskFailed, TaskRunner
 
 logger = logging.getLogger(__name__)
@@ -350,6 +352,8 @@ class Imports:
         # otherwise make it again with the next batch.
         made = bool(counts["written"])
         errors: list[str] = state.get("errors", [])
+        # A vector field's embeddings, as a fill's: low priority, not traced.
+        request_context.set(RequestContext(skip=True, priority=LOW, source="data"))
         try:
             await self.check(workspace, table)
             schema = await self.tables.schema(workspace, table, 0)

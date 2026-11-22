@@ -60,8 +60,11 @@ def _virtual_mac() -> bool:
     it cannot be told)."""
     import subprocess
 
+    from core import procs
+
     try:
-        found = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True, timeout=5)
+        found = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True, timeout=5,
+                               env=procs.child_env())
     except (OSError, subprocess.SubprocessError):
         return True
     return found.stdout.strip() != "0"

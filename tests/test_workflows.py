@@ -1,6 +1,7 @@
 """Workflows (workflows/): specs checked on save, dry runs, runs a page at a time, error outputs, triggers."""
 
 import asyncio
+import contextlib
 import threading
 import time
 
@@ -491,6 +492,24 @@ def test_a_file_node_takes_a_buckets_files_to_a_model_as_text_audio_or_an_image(
                                                         "inputs": {"text": "'What is it?'", "messages": chat}}}
         out = dry("image/", read_file("data_url"), look)
     assert out["V"]["samples"][0]["V"]["text"] == "saw data:image/png"
+
+
+def test_the_nodes_that_only_compute_run_off_the_event_loop(client, tickets, monkeypatch):
+    on_loop, real = [], workflow_nodes.search
+
+    def watched(expression, row):
+        with contextlib.suppress(RuntimeError):
+            asyncio.get_running_loop()
+            on_loop.append(expression)
+        return real(expression, row)
+
+    monkeypatch.setattr(workflow_nodes, "search", watched)
+    nodes = [read(), {"id": "I", "type": "if", "settings": {"condition": "id != 'none'"}},
+             {"id": "S", "type": "set", "settings": {"fields": {"seen": "id"}}}, write("K", "seen")]
+    r = client.post("/workflows/dry-run", json={"spec": spec(nodes, [edge("A", "I", "out"), edge("I", "S", "true"),
+                                                                   edge("S", "K")])})
+    assert r.status_code == 200 and r.json()["nodes"]["K"]["rows_in"] == 5, r.text
+    assert on_loop == []
 
 
 def test_a_file_node_reads_a_few_files_at_once(client, media, monkeypatch):

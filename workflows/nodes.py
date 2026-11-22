@@ -211,6 +211,14 @@ class NodeType:
     source: bool = False
 
 
+def on_thread(work: Callable[[Step, list[Row]], Outputs]) -> Callable[[Step, list[Row]], Awaitable[Outputs]]:
+    """A node's run that is Python over a page's rows (JMESPath: a page of a thousand takes a tenth of a second), on
+    a thread, so the service's requests do not wait for it."""
+    async def run(step: Step, items: list[Row]) -> Outputs:
+        return await asyncio.to_thread(work, step, items)
+    return run
+
+
 async def each(step: Step, items: list[Row], work: Callable[[Row], Awaitable[Any]]) -> Outputs:
     """``work`` on every row at once, its result under the node's id; a row it fails goes to ``error``.
     Unavailable and a refused model are the run's, not a row's: they stop the rest."""
@@ -508,9 +516,8 @@ def _split_page(step: Step, items: list[Row]) -> Outputs:
     return {"out": out, "error": failed}
 
 
-async def _split(step: Step, items: list[Row]) -> Outputs:
-    # A page of long texts is seconds of work: off the event loop.
-    return await asyncio.to_thread(_split_page, step, items)
+# A page of long texts is seconds of work: off the event loop.
+_split = on_thread(_split_page)
 
 
 # Search --------------------------------------------------------------
@@ -585,7 +592,8 @@ class IfNode(Settings):
     condition: str = Path
 
 
-async def _if(step: Step, items: list[Row]) -> Outputs:
+@on_thread
+def _if(step: Step, items: list[Row]) -> Outputs:
     held = [truthy(search(step.settings.condition, row)) for row in items]
     return {"true": [r for r, h in zip(items, held) if h], "false": [r for r, h in zip(items, held) if not h]}
 
@@ -599,7 +607,8 @@ def _cases(settings: SwitchNode) -> list[str]:
     return [str(i) for i in range(len(settings.cases))] + ["default"]
 
 
-async def _switch(step: Step, items: list[Row]) -> Outputs:
+@on_thread
+def _switch(step: Step, items: list[Row]) -> Outputs:
     outputs: Outputs = {name: [] for name in _cases(step.settings)}
     for row in items:
         case = next((str(i) for i, c in enumerate(step.settings.cases) if truthy(search(c, row))), "default")
@@ -612,7 +621,8 @@ class SetNode(Settings):
     fields: dict[str, str] = Field(..., min_length=1, description="Fields of the row to set, each from a JMESPath")
 
 
-async def _set(step: Step, items: list[Row]) -> Outputs:
+@on_thread
+def _set(step: Step, items: list[Row]) -> Outputs:
     for row in items:
         for name, expression in step.settings.fields.items():
             row[name] = search(expression, row)
@@ -736,6 +746,20 @@ class TableWrite(Settings):
 
 async def _write(step: Step, items: list[Row]) -> Outputs:
     s = step.settings
+    docs, failed = await asyncio.to_thread(_docs, step, items)
+    if step.write and docs:
+        try:
+            # Merged, not replaced: a run has the rows without their vectors, and writes only the fields it says.
+            await step.runner.tables.bulk_merge(s.workspace, s.table, docs)
+        except (ValueError, NotFound, Forbidden) as e:
+            raise NodeFailed(step.id, described(e)) from e
+    step.stats["written"] = len(docs)
+    return {"error": failed}
+
+
+def _docs(step: Step, items: list[Row]) -> tuple[list[Row], list[Row]]:
+    """The rows a Table write writes, and those it cannot, which have no id."""
+    s = step.settings
     docs, failed = [], []
     for row in items:
         row_id = search(s.id, row)
@@ -747,14 +771,7 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
         if s.stamp and step.run:
             doc["_run"] = step.run
         docs.append({**doc, "id": str(row_id)})
-    if step.write and docs:
-        try:
-            # Merged, not replaced: a run has the rows without their vectors, and writes only the fields it says.
-            await step.runner.tables.bulk_merge(s.workspace, s.table, docs)
-        except (ValueError, NotFound, Forbidden) as e:
-            raise NodeFailed(step.id, described(e)) from e
-    step.stats["written"] = len(docs)
-    return {"error": failed}
+    return docs, failed
 
 
 NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (

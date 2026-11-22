@@ -28,7 +28,7 @@ describe("downloadResponse", () => {
     expect(await saved[0].text()).toBe(page);
   });
 
-  it("writes a body of a size it does not tell to the file picked as it arrives, and saves nothing when none is", async () => {
+  it("writes a large body to the file picked as it arrives, and saves nothing when none is", async () => {
     const written: string[] = [];
     const picked: string[] = [];
     const file = {
@@ -38,21 +38,23 @@ describe("downloadResponse", () => {
     const link = vi.fn();
     vi.stubGlobal("showSaveFilePicker", async ({ suggestedName }: { suggestedName: string }) => (picked.push(suggestedName), file));
     vi.stubGlobal("document", { createElement: link });
-    await downloadResponse(new Response("a,b\n1,2\n"), "rows.csv");
+    const large = { headers: { "Content-Length": String(65 * 1024 * 1024) } };
+    await downloadResponse(new Response("a,b\n1,2\n", large), "rows.csv");
     expect(picked).toEqual(["rows.csv"]);
     expect(written.join("")).toBe("a,b\n1,2\n");
 
     vi.stubGlobal("showSaveFilePicker", async () => {
       throw new DOMException("closed", "AbortError");
     });
-    await downloadResponse(new Response("never saved"), "rows.csv");
+    await downloadResponse(new Response("never saved", large), "rows.csv");
     expect(link).not.toHaveBeenCalled();
-    // A small one it tells the size of is saved as before, with no picker.
+    // A small one, or one of a size it does not tell, is saved as before, with no picker.
     vi.stubGlobal("showSaveFilePicker", vi.fn());
     vi.stubGlobal("URL", { createObjectURL: () => "blob:saved", revokeObjectURL: () => {} });
     const anchor = { href: "", download: "", click: vi.fn() };
     vi.stubGlobal("document", { createElement: () => anchor });
     await downloadResponse(new Response("small", { headers: { "Content-Length": "5" } }), "small.txt");
-    expect(anchor.click).toHaveBeenCalledOnce();
+    await downloadResponse(new Response("streamed"), "export.csv");
+    expect(anchor.click).toHaveBeenCalledTimes(2);
   });
 });

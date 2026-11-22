@@ -61,17 +61,17 @@ type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFile
 const HELD_BYTES = 64 * 1024 * 1024;
 
 /**
- * Save a reply's body (``client.raw``) as a file named ``name``. One larger than HELD_BYTES, or of a size it does
- * not tell (a table's export), is written as it arrives to a file the admin picks, where the browser lets the page
- * (Chrome, Edge), so a backup of gigabytes never sits in the page's memory. Otherwise, or when the browser will not
- * show the picker (the click too long ago), it is read whole, then saved as plain bytes whatever type it came with:
- * the link to it is an object URL of this origin, which must never open as a page here (an uploaded web page would
- * then run beside the key the admin keeps).
+ * Save a reply's body (``client.raw``) as a file named ``name``. One that says it is larger than HELD_BYTES (a
+ * backup, a bucket's file) is written as it arrives to a file the admin picks, where the browser lets the page
+ * (Chrome, Edge), so gigabytes never sit in the page's memory. Otherwise (a table's export, which streams without a
+ * size, is saved without a dialog), or when the browser will not show the picker (the click too long ago), it is read
+ * whole, then saved as plain bytes whatever type it came with: the link to it is an object URL of this origin, which
+ * must never open as a page here (an uploaded web page would then run beside the key the admin keeps).
  */
 export async function downloadResponse(response: Response, name: string) {
   const pick = (globalThis as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   const size = Number(response.headers.get("Content-Length") ?? NaN);
-  if (pick && response.body && !(size <= HELD_BYTES)) {
+  if (pick && response.body && size > HELD_BYTES) {
     let file: FileSystemFileHandle | null = null;
     try {
       file = await pick({ suggestedName: name });

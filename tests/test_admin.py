@@ -218,46 +218,19 @@ def limits(client, tmp_path, monkeypatch):
         os.environ["MAX_MEMORY_GB"] = env
 
 
-def test_limits_apply_now_and_are_saved(client, limits):
+def test_a_lower_memory_budget_unloads_idle_models_at_once(client, limits):
     manager, saved_file = limits
     FakeModel.size_bytes = memory.GB
     for name in ("lim/a", "lim/b", "lim/c"):
         assert infer(client, model_id=name).status_code == 200
-    r = client.put("/admin/limits", json={"max_memory_gb": 1.5})
+    r = client.put("/admin/config", json={"values": {"MAX_MEMORY_GB": 1.5}})
     assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["max_memory_gb"] == 1.5
     # Lowering the budget unloaded the least recently used models at once.
-    assert {"lim/a:text-generation", "lim/b:text-generation"} <= set(body["evicted"])
+    assert {"lim/a:text-generation", "lim/b:text-generation"} <= set(r.json()["evicted"])
     assert "lim/c:text-generation" in manager.get_cache_status()["cached_models"]
-    assert saved_file() == {"MAX_MEMORY_GB": "1.5"}
-    assert client.get("/admin/config").json()["settings"]["MAX_MEMORY_GB"] == 1.5
+    assert manager.cache.max_memory_gb == 1.5 and saved_file() == {"MAX_MEMORY_GB": "1.5"}
     flush(client)
     events = client.get("/admin/events").json()["events"]
     assert any(e["kind"] == "limits" and e["detail"] == "MAX_MEMORY_GB=1.5" for e in events)
-
-
-def test_limits_are_validated(client, limits):
-    manager, saved_file = limits
-    assert client.put("/admin/limits", json={"max_memory_gb": 0}).status_code == 200
-    assert manager.cache.budget is None  # 0: no budget
-    assert saved_file() == {"MAX_MEMORY_GB": "0.0"}
-    assert client.put("/admin/limits", json={}).status_code == 422
-    assert client.put("/admin/limits", json={"max_memory_gb": -1}).status_code == 422
-    assert client.put("/admin/limits", json={"max_memory_gb": 2, "max_models": 2}).status_code == 422
-
-
-def test_limits_warn_when_the_environment_wins(client, limits, monkeypatch):
-    from core import config
-
-    monkeypatch.setenv("MAX_MEMORY_GB", "8.0")
-    monkeypatch.setattr(config, "_FROM_FILE", set())
-    notes = client.put("/admin/limits", json={"max_memory_gb": 6}).json()["notes"]
-    assert any("MAX_MEMORY_GB is also set in the environment" in n for n in notes)
-
-
-def test_limits_need_the_admin_key(client, limits, monkeypatch):
-    monkeypatch.setattr(Config, "API_KEY", "client-key")
-    monkeypatch.setattr(Config, "ADMIN_API_KEY", "admin-key")
-    assert client.put("/admin/limits", json={"max_memory_gb": 8}, headers={"X-API-Key": "client-key"}).status_code == 401
-    assert client.put("/admin/limits", json={"max_memory_gb": 8}, headers={"X-API-Key": "admin-key"}).status_code == 200
+    assert client.put("/admin/config", json={"values": {"MAX_MEMORY_GB": 0}}).status_code == 200
+    assert manager.cache.budget is None

@@ -4,10 +4,10 @@ The /admin dashboard: a page (see api/pages.py) plus the JSON it polls.
 The page itself holds no data and needs no key; every /admin/* data route
 needs the admin key (see deps.require_admin_key). Loading, unloading and
 clearing models use the existing /models routes, which need the same key.
-PUT /admin/limits changes the cache's memory budget live and saves it to the
-.env file; PUT /admin/config does that for every setting /admin may change
-(``admin=`` in core/config.py), and POST /admin/restart starts the service
-again for those that take effect on a restart.
+PUT /admin/config changes the settings /admin may change (``admin=`` in
+core/config.py), the cache's memory budget among them, and saves them to the
+.env file; POST /admin/restart starts the service again for those that take
+effect on a restart.
 
 Live state (loaded models, memory) is this process's. The request log (each
 request, its inputs and outputs while kept) and model events come from the
@@ -20,7 +20,7 @@ import time
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from core import envfile
 from core.bodies import NoExtra
@@ -260,38 +260,6 @@ async def restart(request: Request):
     # After the answer has gone out.
     asyncio.get_running_loop().call_later(0.5, stop)
     return {"restarting": True}
-
-
-class LimitsRequest(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    max_memory_gb: float = Field(..., ge=0, le=4096, description="Budget for loaded models; 0: none")
-
-
-@router.put("/limits", **responses.answering(responses.LimitsResult))
-async def set_limits(store: deps.Monitoring, manager: deps.Manager, body: LimitsRequest):
-    """Change MAX_MEMORY_GB now, and save it to the .env file.
-
-    A lower budget evicts idle models at once; models busy with a request stay
-    until it finishes.
-    """
-    values = {"MAX_MEMORY_GB": str(body.max_memory_gb)}
-    notes = []
-    # Before Config.apply, which makes it look like it came from the file.
-    if Config.set_by_environment("MAX_MEMORY_GB"):
-        notes.append("MAX_MEMORY_GB is also set in the environment, which wins over the saved value when the server restarts.")
-    await write_settings(values)
-    evicted = await _set_memory(store, manager, body.max_memory_gb)
-    Config.apply(values)
-
-    if manager.cache.over_limits():
-        notes.append("Busy models keep the cache over the new budget until their requests finish.")
-    return {
-        "max_memory_gb": manager.cache.max_memory_gb,
-        "evicted": evicted,
-        "env_file": str(Config.ENV_FILE),
-        "notes": notes,
-    }
 
 
 async def _set_memory(store: deps.Monitoring, manager: deps.Manager, max_memory_gb: float) -> list[str]:

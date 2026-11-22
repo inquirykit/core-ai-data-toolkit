@@ -4,8 +4,8 @@ import { limitsBody, queueRows } from "./RunningSection";
 
 describe("limitsBody", () => {
   it("turns the fields into the request, or says what is wrong", () => {
-    expect(limitsBody("6.5")).toEqual({ max_memory_gb: 6.5 });
-    expect(limitsBody("0")).toEqual({ max_memory_gb: 0 });
+    expect(limitsBody("6.5")).toEqual({ values: { MAX_MEMORY_GB: 6.5 } });
+    expect(limitsBody("0")).toEqual({ values: { MAX_MEMORY_GB: 0 } });
     expect(limitsBody("")).toMatch(/memory budget/);
     expect(limitsBody("-1")).toMatch(/memory budget/);
   });

@@ -315,10 +315,3 @@ class ConfigChanged(Out):
 
 class Restarting(Out):
     restarting: bool
-
-
-class LimitsResult(Out):
-    max_memory_gb: float
-    evicted: list[str]
-    env_file: str
-    notes: list[str]

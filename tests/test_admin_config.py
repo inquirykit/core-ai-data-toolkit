@@ -150,8 +150,8 @@ def test_a_restart_starts_from_the_environment_it_was_launched_with(env_file, mo
 def test_a_real_variable_changed_for_now_is_launched_again_as_it_was(env_file, monkeypatch):
     monkeypatch.setitem(config_module._LAUNCHED, "MAX_MEMORY_GB", "6")
     monkeypatch.setenv("MAX_MEMORY_GB", "6")
-    config_module._FROM_FILE.discard("MAX_MEMORY_GB")  # as an earlier test's PUT /admin/limits may have left it
-    Config.apply({"MAX_MEMORY_GB": "3"})  # PUT /admin/limits, for now
+    config_module._FROM_FILE.discard("MAX_MEMORY_GB")  # as an earlier test's PUT /admin/config may have left it
+    Config.apply({"MAX_MEMORY_GB": "3"})  # PUT /admin/config, for now
     assert Config.set_by_environment("MAX_MEMORY_GB") and launch_environment()["MAX_MEMORY_GB"] == "6"
 
 

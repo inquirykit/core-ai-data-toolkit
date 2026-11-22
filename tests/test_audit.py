@@ -28,7 +28,7 @@ def entries(client, headers=None, **params):
 
 def test_every_admin_change_and_every_delete_is_kept_but_reads_are_not():
     kept = audit.routes(app_module.app)
-    for route in ("PUT /admin/limits", "POST /db", "PUT /db/{workspace}/{table}/_schema", "POST /jobs",
+    for route in ("PUT /admin/config", "POST /db", "PUT /db/{workspace}/{table}/_schema", "POST /jobs",
                   "PUT /enrichers/{name}/secret", "POST /models/load", "POST /admin/setup",
                   "DELETE /db/{workspace}/{table}/{row_id}", "DELETE /playground/conversations/{conversation_id}",
                   "PUT /db/{workspace}/_views/{name}", "DELETE /db/{workspace}/_dashboards/{name}",

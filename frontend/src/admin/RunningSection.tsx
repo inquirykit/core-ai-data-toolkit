@@ -119,11 +119,11 @@ function TaskSelect(props: { tasks: string[]; label(task: string): string; value
 }
 
 // ----------------------------------------------------------------- limits
-/** The PUT /admin/limits body from the form's field, or what is wrong with it. */
-export function limitsBody(memory: string): { max_memory_gb: number } | string {
+/** The PUT /admin/config body from the form's field, or what is wrong with it. */
+export function limitsBody(memory: string): { values: { MAX_MEMORY_GB: number } } | string {
   const gb = Number(memory);
   if (!memory.trim() || !Number.isFinite(gb) || gb < 0) return "The memory budget must be 0 GB or more.";
-  return { max_memory_gb: gb };
+  return { values: { MAX_MEMORY_GB: gb } };
 }
 
 /** What the device holds, to size the budget against. */
@@ -150,15 +150,14 @@ function LimitsCard(props: { stats: Stats }) {
       event.preventDefault();
       const body = limitsBody(memory);
       if (typeof body === "string") throw new Error(body);
-      const result = await client.put("/admin/limits", { body });
-      const evicted = result.evicted.length ? `Unloaded ${result.evicted.join(", ")} to fit.` : "";
+      const result = await client.put("/admin/config", { body });
       toast.success(`Applied and saved to ${result.env_file}.`, {
-        description: [evicted, ...result.notes].filter(Boolean).join(" ") || undefined,
+        description: result.evicted.length ? `Unloaded ${result.evicted.join(", ")} to fit.` : undefined,
       });
       setEdited(false);
     },
-    // The stats hold the limits, and models may have been unloaded to fit them.
-    { notice: true, invalidates: LOADING_CHANGES },
+    // The stats hold the limits, models may have been unloaded to fit them, and Settings shows the value.
+    { notice: true, invalidates: [...LOADING_CHANGES, ["get", "/admin/config"]] },
   );
 
   const device = deviceMemory(props.stats);

@@ -562,29 +562,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/limits": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set Limits
-         * @description Change MAX_MEMORY_GB now, and save it to the .env file.
-         *
-         *     A lower budget evicts idle models at once; models busy with a request stay
-         *     until it finishes.
-         */
-        put: operations["set_limits_admin_limits_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/logs": {
         parameters: {
             query?: never;
@@ -6508,25 +6485,6 @@ export interface components {
             max_generation_length: number;
             /** Max Input Chars */
             max_input_chars: number;
-        };
-        /** LimitsRequest */
-        LimitsRequest: {
-            /**
-             * Max Memory Gb
-             * @description Budget for loaded models; 0: none
-             */
-            max_memory_gb: number;
-        };
-        /** LimitsResult */
-        LimitsResult: {
-            /** Env File */
-            env_file: string;
-            /** Evicted */
-            evicted: string[];
-            /** Max Memory Gb */
-            max_memory_gb: number;
-            /** Notes */
-            notes: string[];
         };
         /**
          * LineDisplay
@@ -12541,48 +12499,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientKeyInfo"];
-                };
-            };
-            /** @description The body or a parameter does not fit */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ValidationProblem"];
-                };
-            };
-            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-        };
-    };
-    set_limits_admin_limits_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LimitsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LimitsResult"];
                 };
             };
             /** @description The body or a parameter does not fit */

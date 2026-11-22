@@ -2317,13 +2317,13 @@ and `/admin` show each model's budgeted size, the device's real memory use,
 what is free, and each model's queue and expected wait.
 
 **Changing the budget.** The *Memory limits* card on `/admin` (or
-`PUT /admin/limits` with the admin key, body `{"max_memory_gb": 6}`)
+`PUT /admin/config` with the admin key, body `{"values": {"MAX_MEMORY_GB": 6}}`)
 changes `MAX_MEMORY_GB`: a lower budget unloads idle models straight away,
 and models busy with a request stay until it finishes. The value is saved to
 the settings file (`ENV_FILE`), so it lasts across restarts, and the change
-shows in the dashboard's event feed. A real environment variable still wins
-over the file on restart; the compose files therefore leave it empty unless
-the host sets it, and the dashboard says when it is set.
+shows in the dashboard's event feed. A real environment variable would win
+over the file on restart, so while one sets it the change is refused (409);
+the compose files therefore leave it empty unless the host sets it.
 
 ## Performance tips
 

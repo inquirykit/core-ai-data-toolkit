@@ -7118,57 +7118,6 @@
         "title": "Limits",
         "type": "object"
       },
-      "LimitsRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "max_memory_gb": {
-            "description": "Budget for loaded models; 0: none",
-            "maximum": 4096.0,
-            "minimum": 0.0,
-            "title": "Max Memory Gb",
-            "type": "number"
-          }
-        },
-        "required": [
-          "max_memory_gb"
-        ],
-        "title": "LimitsRequest",
-        "type": "object"
-      },
-      "LimitsResult": {
-        "properties": {
-          "env_file": {
-            "title": "Env File",
-            "type": "string"
-          },
-          "evicted": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Evicted",
-            "type": "array"
-          },
-          "max_memory_gb": {
-            "title": "Max Memory Gb",
-            "type": "number"
-          },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Notes",
-            "type": "array"
-          }
-        },
-        "required": [
-          "max_memory_gb",
-          "evicted",
-          "env_file",
-          "notes"
-        ],
-        "title": "LimitsResult",
-        "type": "object"
-      },
       "LineDisplay": {
         "additionalProperties": false,
         "description": "A line per y field over x, or with ``series``, a line per value of that field (one y field then).",
@@ -20905,63 +20854,6 @@
         "tags": [
           "keys"
         ]
-      }
-    },
-    "/admin/limits": {
-      "put": {
-        "description": "Change MAX_MEMORY_GB now, and save it to the .env file.\n\nA lower budget evicts idle models at once; models busy with a request stay\nuntil it finishes.",
-        "operationId": "set_limits_admin_limits_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LimitsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LimitsResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationProblem"
-                }
-              }
-            },
-            "description": "The body or a parameter does not fit"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorDetail"
-                }
-              }
-            },
-            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
-          }
-        },
-        "security": [
-          {
-            "AdminKey": []
-          },
-          {
-            "AdminBearer": []
-          }
-        ],
-        "summary": "Set Limits"
       }
     },
     "/admin/logs": {

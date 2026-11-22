@@ -138,7 +138,8 @@ function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[
     return { ...spec, properties: { ...spec.properties, events } } as FormSchema;
   }, [spec, props.events, loaded]);
   const [value, setValue] = useState<Partial<EndpointBody> | null>(null);
-  if (schema && value === null) setValue(loaded ? formValue(schema, loaded) : {});
+  // An event saved twice (through the API) is ticked once.
+  if (schema && value === null) setValue(loaded ? { ...formValue(schema, loaded), events: [...new Set(loaded.events)] } : {});
   const form = useRef<SchemaFormHandle>(null);
   const [secretValue, setSecretValue] = useState("");
 
@@ -146,7 +147,7 @@ function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[
     async (event: FormEvent) => {
       event.preventDefault();
       if (!value || !form.current?.validate()) throw new Error("Some fields need fixing: see under each");
-      const body = { ...value, url: value.url?.trim(), description: value.description?.trim() } as EndpointBody;
+      const body = { ...value, description: value.description?.trim() } as EndpointBody;
       await client.put("/queue/webhooks/endpoints/{name}", { params: { path: { name: body.name } }, body });
       if (secretValue.trim() && body.secret)
         await client.put("/queue/webhooks/endpoints/{name}/secret", { params: { path: { name: body.name } }, body: { value: secretValue } });
@@ -167,7 +168,14 @@ function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[
             </DialogDescription>
           </DialogHeader>
           {schema && value ? (
-            <SchemaForm ref={form} schema={schema} uiSchema={endpointUi(!loaded)} value={value} onChange={setValue} />
+            <SchemaForm
+              ref={form}
+              schema={schema}
+              uiSchema={endpointUi(!loaded)}
+              value={value}
+              // A URL holds no spaces: one pasted with them is checked and saved without.
+              onChange={(next) => setValue({ ...next, url: next.url?.trim() })}
+            />
           ) : error ? (
             <Notice notice={{ text: error, kind: "error" }} />
           ) : (

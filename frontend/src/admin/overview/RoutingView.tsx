@@ -123,7 +123,8 @@ export function RoutingView({ source, label }: { source: RoutingSource; label: (
         // The demo's lanes as they are this frame, for the cards and the tooltip.
         const now = source.mode === "demo" ? { ...source, view: source.sim.view() } : source;
         const counts = draw(ctx, map, now, flights.current, shown, colors, label, dt, t, under, overRouter);
-        showTip(tip.current!, overRouter ? "router" : under, p, now, label, counts);
+        // Gone in a frame that runs as the view is taken down, before this effect's cleanup cancels the next.
+        if (tip.current) showTip(tip.current, overRouter ? "router" : under, p, now, label, counts);
       }
       frame = requestAnimationFrame(loop);
     };

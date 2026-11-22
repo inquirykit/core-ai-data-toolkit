@@ -1,7 +1,7 @@
 // What the menu (shared/Shell.tsx) shows live on /admin: the loaded models
 // beside Running, the traffic beside Activity & logs, the active jobs beside
 // Jobs, and the server's uptime and model memory at the bottom. From the
-// stats AdminApp polls, and the jobs list the Jobs section shows.
+// stats AdminApp polls, and the jobs queued or running on the queue.
 import type { ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
@@ -9,10 +9,10 @@ import type { ApiClient } from "../shared/api";
 import { StatusDot } from "../shared/components";
 import { fmtDuration, fmtGB } from "../shared/format";
 import type { MenuBadges } from "../shared/Shell";
-import type { Stats } from "../shared/types";
-import { JOBS_LIMIT } from "./jobs/jobs";
+import type { Stats, Task } from "../shared/types";
 import { requestsPerBucket, sparkline } from "./menu-status";
-import { isActive, pollInterval } from "../shared/tasks";
+import { poll } from "../shared/query";
+import { pollInterval } from "../shared/tasks";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -83,14 +83,13 @@ function Health({ stats, error }: { stats: Stats; error: string }) {
 
 /**
  * The menu's live state for Shell: ``badges`` beside its items and the health card (``status``). Nothing
- * until the dashboard is ``live`` and the first stats arrive. The jobs list is the Jobs section's own query,
- * polled fast while a job is active.
+ * until the dashboard is ``live`` and the first stats arrive. The jobs queued or running are asked of the queue,
+ * polled fast while there is one.
  */
 export function useMenuStatus(client: ApiClient, stats: Stats | null, statsError: string, live: boolean): { badges: MenuBadges; status: ReactNode } {
-  const active = client.useQuery("get", "/jobs", { params: { query: { limit: JOBS_LIMIT } } }, {
-    select: (d) => d.jobs.filter(isActive).length,
-    refetchInterval: (query) => pollInterval(query.state.data?.jobs ?? null),
-    refetchOnWindowFocus: true,
+  const active = client.useQuery("get", "/queue", { params: { query: { kind: "job", status: ["queued", "running"], limit: 100 } } }, {
+    select: (d) => d.tasks.length,
+    ...poll((d?: { tasks: Task[] }) => pollInterval(d?.tasks ?? null)),
     enabled: live,
   }).data;
   if (!live || !stats) return { badges: {}, status: null };

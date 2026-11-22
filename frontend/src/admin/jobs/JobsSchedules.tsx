@@ -22,6 +22,7 @@ import {
   fmtUntil,
   formFromSchedule,
   JOBS,
+  QUEUE,
   SCHEDULES,
   scheduleBody,
   sortSchedules,
@@ -53,7 +54,7 @@ export function SchedulesCard(props: {
       const job = await client.post("/jobs/schedules/{id}/run", { params: { path: { id: s.id } } });
       toast.success(`Started ${s.name}`, { description: `Job ${job.id}` });
     },
-    { failed: (s) => `Could not run ${s.name}`, invalidates: [JOBS, SCHEDULES] },
+    { failed: (s) => `Could not run ${s.name}`, invalidates: [JOBS, QUEUE, SCHEDULES] },
   );
   const running = runNow.running?.[0].id ?? null;
 

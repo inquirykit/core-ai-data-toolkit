@@ -11,11 +11,13 @@ import { intervalParts, intervalSeconds, type IntervalUnit } from "../../shared/
 import type { EndpointBody, Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule, ScheduleBody, WebhookDelivery, WebhookEndpoint, WebhookTest } from "../../shared/types";
 
 // ------------------------------------------------------------------- jobs
-/** The latest jobs the Jobs section lists; the menu counts the active ones among the same list (one request). */
+/** The latest jobs the Jobs section lists. */
 export const JOBS_LIMIT = 50;
 
 /** Every load of the jobs (GET /jobs, each page and filter): what a job submitted, cancelled or deleted changes. */
 export const JOBS = ["get", "/jobs"] as const;
+/** Every load of the queue (GET /queue), where the menu counts the jobs queued or running: what a job started changes too. */
+export const QUEUE = ["get", "/queue"] as const;
 /** The schedules (GET /jobs/schedules), with each one's next and last run. */
 export const SCHEDULES = ["get", "/jobs/schedules"] as const;
 

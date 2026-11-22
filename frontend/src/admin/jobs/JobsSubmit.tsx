@@ -14,7 +14,7 @@ import { Field, Notice, SelectField, SubmitButton } from "../../shared/component
 import { formSchema } from "../../shared/form-schema";
 import { SchemaForm, type SchemaFormHandle } from "../../shared/schema-form";
 import type { JobType, Priority, SubmitJobBody } from "../../shared/types";
-import { EMPTY_RETRY_FORM, JOBS, retryBody, validateRetryForm, type RetryForm } from "./jobs";
+import { EMPTY_RETRY_FORM, JOBS, QUEUE, retryBody, validateRetryForm, type RetryForm } from "./jobs";
 import { PRIORITY_OPTIONS } from "../../shared/tasks";
 
 const ENV_HINT = "environment not set up: Set up is above the jobs list";
@@ -40,7 +40,7 @@ export function SubmitDialog(props: { types: JobType[] | null; typesError: strin
       toast.success(`Submitted ${row.job}`, { description: `Job ${row.id}` });
       props.onClose();
     },
-    { notice: true, invalidates: [JOBS] },
+    { notice: true, invalidates: [JOBS, QUEUE] },
   );
 
   return (

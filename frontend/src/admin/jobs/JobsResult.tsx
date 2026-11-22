@@ -17,7 +17,7 @@ import { fmtBytes } from "../../shared/format";
 import { errorText } from "../../shared/query";
 import type { Job, JobType } from "../../shared/types";
 import { MODEL_SERVERS, serversHash } from "../servers/servers";
-import { envsToSetUp, JOBS, resultFacts, servable, servingEntry, trainedModelHref } from "./jobs";
+import { envsToSetUp, JOBS, QUEUE, resultFacts, servable, servingEntry, trainedModelHref } from "./jobs";
 
 /** Files past these are not listed here (GET /jobs/{id}/files lists them all). */
 const SHOWN_FILES = 30;
@@ -134,7 +134,7 @@ export function EnvNotice({ types }: { types: JobType[] | null }) {
       setQueued((q) => [...q, env]);
       toast.success(`Installing the ${env} environment`, { description: "The setup-env job installs it; its jobs can be submitted once it succeeds." });
     },
-    { failed: (env) => `Could not set up ${env}`, invalidates: [JOBS] },
+    { failed: (env) => `Could not set up ${env}`, invalidates: [JOBS, QUEUE] },
   );
   const envs = envsToSetUp(types ?? []);
   if (!envs.length) return null;

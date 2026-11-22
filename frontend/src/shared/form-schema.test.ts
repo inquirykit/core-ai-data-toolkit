@@ -101,6 +101,9 @@ describe("formValue and valueKey", () => {
   it("keeps the declared fields of a record, and keys values by content", () => {
     const schema: RJSFSchema = { type: "object", properties: { name: { type: "string" }, ttl: { type: "string" } } };
     expect(formValue(schema, { name: "a", ttl: "1h", builtin: true })).toEqual({ name: "a", ttl: "1h" });
+    const nested: RJSFSchema = { type: "object", properties: { name: { type: "string" }, request: { type: "object", properties: { body: { type: "object" } } } } };
+    expect(formValue(nested, { name: null, request: { body: null } })).toEqual({ request: {} });
+    expect(formValue(nested, { request: { body: { keep: null } } })).toEqual({ request: { body: { keep: null } } });
     expect(valueKey({ b: 1, a: { y: null, x: "" }, c: [{ z: undefined, w: 2 }] })).toBe(valueKey({ c: [{ w: 2 }], a: {}, b: 1 }));
     expect(valueKey({ a: 1 })).not.toBe(valueKey({ a: 2 }));
   });

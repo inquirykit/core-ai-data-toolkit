@@ -107,10 +107,19 @@ export function mergeUi(base: UiSchema, over: UiSchema = {}): UiSchema {
   return out;
 }
 
-/** The fields of ``value`` that ``schema`` declares: a record the server sent, as the form edits it (no read-only extras). */
+/**
+ * The fields of ``value`` that ``schema`` declares: a record the server sent, as the form edits it (no read-only
+ * extras). A null, there or in an object it declares, is left unset: the fields take none (formSchema narrows them),
+ * and the server fills it in again.
+ */
 export function formValue<T extends Record<string, unknown>>(schema: RJSFSchema, value: T): Partial<T> {
-  const names = isSchema(schema.properties) ? Object.keys(schema.properties) : Object.keys(value);
-  return Object.fromEntries(names.filter((n) => n in value).map((n) => [n, value[n]])) as Partial<T>;
+  const fields = isSchema(schema.properties) ? schema.properties : null;
+  const field = (n: string) => {
+    const s = fields?.[n];
+    return isSchema(s) && isSchema(s.properties) && isPlain(value[n]) ? formValue(s, value[n]) : value[n];
+  };
+  const names = fields ? Object.keys(fields) : Object.keys(value);
+  return Object.fromEntries(names.filter((n) => n in value && value[n] !== null).map((n) => [n, field(n)])) as Partial<T>;
 }
 
 /** A value as text that is the same for the same content: unset, null and empty strings left out, keys in order. */

@@ -137,8 +137,7 @@ function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[
     return { ...spec, properties: { ...spec.properties, events } } as FormSchema;
   }, [spec, props.events]);
   const [value, setValue] = useState<Partial<EndpointBody> | null>(null);
-  // An endpoint without a secret variable leaves it unset: the form's text field takes no null.
-  if (schema && value === null) setValue(loaded ? formValue(schema, { ...loaded, secret: loaded.secret ?? undefined }) : {});
+  if (schema && value === null) setValue(loaded ? formValue(schema, loaded) : {});
   const form = useRef<SchemaFormHandle>(null);
   const [secretValue, setSecretValue] = useState("");
 

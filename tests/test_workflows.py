@@ -556,6 +556,7 @@ def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(clie
     first = made["samples"][0]
     assert first["id"] == "d1" and first["lang"] == "en" and first["S"]["id"] == "d1#0" and first["_row"] == "d1#0"
     assert first["S"]["index"] == 0 and first["S"]["start"] == 0 and len(first["S"]["text"]) <= 100
+    assert "text" not in first  # the text it was cut from, which it holds a part of
 
     workflow = client.post("/workflows", json=spec(nodes, edges)).json()
     for _ in range(2):
@@ -573,6 +574,8 @@ def test_a_split_refuses_an_overlap_too_long_and_a_text_of_too_many_chunks(clien
     split = {"id": "S", "type": "split", "settings": {"text": "body", "size": 100, "overlap": 50}}
     r = client.post("/workflows", json=spec([read(), split], [edge("A", "S")]))
     assert r.status_code == 400 and "less than half the size" in r.text
+    computed = {"id": "S", "type": "split", "settings": {"text": "join(' ', [body, body])"}}
+    assert client.post("/workflows", json=spec([read(), computed], [edge("A", "S")])).status_code in (400, 422)
     split["settings"] = {"text": "body", "size": 50, "overlap": 0, "max_chunks": 1}
     assert client.put("/db/wf/tickets/9", json={"body": "word " * 30}).status_code == 201
     out = client.post("/workflows/dry-run", json={"spec": spec([read(), split, write("E", "e")],

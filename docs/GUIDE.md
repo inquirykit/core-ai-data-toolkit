@@ -1814,9 +1814,9 @@ content: [{type: 'text', text: 'Describe it'}, {type: 'image_url', image_url:
 {url: F.content}}]}]"}`. An invokable workflow with a File node reads its
 bucket's files for whoever invokes it, by the ids they send.
 
-A Split node cuts a text (`text`, a JMESPath) into chunks of at most `size`
-characters (1,000 unless said), each a row of its own: the row's fields, and
-under the node's id the chunk's `id` (the row's key, `#` and its place:
+A Split node cuts a text (`text`, the field that holds it, or one within one:
+`F.text`) into chunks of at most `size` characters (1,000 unless said), each a
+row of its own: the row's fields but that text, and under the node's id the chunk's `id` (the row's key, `#` and its place:
 `d1#0`), `index`, `start` (where in the text it starts) and `text`. A chunk
 ends in its second half, at the last paragraph's end there, else a sentence's,
 else a space (`boundary`: `paragraph`, `sentence` or `word`), and the next
@@ -1827,8 +1827,7 @@ texts give more than 10,000 chunks fails the node, so a workflow of long
 documents takes a small `page_size`. Since a chunk is a row of its own, a Merge
 does not put a text's chunks back together, and an invoke answers them after
 the rows it was given. Written by `S.id`, a text split again writes its chunks
-in place; one that got shorter keeps its old last chunks. The Table write after
-a Split names its fields, or every chunk writes the whole text again.
+in place; one that got shorter keeps its old last chunks.
 
 A Search node finds, for each row, the `k` rows (5 unless said) of a table
 with a vector field nearest the row's `text` (a JMESPath), as the table's

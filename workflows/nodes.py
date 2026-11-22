@@ -383,8 +383,14 @@ BREAKS: dict[str, tuple[str | re.Pattern[str], ...]] = {
     "paragraph": ("\n\n", "\n", _SENTENCE, _SPACE), "sentence": (_SENTENCE, "\n", _SPACE), "word": (_SPACE,)}
 
 
+# A field of a row, or a field within one (F.text): what a Split node cuts, and leaves out of its chunks' rows.
+FIELD_PATH = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"
+
+
 class SplitNode(Settings):
-    text: str = Path
+    text: str = Field(..., min_length=1, max_length=2000, pattern=FIELD_PATH,
+                      description="The field holding the text, or a field within one (F.text); a Set node before it "
+                                  "makes one of anything else")
     size: int = Field(1000, ge=50, le=100_000, description="The most characters a chunk holds")
     overlap: int = Field(100, ge=0, description="Characters a chunk repeats of the one before it, from a word's "
                                                 "start: less than half the size")
@@ -441,6 +447,17 @@ def chunks(text: str, size: int, overlap: int, boundary: str, most: int) -> list
     return found
 
 
+def _without(row: Row, path: list[str]) -> Row:
+    """``row`` without the field ``path`` names, the objects on the way to it copied; ``row`` itself unchanged."""
+    head, *rest = path
+    if head not in row:
+        return row
+    if not rest:
+        return {k: v for k, v in row.items() if k != head}
+    inner = row[head]
+    return {**row, head: _without(inner, rest)} if isinstance(inner, dict) else row
+
+
 def _split_page(step: Step, items: list[Row]) -> Outputs:
     s = step.settings
     out: list[Row] = []
@@ -460,11 +477,14 @@ def _split_page(step: Step, items: list[Row]) -> Outputs:
             row["_error"] = {"node": step.id, "message": step.told(e)}
             failed.append(row)
             continue
+        # Each chunk's row is its parent's but for the text, which it holds a part of: a text's chunks each carrying
+        # it whole would make an invoke's answer (or a Table write) its length times theirs.
+        parent = _without(row, s.text.split("."))
         for index, (at, piece) in enumerate(found):
             # A row of its own (for a Merge, an invoke's answer), keyed by its parent's key and its place, so a
             # Table write by that id writes each chunk again in place when the text is split again.
             key = f"{row['_row']}#{index}"
-            out.append({**row, step.id: {"id": key, "index": index, "start": at, "text": piece}, "_row": key})
+            out.append({**parent, step.id: {"id": key, "index": index, "start": at, "text": piece}, "_row": key})
         if len(out) > SPLIT_ROWS:
             raise NodeFailed(step.id, f"The page's texts give more than {SPLIT_ROWS:,} chunks: lower the workflow's "
                                       "page_size")

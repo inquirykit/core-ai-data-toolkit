@@ -310,13 +310,13 @@ export interface FoundEntity {
   score: number;
 }
 
-/** ``text`` cut at its entities, each piece with the entity it is, if any: what the output highlights. Offsets count
- * code points, as the server does (a string here counts UTF-16 units). Entities that overlap one before them, or fall
- * outside the text, are left out. */
-export function entitySegments(text: string, entities: FoundEntity[]): { text: string; entity?: FoundEntity }[] {
+/** ``text`` cut at its entities, each piece with the entity it is, if any: what an output or the labeler highlights.
+ * Offsets count code points, as the server does (a string here counts UTF-16 units). Entities that overlap one before
+ * them, or fall outside the text, are left out. */
+export function entitySegments<E extends { start: number; end: number }>(text: string, entities: E[]): { text: string; entity?: E }[] {
   const chars = Array.from(text);
   const slice = (from: number, to?: number) => chars.slice(from, to).join("");
-  const out: { text: string; entity?: FoundEntity }[] = [];
+  const out: { text: string; entity?: E }[] = [];
   let at = 0;
   for (const e of [...entities].sort((a, b) => a.start - b.start)) {
     if (e.start < at || e.end > chars.length || e.end <= e.start) continue;

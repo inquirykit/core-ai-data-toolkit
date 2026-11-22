@@ -17,11 +17,11 @@ import { useApi } from "../../shared/api";
 import { errorText } from "../../shared/query";
 import { Field, Notice, Pane, SelectField, SubmitButton } from "../../shared/components";
 import { fmtInt } from "../../shared/format";
+import { entitySegments } from "../../shared/task-io/build";
 import type { Dataset, Run } from "../../shared/types";
 import {
   DATASETS,
   entitiesOf,
-  entityPieces,
   entityReference,
   fmtShare,
   inputPreview,
@@ -292,12 +292,12 @@ function EntityMarks(props: { text: string; start: Span[]; labels: string[]; bus
         className="max-h-72 overflow-y-auto whitespace-pre-wrap text-base leading-8 [overflow-wrap:anywhere]"
         aria-label="Text: select an entity"
       >
-        {entityPieces(text, spans).map((piece, i) =>
-          piece.span ? (
+        {entitySegments(text, spans).map((piece, i) =>
+          piece.entity ? (
             // The label is drawn after the entity, not written into the text, so a selection never counts it.
             <mark
               key={i}
-              data-label={piece.span.label}
+              data-label={piece.entity.label}
               className="rounded bg-primary/15 px-0.5 text-foreground after:ml-1 after:rounded after:bg-primary after:px-1 after:align-middle after:text-[10px] after:font-medium after:text-primary-foreground after:content-[attr(data-label)]"
             >
               {piece.text}

@@ -812,24 +812,27 @@ def test_a_trigger_its_schedule_would_refuse_is_refused_before_anything_is_saved
     client.delete(f"/workflows/{made['id']}")
 
 
+def trigger_of(client, workflow_id):
+    """The schedule a workflow's trigger keeps, or None."""
+    schedules = client.portal.call(client.app.state.workflows.scheduler.list, "workflow")
+    return next((s for s in schedules if s["job"] == workflow_id), None)
+
+
 def test_saving_a_workflow_leaves_its_next_run_where_it_was(client, tickets):
     body = spec([read(), write("K", "x")], [edge("A", "K")], trigger={"interval_s": 3600})
     made = client.post("/workflows", json=body).json()
-    scheduler = client.app.state.workflows.scheduler
-    due = client.portal.call(scheduler.get, made["schedule_id"])["next_run"]
+    due = trigger_of(client, made["id"])["next_run"]
     moved = {**body, "nodes": [{**body["nodes"][0], "ui": {"x": 40, "y": 40}}, body["nodes"][1]]}
     assert client.put(f"/workflows/{made['id']}", json=moved).status_code == 200
-    assert client.portal.call(scheduler.get, made["schedule_id"])["next_run"] == due
+    assert trigger_of(client, made["id"])["next_run"] == due
     client.delete(f"/workflows/{made['id']}")
 
 
 def test_a_trigger_is_a_schedule_of_its_own_kind_kept_with_the_workflow(client, tickets):
     body = spec([read(), write("K", "copied")], [edge("A", "K")], trigger={"interval_s": 3600})
     workflow = client.post("/workflows", json=body).json()
-    schedule_id = workflow["schedule_id"]
     scheduler = client.app.state.workflows.scheduler
-    row = client.portal.call(scheduler.get, schedule_id)
-    assert row["kind"] == "workflow" and row["job"] == workflow["id"]
+    schedule_id = trigger_of(client, workflow["id"])["id"]
     # Not a job's: the Jobs section neither lists it nor edits it.
     assert schedule_id not in [s["id"] for s in client.get("/jobs/schedules").json()["schedules"]]
     assert client.get(f"/jobs/schedules/{schedule_id}").status_code == 404
@@ -839,10 +842,8 @@ def test_a_trigger_is_a_schedule_of_its_own_kind_kept_with_the_workflow(client, 
     assert task["kind"] == "workflow" and task["ref"] == workflow["id"]
     assert finished(client, task["id"])["status"] == "succeeded"
     # Without a trigger, its schedule goes; and so does the workflow, with a 404 after.
-    updated = client.put(f"/workflows/{workflow['id']}", json={**body, "trigger": None}).json()
-    assert updated["schedule_id"] is None
-    with pytest.raises(Exception):
-        client.portal.call(scheduler.get, schedule_id)
+    assert client.put(f"/workflows/{workflow['id']}", json={**body, "trigger": None}).status_code == 200
+    assert trigger_of(client, workflow["id"]) is None
     assert client.delete(f"/workflows/{workflow['id']}").status_code == 204
     assert client.get(f"/workflows/{workflow['id']}").status_code == 404
 

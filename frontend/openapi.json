@@ -17485,7 +17485,7 @@
         "type": "object"
       },
       "WorkflowInfo": {
-        "description": "A workflow: its spec, as PUT takes it, with its id, the schedule its trigger made, how far runs that read only\nnew rows have read, and when it was made and last changed (Unix time).",
+        "description": "A workflow: its spec, as PUT takes it, with its id, how far runs that read only\nnew rows have read, and when it was made and last changed (Unix time).",
         "properties": {
           "created": {
             "title": "Created",
@@ -17541,17 +17541,6 @@
             "title": "Page Size",
             "type": "integer"
           },
-          "schedule_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Schedule Id"
-          },
           "trigger": {
             "anyOf": [
               {
@@ -17577,7 +17566,6 @@
           "trigger",
           "invokable",
           "id",
-          "schedule_id",
           "last_read",
           "created",
           "updated"

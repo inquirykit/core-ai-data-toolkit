@@ -187,15 +187,9 @@ class Backups:
 
     async def set_schedule(self, cron: str | None, interval_s: float | None) -> dict[str, Any] | None:
         """Take backups on ``cron`` or every ``interval_s`` seconds, or on neither (both None: the schedule goes)."""
-        current = await self.schedule()
-        if not cron and not interval_s:
-            if current is not None:
-                await self.scheduler.delete(current["id"])
-            return None
         if cron and interval_s:
             raise Refused("Give cron or interval_s, not both")
-        spec = ScheduleSpec(job=KIND, name="Backup", cron=cron, interval_s=interval_s, priority="low", keep_last=None)
-        if current is not None:
-            return await self.scheduler.update(current["id"], spec)
-        return await self.scheduler.create(spec, KIND)
+        spec = ScheduleSpec(job=KIND, name="Backup", cron=cron, interval_s=interval_s, priority="low",
+                            keep_last=None) if cron or interval_s else None
+        return await self.scheduler.keep(KIND, KIND, spec)
 

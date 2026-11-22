@@ -37,7 +37,6 @@ the admin, into tables a client may only read.
 This module never reads the settings: api/app.py passes what it needs.
 """
 
-import contextlib
 import copy
 import logging
 from typing import Any
@@ -122,7 +121,7 @@ class WorkflowRunner:
     async def create(self, spec: WorkflowSpec) -> dict[str, Any]:
         await self.check(spec)
         row = await self.store.create(spec.model_dump(mode="json"))
-        await self._schedule(row["id"], spec, None)
+        await self._schedule(row["id"], spec)
         return await self.store.get(row["id"])
 
     async def update(self, id: str, spec: WorkflowSpec) -> dict[str, Any]:
@@ -134,17 +133,15 @@ class WorkflowRunner:
         await self.store.update(id, saved)
         if _source_of(saved) != _source_of(current):
             await self.store.set_last_read(id, 0)
-        await self._schedule(id, spec, current.get("schedule_id"))
+        await self._schedule(id, spec)
         return await self.store.get(id)
 
     async def delete(self, id: str) -> None:
         """Delete the workflow, its schedule and its runs. Its runs under way are cancelled first: the
         schedule first, so it queues none meanwhile, then the run waiting, which would start as the one running
         ends, then that one, which a cancel waits for."""
-        current = await self.store.get(id)
-        if current.get("schedule_id"):
-            with contextlib.suppress(NotFound):
-                await self.scheduler.delete(current["schedule_id"])
+        await self.store.get(id)
+        await self.scheduler.keep(KIND, id, None)
         for status in ("queued", "running"):
             for task in await self.tasks.list(10, kind=KIND, ref=id, status=status):
                 await self.tasks.cancel(task["id"])
@@ -157,27 +154,20 @@ class WorkflowRunner:
         await self.store.set_last_read(id, 0)
         return await self.store.get(id)
 
-    async def _schedule(self, id: str, spec: WorkflowSpec, schedule_id: str | None) -> None:
+    async def _schedule(self, id: str, spec: WorkflowSpec) -> None:
         """Keep the workflow's schedule as its trigger says: made, changed or deleted."""
         if spec.trigger is None:
-            if schedule_id:
-                with contextlib.suppress(NotFound):
-                    await self.scheduler.delete(schedule_id)
-                await self.store.set_schedule(id, None)
+            await self.scheduler.keep(KIND, id, None)
             return
         # Its runs go by WORKFLOW_RUN_DAYS (keep_s), not by keep_last, which is a job schedule's.
-        body = ScheduleSpec(job=id, name=f"Workflow: {spec.name}", cron=spec.trigger.cron,
-                            interval_s=spec.trigger.interval_s, priority="low", keep_last=None)
-        if schedule_id:
-            try:
-                await self.scheduler.update(schedule_id, body)
-                return
-            except NotFound:
-                pass
-        made = await self.scheduler.create(body, KIND)
-        if not await self.store.set_schedule(id, made["id"]):
+        await self.scheduler.keep(KIND, id, ScheduleSpec(job=id, name=f"Workflow: {spec.name}", cron=spec.trigger.cron,
+                                                         interval_s=spec.trigger.interval_s, priority="low",
+                                                         keep_last=None))
+        try:
+            await self.store.get(id)
+        except NotFound:
             # The workflow was deleted meanwhile: its schedule goes too, rather than run for nothing.
-            await self.scheduler.delete(made["id"])
+            await self.scheduler.keep(KIND, id, None)
 
     # ---------------------------------------------------------------- runs
     async def start(self, id: str, priority: str = "low", schedule_id: str | None = None,

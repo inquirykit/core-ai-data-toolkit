@@ -266,6 +266,18 @@ class Scheduler:
         await self.get(id)
         await self.store.delete_schedule(id)
 
+    async def keep(self, kind: str, job: str, spec: ScheduleSpec | None) -> dict[str, Any] | None:
+        """The one schedule of ``kind`` that submits ``job`` (a workflow's trigger, the backups' cadence): made,
+        changed to ``spec``, or deleted when it is None. The schedule, or None."""
+        current = next((r for r in await self.store.schedules() if r["kind"] == kind and r["job"] == job), None)
+        if spec is None:
+            if current is not None:
+                await self.store.delete_schedule(current["id"])
+            return None
+        if current is not None:
+            return await self.update(current["id"], spec)
+        return await self.create(spec, kind)
+
     async def run(self, id: str) -> dict[str, Any]:
         """Submit the schedule's task now, whatever its cadence; the next run stays as planned. Refused when its kind
         cannot be scheduled here (no kind of that name is declared)."""

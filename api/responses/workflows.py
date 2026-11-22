@@ -9,12 +9,11 @@ from .tasks import TaskStatus
 
 
 class WorkflowInfo(WorkflowSpec):
-    """A workflow: its spec, as PUT takes it, with its id, the schedule its trigger made, how far runs that read only
+    """A workflow: its spec, as PUT takes it, with its id, how far runs that read only
     new rows have read, and when it was made and last changed (Unix time)."""
     model_config = ConfigDict(**OPEN, json_schema_serialization_defaults_required=True)
 
     id: str
-    schedule_id: str | None
     # The source table's write number runs with only_new have read up to (0: none yet)
     last_read: int
     created: float

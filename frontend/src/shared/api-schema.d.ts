@@ -10732,7 +10732,7 @@ export interface components {
         };
         /**
          * WorkflowInfo
-         * @description A workflow: its spec, as PUT takes it, with its id, the schedule its trigger made, how far runs that read only
+         * @description A workflow: its spec, as PUT takes it, with its id, how far runs that read only
          *     new rows have read, and when it was made and last changed (Unix time).
          */
         WorkflowInfo: {
@@ -10765,8 +10765,6 @@ export interface components {
              * @default 100
              */
             page_size: number;
-            /** Schedule Id */
-            schedule_id: string | null;
             /** @description Runs it on a cron expression or every interval_s seconds */
             trigger: components["schemas"]["Trigger"] | null;
             /** Updated */

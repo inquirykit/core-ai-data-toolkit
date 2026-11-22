@@ -22,10 +22,10 @@ MAX_PAGE = 200
 
 
 class WorkflowStore(SpecStore):
-    """The workflows, by id (db/specs.py: the service's own, scope ""), with their schedule and ``last_read``."""
+    """The workflows, by id (db/specs.py: the service's own, scope ""), with ``last_read``."""
 
     TABLE = WORKFLOW
-    EXTRA = {"schedule_id": "VARCHAR", "last_read": "BIGINT"}
+    EXTRA = {"last_read": "BIGINT"}
 
     def _spec(self, row: dict[str, Any]) -> dict[str, Any]:
         return {**super()._spec(row), "id": row["name"], "last_read": row.get("last_read") or 0}
@@ -52,11 +52,6 @@ class WorkflowStore(SpecStore):
         if saved is None:
             raise NotFound(f"No workflow {id!r}")
         return saved
-
-    @on_pool
-    def set_schedule(self, id: str, schedule_id: str | None) -> bool:
-        """Note the workflow's schedule; whether the workflow is there."""
-        return self._set("", id, schedule_id=schedule_id)
 
     @on_pool
     def set_last_read(self, id: str, last_read: int) -> None:

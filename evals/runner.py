@@ -38,6 +38,7 @@ runs' tasks and their judges', so it holds across a restart.
 """
 
 import asyncio
+import importlib
 import logging
 import time
 import uuid
@@ -464,8 +465,8 @@ class RunExecutor:
     async def _judge(self, task: dict[str, Any], judge: Judge, local: Callable[[], httpx.AsyncClient]) -> str | None:
         """Score the task's run's items with the judge and store the scores, the share done kept on the task; the
         error, if it failed."""
-        from . import judge as judging
-
+        # Seconds of imports (pydantic-ai, Pydantic Evals): on a thread, the first time.
+        judging = await asyncio.to_thread(importlib.import_module, "evals.judge")
         run_id, against = task["ref"], task["params"].get("against")
         try:
             model = judging.judge_model(judge, local)

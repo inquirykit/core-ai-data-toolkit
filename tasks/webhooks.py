@@ -25,9 +25,6 @@ the Standard Webhooks headers (https://www.standardwebhooks.com):
   as ``v1,<base64 HMAC-SHA256 of "id.timestamp.body">``, which any Standard
   Webhooks library verifies given the secret as ``whsec_<base64 of the secret>``.
 
-``X-Toolkit-Signature`` (``sha256=<hex HMAC-SHA256 of the body>``) is still
-sent for receivers that check it.
-
 Each delivery to one URL is a task of the kind "webhook" (tasks/runner.py), a
 row of the tasks table. So one still waiting when the service stops goes out at
 the next start, and one the service stopped under is sent again then, with its
@@ -177,7 +174,7 @@ class Webhooks:
     def headers(self, event: str, body: bytes, message_id: str | None = None, sent_at: int | None = None,
                 secret: str | None = None) -> dict[str, str]:
         """The headers of one attempt: the message's id (new without one), the attempt's time (now without one), and
-        the signatures over them and the body, with ``secret`` (WEBHOOK_SECRET without one)."""
+        the signature over them and the body, with ``secret`` (WEBHOOK_SECRET without one)."""
         message_id = message_id or f"msg_{uuid.uuid4().hex}"
         timestamp = str(sent_at if sent_at is not None else int(time.time()))
         headers = {
@@ -186,10 +183,8 @@ class Webhooks:
         }
         secret = secret or self.secret
         if secret:
-            key = secret.encode()
-            signed = hmac.new(key, b".".join((message_id.encode(), timestamp.encode(), body)), hashlib.sha256).digest()
-            headers["webhook-signature"] = "v1," + base64.b64encode(signed).decode()
-            headers["X-Toolkit-Signature"] = "sha256=" + hmac.new(key, body, hashlib.sha256).hexdigest()
+            signed = hmac.new(secret.encode(), b".".join((message_id.encode(), timestamp.encode(), body)), hashlib.sha256)
+            headers["webhook-signature"] = "v1," + base64.b64encode(signed.digest()).decode()
         return headers
 
     async def check_url(self, url: str | None) -> None:

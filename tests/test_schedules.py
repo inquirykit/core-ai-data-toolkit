@@ -334,8 +334,7 @@ def test_finished_jobs_are_posted_to_webhooks(client, receiver, monkeypatch):
     headers, body = Receiver.received[0]
     assert headers["X-Toolkit-Event"] == "job.finished" and body["event"] == "job.finished"
     assert body["data"]["id"] == job["id"] and body["data"]["status"] == "succeeded" and body["data"]["result"]["echo"] == "hook"
-    assert headers["X-Toolkit-Signature"].startswith("sha256=")
-    assert len(headers["X-Toolkit-Signature"]) == len("sha256=") + 64
+    assert headers["webhook-signature"].startswith("v1,") and "X-Toolkit-Signature" not in headers
 
     # Cancelled jobs are reported too: one running, one still queued behind it.
     monkeypatch.setattr(webhooks, "urls", [receiver])
@@ -549,7 +548,7 @@ def test_an_endpoint_signs_with_its_own_secret_and_waits_without_it(client, rece
         client.delete("/queue/webhooks/endpoints/signed")
 
 
-def test_signature_is_hmac_of_the_body(own_db):
+def test_deliveries_are_signed_as_standard_webhooks_sign(own_db):
     from db.tables import TableStore
     from tasks.runner import TaskRunner
     from tasks.store import TaskStore
@@ -559,7 +558,6 @@ def test_signature_is_hmac_of_the_body(own_db):
     hooks = Webhooks(["http://x"], secret="k", tasks=tasks, endpoints=Endpoints(own_db))
     body = hooks.body("test", {"a": 1})
     headers = hooks.headers("test", body, message_id="msg_1", sent_at=1700000000)
-    assert headers["X-Toolkit-Signature"] == "sha256=" + hmac.new(b"k", body, hashlib.sha256).hexdigest()
     # Standard Webhooks: v1,<base64 HMAC of "id.timestamp.body">, with the id and time in their own headers.
     assert headers["webhook-id"] == "msg_1" and headers["webhook-timestamp"] == "1700000000"
     signed = hmac.new(b"k", b"msg_1.1700000000." + body, hashlib.sha256).digest()
@@ -568,7 +566,7 @@ def test_signature_is_hmac_of_the_body(own_db):
     plain = Webhooks(["http://x"], tasks=tasks, endpoints=Endpoints(own_db))
     first, second = plain.headers("test", body), plain.headers("test", body)
     assert first["webhook-id"].startswith("msg_") and first["webhook-id"] != second["webhook-id"]
-    assert "X-Toolkit-Signature" not in first and "webhook-signature" not in first
+    assert "webhook-signature" not in first
     assert Webhooks(["http://x", " ", "http://y"], tasks=tasks, endpoints=Endpoints(own_db)).urls == ["http://x", "http://y"]
 
 

@@ -77,7 +77,7 @@ export function WebhooksCard(props: { webhooks: Webhooks | null; error: string }
         <>
           Each event below (a job, eval run, workflow run, backup, import, copy or vector fill finished; an alert fired or resolved) is POSTed as JSON to{" "}
           <code>WEBHOOK_URLS</code>, to the endpoints that name it, and to a job's or run's own <code>webhook_url</code>; the body is{" "}
-          <code>{"{event, time, data}"}</code>, signed (Standard Webhooks, and <code>X-Toolkit-Signature</code>) with <code>WEBHOOK_SECRET</code> or the
+          <code>{"{event, time, data}"}</code>, signed (Standard Webhooks) with <code>WEBHOOK_SECRET</code> or the
           endpoint's own secret. A delivery that does not get a 2xx is retried for about four hours, across restarts.
         </>
       }

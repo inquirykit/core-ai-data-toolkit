@@ -366,8 +366,7 @@ duplicate), `webhook-timestamp` (when that attempt was sent, so each retry is
 signed again) and, with `WEBHOOK_SECRET` set, `webhook-signature`
 (`v1,<base64 HMAC-SHA256 of "id.timestamp.body">`), which any Standard
 Webhooks library verifies given the secret as
-`whsec_<base64 of WEBHOOK_SECRET>`; `X-Toolkit-Signature` is still
-`sha256=<HMAC-SHA256 of the body>`.
+`whsec_<base64 of WEBHOOK_SECRET>`.
 
 Only a 2xx answer counts as delivered. Each delivery waits in the task queue,
 so a restart does not lose it: one not sent yet goes out at the next start,

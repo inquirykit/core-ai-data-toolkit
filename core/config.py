@@ -298,7 +298,7 @@ class Config:
     # they do not take turns with the models; cpu keeps them off it.
     JOB_DEVICE = setting(str, "cpu", admin="restart")
     # Webhooks: URLs POSTed to every event (a job, an eval run, a workflow run, a backup, an import... finished; an
-    # alert), and the secret the X-Toolkit-Signature header signs the body with (empty: no signature). /admin saves
+    # alert), and the secret their webhook-signature header is made with (empty: no signature). /admin saves
     # endpoints of its own, each told of the events it names. Set on the host only: they may be private addresses, so
     # one /admin could set would let the admin key reach the host's network.
     WEBHOOK_URLS = setting(items, "")

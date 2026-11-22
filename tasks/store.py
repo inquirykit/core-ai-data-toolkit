@@ -307,9 +307,11 @@ class TaskStore(DocumentStore):
     @on_pool
     def finish(self, id: str, status: str, result: Any = None, error: str | None = None,
                only_if: tuple = (QUEUED, RUNNING)) -> bool:
-        """End a task unless it already ended; False if its status was not in ``only_if``."""
+        """End a task unless it already ended; False if its status was not in ``only_if``. One that succeeded is done
+        whole (progress 1, message "done")."""
+        done = ", progress = 1.0, message = 'done'" if status == SUCCEEDED else ""
         return self._command(
-            f"UPDATE {TASK} SET status = $status, result = $result::JSON, error = $error, finished = $now "
+            f"UPDATE {TASK} SET status = $status, result = $result::JSON, error = $error, finished = $now{done} "
             f"WHERE id = $id AND status = ANY($only_if)",
             {"status": status, "result": None if result is None else json.dumps(result), "error": error,
              "now": time.time(), "id": id, "only_if": list(only_if)},

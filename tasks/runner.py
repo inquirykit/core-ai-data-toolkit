@@ -469,7 +469,6 @@ class TaskRunner:
                 ended = await self._fail(id, f"{type(e).__name__}: {e}")
         else:
             self._ending.add(this)
-            await self.store.progress(id, 1.0, "done")
             await self.store.finish(id, SUCCEEDED, result=result)
             ended = True
         finally:

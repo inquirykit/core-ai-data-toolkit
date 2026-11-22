@@ -1,32 +1,34 @@
 // What each /admin section draws, by its menu entry (shared/nav.ts): a menu
 // entry without a view here, or a view the menu does not list, fails tsc.
-// AdminApp draws the one the hash names, with what it loads for them all.
-import type { ReactNode } from "react";
+// AdminApp draws the one the hash names, with what it loads for them all, waiting for its script.
+import { lazy, type ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { parseHash } from "../shared/browser";
 import { modelFromParams } from "../shared/model-browser/catalog";
 import { ModelBrowserPanel } from "../shared/model-browser/ModelBrowser";
 import type { Section } from "../shared/nav";
 import type { AdminConfig, Stats } from "../shared/types";
-import { ActivitySection } from "./activity/ActivitySection";
-import { AlertsSection } from "./alerts/AlertsSection";
-import { AuditSection } from "./audit/AuditSection";
-import { AutoGluonSection } from "./autogluon/AutoGluonSection";
-import { BackupsSection } from "./backups/BackupsSection";
-import { DataSection } from "./data/DataSection";
-import { EnrichersSection } from "./enrichers/EnrichersSection";
-import { EvalsSection } from "./evals/EvalsSection";
-import { EvidenceSection } from "./evidence/EvidenceSection";
-import { JobsSection } from "./jobs/JobsSection";
-import { KeysSection } from "./keys/KeysSection";
-import { PlaygroundSection } from "./playground/PlaygroundSection";
 import type { CatalogInfo } from "./catalog";
 import { OverviewSection } from "./overview/OverviewSection";
-import { RemotesSection } from "./remotes/RemotesSection";
-import { RunningSection } from "./RunningSection";
-import { ServersSection } from "./servers/ServersSection";
-import { SettingsSection } from "./settings/SettingsSection";
-import { WorkflowsSection } from "./workflows/WorkflowsSection";
+
+// Each section but the overview, which opens first, is loaded when it is first opened: a script of its own.
+const ActivitySection = lazy(() => import("./activity/ActivitySection").then((m) => ({ default: m.ActivitySection })));
+const AlertsSection = lazy(() => import("./alerts/AlertsSection").then((m) => ({ default: m.AlertsSection })));
+const AuditSection = lazy(() => import("./audit/AuditSection").then((m) => ({ default: m.AuditSection })));
+const AutoGluonSection = lazy(() => import("./autogluon/AutoGluonSection").then((m) => ({ default: m.AutoGluonSection })));
+const BackupsSection = lazy(() => import("./backups/BackupsSection").then((m) => ({ default: m.BackupsSection })));
+const DataSection = lazy(() => import("./data/DataSection").then((m) => ({ default: m.DataSection })));
+const EnrichersSection = lazy(() => import("./enrichers/EnrichersSection").then((m) => ({ default: m.EnrichersSection })));
+const EvalsSection = lazy(() => import("./evals/EvalsSection").then((m) => ({ default: m.EvalsSection })));
+const EvidenceSection = lazy(() => import("./evidence/EvidenceSection").then((m) => ({ default: m.EvidenceSection })));
+const JobsSection = lazy(() => import("./jobs/JobsSection").then((m) => ({ default: m.JobsSection })));
+const KeysSection = lazy(() => import("./keys/KeysSection").then((m) => ({ default: m.KeysSection })));
+const PlaygroundSection = lazy(() => import("./playground/PlaygroundSection").then((m) => ({ default: m.PlaygroundSection })));
+const RemotesSection = lazy(() => import("./remotes/RemotesSection").then((m) => ({ default: m.RemotesSection })));
+const RunningSection = lazy(() => import("./RunningSection").then((m) => ({ default: m.RunningSection })));
+const ServersSection = lazy(() => import("./servers/ServersSection").then((m) => ({ default: m.ServersSection })));
+const SettingsSection = lazy(() => import("./settings/SettingsSection").then((m) => ({ default: m.SettingsSection })));
+const WorkflowsSection = lazy(() => import("./workflows/WorkflowsSection").then((m) => ({ default: m.WorkflowsSection })));
 
 /** What the dashboard loads for every section. */
 export interface Dashboard {

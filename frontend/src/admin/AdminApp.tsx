@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiProvider } from "../shared/api";
 import { Boundary } from "../shared/boundary";
@@ -12,6 +12,7 @@ import { PageMain, Shell } from "../shared/Shell";
 import type { Catalog, StatsWindow } from "../shared/types";
 import { useMenuStatus } from "./MenuStatus";
 import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
+import { DetailSkeleton } from "./layout";
 import { SECTIONS } from "./sections";
 
 const REFRESH_MS = 5000;
@@ -103,11 +104,13 @@ export function AdminApp() {
               {/* A section that throws shows what failed in its place, the menu still works, and a link followed
                   (another section, another view of it) draws it again. */}
               <Boundary what={navItem(section).label} resetKey={hash}>
-                {view.render({
-                  config: config.data,
-                  stats: stats.data ?? null,
-                  catalog: catalog.data ?? NO_CATALOG,
-                })}
+                <Suspense fallback={<DetailSkeleton />}>
+                  {view.render({
+                    config: config.data,
+                    stats: stats.data ?? null,
+                    catalog: catalog.data ?? NO_CATALOG,
+                  })}
+                </Suspense>
               </Boundary>
             </PageMain>
           )

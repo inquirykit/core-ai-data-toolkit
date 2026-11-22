@@ -13,6 +13,9 @@ up an eval run. When a kind has room, it starts its most urgent queued task
 work for the models in memory finishes before another model has to be loaded. A
 task that has waited LOADED_FIRST_S counts as one on a loaded model, so a
 steady stream of work for the models in memory cannot keep it waiting for ever.
+It picks from the head of the kind's queue, the DUE_ROWS most urgent and oldest,
+so a queue of thousands costs each start no more than one of hundreds; a loaded
+model's task further back waits its turn.
 
 The table is the queue: a task queued when the service stops is still there at
 the next start. A task running when the service stops fails (interrupted),
@@ -69,6 +72,8 @@ STOP_WAIT = 15.0
 MAX_RESUMES = 2
 # Seconds after which a queued task goes in its turn by age, its model loaded or not.
 LOADED_FIRST_S = 600.0
+# Queued tasks of a kind the dispatcher reads at a time, the most urgent and oldest: those it picks from.
+DUE_ROWS = 256
 # The most retries a task can be given, and the longest wait before one (the delay doubles at each).
 MAX_RETRIES = 10
 MAX_RETRY_DELAY_S = 3600.0
@@ -394,25 +399,27 @@ class TaskRunner:
             due_in = None
             try:
                 for kind in self.kinds.values():
-                    if self._busy(kind.name) >= kind.concurrency:
-                        continue
-                    # The kind's queue, read once a pass: as many start from it as the kind has room for.
-                    now = time.time()
-                    waiting, later = await self.store.due(kind.name, now)
-                    if later is not None:
-                        due_in = min(due_in or math.inf, later - now)
-                    while waiting and self._busy(kind.name) < kind.concurrency:
-                        if kind.one_per_ref:
-                            # Not while another of its ref runs: its end wakes this loop again.
-                            busy = {r.ref for r in self._running.values() if r.kind == kind.name}
-                            waiting = [row for row in waiting if row["ref"] is None or row["ref"] not in busy]
-                            if not waiting:
-                                break
-                        row = min(waiting, key=self._order)
-                        waiting.remove(row)
-                        # False when it is no longer queued (cancelled, or claimed): the next one goes.
-                        if await self.store.claim(row["id"]):
-                            self._start(row)
+                    # The head of the kind's queue: as many start from it as the kind has room for, and it is read
+                    # again only when it ran out while the kind has room and there may be more.
+                    while self._busy(kind.name) < kind.concurrency:
+                        now = time.time()
+                        # Not while another of its ref runs: its end wakes this loop again.
+                        busy = ({r.ref for r in self._running.values() if r.kind == kind.name and r.ref is not None}
+                                if kind.one_per_ref else set())
+                        waiting, later = await self.store.due(kind.name, now, DUE_ROWS, sorted(busy))
+                        if later is not None:
+                            due_in = min(due_in or math.inf, later - now)
+                        more = len(waiting) == DUE_ROWS
+                        while waiting and self._busy(kind.name) < kind.concurrency:
+                            row = min(waiting, key=self._order)
+                            waiting.remove(row)
+                            # False when it is no longer queued (cancelled, or claimed): the next one goes.
+                            if await self.store.claim(row["id"]):
+                                self._start(row)
+                                if kind.one_per_ref and row["ref"] is not None:
+                                    waiting = [w for w in waiting if w["ref"] != row["ref"]]
+                        if waiting or not more:
+                            break
             except asyncio.CancelledError:
                 raise
             except Exception:

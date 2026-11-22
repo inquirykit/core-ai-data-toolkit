@@ -111,6 +111,40 @@ def test_a_one_per_ref_kind_queues_and_runs_one_task_of_a_ref_at_a_time(store):
     assert asyncio.run(scenario()) == (QUEUED, ["a", "b", "a"], SUCCEEDED)
 
 
+def test_the_queue_is_read_a_window_at_a_time_in_its_order(store, monkeypatch):
+    """Past the window the dispatcher reads: an urgent task queued last goes first, and a window full of tasks of a
+    ref that runs is read past, so another ref takes the kind's free place."""
+    monkeypatch.setattr(tasks_module, "DUE_ROWS", 3)
+
+    async def scenario():
+        recorder = Recorder()
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=recorder.run, stop=recorder.stop))
+        for i in range(5):
+            await tasks.submit("thing", ref=f"normal-{i}")
+        await tasks.submit("thing", ref="high", priority="high")
+        await tasks.start()
+        await until_async(lambda: asyncio.sleep(0, len(recorder.order) == 6))
+        order = list(recorder.order)
+        await tasks.stop()
+
+        held = Recorder(hold=True)
+        held.release = asyncio.Event()
+        tasks = TaskRunner(store)
+        tasks.add(Kind("copy", run=held.run, stop=held.stop, concurrency=2, one_per_ref=True))
+        # The window holds only tasks of "a": once one of them starts, the rest wait, and "b" is read past them.
+        for i in range(4):
+            await store.insert(f"a-{i}", None, {}, kind="copy", ref="a")
+        await store.insert("b", None, {}, kind="copy", ref="b")
+        await tasks.start()
+        await until_async(lambda: asyncio.sleep(0, sorted(held.order) == ["a", "b"]))
+        held.release.set()
+        await tasks.stop()
+        return order
+
+    assert asyncio.run(scenario()) == ["high", *(f"normal-{i}" for i in range(5))]
+
+
 def test_each_kind_runs_up_to_its_own_limit_whatever_the_others_do(store):
     async def scenario():
         slow, quick = Recorder(hold=True), Recorder(hold=True)

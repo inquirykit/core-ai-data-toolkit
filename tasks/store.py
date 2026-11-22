@@ -18,6 +18,7 @@ import time
 from typing import Any, Literal, get_args
 from collections.abc import Sequence
 
+from core.priorities import PRIORITIES
 from db import Database, DocumentStore, Where, on_pool
 from db.tables import TableSchema, TableStore, schema_of, table_type
 import builtins
@@ -215,14 +216,22 @@ class TaskStore(DocumentStore):
                             {"kind": kind, "status": status})[0]["at"]
 
     @on_pool
-    def due(self, kind: str, now: float) -> tuple[builtins.list[dict[str, Any]], float | None]:
-        """The kind's queued tasks that may start by ``now`` (not those being cancelled), oldest first, with only what
-        picking one reads; and when the first one waiting for its retry comes due. Their params can be large."""
+    def due(self, kind: str, now: float, limit: int, busy: Sequence[str] = ()
+            ) -> tuple[builtins.list[dict[str, Any]], float | None]:
+        """The first ``limit`` of the kind's queued tasks that may start by ``now`` (not those being cancelled, nor
+        those of a ``busy`` ref), the most urgent first, then the oldest, with only what picking one reads; and when
+        the first one waiting for its retry comes due. Their params can be large, and a queue long: the dispatcher
+        reads this on each task's start and end."""
         queued = f"FROM {TASK} WHERE status = $queued AND kind = $kind AND cancel = false"
-        params = {"queued": QUEUED, "kind": kind, "now": now}
-        rows = self._select(f"SELECT id, kind, ref, priority, model_id, created {queued} "
-                            f"AND (not_before IS NULL OR not_before <= $now) ORDER BY created", params)
+        params: dict[str, Any] = {"queued": QUEUED, "kind": kind, "now": now}
         later = self._select(f"SELECT min(not_before) AS at {queued} AND not_before > $now", params)[0]["at"]
+        params.update(busy=list(busy), limit=limit, names=list(PRIORITIES), ranks=list(PRIORITIES.values()),
+                      normal=PRIORITIES["normal"])
+        urgency = "coalesce(list_extract($ranks, list_position($names, priority)), $normal)"
+        rows = self._select(f"SELECT id, kind, ref, priority, model_id, created {queued} "
+                            "AND (not_before IS NULL OR not_before <= $now) "
+                            "AND (ref IS NULL OR NOT list_contains($busy, ref)) "
+                            f"ORDER BY {urgency} DESC, created LIMIT $limit", params)
         return rows, later
 
     @on_pool

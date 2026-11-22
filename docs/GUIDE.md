@@ -1835,7 +1835,8 @@ with a vector field nearest the row's `text` (a JMESPath), as the table's
 `_search` does: the field's model embeds the text, as many at once as the
 model takes. `filters` holds each field the rows found must hold a value of,
 from a JMESPath on the row (`"lang": "lang"` for a row's own language,
-`"lang": "'en'"` for the same on every row); `hybrid` ranks by the text's words
+`"lang": "'en'"` for the same on every row), compared as the row holds it: a
+text `"2024"` is no number 2024 (`to_number(year)` makes one); `hybrid` ranks by the text's words
 too, `rerank` names a reranker that reads four times `k` rows found and keeps
 the `k` it scores best, and `fields` the fields of each row found to give (and
 its id; none: every one but its vector). Under the node's id go its `results`,

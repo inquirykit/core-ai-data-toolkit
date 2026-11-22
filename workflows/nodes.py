@@ -30,7 +30,7 @@ from typing import Any, Literal
 from collections.abc import Awaitable, Callable
 
 import jmespath
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from core.bodies import NoExtra
 from core.errors import Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
@@ -386,13 +386,21 @@ BREAKS: dict[str, tuple[str | re.Pattern[str], ...]] = {
 
 
 # A field of a row, or a field within one (F.text): what a Split node cuts, and leaves out of its chunks' rows.
-FIELD_PATH = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"
+FIELD_PATH = r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*"
 
 
 class SplitNode(Settings):
-    text: str = Field(..., min_length=1, max_length=2000, pattern=FIELD_PATH,
+    text: str = Field(..., min_length=1, max_length=2000,
                       description="The field holding the text, or a field within one (F.text); a Set node before it "
                                   "makes one of anything else")
+
+    @field_validator("text")
+    @classmethod
+    def _a_field(cls, value: str) -> str:
+        if not re.fullmatch(FIELD_PATH, value):
+            raise ValueError(f"{value!r} is no field: name the field holding the text (body, or F.text within the "
+                             "File node's result); a Set node before the Split makes one of anything else")
+        return value
     size: int = Field(1000, ge=50, le=100_000, description="The most characters a chunk holds")
     overlap: int = Field(100, ge=0, description="Characters a chunk repeats of the one before it, from a word's "
                                                 "start: less than half the size")

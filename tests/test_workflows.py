@@ -574,8 +574,10 @@ def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(clie
 def test_a_split_breaks_at_a_blank_line_as_windows_ends_lines_too():
     from workflows.nodes import chunks
 
-    text = "First paragraph here is long enough.\r\n\r\nSecond paragraph follows with words.\r\nA line in it."
-    assert [c for _, c in chunks(text, 60, 0, "paragraph", 10)][0] == "First paragraph here is long enough."
+    # The blank line, not the later line end, ends the first chunk (a break is looked for in a chunk's second half).
+    text = "A first paragraph that runs on for a while.\r\n\r\nNext one\r\nline two goes on and on for some time after."
+    assert [c for _, c in chunks(text, 70, 0, "paragraph", 10)] == [
+        "A first paragraph that runs on for a while.", "Next one\r\nline two goes on and on for some time after."]
 
 
 def test_a_split_refuses_an_overlap_too_long_and_a_text_of_too_many_chunks(client, tickets):
@@ -583,7 +585,8 @@ def test_a_split_refuses_an_overlap_too_long_and_a_text_of_too_many_chunks(clien
     r = client.post("/workflows", json=spec([read(), split], [edge("A", "S")]))
     assert r.status_code == 400 and "less than half the size" in r.text
     computed = {"id": "S", "type": "split", "settings": {"text": "join(' ', [body, body])"}}
-    assert client.post("/workflows", json=spec([read(), computed], [edge("A", "S")])).status_code in (400, 422)
+    r = client.post("/workflows", json=spec([read(), computed], [edge("A", "S")]))
+    assert r.status_code in (400, 422) and "is no field" in r.text and "Set node" in r.text
     split["settings"] = {"text": "body", "size": 50, "overlap": 0, "max_chunks": 1}
     assert client.put("/db/wf/tickets/9", json={"body": "word " * 30}).status_code == 201
     out = client.post("/workflows/dry-run", json={"spec": spec([read(), split, write("E", "e")],

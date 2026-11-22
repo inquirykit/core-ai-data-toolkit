@@ -252,7 +252,8 @@ class Ledger(DocumentStore):
                 "recordHash": record_hash, "signature": signature.hex(), "recordJson": data,
             }
 
-    append = on_pool(_append)
+    # A big snapshot's text and files take seconds: on the long pool, so the short calls keep their threads.
+    append = on_long_pool(_append)
 
     @on_pool
     def set_timestamp(self, capture_id: str, response_der: bytes, gen_time: str) -> None:

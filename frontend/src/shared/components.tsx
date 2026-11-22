@@ -18,14 +18,15 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { pretty } from "./json";
 import { fromItem, toItem } from "./select";
-import { INTERVAL_UNITS, taskStatus, type CadenceForm, type CadenceKind, type IntervalUnit } from "./tasks";
-import type { Status } from "./types";
+import { INTERVAL_UNITS, progressValue, taskStatus, type CadenceForm, type CadenceKind, type IntervalUnit } from "./tasks";
+import type { Status, Task } from "./types";
 import { STYLES, useTheme, type StyleChoice, type ThemeChoice } from "./theme";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -322,6 +323,26 @@ export function StatusBadge({ status }: { status: string }) {
     <Badge variant="outline">
       <StatusLabel status={taskStatus(status)} live={status === "running"} className="gap-1.5" />
     </Badge>
+  );
+}
+
+/** A task's progress (shared/tasks.ts' progressValue) as a bar, red when it failed and amber when cancelled. */
+export function TaskProgress({ task }: { task: Pick<Task, "status" | "progress"> }) {
+  const value = progressValue(task);
+  if (value === null) {
+    // Running without a reported progress: a bar that breathes instead of filling.
+    return (
+      <div className="relative h-2 w-full overflow-hidden rounded-full bg-primary/15" role="progressbar" aria-label="Running, progress not reported">
+        <div className="h-full w-full animate-pulse rounded-full bg-primary/50" />
+      </div>
+    );
+  }
+  return (
+    <Progress
+      value={value * 100}
+      aria-label={`${Math.round(value * 100)}% done`}
+      indicatorClassName={cn(task.status === "failed" && "bg-critical", task.status === "cancelled" && "bg-warning")}
+    />
   );
 }
 

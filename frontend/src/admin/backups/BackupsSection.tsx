@@ -6,15 +6,14 @@ import { useState, type FormEvent } from "react";
 import { DatabaseBackup, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { downloadResponse } from "../../shared/browser";
-import { CadenceFields, CodeBlock, ConfirmButton, Notice, StatusBadge, SubmitButton } from "../../shared/components";
+import { CadenceFields, CodeBlock, ConfirmButton, Notice, StatusBadge, SubmitButton, TaskProgress } from "../../shared/components";
 import { fmtAgo, fmtBytes, fmtClock, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { errorText, poll } from "../../shared/query";
-import { cadenceBody, cadenceForm, describeCadence, isActive, POLL_ACTIVE_MS, POLL_IDLE_MS, progressValue, type CadenceForm } from "../../shared/tasks";
+import { cadenceBody, cadenceForm, describeCadence, isActive, POLL_ACTIVE_MS, POLL_IDLE_MS, type CadenceForm } from "../../shared/tasks";
 import type { Schemas } from "../../shared/api";
 import type { Schedule, Task } from "../../shared/types";
 import { LoadedCard } from "../layout";
@@ -106,7 +105,6 @@ function madeOf(r: BackupResult): string {
 
 /** The newest backup task: its progress while it runs, else how it ended. */
 function LastTask({ task }: { task: Task }) {
-  const value = progressValue(task);
   const result = task.result as BackupResult | null;
   return (
     <div className="grid gap-2 text-sm">
@@ -120,12 +118,7 @@ function LastTask({ task }: { task: Task }) {
               : `${fmtAgo(task.finished ?? task.created)}`}
         </span>
       </span>
-      {isActive(task) &&
-        (value === null ? (
-          <div className="h-1.5 animate-pulse rounded-full bg-primary/40" role="progressbar" aria-label="Running" />
-        ) : (
-          <Progress value={value * 100} className="h-1.5" aria-label={`${Math.round(value * 100)}% done`} />
-        ))}
+      {isActive(task) && <TaskProgress task={task} />}
       {task.error && <p className="text-sm text-critical-text [overflow-wrap:anywhere]">{task.error}</p>}
     </div>
   );

@@ -3,13 +3,12 @@
 // loaded again when one ends.
 import { useEffect, useRef, type ChangeEvent } from "react";
 import { FileUp } from "lucide-react";
-import { Progress } from "@/components/ui/progress";
 import { useAction } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
-import { Disclosure, StatusDot, SubmitButton } from "../../../shared/components";
+import { Disclosure, StatusDot, SubmitButton, TaskProgress } from "../../../shared/components";
 import { fmtAgo, fmtBytes } from "../../../shared/format";
 import { poll } from "../../../shared/query";
-import { isActive, pollInterval, progressValue, taskStatus } from "../../../shared/tasks";
+import { isActive, pollInterval, taskStatus } from "../../../shared/tasks";
 import type { Task } from "../../../shared/types";
 import { importFormat, importResult, importSummary } from "./imports";
 
@@ -87,7 +86,6 @@ export function TableImports(props: { workspace: string; table: string; onEnded(
 function ImportLine({ task }: { task: Task }) {
   const status = taskStatus(task.status);
   const live = isActive(task);
-  const value = progressValue(task);
   const errors = importResult(task)?.errors ?? [];
   const bytes = (task.params as { bytes?: number }).bytes;
   return (
@@ -101,7 +99,7 @@ function ImportLine({ task }: { task: Task }) {
         </span>
         <span className="min-w-0 [overflow-wrap:anywhere]">{importSummary(task)}</span>
       </div>
-      {live && value !== null && <Progress value={value * 100} aria-label={`${Math.round(value * 100)}% read`} />}
+      {live && <TaskProgress task={task} />}
       {errors.length > 0 && (
         <Disclosure size="xs" label={`The first ${errors.length} rows skipped`}>
           <ul className="grid gap-0.5 font-mono text-xs text-muted-foreground">

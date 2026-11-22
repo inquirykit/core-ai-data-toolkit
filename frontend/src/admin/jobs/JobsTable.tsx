@@ -6,14 +6,12 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, Play, ScrollText, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
-import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { ConfirmButton, StatusBadge, SubmitButton } from "../../shared/components";
+import { ConfirmButton, StatusBadge, SubmitButton, TaskProgress } from "../../shared/components";
 import { fmtAgo, fmtClock, fmtSeconds } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import { isActive, progressValue } from "../../shared/tasks";
+import { isActive } from "../../shared/tasks";
 import type { Job, JobType, Schedule } from "../../shared/types";
 import { fmtRetries, fmtUntil, jobDuration, JOBS, JOBS_LIMIT, scheduleName, sortJobs } from "./jobs";
 import { EnvNotice, JobResult } from "./JobsResult";
@@ -210,21 +208,9 @@ export function JobsCard(props: {
 }
 
 function JobProgress({ job }: { job: Job }) {
-  const value = progressValue(job);
   return (
     <div className="grid gap-1.5">
-      {value === null ? (
-        // Running without a reported progress: a bar that breathes instead of filling.
-        <div className="relative h-2 w-full overflow-hidden rounded-full bg-primary/15" role="progressbar" aria-label="Running, progress not reported">
-          <div className="h-full w-full animate-pulse rounded-full bg-primary/50" />
-        </div>
-      ) : (
-        <Progress
-          value={value * 100}
-          aria-label={`${Math.round(value * 100)}% done`}
-          indicatorClassName={cn(job.status === "failed" && "bg-critical", job.status === "cancelled" && "bg-warning")}
-        />
-      )}
+      <TaskProgress task={job} />
       {job.message && (
         <div className="max-w-64 truncate text-xs text-muted-foreground" title={job.message}>
           {job.message}

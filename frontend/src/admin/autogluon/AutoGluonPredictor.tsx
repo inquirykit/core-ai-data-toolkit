@@ -9,11 +9,10 @@ import { Download, Play, RotateCcw, ScrollText, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { downloadResponse } from "../../shared/browser";
-import { CodeBlock, ConfirmButton, CopyButton, Disclosure, Facts, Notice, SelectField, SubmitButton, StatusBadge } from "../../shared/components";
+import { CodeBlock, ConfirmButton, CopyButton, Disclosure, Facts, Notice, SelectField, SubmitButton, StatusBadge, TaskProgress } from "../../shared/components";
 import { fmtAgo, fmtInt, fmtSeconds } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { AUTOGLUON_PREFIX } from "../../shared/model-browser/catalog";
@@ -39,7 +38,7 @@ import {
 } from "./autogluon";
 import { ForecastChart, ImportanceChart, LeaderboardChart } from "./AutoGluonCharts";
 import { DataPicker } from "./AutoGluonData";
-import { isActive, progressValue } from "../../shared/tasks";
+import { isActive } from "../../shared/tasks";
 
 const LIVE_MS = 2000;
 
@@ -124,7 +123,6 @@ function useLog(job: Job) {
 
 function TrainingCard({ job }: { job: Job }) {
   const log = useLog(job);
-  const value = progressValue(job);
   const live = isActive(job);
   return (
     <Card className="gap-4">
@@ -136,12 +134,7 @@ function TrainingCard({ job }: { job: Job }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
-        {live &&
-          (value === null ? (
-            <div className="h-2 animate-pulse rounded-full bg-primary/40" role="progressbar" aria-label="Running" />
-          ) : (
-            <Progress value={value * 100} aria-label={`${Math.round(value * 100)}% done`} />
-          ))}
+        {live && <TaskProgress task={job} />}
         {job.error && <p className="text-sm text-critical-text [overflow-wrap:anywhere]">{job.error}</p>}
         <Disclosure label="Log" defaultOpen={live}>
           <CodeBlock wrap className="max-h-80 text-xs">

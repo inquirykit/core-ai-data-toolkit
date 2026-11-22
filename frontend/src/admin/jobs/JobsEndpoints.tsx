@@ -1,24 +1,25 @@
 // The webhook endpoints saved here (GET /queue/webhooks' endpoints): each a URL told of the events it names, signed
 // with a secret of its own or WEBHOOK_SECRET; added, edited, tested and deleted in place.
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { ConfirmButton, Field, Heading, Notice, SubmitButton } from "../../shared/components";
+import { formValue } from "../../shared/form-schema";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { WebhookEndpoint, Webhooks } from "../../shared/types";
-import { EMPTY_ENDPOINT_FORM, endpointBody, endpointForm, fmtEndpointEvents, fmtWebhookTest, WEBHOOKS, type EndpointForm } from "./jobs";
+import { SchemaForm, useApiSchema, type FormSchema, type SchemaFormHandle, type UiSchema } from "../../shared/schema-form";
+import type { EndpointBody, WebhookEndpoint, Webhooks } from "../../shared/types";
+import { fmtEndpointEvents, fmtWebhookTest, WEBHOOKS } from "./jobs";
 
 export function EndpointsBlock({ webhooks }: { webhooks: Webhooks }) {
   const client = useApi();
   // The endpoint being edited: null for none, "new" for one being made.
   const [editing, setEditing] = useState<WebhookEndpoint | "new" | null>(null);
-  const events = webhooks.events.filter((e) => e !== "test");
 
   const test = useAction(
     (name: string) => client.post("/queue/webhooks/test", { body: { endpoint: name } }),
@@ -104,7 +105,7 @@ export function EndpointsBlock({ webhooks }: { webhooks: Webhooks }) {
         <EndpointDialog
           key={editing === "new" ? "" : editing.name}
           loaded={editing === "new" ? null : editing}
-          events={events}
+          events={webhooks.events}
           allowPrivate={webhooks.allow_private}
           onClose={() => setEditing(null)}
         />
@@ -113,18 +114,39 @@ export function EndpointsBlock({ webhooks }: { webhooks: Webhooks }) {
   );
 }
 
+/** How the dialog words an endpoint's fields beyond its schema (Endpoint), in the order it shows them. */
+function endpointUi(isNew: boolean): UiSchema {
+  return {
+    "ui:order": ["name", "url", "events", "secret", "description"],
+    name: { "ui:placeholder": "on-call", ...(!isNew && { "ui:readonly": true, "ui:description": "Fixed once saved" }) },
+    url: { "ui:title": "URL", "ui:placeholder": "https://hooks.example.com/…" },
+    events: { "ui:description": "None ticked: every event." },
+    secret: { "ui:title": "Secret variable", "ui:placeholder": "ONCALL_WEBHOOK_SECRET" },
+    description: { "ui:placeholder": "Who hears it, and why" },
+  };
+}
+
 function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[]; allowPrivate: boolean; onClose(): void }) {
   const client = useApi();
   const { loaded } = props;
-  const [form, setForm] = useState<EndpointForm>(loaded ? endpointForm(loaded) : EMPTY_ENDPOINT_FORM);
+  const { schema: spec, error } = useApiSchema("Endpoint");
+  // The events GET /queue/webhooks names are its events' choices, so they are ticked rather than typed.
+  const schema = useMemo(() => {
+    if (!spec) return null;
+    const events = { ...(spec.properties?.events as FormSchema), uniqueItems: true, items: { type: "string", enum: props.events.filter((e) => e !== "test") } };
+    return { ...spec, properties: { ...spec.properties, events } } as FormSchema;
+  }, [spec, props.events]);
+  const [value, setValue] = useState<Partial<EndpointBody> | null>(null);
+  // An endpoint without a secret variable leaves it unset: the form's text field takes no null.
+  if (schema && value === null) setValue(loaded ? formValue(schema, { ...loaded, secret: loaded.secret ?? undefined }) : {});
+  const form = useRef<SchemaFormHandle>(null);
   const [secretValue, setSecretValue] = useState("");
-  const set = (part: Partial<EndpointForm>) => setForm((f) => ({ ...f, ...part }));
-  const toggle = (event: string, on: boolean) => set({ events: on ? [...form.events, event] : form.events.filter((e) => e !== event) });
 
   const save = useAction(
     async (event: FormEvent) => {
       event.preventDefault();
-      const body = endpointBody(form);
+      if (!value || !form.current?.validate()) throw new Error("Some fields need fixing: see under each");
+      const body = value as EndpointBody;
       await client.put("/queue/webhooks/endpoints/{name}", { params: { path: { name: body.name } }, body });
       if (secretValue.trim() && body.secret)
         await client.put("/queue/webhooks/endpoints/{name}/secret", { params: { path: { name: body.name } }, body: { value: secretValue } });
@@ -136,7 +158,7 @@ function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
       <DialogContent className="sm:max-w-lg">
-        <form className="grid gap-4" onSubmit={save.run}>
+        <form noValidate className="grid gap-4" onSubmit={save.run}>
           <DialogHeader>
             <DialogTitle>{loaded ? `Edit ${loaded.name}` : "Add an endpoint"}</DialogTitle>
             <DialogDescription>
@@ -144,38 +166,21 @@ function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[
               {props.allowPrivate ? "It may be on the local network (WEBHOOK_ALLOW_PRIVATE)." : "It must be a public address (WEBHOOK_ALLOW_PRIVATE lets it be on the local network)."}
             </DialogDescription>
           </DialogHeader>
-          <Field label="Name" hint={loaded ? "Fixed once saved" : "Lowercase letters, digits, - and _"}>
-            <Input required value={form.name} readOnly={Boolean(loaded)} placeholder="on-call" onChange={(e) => set({ name: e.target.value })} />
-          </Field>
-          <Field label="URL">
-            <Input required type="url" value={form.url} placeholder="https://hooks.example.com/…" spellCheck={false} onChange={(e) => set({ url: e.target.value })} />
-          </Field>
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-sm font-medium">Events</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {props.events.map((event) => (
-                <label key={event} className="flex items-center gap-2 font-mono text-xs">
-                  <Checkbox checked={form.events.includes(event)} onCheckedChange={(v) => toggle(event, v === true)} />
-                  {event}
-                </label>
-              ))}
-            </div>
-            <span className="text-xs text-muted-foreground">None ticked: every event.</span>
-          </fieldset>
-          <Field label="Secret variable" hint="An environment variable of the service holding its signing secret; empty: WEBHOOK_SECRET signs">
-            <Input value={form.secret} placeholder="ONCALL_WEBHOOK_SECRET" spellCheck={false} onChange={(e) => set({ secret: e.target.value })} />
-          </Field>
-          {form.secret.trim() && (
-            <Field label="Secret" hint={loaded?.secret_set && loaded.secret === form.secret.trim() ? "Set; type a new one to replace it" : "Kept encrypted; its deliveries wait until it is set"}>
+          {schema && value ? (
+            <SchemaForm ref={form} schema={schema} uiSchema={endpointUi(!loaded)} value={value} onChange={setValue} />
+          ) : error ? (
+            <Notice notice={{ text: error, kind: "error" }} />
+          ) : (
+            <Skeleton className="h-40 rounded-lg" />
+          )}
+          {value?.secret && (
+            <Field label="Secret" hint={loaded?.secret_set && loaded.secret === value.secret ? "Set; type a new one to replace it" : "Kept encrypted; its deliveries wait until it is set"}>
               <Input type="password" autoComplete="off" value={secretValue} onChange={(e) => setSecretValue(e.target.value)} />
             </Field>
           )}
-          <Field label="Description">
-            <Input value={form.description} placeholder="Who hears it, and why" onChange={(e) => set({ description: e.target.value })} />
-          </Field>
           <Notice notice={save.notice} />
           <DialogFooter>
-            <SubmitButton busy={save.busy} disabled={!form.name.trim() || !form.url.trim()}>
+            <SubmitButton busy={save.busy} disabled={!value}>
               Save
             </SubmitButton>
           </DialogFooter>

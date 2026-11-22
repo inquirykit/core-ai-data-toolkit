@@ -324,13 +324,15 @@ class Clash(Conflict):
 
 def conflicted(e: BaseException) -> bool:
     """Whether a write failed because another transaction changed what it changed (DuckDB is optimistic), or stored
-    a row of the same key first, which this one could not see, so running it again can succeed."""
+    a row of the same key (a primary key's, a unique index's) first, which this one could not see, so running it
+    again can succeed: an upsert run again updates that row."""
     if isinstance(e, Clash):
         return True
     text = str(e)
     if isinstance(e, duckdb.TransactionException):
         return "onflict" in text or "constraint violation" in text
-    return isinstance(e, duckdb.ConstraintException) and "violates primary key" in text
+    return isinstance(e, duckdb.ConstraintException) and ("violates primary key" in text
+                                                          or "violates unique constraint" in text)
 
 
 def retry_concurrent(work: Callable[[], Any], attempts: int = 8) -> Any:

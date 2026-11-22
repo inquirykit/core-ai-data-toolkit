@@ -83,13 +83,15 @@ def reference_text(reference: Any) -> str | None:
 
 def _labelled(feedback: dict[str, Any] | None, output: Any) -> Any:
     """The reference a trace's feedback gives: its correction, else the output it got when it scored at least
-    GOOD_FEEDBACK; None without feedback, or with a bad score and no correction (an example still to label)."""
+    GOOD_FEEDBACK and was kept whole; None without feedback, or with a bad score and no correction (an example still
+    to label)."""
     if not feedback:
         return None
     if feedback.get("correction") is not None:
         return feedback["correction"]
     score = feedback.get("score")
-    if score is not None and score >= GOOD_FEEDBACK and output is not None:
+    # An output cut when it was kept (TRACE_MAX_CHARS) is not the answer it was, so not a reference.
+    if score is not None and score >= GOOD_FEEDBACK and output is not None and not compacted(output):
         return output
     return None
 

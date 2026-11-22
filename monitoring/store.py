@@ -493,14 +493,9 @@ class MonitoringStore(QueuedStore):
         if found is None or (own and found["key_id"] != key_id):
             raise NotFound(f"No trace {trace_id!r}")
         row = {"trace_id": trace_id, "ts": time.time(), **feedback, "key_id": key_id}
-        db = self._db()
-
-        def work() -> None:
-            # Its trace_id is indexed, so the row is updated in place rather than deleted and written again.
-            changed = {k: v for k, v in self._values(FEEDBACK, row).items() if k != "trace_id"}
-            if not db.execute(f"UPDATE {FEEDBACK} SET {', '.join(f'{k} = ${k}' for k in changed)} "
-                              "WHERE trace_id = $trace_id", {**changed, "trace_id": trace_id}):
-                self._insert(db, FEEDBACK, row)
-
-        self._commit(db, work)
+        values = self._values(FEEDBACK, row)
+        # One statement, so two first feedbacks at once are one row (the later), not a duplicate key.
+        self._command(f"INSERT INTO {FEEDBACK} ({', '.join(values)}) VALUES ({', '.join(f'${k}' for k in values)}) "
+                      f"ON CONFLICT (trace_id) DO UPDATE SET "
+                      f"{', '.join(f'{k} = excluded.{k}' for k in values if k != 'trace_id')}", values)
         return row

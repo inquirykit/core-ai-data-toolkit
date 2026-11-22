@@ -120,6 +120,40 @@ def test_a_client_key_reaches_only_its_own_traces(client, keys):
     assert feedback(client, trace_id, {"score": 0}).status_code == 200  # the admin reaches every trace
 
 
+def test_api_key_reaches_the_traces_no_client_key_made(client, keys, monkeypatch):
+    monkeypatch.setattr(Config, "API_KEY", "shared-key")
+    shared = {"X-API-Key": "shared-key"}
+    apps = infer(client, "from an app", headers=key(keys)).headers["x-trace-id"]
+    own = infer(client, "with the shared key", headers=shared).headers["x-trace-id"]
+    assert feedback(client, apps, {"score": 0}, headers=shared).status_code == 404
+    assert feedback(client, own, {"score": 1}, headers=shared).status_code == 200
+
+
+def test_a_good_score_on_an_output_cut_when_kept_labels_nothing(client, monkeypatch):
+    monkeypatch.setattr(client.app.state.monitoring, "trace_max_chars", 10)
+    cut = infer(client, "short in").headers["x-trace-id"]  # its output, "echo: short in", is cut at 10
+    feedback(client, cut, {"score": 1})
+    dataset = client.post("/admin/datasets", json={"name": "cut"}, headers=ADMIN).json()["id"]
+    client.post(f"/admin/datasets/{dataset}/examples", json={"trace_ids": [cut]}, headers=ADMIN)
+    examples = client.get(f"/admin/datasets/{dataset}/examples", headers=ADMIN).json()["examples"]
+    assert examples[0]["reference"] is None
+
+
+def test_first_feedbacks_given_at_once_are_one_row(client):
+    import asyncio
+
+    store = client.app.state.monitoring
+    ids = [infer(client, f"raced {i}").headers["x-trace-id"] for i in range(10)]
+
+    async def race():
+        return await asyncio.gather(*(store.give_feedback(t, {"score": s, "correction": None, "comment": None})
+                                      for t in ids for s in (0, 1)))
+
+    client.portal.call(race)
+    for trace_id in ids:
+        assert client.get(f"/admin/traces/{trace_id}", headers=ADMIN).json()["feedback"]["score"] in (0, 1)
+
+
 def test_a_traces_feedback_labels_the_example_copied_from_it(client):
     corrected, good, bad, none = (infer(client, t).headers["x-trace-id"] for t in ("c", "g", "b", "n"))
     feedback(client, corrected, {"score": 0, "correction": "the label"})

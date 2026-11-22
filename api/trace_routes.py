@@ -12,12 +12,11 @@ reference (evals/store.py). Feedback goes when its trace does.
 import json
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import Field, field_validator, model_validator
 
 from core.bodies import NoExtra
 from core.errors import NotFound
-from models.events import request_context
 from . import deps, responses
 
 router = APIRouter(prefix="/traces", tags=["monitoring"], dependencies=deps.CLIENT)
@@ -47,12 +46,12 @@ class Feedback(NoExtra):
 
 
 @router.post("/{trace_id}/feedback", **responses.answering(responses.TraceFeedback))
-async def give_feedback(store: deps.Monitoring, trace_id: str, body: Feedback):
+async def give_feedback(request: Request, store: deps.Monitoring, trace_id: str, body: Feedback):
     """Say how good a request's answer was (``score``), what it should have been (``correction``), or why
     (``comment``), by the trace its reply named in X-Trace-Id; it replaces any feedback the trace had. A client key
-    reaches only the traces of its own requests; 404 for another's, and for a trace not kept (TRACE_RETENTION_DAYS)."""
+    reaches only the traces of its own requests, and API_KEY those of requests no client key sent; 404 for another's,
+    and for a trace not kept (TRACE_RETENTION_DAYS). The admin's key reaches every one."""
     if store is None or not store.tracing:
         raise NotFound("Traces are not kept: TRACE_RETENTION_DAYS or MONITORING_RETENTION_DAYS is 0")
-    context = request_context.get()
-    key = context.key if context is not None else None
-    return await store.give_feedback(trace_id, body.model_dump(), key_id=key, own=key is not None)
+    who = deps.caller(request)
+    return await store.give_feedback(trace_id, body.model_dump(), key_id=who.key, own=who.level == "client")

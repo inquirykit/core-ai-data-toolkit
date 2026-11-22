@@ -370,6 +370,20 @@ def test_a_copy_lists_the_remote_only_when_a_file_was_deleted(client, workspace,
     assert client.portal.call(namings.prune_due, workspace, "docs") == seen + 1
     client.portal.call(namings.pruned, workspace, "docs", naming, seen + 1)
     assert client.portal.call(namings.prune_due, workspace, "docs") == 0
+    # At startup each bucket is listed once: its database may be older than its remote (a backup put back).
+    client.portal.call(app_module.app.state.copies.start, True)
+    waits.until(lambda: len(listed) == 3, 20, "the remote was not listed at startup")
+    all_copied(client, workspace, 1)
+    # A delete is counted before the file goes: one that cannot be counted is not made.
+    second = client.get(f"/db/{workspace}/docs").json()["rows"][0]
+
+    async def failing(*args):
+        raise RuntimeError("the count failed")
+
+    monkeypatch.setattr(namings, "deleted", failing)
+    assert client.delete(f"/db/{workspace}/docs/_files/{second['id']}").status_code == 500
+    assert client.get(f"/db/{workspace}/docs/{second['id']}").status_code == 200
+    monkeypatch.undo()
     set_remote(client, workspace, None)
     assert client.delete("/remotes/rm_list").status_code == 204
 

@@ -117,14 +117,17 @@ class Copies:
         if now and task["status"] == QUEUED and (task["not_before"] or 0) > time.time():
             await self.tasks.due_now(task["id"])
 
-    async def changed(self, workspace: str, bucket: str, deleted: bool = False) -> None:
-        """A file of the bucket was uploaded or ``deleted``: ask for its copy, when it has a remote. One that cannot be
+    async def deleting(self, workspace: str, bucket: str) -> None:
+        """A file of the bucket is about to be deleted: counted first (naming.py's ``deleted``), so no delete goes
+        uncounted, whatever stops it after; one that cannot be counted is not made."""
+        await self.namings.deleted(workspace, bucket)
+
+    async def changed(self, workspace: str, bucket: str) -> None:
+        """A file of the bucket was uploaded or deleted: ask for its copy, when it has a remote. One that cannot be
         asked for is logged, as the file is kept: the bucket's next change asks again, or the hourly look."""
         if await self.namings.remote_of(workspace, bucket) is None:
             return
         try:
-            if deleted:
-                await self.namings.deleted(workspace, bucket)
             await self.submit(workspace, bucket)
         except Exception:
             logger.exception("Could not queue the copy of %s/%s to its remote: it is queued with the bucket's next "
@@ -139,9 +142,13 @@ class Copies:
         return last is not None and (last["status"] in (FAILED, CANCELLED)
                                      or (last["status"] == QUEUED and last["retried"] > 0))
 
-    async def start(self) -> None:
-        """At startup, once the task queue runs, then hourly (CHECK_S): ask for the copy of each bucket with a remote
-        whose copy is behind (``_behind``), such as one whose retries all failed while its remote was down."""
+    async def start(self, started: bool = False) -> None:
+        """At startup (``started``), once the task queue runs, then hourly (CHECK_S): ask for the copy of each bucket
+        with a remote whose copy is behind (``_behind``), such as one whose retries all failed while its remote was
+        down. At startup each is listed at its remote once: the database may be older than what the remote holds (a
+        backup put back)."""
+        if started:
+            await self.namings.all_deleted()
         for refs in (await self.namings.buckets()).values():
             for ref in refs:
                 workspace, bucket = ref.split("/", 1)

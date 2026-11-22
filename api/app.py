@@ -447,7 +447,7 @@ def create_app() -> FastAPI:
         await tasks.start()
         # Once the queue runs: a copy for each bucket whose files wait for its remote (uploaded while it failed).
         try:
-            await copies.start()
+            await copies.start(started=True)
         except Exception:
             logger.exception("Could not queue the buckets' copies to their remotes")
         yield

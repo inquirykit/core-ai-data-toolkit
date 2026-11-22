@@ -18,8 +18,10 @@ place it is not at. The number is kept with the naming, so this holds across
 restarts.
 
 The record also counts the deletes in the bucket not yet done at its remote
-(``prune``): each delete of a file adds one (``deleted``), and a naming starts
-at one, as its remote may hold objects of files deleted while it named none.
+(``prune``): each delete of a file adds one before the file goes (``deleted``),
+a naming starts at one, as its remote may hold objects of files deleted while
+it named none, and so does every bucket when the service starts, as the
+database may be older than its remote (a backup put back).
 A copy lists the remote only when the count is not 0 (``prune_due``), and sets
 it back to 0 after, unless a delete came meanwhile (``pruned``). So an upload's
 copy does not list every object the bucket has there.
@@ -102,9 +104,14 @@ class Namings(DocumentStore):
 
     @on_pool
     def deleted(self, workspace: str, bucket: str) -> None:
-        """A file of the bucket was deleted: its copy at the remote is to be deleted too."""
+        """A file of the bucket is deleted: its copy at the remote is to be deleted too."""
         self._command(f"UPDATE {NAMING} SET prune = coalesce(prune, 0) + 1 WHERE workspace = $w AND name = $b",
                       {"w": workspace, "b": bucket})
+
+    @on_pool
+    def all_deleted(self) -> None:
+        """Every bucket that names a remote is to be listed there once more, as after a delete."""
+        self._command(f"UPDATE {NAMING} SET prune = coalesce(prune, 0) + 1 WHERE remote IS NOT NULL")
 
     @on_pool
     def prune_due(self, workspace: str, bucket: str) -> int | None:

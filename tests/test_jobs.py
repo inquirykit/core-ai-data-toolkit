@@ -757,6 +757,9 @@ def test_the_token_job_reads_its_rows_and_tags_and_scores_tokens(tmp_path):
 
     assert tk.tagged_spans(["B-PER", "I-PER", "O", "I-LOC", "B-LOC", "I-PER"]) == {
         ("PER", 0, 1), ("LOC", 3, 3), ("LOC", 4, 4), ("PER", 5, 5)}
+    # The best epoch by F1, or by the held-out loss when the held-out texts (cut to max_length) hold no entity.
+    assert tk.ranked_by([[-100, 0, 1, 2, -100]], outside=0) == "f1"
+    assert tk.ranked_by([[-100, 0, 0, -100], [0]], outside=0) == tk.ranked_by([], outside=0) == "loss"
     # Of two found, one is right (the other is cut short), of two there.
     assert tk.scores([["B-PER", "O", "B-LOC", "O"]], [["B-PER", "O", "B-LOC", "I-LOC"]]) == {
         "precision": 0.5, "recall": 0.5, "f1": 0.5}

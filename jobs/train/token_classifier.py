@@ -59,6 +59,7 @@ class TaggerParams(JobParams):
 class EpochScores(JobResult):
     epoch: float
     loss: float | None = None
+    held_loss: float | None = Field(None, description="The held-out texts' loss")
     precision: float | None = None
     recall: float | None = None
     f1: float | None = None
@@ -139,6 +140,13 @@ def tagged_spans(tags: list[str]) -> set[tuple[str, int, int]]:
     return {(label, first, last) for label, first, last in spans}
 
 
+def ranked_by(held_labels: list[list[int]], outside: int) -> str:
+    """What the best epoch is picked by: its held-out F1, or its held-out loss ("loss") when the held-out texts, as cut
+    to max_length, hold no entity (every tag ``outside`` or left out, -100), where F1 is 0 at every epoch and the
+    first would be kept."""
+    return "f1" if any(t not in (-100, outside) for row in held_labels for t in row) else "loss"
+
+
 def scores(predicted: list[list[str]], actual: list[list[str]]) -> dict[str, float]:
     """Micro precision, recall and F1 over the entities of rows of tags."""
     hits = found = wanted = 0
@@ -213,9 +221,8 @@ class TrainTokenClassifier(Job):
 
         checkpoints = ctx.path("checkpoints")
         every_epoch = "epoch" if held else "no"
-        # The best epoch by its held-out F1; by its held-out loss when those texts hold no entity, where F1 is 0 at
-        # every epoch and the first would be kept.
-        best_by = "f1" if any(spans for _, spans in held) else "loss"
+        held_rows = Rows(held) if held else None
+        best_by = ranked_by(held_rows.labels if held_rows else [], index["O"])
         args = TrainingArguments(
             output_dir=str(checkpoints), num_train_epochs=p.epochs, learning_rate=p.learning_rate,
             per_device_train_batch_size=p.batch_size, per_device_eval_batch_size=p.batch_size,
@@ -224,7 +231,7 @@ class TrainTokenClassifier(Job):
             seed=p.seed, report_to="none", disable_tqdm=True, dataloader_num_workers=0,
             use_cpu=ctx.device == "cpu",
         )
-        trainer = Trainer(model=model, args=args, train_dataset=Rows(train), eval_dataset=Rows(held) if held else None,
+        trainer = Trainer(model=model, args=args, train_dataset=Rows(train), eval_dataset=held_rows,
                           data_collator=DataCollatorForTokenClassification(tokenizer), compute_metrics=compute_metrics,
                           callbacks=[Progress()])
         started = time.monotonic()
@@ -242,12 +249,13 @@ class TrainTokenClassifier(Job):
             row = epochs.setdefault(round(entry["epoch"], 2), {"epoch": round(entry["epoch"], 2)})
             if "loss" in entry:
                 row["loss"] = entry["loss"]
-            for key in ("precision", "recall", "f1"):
+            for key in ("precision", "recall", "f1", "loss"):
                 if f"eval_{key}" in entry:
-                    row[key] = entry[f"eval_{key}"]
-        # The epoch kept: the first with the best F1, as the Trainer chose it.
-        scored = [row for row in epochs.values() if row.get("f1") is not None]
-        best = max(scored, key=lambda row: row["f1"]) if scored else {}
+                    row["held_loss" if key == "loss" else key] = entry[f"eval_{key}"]
+        # The epoch kept: the first with the best F1 (or the lowest held-out loss), as the Trainer chose it.
+        scored = [row for row in epochs.values() if row.get("f1" if best_by == "f1" else "held_loss") is not None]
+        best = (max(scored, key=lambda row: row["f1"]) if best_by == "f1" else
+                min(scored, key=lambda row: row["held_loss"])) if scored else {}
         return TaggerResult(
             model_id=f"{MODEL_ID_PREFIX}{ctx.id}", task=TASK, base_model=p.base_model, labels=dict(sorted(counts.items())),
             train_rows=len(train), validation_rows=len(held), precision=best.get("precision"), recall=best.get("recall"),

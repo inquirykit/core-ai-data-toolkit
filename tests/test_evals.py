@@ -187,12 +187,12 @@ def test_metrics_score_off_the_event_loop(client, monkeypatch):
     async def loop_thread():
         return threading.get_ident()
 
-    async def no_items(run_id):
-        return []
+    async def no_items(run_id, limit, cursor):
+        return [], None
 
     runs = client.app.state.runs
     monkeypatch.setattr(scoring, "score_metric", recording)
-    monkeypatch.setattr(runs.store, "items", no_items)
+    monkeypatch.setattr(runs.store, "item_page", no_items)
     client.portal.call(runs.score, "a-run", ["wer"])
     assert where["scored"] != client.portal.call(loop_thread)
 
@@ -417,6 +417,8 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     # The judge is a pydantic-ai model; here a function, in place of the endpoint. No waiting between its retries.
     monkeypatch.setattr(judging, "judge_model", lambda judge, local: fake_judge(failing_on="three"))
     monkeypatch.setattr(judging, "JUDGE_RETRY", RetryConfig(stop=stop_after_attempt(2), reraise=True))
+    # Two examples a page, so the three are read, scored and judged over two.
+    monkeypatch.setattr("evals.runner.EXAMPLE_PAGE", 2)
     traced = lambda: [r for r in client.get("/admin/requests?model=wordy").json()["requests"] if r["trace_id"]]  # noqa: E731
     before = traced()
     a = client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model", "task": "text-generation", "name": "plain"})

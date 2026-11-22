@@ -1,19 +1,19 @@
 // Editing an enricher: a form made from the EnricherSpec schema (enricherUi gives its sections and wording), and its key.
 
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Copy, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { formValue, valueKey } from "../../shared/form-schema";
-import { SchemaForm, useApiSchema, type SchemaFormHandle, type UiSchema } from "../../shared/schema-form";
+import { formValue } from "../../shared/form-schema";
+import type { UiSchema } from "../../shared/schema-form";
 import { ConfirmButton, Notice, StatusDot, SubmitButton } from "../../shared/components";
 import type { EnricherInfo, EnricherSpec, EntityType } from "../../shared/types";
 import { enricherHash, NEW_SPEC, origin, sentSpec, TERMS, usability, type EditedSpec } from "./enrichers";
-import { DetailSkeleton } from "../layout";
+import { SpecFooter, useSpecEditor } from "../spec-editor";
 import { TestCard } from "./EnrichersTest";
 
 /** The list the section finds the enricher shown in (GET /enrichers): what a save, a delete or a key changes. */
@@ -94,35 +94,24 @@ function enricherUi(opts: { isNew: boolean; post: boolean; secretForm: ReactNode
  */
 export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInfo | null; source?: EnricherInfo }) {
   const client = useApi();
-  const { schema, error: schemaError } = useApiSchema("EnricherSpec");
   const [loaded, setLoaded] = useState(props.loaded);
-  const isNew = !loaded;
-  // What the form starts from, once the schema says which of a record's fields are the spec's.
-  const start = (from: EnricherInfo | null): EditedSpec =>
-    from && schema ? formValue(schema, from) : props.source && schema ? { ...formValue(schema, props.source), name: "" } : NEW_SPEC;
-  const [value, setValue] = useState<EditedSpec | null>(null);
-  if (schema && value === null) setValue(start(loaded));
-  const form = useRef<SchemaFormHandle>(null);
-  const dirty = value !== null && valueKey(value) !== valueKey(start(loaded));
-
-  const save = useAction(
-    async (event: FormEvent) => {
-      event.preventDefault();
-      if (!value || !form.current?.validate()) throw new Error("Some fields need fixing: see under each");
+  const editor = useSpecEditor({
+    schema: "EnricherSpec",
+    loaded,
+    // A duplicate starts from its source, without the name.
+    fresh: (schema): EditedSpec => (props.source ? { ...formValue(schema, props.source), name: "" } : NEW_SPEC),
+    put: async (value) => {
       const spec = sentSpec(value as EnricherSpec);
       const saved = await client.put("/enrichers/{name}", { params: { path: { name: spec.name } }, body: spec });
       setLoaded(saved);
-      setValue(null);
       return saved;
     },
-    { notice: true, success: (saved) => `Saved ${saved.name}.`, invalidates: [ENRICHERS] },
-  );
-  // A new one is shown from the list, so it opens once the list has loaded again.
-  const submit = async (event: FormEvent) => {
-    const saved = await save.run(event);
-    if (saved && isNew) location.hash = enricherHash({ view: "edit", name: saved.name });
-  };
+    list: ENRICHERS,
+    hash: (name) => enricherHash({ view: "edit", name }),
+  });
+  const { isNew, value, dirty, save } = editor;
 
+  // Deleting a built-in one's saved version resets it, so this is the editor's own.
   const remove = useAction(
     async () => {
       if (!loaded) return;
@@ -133,7 +122,7 @@ export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInf
       else {
         // The list now holds the built-in spec; the view is keyed by name, so it keeps this state: load it over.
         setLoaded(await client.get("/enrichers/{name}", { params: { path: { name: loaded.name } } }));
-        setValue(null);
+        editor.restart();
       }
     },
     { failed: () => `Could not ${loaded?.builtin ? "reset" : "delete"} ${loaded?.name}`, invalidates: [ENRICHERS] },
@@ -151,13 +140,13 @@ export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInf
     <div className="grid min-w-0 gap-5">
       <Card className="gap-4">
         <CardHeader>
-          <CardTitle className="font-mono text-lg">{isNew ? "New enricher" : loaded.name}</CardTitle>
+          <CardTitle className="font-mono text-lg">{loaded?.name ?? "New enricher"}</CardTitle>
           <CardDescription>
-            {isNew
-              ? "A declarative HTTP call: a value goes in, outputs picked from the reply with JMESPath come out."
-              : `${origin(loaded)} · ${usability(loaded).label}`}
+            {loaded
+              ? `${origin(loaded)} · ${usability(loaded).label}`
+              : "A declarative HTTP call: a value goes in, outputs picked from the reply with JMESPath come out."}
           </CardDescription>
-          {!isNew && (
+          {loaded && (
             <CardAction>
               <Button type="button" variant="outline" size="sm" asChild>
                 <a href={enricherHash({ view: "new", dup: loaded.name })}>
@@ -168,18 +157,12 @@ export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInf
             </CardAction>
           )}
         </CardHeader>
-        <form noValidate onSubmit={submit}>
+        <form noValidate onSubmit={editor.submit}>
           <CardContent className="grid gap-6">
             <Notice notice={save.notice} />
-            {schema && value ? (
-              <SchemaForm ref={form} schema={schema} uiSchema={uiSchema} value={value} onChange={setValue} />
-            ) : schemaError ? (
-              <Notice notice={{ text: schemaError, kind: "error" }} />
-            ) : (
-              <DetailSkeleton />
-            )}
+            {editor.fields(uiSchema)}
           </CardContent>
-          <CardFooter className="mt-6 flex flex-wrap items-center gap-3 border-t pt-4 [.border-t]:pt-4">
+          <SpecFooter editor={editor}>
             {loaded && !loaded.builtin && (
               <ConfirmButton
                 size="default"
@@ -205,13 +188,7 @@ export function EnricherEditor(props: { types: EntityType[]; loaded: EnricherInf
             {loaded?.builtin && !loaded.overridden && (
               <span className="text-xs text-muted-foreground">Built in. It can be disabled or edited; edits can be reset later.</span>
             )}
-            <div className="ml-auto flex items-center gap-3">
-              {dirty && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
-              <SubmitButton busy={save.busy} disabled={!isNew && !dirty}>
-                {isNew ? "Create" : "Save"}
-              </SubmitButton>
-            </div>
-          </CardFooter>
+          </SpecFooter>
         </form>
       </Card>
       {loaded && <TestCard name={loaded.name} types={props.types} blocked={dirty ? "Save or undo the changes first: the test runs the saved version" : ""} />}

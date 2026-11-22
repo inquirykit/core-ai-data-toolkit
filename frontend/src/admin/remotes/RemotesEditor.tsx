@@ -1,17 +1,16 @@
 // Editing a remote: a form made from the RemoteSpec schema (remoteUi gives its sections and wording), the presets a
 // new one starts from, and a test of the saved one.
 
-import { useRef, useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { formValue, valueKey } from "../../shared/form-schema";
-import { SchemaForm, useApiSchema, type SchemaFormHandle, type UiSchema } from "../../shared/schema-form";
+import type { UiSchema } from "../../shared/schema-form";
 import { ConfirmButton, Notice, StatusDot, SubmitButton } from "../../shared/components";
-import { DetailSkeleton } from "../layout";
+import { SpecFooter, useSpecEditor } from "../spec-editor";
 import { dataHash } from "../data/data";
 import { fmtSteps, newSpec, PRESETS, readiness, remoteHash, sentSpec, type EditedSpec, type RemoteInfo, type RemoteSpec, type RemoteTest } from "./remotes";
 
@@ -80,61 +79,43 @@ function remoteUi(opts: { isNew: boolean; named: boolean }): UiSchema {
  */
 export function RemoteEditor(props: { loaded: RemoteInfo | null; preset?: string }) {
   const client = useApi();
-  const { schema, error: schemaError } = useApiSchema("RemoteSpec");
   const loaded = props.loaded;
-  const isNew = !loaded;
   const named = Boolean(loaded?.buckets.length);
-  // What the form starts from, once the schema says which of a record's fields are the spec's.
-  const start = (from: RemoteInfo | null): EditedSpec => (from && schema ? formValue(schema, from) : newSpec(props.preset));
-  const [value, setValue] = useState<EditedSpec | null>(null);
-  if (schema && value === null) setValue(start(loaded));
-  const form = useRef<SchemaFormHandle>(null);
-  const dirty = value !== null && valueKey(value) !== valueKey(start(loaded));
-
-  const save = useAction(
-    async (event: FormEvent) => {
-      event.preventDefault();
-      if (!value || !form.current?.validate()) throw new Error("Some fields need fixing: see under each");
+  const editor = useSpecEditor({
+    schema: "RemoteSpec",
+    loaded,
+    fresh: (): EditedSpec => newSpec(props.preset),
+    put: (value) => {
       const spec = sentSpec(value as RemoteSpec);
       return client.put("/remotes/{name}", { params: { path: { name: spec.name } }, body: spec });
     },
-    { notice: true, success: (saved) => `Saved ${saved.name}.`, invalidates: [REMOTES] },
-  );
-  // Once the list has loaded again: the form starts over from what it holds now, and a new one opens from it.
-  const submit = async (event: FormEvent) => {
-    const saved = await save.run(event);
-    if (!saved) return;
-    setValue(null);
-    if (isNew) location.hash = remoteHash({ view: "edit", name: saved.name });
-  };
-
-  const remove = useAction(
-    async () => {
-      if (!loaded) return;
-      await client.delete("/remotes/{name}", { params: { path: { name: loaded.name } } });
+    list: REMOTES,
+    hash: (name) => remoteHash({ view: "edit", name }),
+    remove: async (name) => {
+      await client.delete("/remotes/{name}", { params: { path: { name } } });
       location.hash = remoteHash({ view: "intro" });
     },
-    { success: () => `Deleted ${loaded?.name}.`, failed: () => `Could not delete ${loaded?.name}`, invalidates: [REMOTES] },
-  );
+  });
+  const { isNew, dirty, save, remove } = editor;
 
   const ready = loaded ? readiness(loaded) : null;
   return (
     <div className="grid min-w-0 gap-5">
       <Card className="gap-4">
         <CardHeader>
-          <CardTitle className="font-mono text-lg">{isNew ? "New remote" : loaded.name}</CardTitle>
+          <CardTitle className="font-mono text-lg">{loaded?.name ?? "New remote"}</CardTitle>
           <CardDescription className="flex flex-wrap items-center gap-2">
-            {isNew ? (
-              "A place outside the service that buckets' files are copied to."
-            ) : (
+            {ready ? (
               <>
-                <StatusDot color={ready!.color} />
-                {ready!.label}
+                <StatusDot color={ready.color} />
+                {ready.label}
               </>
+            ) : (
+              "A place outside the service that buckets' files are copied to."
             )}
           </CardDescription>
         </CardHeader>
-        <form noValidate onSubmit={submit}>
+        <form noValidate onSubmit={editor.submit}>
           <CardContent className="grid gap-6">
             {isNew && <PresetLinks current={props.preset} />}
             {loaded && loaded.missing.length > 0 && (
@@ -146,16 +127,10 @@ export function RemoteEditor(props: { loaded: RemoteInfo | null; preset?: string
               />
             )}
             <Notice notice={save.notice} />
-            {schema && value ? (
-              <SchemaForm ref={form} schema={schema} uiSchema={remoteUi({ isNew, named })} value={value} onChange={setValue} />
-            ) : schemaError ? (
-              <Notice notice={{ text: schemaError, kind: "error" }} />
-            ) : (
-              <DetailSkeleton />
-            )}
+            {editor.fields(remoteUi({ isNew, named }))}
             {loaded && <NamedBy buckets={loaded.buckets} />}
           </CardContent>
-          <CardFooter className="mt-6 flex flex-wrap items-center gap-3 border-t pt-4 [.border-t]:pt-4">
+          <SpecFooter editor={editor}>
             {loaded && (
               <ConfirmButton
                 size="default"
@@ -168,13 +143,7 @@ export function RemoteEditor(props: { loaded: RemoteInfo | null; preset?: string
                 onConfirm={remove.run}
               />
             )}
-            <div className="ml-auto flex items-center gap-3">
-              {dirty && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
-              <SubmitButton busy={save.busy} disabled={!isNew && !dirty}>
-                {isNew ? "Create" : "Save"}
-              </SubmitButton>
-            </div>
-          </CardFooter>
+          </SpecFooter>
         </form>
       </Card>
       {loaded && <TestCard name={loaded.name} blocked={dirty ? "Save or undo the changes first: the test tries the saved remote" : ""} />}

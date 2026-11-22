@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from access import ClientKeys, Grants
 from api import app as app_module
+from workflows import nodes as workflow_nodes
 from core.config import Config
 from tests.fakes import FakeModel, registered
 from tests.waits import until
@@ -490,6 +491,24 @@ def test_a_file_node_takes_a_buckets_files_to_a_model_as_text_audio_or_an_image(
                                                         "inputs": {"text": "'What is it?'", "messages": chat}}}
         out = dry("image/", read_file("data_url"), look)
     assert out["V"]["samples"][0]["V"]["text"] == "saw data:image/png"
+
+
+def test_a_file_node_reads_a_few_files_at_once(client, media, monkeypatch):
+    reading, most, real = [0], [0], client.app.state.workflows.read_file
+
+    async def counted(*args):
+        reading[0] += 1
+        most[0] = max(most[0], reading[0])
+        await asyncio.sleep(0.05)
+        try:
+            return await real(*args)
+        finally:
+            reading[0] -= 1
+
+    monkeypatch.setattr(workflow_nodes, "FILE_READS", 2)
+    monkeypatch.setattr(client.app.state.workflows, "read_file", counted)
+    r = client.post("/workflows/dry-run", json={"spec": spec([media_read(), read_file("base64")], [edge("A", "F")])})
+    assert r.json()["nodes"]["F"]["rows_out"] == 3 and most[0] == 2
 
 
 def test_a_file_it_cannot_read_takes_the_error_way(client, media):

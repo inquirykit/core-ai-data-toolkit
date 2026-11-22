@@ -51,6 +51,8 @@ SQL_TIME_MS = 30_000
 # A File node's files: the largest it reads unless told, and the largest it may be told (MAX_AUDIO_BYTES' default).
 FILE_BYTES = 10 * 1024 ** 2
 MAX_FILE_BYTES = 25 * 1024 ** 2
+# The files of a page a File node reads at once: a PDF is read in a process of its own (core/text.py).
+FILE_READS = 4
 # A JMESPath, as a setting's schema says it.
 Path = Field(..., min_length=1, max_length=2000, description="A JMESPath on the row")
 # An enricher's result status (enrichers/runner.py, Status, which this cannot import; tests/test_vocabularies.py ties
@@ -351,11 +353,16 @@ async def _file(step: Step, items: list[Row]) -> Outputs:
     s = step.settings
     if step.runner.read_file is None:
         raise NodeFailed(step.id, "This service reads no bucket files")
+    reading = asyncio.Semaphore(FILE_READS)
 
     async def one(row: Row) -> dict[str, Any]:
         file_id = search(s.file, row)
         if not isinstance(file_id, str) or not file_id:
             raise RowFailed(f"{s.file} is not a file's id on this row")
+        async with reading:
+            return await read(file_id)
+
+    async def read(file_id: str) -> dict[str, Any]:
         found, data = await step.runner.read_file(s.workspace, s.bucket, file_id, s.max_bytes)
         name, media_type = found["name"], found["content_type"]
         if s.encoding == "text":

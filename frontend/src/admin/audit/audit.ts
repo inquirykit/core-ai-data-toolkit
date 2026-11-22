@@ -48,8 +48,6 @@ export function outcomeOf(status: number): Status {
 const ACTORS: Record<AuditEntry["actor"], string> = {
   admin: "Admin key",
   client: "Client key",
-  none: "No key",
-  wrong: "Wrong key",
   open: "No keys set",
 };
 

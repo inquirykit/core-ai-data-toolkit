@@ -8,7 +8,8 @@ few admin POSTs that only read or try something (a query, a probe, a test)
 are marked ``reads`` where they are declared, and left out. A route's level is
 its key check (api/deps.py), the one
 tests/test_access.py holds every route to, so a route added later is audited
-by the rule without being named here.
+by the rule without being named here. A request without a key, or with one
+that opens nothing, is not kept: the key usage counts those (access/usage.py).
 
 ``record`` hands one answered request to the log, if it is one of those; the
 middleware in api/app.py calls it for every request.
@@ -62,8 +63,12 @@ def record(log: AuditLog | None, request: Request, status: int, started: float) 
     route = request.scope.get("route")
     if log is None or route is None or not audited(route, request.method):
         return
-    query = request.url.query
     who = deps.caller(request)
+    # Refused before it could change anything; counted by the hour instead (access/usage.py), so strangers cannot
+    # fill the log.
+    if who.level in ("none", "wrong"):
+        return
+    query = request.url.query
     log.record(
         ts=started, method=request.method, route=route.path, path=request.url.path + (f"?{query}" if query else ""),
         status=status, duration_ms=(time.time() - started) * 1000,

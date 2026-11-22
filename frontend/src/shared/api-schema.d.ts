@@ -3898,7 +3898,7 @@ export interface components {
              * Actor
              * @enum {string}
              */
-            actor: "admin" | "client" | "none" | "wrong" | "open";
+            actor: "admin" | "client" | "open";
             /** Agent */
             agent: string | null;
             /** Duration Ms */
@@ -11320,7 +11320,7 @@ export interface operations {
                 /** @description Part of the route or the path asked for */
                 route?: string | null;
                 /** @description The key it carried */
-                actor?: ("admin" | "client" | "none" | "wrong" | "open") | null;
+                actor?: ("admin" | "client" | "open") | null;
                 /** @description 2xx and 3xx, 4xx, or 5xx */
                 outcome?: ("ok" | "refused" | "failed") | null;
                 /** @description Only entries at or after this Unix time */

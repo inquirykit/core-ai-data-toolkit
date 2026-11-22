@@ -5,7 +5,8 @@ failed), with their total time. The middleware (api/app.py) counts every request
 ``retention_days``, pruned hourly.
 
 A request counts under the key it carried: a client key's id, live or not, ``API_KEY`` for the API_KEY setting, or
-``UNKNOWN`` for a key that opens nothing. The admin's requests and those without a key are not counted.
+``UNKNOWN`` for a key that opens nothing; one without a key as ``NO_KEY``, only when refused for it (401). The
+admin's requests are not counted.
 """
 
 import time
@@ -30,6 +31,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
 OUTCOMES = ("ok", "refused", "throttled", "failed")
 API_KEY = "api_key"
 UNKNOWN = "unknown"
+NO_KEY = "none"
 NO_ROUTE = "(no route)"
 
 

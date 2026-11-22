@@ -136,8 +136,8 @@ class MonitoringInfo(Out):
 
 
 Window = Literal["1h", "24h", "7d"]
-# The key a request carried (api/deps.py caller): wrong is a key that opens nothing, open that no key is set.
-Actor = Literal["admin", "client", "none", "wrong", "open"]
+# The key an audited request carried (api/deps.py caller): open is that no key is set.
+Actor = Literal["admin", "client", "open"]
 
 
 class Stats(Timeline):

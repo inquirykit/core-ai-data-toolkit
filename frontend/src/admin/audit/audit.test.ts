@@ -13,8 +13,8 @@ describe("the audit log's query", () => {
       route: undefined,
       key_id: undefined,
     });
-    expect(queryString(auditQuery({ method: "DELETE", outcome: "refused", actor: "wrong", route: " /db ", key_id: "3f2a9c1e" }, "abc"))).toBe(
-      "limit=100&cursor=abc&method=DELETE&outcome=refused&actor=wrong&route=%2Fdb&key_id=3f2a9c1e",
+    expect(queryString(auditQuery({ method: "DELETE", outcome: "refused", actor: "client", route: " /db ", key_id: "3f2a9c1e" }, "abc"))).toBe(
+      "limit=100&cursor=abc&method=DELETE&outcome=refused&actor=client&route=%2Fdb&key_id=3f2a9c1e",
     );
   });
 });

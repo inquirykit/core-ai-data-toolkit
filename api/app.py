@@ -213,7 +213,8 @@ class Requests:
 
 
 def _count_usage(request: Request, status: int, started: float) -> None:
-    key = deps.caller(request).usage_key
+    who = deps.caller(request)
+    key = who.usage_key or (usage.NO_KEY if who.level == "none" and status == 401 else None)
     if key is None:
         return
     # A route the method is not one of (a 405) is none: the method is the client's to make up.

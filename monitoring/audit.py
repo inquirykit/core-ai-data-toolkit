@@ -4,11 +4,10 @@ wizard's), and every delete, whoever makes it, in the database. Which
 requests those are is api/audit.py's to say; this keeps them.
 
 An entry is the request's method, route and path (with its query), the key it
-carried (``actor``: "admin", "client", "none", "wrong" for a key that opens
-nothing, "open" while no key is set, and ``key_id``, the client key's id when
-the key was one made in /admin, live or not), where it came from (the client's
-address, X-Forwarded-For, the User-Agent), its status and how long it took.
-A refused attempt is kept too. Bodies are not, so no secret an admin saves
+carried (``actor``: "admin", "client", "open" while no key is set, and
+``key_id``, the client key's id when the key was one made in /admin), where it
+came from (the client's address, X-Forwarded-For, the User-Agent), its status
+and how long it took. A refused attempt with a working key is kept too. Bodies are not, so no secret an admin saves
 (an enricher's key, the wizard's keys) lands here.
 
 Recording never blocks: entries go onto a queue that one background thread
@@ -29,7 +28,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
             "route": "VARCHAR",       # the route's path, /db/{workspace}/{table}
             "path": "VARCHAR",        # the path asked for, with its query
             "status": "INTEGER", "duration_ms": "DOUBLE",
-            "actor": "VARCHAR",       # admin | client | none | wrong | open
+            "actor": "VARCHAR",       # admin | client | open
             "key_id": "VARCHAR",      # the client key's id (access/keys.py), when one was sent
             "ip": "VARCHAR", "forwarded": "VARCHAR", "agent": "VARCHAR",
         },

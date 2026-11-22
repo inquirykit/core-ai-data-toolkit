@@ -197,7 +197,7 @@ export function averageMs(r: KeyUsageRow): number | null {
 }
 
 /** The keys a range's rows count, once each, as the key filter offers them: by name and id (names may repeat after a
- * rotation), or by id alone (api_key, unknown). */
+ * rotation), or by id alone (api_key, unknown, none). */
 export function usageKeys(rows: KeyUsageRow[]): { value: string; label: string }[] {
   const keys = new Map(rows.map((r) => [r.key_id, r.name ? `${r.name} · ${r.key_id}` : r.key_id]));
   return [...keys].map(([value, label]) => ({ value, label }));

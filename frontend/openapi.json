@@ -589,8 +589,6 @@
             "enum": [
               "admin",
               "client",
-              "none",
-              "wrong",
               "open"
             ],
             "title": "Actor",
@@ -18827,8 +18825,6 @@
                   "enum": [
                     "admin",
                     "client",
-                    "none",
-                    "wrong",
                     "open"
                   ],
                   "type": "string"

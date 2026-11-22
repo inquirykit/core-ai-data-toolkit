@@ -61,15 +61,13 @@ def test_an_entry_says_what_was_asked_with_which_key_and_how_it_went(client, mon
     assert client.delete("/db/audited", headers={**admin, "User-Agent": "audit-test", "X-Forwarded-For": "10.0.0.7"}).status_code == 204
 
     found = [e for e in entries(client, admin, since=started) if e["route"].startswith("/db")]
-    # Oldest first: the refused body and the workspace made, then the deletes with each kind of key. The row a
-    # client key wrote, the GET and the admin's read-only query are not kept.
+    # Oldest first: the refused body and the workspace made, then the deletes. The row a client key wrote, the GET,
+    # the admin's read-only query and the deletes without a working key are not kept.
     assert [(e["method"], e["path"], e["status"], e["actor"]) for e in reversed(found)] == [
         ("POST", "/db", 422, "admin"),
         ("POST", "/db", 201, "admin"),
         ("DELETE", "/db/audited/notes/n1?why=cleanup", 204, "client"),
         ("DELETE", "/db/audited", 401, "client"),
-        ("DELETE", "/db/audited", 401, "wrong"),
-        ("DELETE", "/db/audited", 401, "none"),
         ("DELETE", "/db/audited", 204, "admin"),
     ]
     last = found[0]

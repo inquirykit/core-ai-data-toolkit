@@ -341,7 +341,7 @@ function UsageCard() {
       description={
         <>
           Each key's requests by route: refused (4xx), throttled (429) and failed (5xx). <code>api_key</code> counts <code>API_KEY</code>'s,{" "}
-          <code>unknown</code> those with a key that opens nothing; the admin's are not counted. Written each minute, kept{" "}
+          <code>unknown</code> those with a key that opens nothing, <code>none</code> those refused for having none; the admin's are not counted. Written each minute, kept{" "}
           {query.data ? `${query.data.retention_days} days` : "…"}.
         </>
       }

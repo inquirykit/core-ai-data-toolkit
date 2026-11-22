@@ -87,7 +87,7 @@ def test_each_client_counts_under_its_key_and_the_admin_not_at_all(client, store
 
     counted = {k: (r["ok"], r["refused"]) for k, r in rows(usage).items()}
     assert counted == {(live.id, "GET /tasks"): (2, 0), (revoked.id, "GET /tasks"): (0, 1),
-                       ("unknown", "GET /tasks"): (0, 1), (live.id, "(no route)"): (0, 2)}
+                       ("unknown", "GET /tasks"): (0, 1), (live.id, "(no route)"): (0, 2), ("none", "GET /tasks"): (0, 1)}
 
 
 def test_api_key_counts_as_its_own(client, stores, monkeypatch):

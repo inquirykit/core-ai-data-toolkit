@@ -295,7 +295,7 @@ def test_auto_is_told_without_importing_torch_where_the_install_or_host_says_it(
     gpu = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True), backends=SimpleNamespace())
     monkeypatch.setitem(sys.modules, "torch", gpu)  # what importing torch would give, were it asked
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(base, "NVIDIA_DRIVER", str(tmp_path / "nvidia"))
+    monkeypatch.setattr(base, "GPU_DEVICES", (str(tmp_path / "nvidia"), str(tmp_path / "dxg")))
     monkeypatch.setattr(metadata, "version", lambda name: "2.9.1+cpu")
     assert base.resolve_device("auto") == "cpu"
     monkeypatch.setattr(metadata, "version", lambda name: "2.9.1")
@@ -303,7 +303,7 @@ def test_auto_is_told_without_importing_torch_where_the_install_or_host_says_it(
     monkeypatch.setattr(metadata, "version", lambda name: "2.9.1+rocm6.4")
     assert base.resolve_device("auto") == "cuda"
     monkeypatch.setattr(metadata, "version", lambda name: "2.9.1")
-    (tmp_path / "nvidia").write_text("NVRM version")
+    (tmp_path / "dxg").write_text("")  # WSL2's GPU
     assert base.resolve_device("auto") == "cuda"
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")

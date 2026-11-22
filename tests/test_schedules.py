@@ -508,7 +508,8 @@ def test_a_saved_endpoint_hears_only_the_events_it_names(client, receiver, monke
     assert client.delete("/queue/webhooks/endpoints/ops").status_code == 404
 
 
-@pytest.mark.parametrize("variable", ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "WEBHOOK_SECRET"])
+@pytest.mark.parametrize("variable", ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "BASH_ENV", "NODE_OPTIONS",
+                                      "GIT_SSH_COMMAND", "WEBHOOK_SECRET"])
 def test_an_endpoints_secret_names_no_variable_that_steers_the_process(client, variable):
     body = {"name": "ops", "url": "https://example.com/hook", "secret": variable}
     r = client.put("/queue/webhooks/endpoints/ops", json=body)

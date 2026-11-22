@@ -299,8 +299,9 @@ class Config:
     JOB_DEVICE = setting(str, "cpu", admin="restart")
     # Webhooks: URLs POSTed to every event (a job, an eval run, a workflow run, a backup, an import... finished; an
     # alert), and the secret the X-Toolkit-Signature header signs the body with (empty: no signature). /admin saves
-    # endpoints of its own, each told of the events it names.
-    WEBHOOK_URLS = setting(items, "", admin="restart")
+    # endpoints of its own, each told of the events it names. Set on the host only: they may be private addresses, so
+    # one /admin could set would let the admin key reach the host's network.
+    WEBHOOK_URLS = setting(items, "")
     WEBHOOK_SECRET = setting(optional, None, secret=True)
     # Let the webhook URLs the admin gives (the endpoints /admin saves, a job's, a run's or a workflow run's
     # webhook_url) be private and local addresses (a receiver on the LAN). WEBHOOK_URLS may always be: the host's.

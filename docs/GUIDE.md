@@ -605,7 +605,7 @@ Most settings can be changed from `/admin` too (Settings, Service settings), whi
 take effect at once (`ALLOWED_MODELS`, `MAX_MEMORY_GB`, `JUDGE_MODEL`, the evidence ones); the rest when the service
 restarts, and the card offers the restart once one waits for it. The keys, the folders, the address and port, and the
 guards that keep the admin key from running code on the host or reaching its network (`MODEL_SERVERS_ALLOW_COMMANDS`,
-`WORKFLOW_SCRIPTS`, `TRUST_REMOTE_CODE*`, `ENRICH_ALLOW_PRIVATE`, `WEBHOOK_ALLOW_PRIVATE`, `DEBUG`) are set on the host only, and so is any setting a real environment
+`WORKFLOW_SCRIPTS`, `TRUST_REMOTE_CODE*`, `ENRICH_ALLOW_PRIVATE`, `WEBHOOK_ALLOW_PRIVATE`, `WEBHOOK_URLS`, `DEBUG`) are set on the host only, and so is any setting a real environment
 variable gives, since it wins over the file:
 
 ```bash

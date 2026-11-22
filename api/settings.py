@@ -74,17 +74,19 @@ class SecretRequest(BaseModel):
         return value
 
 
-# What a process's loader and Python read from its environment as it starts.
-RUNTIME_PREFIXES = ("LD_", "DYLD_", "PYTHON")
+# What a process's loader, its shell and the runtimes it may start read from its environment as they start: never a
+# secret's name, though no child gets them (child_env).
+RUNTIME_PREFIXES = ("LD_", "DYLD_", "PYTHON", "NODE_", "GIT_", "PERL5", "RUBY")
+RUNTIME_NAMES = {"BASH_ENV", "ENV", "OPENSSL_CONF", "GCONV_PATH"}
 
 
 def check_secret_name(variable: str) -> None:
     """Refuse a variable an enricher or a remote may not name as its secret: a setting of this service, which saving a
     key would change and a request would carry away; a provider's key, which is for that provider's URL alone; or one
-    every child process gets (core/procs.py, passed), where a key would not stay with the service; or one the dynamic
-    loader or Python reads as a process starts (LD_PRELOAD, DYLD_INSERT_LIBRARIES, PYTHONPATH), which steers what
-    runs."""
-    if variable.startswith(RUNTIME_PREFIXES):
+    every child process gets (core/procs.py, passed), where a key would not stay with the service; or one a loader, a
+    shell or a runtime reads as a process starts (LD_PRELOAD, DYLD_INSERT_LIBRARIES, PYTHONPATH, BASH_ENV,
+    NODE_OPTIONS), which steers what runs."""
+    if variable.startswith(RUNTIME_PREFIXES) or variable in RUNTIME_NAMES:
         raise Refused(f"{variable} is read by the loader or Python as a process starts: name a variable of its own")
     if variable in SETTINGS or is_key_variable(variable):
         raise Refused(f"{variable} is a setting of this service or a provider's key: name a variable of its own")

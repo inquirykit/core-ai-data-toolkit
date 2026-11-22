@@ -15,7 +15,6 @@ export type Conversation = Schemas["Conversation"];
 export type Preset = Schemas["Preset"];
 /** What POST and PUT /playground/presets take. */
 export type PresetBody = Schemas["PresetBody"];
-export type DatasetSummary = Pick<Schemas["Dataset"], "id" | "name" | "description" | "examples">;
 /** POST /playground/conversations/{id}/example. */
 export type ExampleBody = Schemas["ExampleBody"];
 

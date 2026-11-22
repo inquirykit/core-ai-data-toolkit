@@ -30,8 +30,6 @@ export type InferenceResponse = paths["/inference"]["post"]["responses"]["200"][
 
 export type Method = "get" | "put" | "post" | "delete" | "patch";
 
-export type Operation<P extends keyof paths, M extends Method> = paths[P][M];
-
 /** What a call of ``M`` on ``P`` takes, and the reply's body: its JSON, its text with ``parseAs: "text"``, nothing for 204. */
 type Init<M extends Method, P extends PathsWithMethod<paths, M>> = MaybeOptionalInit<paths[P], M>;
 type Reply<M extends Method, P extends PathsWithMethod<paths, M>, I> =

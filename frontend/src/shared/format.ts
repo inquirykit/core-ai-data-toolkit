@@ -54,9 +54,6 @@ export function fmtAgo(ts: number | null | undefined): string {
   return `${(s / 86400).toFixed(1)} d ago`;
 }
 
-/** An ISO 8601 time as "x ago": the Hub reports when a model changed that way, not in Unix seconds. */
-export const fmtAgoIso = (iso: string | null | undefined): string => (iso ? fmtAgo(Date.parse(iso) / 1000) : "–");
-
 /** An ISO time as the browser's locale shows it, with seconds; the raw text when it does not parse. */
 export function fmtIso(iso: string | null | undefined): string {
   if (!iso) return "–";

@@ -60,7 +60,6 @@ export type EnricherSpec = Omit<Schemas["EnricherInfo"], "builtin" | "overridden
   request: EnricherRequest;
 };
 export type EnricherTerms = EnricherSpec["terms"];
-export type ValueFilter = EnricherSpec["value_filters"][number];
 /** One entry of GET /enrichers, and the reply of GET/PUT /enrichers/{name}. */
 export type EnricherInfo = Schemas["EnricherInfo"];
 export type EnricherList = Schemas["EnricherList"];

@@ -173,19 +173,12 @@ class Alerts(SpecStore):
         state = FIRING if rule.holds(value) else OK
         was = saved["state"]
         since = saved["since"] if state == was else now
-        if not await self._note(rule.name, {"state": state, "since": since, "value": value, "checked": now,
-                                            "error": None}):
-            return  # deleted meanwhile
-        if state == was or (state == OK and was != FIRING):
-            return
-        event = FIRED if state == FIRING else RESOLVED
-        measure = MEASURES[rule.measure]
-        try:
-            await self.webhooks.send(event, {
+        if state != was and not (state == OK and was != FIRING):
+            # Told first, then kept: a send that fails (or a stop between the two) leaves the old state, so the next
+            # check finds the change again and tells it. A change may so be told twice, never not at all.
+            measure = MEASURES[rule.measure]
+            await self.webhooks.send(FIRED if state == FIRING else RESOLVED, {
                 "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit,
                 "state": state, "value": _finite(value), "since": since,
             })
-        except Exception:
-            # Not told: back to the state it was in, so the next check finds the change again and tells it.
-            await self._note(rule.name, {"state": was, "since": saved["since"]})
-            raise
+        await self._note(rule.name, {"state": state, "since": since, "value": value, "checked": now, "error": None})

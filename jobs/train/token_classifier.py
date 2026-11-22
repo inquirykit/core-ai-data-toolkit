@@ -20,8 +20,6 @@ generic token classifier, in the service's own process.
 
 import json
 import random
-import shutil
-import time
 from collections import Counter
 from typing import Any
 
@@ -29,10 +27,11 @@ from pydantic import Field
 
 from jobs import DataFile, Job, JobContext, JobParams, JobResult, register_job
 
+from ._fit import MODEL_DIR, fit  # noqa: F401  (MODEL_DIR: tests/test_trained_models.py reads it here)
+
 # What models/families/trained/ serves: the model ID (in the result, which models/trained.py reads), its task and its
 # folder. That family has its own copy, as neither side imports the other: tests/test_trained_models.py ties them.
 MODEL_ID_PREFIX = "trained:"
-MODEL_DIR = "model"
 TASK = "token-classification"
 
 Span = tuple[str, int, int]  # label, start, end
@@ -168,7 +167,7 @@ class TrainTokenClassifier(Job):
     def run(self, ctx: JobContext, p: TaggerParams) -> TaggerResult:
         import torch
         from transformers import (AutoModelForTokenClassification, AutoTokenizer, DataCollatorForTokenClassification,
-                                  Trainer, TrainerCallback, TrainingArguments, set_seed)
+                                  set_seed)
 
         ctx.progress(0.0, "reading the examples")
         rows = read_rows(p.train_file, p.text_column, p.entities_column)
@@ -214,50 +213,17 @@ class TrainTokenClassifier(Job):
                 actual.append([t for _, t in kept])
             return scores(predicted, actual)
 
-        class Progress(TrainerCallback):
-            def on_step_end(self, args, state, control, **kwargs):
-                if state.max_steps:
-                    ctx.progress(0.05 + 0.9 * state.global_step / state.max_steps, f"epoch {state.epoch or 0:.1f} of {p.epochs}")
-
-        checkpoints = ctx.path("checkpoints")
-        every_epoch = "epoch" if held else "no"
         held_rows = Rows(held) if held else None
         best_by = ranked_by(held_rows.labels if held_rows else [], index["O"])
-        args = TrainingArguments(
-            output_dir=str(checkpoints), num_train_epochs=p.epochs, learning_rate=p.learning_rate,
-            per_device_train_batch_size=p.batch_size, per_device_eval_batch_size=p.batch_size,
-            eval_strategy=every_epoch, save_strategy=every_epoch, logging_strategy="epoch",
-            load_best_model_at_end=bool(held), metric_for_best_model=best_by, save_total_limit=1,
-            seed=p.seed, report_to="none", disable_tqdm=True, dataloader_num_workers=0,
-            use_cpu=ctx.device == "cpu",
-        )
-        trainer = Trainer(model=model, args=args, train_dataset=Rows(train), eval_dataset=held_rows,
-                          data_collator=DataCollatorForTokenClassification(tokenizer), compute_metrics=compute_metrics,
-                          callbacks=[Progress()])
-        started = time.monotonic()
-        trainer.train()
-        fit_seconds = time.monotonic() - started
-
-        ctx.progress(0.96, "saving")
-        trainer.save_model(str(ctx.path(MODEL_DIR)))
-        tokenizer.save_pretrained(str(ctx.path(MODEL_DIR)))
-        shutil.rmtree(checkpoints, ignore_errors=True)
-        epochs: dict[float, dict[str, Any]] = {}
-        for entry in trainer.state.log_history:
-            if "epoch" not in entry:
-                continue
-            row = epochs.setdefault(round(entry["epoch"], 2), {"epoch": round(entry["epoch"], 2)})
-            if "loss" in entry:
-                row["loss"] = entry["loss"]
-            for key in ("precision", "recall", "f1", "loss"):
-                if f"eval_{key}" in entry:
-                    row["held_loss" if key == "loss" else key] = entry[f"eval_{key}"]
+        epochs, fit_seconds = fit(ctx, p, model, tokenizer, Rows(train), held_rows,
+                                  DataCollatorForTokenClassification(tokenizer), compute_metrics, best_by,
+                                  {"precision": "precision", "recall": "recall", "f1": "f1", "loss": "held_loss"})
         # The epoch kept: the first with the best F1 (or the lowest held-out loss), as the Trainer chose it.
-        scored = [row for row in epochs.values() if row.get("f1" if best_by == "f1" else "held_loss") is not None]
+        scored = [row for row in epochs if row.get("f1" if best_by == "f1" else "held_loss") is not None]
         best = (max(scored, key=lambda row: row["f1"]) if best_by == "f1" else
                 min(scored, key=lambda row: row["held_loss"])) if scored else {}
         return TaggerResult(
             model_id=f"{MODEL_ID_PREFIX}{ctx.id}", task=TASK, base_model=p.base_model, labels=dict(sorted(counts.items())),
             train_rows=len(train), validation_rows=len(held), precision=best.get("precision"), recall=best.get("recall"),
-            f1=best.get("f1"), epochs=[EpochScores(**row) for row in epochs.values()], fit_seconds=round(fit_seconds, 1),
+            f1=best.get("f1"), epochs=[EpochScores(**row) for row in epochs], fit_seconds=round(fit_seconds, 1),
         )

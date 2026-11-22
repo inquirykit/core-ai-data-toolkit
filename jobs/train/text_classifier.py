@@ -12,8 +12,6 @@ service's own process, batched and cached like any Hub classifier.
 """
 
 import random
-import shutil
-import time
 from collections import Counter, defaultdict
 from typing import Any
 
@@ -21,10 +19,11 @@ from pydantic import Field
 
 from jobs import DataFile, Job, JobContext, JobParams, JobResult, register_job
 
+from ._fit import MODEL_DIR, fit  # noqa: F401  (MODEL_DIR: tests/test_trained_models.py reads it here)
+
 # What models/families/trained/ serves: the model ID (in the result, which models/trained.py reads), its task and its
 # folder. That family has its own copy, as neither side imports the other: tests/test_trained_models.py ties them.
 MODEL_ID_PREFIX = "trained:"
-MODEL_DIR = "model"
 TASK = "text-classification"
 
 
@@ -123,8 +122,7 @@ class TrainTextClassifier(Job):
 
     def run(self, ctx: JobContext, p: ClassifierParams) -> ClassifierResult:
         import torch
-        from transformers import (AutoModelForSequenceClassification, AutoTokenizer, DataCollatorWithPadding, Trainer,
-                                  TrainerCallback, TrainingArguments, set_seed)
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer, DataCollatorWithPadding, set_seed
 
         ctx.progress(0.0, "reading the examples")
         pairs = read_rows(p.train_file, p.text_column, p.label_column)
@@ -156,51 +154,18 @@ class TrainTextClassifier(Job):
         def compute_metrics(prediction: Any) -> dict[str, float]:
             return scores(prediction.predictions.argmax(-1).tolist(), prediction.label_ids.tolist(), len(labels))
 
-        class Progress(TrainerCallback):
-            def on_step_end(self, args, state, control, **kwargs):
-                if state.max_steps:
-                    ctx.progress(0.05 + 0.9 * state.global_step / state.max_steps, f"epoch {state.epoch or 0:.1f} of {p.epochs}")
-
-        checkpoints = ctx.path("checkpoints")
-        every_epoch = "epoch" if held else "no"
-        args = TrainingArguments(
-            output_dir=str(checkpoints), num_train_epochs=p.epochs, learning_rate=p.learning_rate,
-            per_device_train_batch_size=p.batch_size, per_device_eval_batch_size=p.batch_size,
-            eval_strategy=every_epoch, save_strategy=every_epoch, logging_strategy="epoch",
-            load_best_model_at_end=bool(held), metric_for_best_model="macro_f1", save_total_limit=1,
-            seed=p.seed, report_to="none", disable_tqdm=True, dataloader_num_workers=0,
-            use_cpu=ctx.device == "cpu",
-        )
-        trainer = Trainer(model=model, args=args, train_dataset=Rows(train), eval_dataset=Rows(held) if held else None,
-                          data_collator=DataCollatorWithPadding(tokenizer), compute_metrics=compute_metrics,
-                          callbacks=[Progress()])
-        started = time.monotonic()
-        trainer.train()
-        fit_seconds = time.monotonic() - started
-
-        ctx.progress(0.96, "saving")
-        trainer.save_model(str(ctx.path(MODEL_DIR)))
-        # Served, it reads as far as it was trained to.
+        held_rows = Rows(held) if held else None
+        # Served, it reads as far as it was trained to (the rows above are cut at max_length already).
         tokenizer.model_max_length = p.max_length
-        tokenizer.save_pretrained(str(ctx.path(MODEL_DIR)))
-        shutil.rmtree(checkpoints, ignore_errors=True)
-        epochs: dict[float, dict[str, Any]] = {}
-        for entry in trainer.state.log_history:
-            if "epoch" not in entry:
-                continue
-            row = epochs.setdefault(round(entry["epoch"], 2), {"epoch": round(entry["epoch"], 2)})
-            if "loss" in entry:
-                row["loss"] = entry["loss"]
-            for key in ("accuracy", "macro_f1"):
-                if f"eval_{key}" in entry:
-                    row[key] = entry[f"eval_{key}"]
+        epochs, fit_seconds = fit(ctx, p, model, tokenizer, Rows(train), held_rows, DataCollatorWithPadding(tokenizer),
+                                  compute_metrics, "macro_f1", {"accuracy": "accuracy", "macro_f1": "macro_f1"})
         # The epoch kept: the first with the best macro F1, as the Trainer chose it.
-        scored = [row for row in epochs.values() if row.get("macro_f1") is not None]
+        scored = [row for row in epochs if row.get("macro_f1") is not None]
         best = max(scored, key=lambda row: row["macro_f1"]) if scored else {}
         result = ClassifierResult(
             model_id=f"{MODEL_ID_PREFIX}{ctx.id}", task=TASK, base_model=p.base_model, labels=dict(sorted(counts.items())),
             train_rows=len(train), validation_rows=len(held), accuracy=best.get("accuracy"),
-            macro_f1=best.get("macro_f1"), epochs=[EpochScores(**row) for row in epochs.values()],
+            macro_f1=best.get("macro_f1"), epochs=[EpochScores(**row) for row in epochs],
             fit_seconds=round(fit_seconds, 1),
         )
         return result

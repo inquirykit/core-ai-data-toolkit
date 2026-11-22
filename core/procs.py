@@ -104,7 +104,8 @@ def python_env(cpu_only: bool, **extra: str) -> dict[str, str]:
 
 
 @atexit.register
-def _kill_leftovers() -> None:
+def kill_leftovers() -> None:
+    """Kill every tracked child's group, at exit; main.py calls it before a restart, which runs no atexit handler."""
     # Whether or not the leader has exited: children it left in its group (a Ray worker, vLLM's engine) go too.
     for process in list(_tracked):
         signal_group(process.pid, signal.SIGKILL)

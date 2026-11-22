@@ -153,3 +153,20 @@ def test_a_real_variable_changed_for_now_is_launched_again_as_it_was(env_file, m
     config_module._FROM_FILE.discard("MAX_MEMORY_GB")  # as an earlier test's PUT /admin/limits may have left it
     Config.apply({"MAX_MEMORY_GB": "3"})  # PUT /admin/limits, for now
     assert Config.set_by_environment("MAX_MEMORY_GB") and launch_environment()["MAX_MEMORY_GB"] == "6"
+
+
+def test_a_restart_kills_the_children_left_before_it_starts_again(client, monkeypatch):
+    import main
+
+    done = []
+
+    def run(server):
+        server.started = True
+        client.app.state.restart()
+
+    monkeypatch.setattr(main.uvicorn.Server, "run", run)
+    monkeypatch.setattr(main.procs, "kill_leftovers", lambda: done.append("killed"))
+    monkeypatch.setattr(main.os, "execve", lambda *args: done.append("started again"))
+    monkeypatch.setattr(client.app.state, "restart", None, raising=False)  # serve() sets it; gone after
+    main.serve()
+    assert done == ["killed", "started again"]

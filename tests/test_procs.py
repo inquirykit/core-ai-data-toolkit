@@ -70,7 +70,7 @@ def test_leftover_groups_are_killed_at_exit_with_their_children():
 
     process, child = asyncio.run(scenario())
     assert process.returncode == 0 and _alive(child)
-    procs._kill_leftovers()
+    procs.kill_leftovers()
     procs.untrack(process)
     assert _gone(child)
 

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import uvicorn
+from core import procs
 from core.config import Config, launch_environment
 
 
@@ -70,6 +71,7 @@ def serve() -> int:
         return 3  # as uvicorn.run: it did not start
     if restarting:
         print("Restarting the service, as /admin asked", file=sys.stderr, flush=True)
+        procs.kill_leftovers()
         os.execve(sys.executable, [sys.executable, *sys.argv], launch_environment())
     return 0
 

@@ -13,7 +13,7 @@ from tenacity import stop_after_attempt  # noqa: E402
 
 from api import app as app_module  # noqa: E402
 from core.config import Config  # noqa: E402
-from evals import scoring  # noqa: E402
+from evals import judge as judging, scoring  # noqa: E402
 from models.capture import compact, compacted, input_text, output_text, text_of  # noqa: E402
 from evals.scoring import METRICS, score_metric  # noqa: E402
 from evals.store import EvalStore  # noqa: E402
@@ -415,8 +415,8 @@ def finished(client, run_id):
 
 def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     # The judge is a pydantic-ai model; here a function, in place of the endpoint. No waiting between its retries.
-    monkeypatch.setattr(scoring, "judge_model", lambda judge, local: fake_judge(failing_on="three"))
-    monkeypatch.setattr(scoring, "JUDGE_RETRY", RetryConfig(stop=stop_after_attempt(2), reraise=True))
+    monkeypatch.setattr(judging, "judge_model", lambda judge, local: fake_judge(failing_on="three"))
+    monkeypatch.setattr(judging, "JUDGE_RETRY", RetryConfig(stop=stop_after_attempt(2), reraise=True))
     traced = lambda: [r for r in client.get("/admin/requests?model=wordy").json()["requests"] if r["trace_id"]]  # noqa: E731
     before = traced()
     a = client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model", "task": "text-generation", "name": "plain"})
@@ -465,7 +465,7 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     assert scores["one"]["label"] == "pass" and scores["one"]["rationale"] == "fine" and scores["one"]["judge"] == "judge:v1"
     assert scores["three"]["value"] is None and scores["three"]["rationale"].startswith("The judge failed: RuntimeError")
     # With the judge back, judging again replaces the scores.
-    monkeypatch.setattr(scoring, "judge_model", lambda judge, local: fake_judge())
+    monkeypatch.setattr(judging, "judge_model", lambda judge, local: fake_judge())
     client.post(f"/admin/runs/{run_a['id']}/judge", json={"model": "judge:v1"})
     until(lambda: client.get(f"/admin/runs/{run_a['id']}").json()["summary"]["judge"]["scored"] == 3)
 

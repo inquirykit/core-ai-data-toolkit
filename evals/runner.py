@@ -29,8 +29,8 @@ A schedule (tasks/schedule.py) makes a new run of a dataset on a cron
 expression or every so many seconds, from a template (``RunTemplate``): the
 model, its task and params, and the threshold each run is checked against.
 
-Judging a run is a task too, of the "judge" kind (two at a time); scoring.py
-does the work. The judge is a model ID, asked through this service's own /v1.
+Judging a run is a task too, of the "judge" kind (two at a time); judge.py
+does the work, imported only then. The judge is a model ID, asked through this service's own /v1.
 
 ``activity()`` says what is happening to runs, for the dashboard: queued,
 running or being judged, and how far, or why the judging failed. It reads the
@@ -464,19 +464,21 @@ class RunExecutor:
     async def _judge(self, task: dict[str, Any], judge: Judge, local: Callable[[], httpx.AsyncClient]) -> str | None:
         """Score the task's run's items with the judge and store the scores, the share done kept on the task; the
         error, if it failed."""
+        from . import judge as judging
+
         run_id, against = task["ref"], task["params"].get("against")
         try:
-            model = scoring.judge_model(judge, local)
+            model = judging.judge_model(judge, local)
             items = await self.store.items(run_id)
             others = {i["example_id"]: i for i in await self.store.items(against)} if against else None
             metric = f"judge_vs_{against}" if against else "judge"
-            evaluator = scoring.PairJudge(judge, model) if against else scoring.RubricJudge(judge, model)
+            evaluator = judging.PairJudge(judge, model) if against else judging.RubricJudge(judge, model)
 
             async def progress(done: int) -> None:
                 await self.tasks.progress(task["id"], done / len(items), "judging")
 
-            rows = await scoring.score_items(items, evaluator, others=others, concurrency=task["params"].get("concurrency") or 4,
-                                             retry=scoring.JUDGE_RETRY, progress=progress)
+            rows = await judging.score_items(items, evaluator, others=others, concurrency=task["params"].get("concurrency") or 4,
+                                             retry=judging.JUDGE_RETRY, progress=progress)
             for row in rows:
                 row.update(judge=judge.name, against=against)
             await self.store.replace_scores(run_id, metric, rows)

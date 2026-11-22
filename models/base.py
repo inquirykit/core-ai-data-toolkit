@@ -55,11 +55,23 @@ def _one_at_a_time(fn: Callable, *args, **kwargs) -> Any:
 GPU_DEVICES = ("/proc/driver/nvidia/version", "/dev/dxg")
 
 
+def _virtual_mac() -> bool:
+    """Whether this Mac is a virtual machine, whose guest Metal may not reach a GPU: torch is asked then (and when
+    it cannot be told)."""
+    import subprocess
+
+    try:
+        found = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return found.stdout.strip() != "0"
+
+
 def resolve_device(requested: str = "auto") -> str:
     """Resolve 'auto' to the best available torch device, else honor the request. Told without importing torch
     (about a second and 175 MB at startup, for a service that may only ever forward to model servers) where the install
-    or the host says it: torch's CPU build (Linux's default install), Apple silicon (MPS), a Linux host without a GPU
-    of NVIDIA's (unless torch is a ROCm build, which finds AMD's GPUs as CUDA)."""
+    or the host says it: torch's CPU build (Linux's default install), Apple silicon (MPS) but in a virtual machine, a
+    Linux host without a GPU of NVIDIA's (unless torch is a ROCm build, which finds AMD's GPUs as CUDA)."""
     if requested and requested != "auto":
         return requested
     try:
@@ -68,7 +80,7 @@ def resolve_device(requested: str = "auto") -> str:
         return "cpu"
     if version.endswith("+cpu"):
         return "cpu"
-    if sys.platform == "darwin" and platform.machine() == "arm64":
+    if sys.platform == "darwin" and platform.machine() == "arm64" and not _virtual_mac():
         return "mps"
     if sys.platform == "linux" and "+rocm" not in version and not any(map(os.path.exists, GPU_DEVICES)):
         return "cpu"

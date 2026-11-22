@@ -308,5 +308,12 @@ def test_auto_is_told_without_importing_torch_where_the_install_or_host_says_it(
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
     del sys.modules["torch"]
+    monkeypatch.setattr(base, "_virtual_mac", lambda: False)
     assert base.resolve_device("auto") == "mps" and "torch" not in sys.modules
     assert base.resolve_device("cpu") == "cpu"
+    # A virtual Mac may have no Metal: torch says.
+    no_metal = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False),
+                               backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False)))
+    monkeypatch.setitem(sys.modules, "torch", no_metal)
+    monkeypatch.setattr(base, "_virtual_mac", lambda: True)
+    assert base.resolve_device("auto") == "cpu"

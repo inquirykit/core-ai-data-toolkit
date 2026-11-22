@@ -94,7 +94,7 @@ def summarize(path: Path, folder: Path) -> dict[str, Any]:
         con.execute("SET enable_external_access = false")
         source = {"p": str(path)}
         if reader == _CSV:
-            source["delim"], source["decimal"] = dialect(str(path), "\t" if path.suffix.lower() == ".tsv" else ",")
+            source["delim"], source["decimal"] = dialect(str(path))
         summary = con.execute(f"SUMMARIZE SELECT * FROM {reader}", source).fetchall()
         head = con.execute(f"SELECT to_json(t) FROM (SELECT * FROM {reader} LIMIT {HEAD_ROWS}) t", source).fetchall()
     except (duckdb.Error, OSError) as e:

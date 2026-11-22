@@ -135,15 +135,6 @@ def _cell(text: str, field: dict[str, Any] | None) -> Any:
     return filter_value(text) if kind == "any" else text
 
 
-def _delimiter(path: Path) -> str:
-    """A CSV's delimiter as the trainers and a data file's summary guess it (core/csvfiles.py: a spreadsheet saved in
-    many locales writes ";"), taken only when it splits the header: a file of one column is split by nothing."""
-    guessed, _ = dialect(str(path))
-    with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
-        header = next(csv.reader(f, delimiter=guessed), [])
-    return guessed if len(header) > 1 else ","
-
-
 class Reader:
     """A file of rows read a row at a time, each ``(where, row)``: the row, or why it does not fit (a text). Its
     progress is how far into the file's bytes it has read. Blocking."""
@@ -155,7 +146,8 @@ class Reader:
         # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB by default.
         csv.field_size_limit(max(csv.field_size_limit(), self.size))
         if format in ("csv", "tsv"):
-            self.rows = self._csv(fields, "\t" if format == "tsv" else _delimiter(path))
+            # The delimiter as the trainers and a data file's summary guess it (core/csvfiles.py).
+            self.rows = self._csv(fields, "\t" if format == "tsv" else dialect(str(path))[0])
         else:
             self.rows = {"jsonl": self._lines, "json": self._array}[format](fields)
 

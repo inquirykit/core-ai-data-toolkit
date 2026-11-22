@@ -99,6 +99,9 @@ def test_a_csv_split_by_semicolons_and_one_of_a_column(client):
     assert imported(client, "goods", b"n;price;code\n9;1,5;S3\n")["result"]["skipped"] == 1
     said = b"note\n" + b"".join(b"He said no; she said yes %d\n" % i for i in range(40))
     assert imported(client, "notes", said)["result"]["written"] == 40
+    # A header split only by ";", the lines' commas making the sniffer guess ",".
+    quoted = b"id;text\n" + b"".join(b"%d;she said, 'hi', then left\n" % i for i in range(20))
+    assert imported(client, "said", quoted)["result"]["written"] == 20
 
 
 @pytest.mark.parametrize("body,fmt,error", [

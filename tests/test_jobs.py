@@ -611,6 +611,13 @@ def test_tables_are_read_with_their_own_delimiter_and_decimal_mark(tmp_path):
     (tmp_path / "numbers.csv").write_text("a;b\n" + "1,5;2,5\n" * 30)
     (tmp_path / "comma.csv").write_text('a,b\n"1;2",3\n4,5\n')
     (tmp_path / "one.csv").write_text("a\n1\n2\n")
+    # What the sniffer may misread: a header split only by ";", a column whose lines hold ";", a TSV's commas.
+    (tmp_path / "said.csv").write_text("id;text\n" + "".join(f"{i};she said, 'hi', then left\n" for i in range(20)))
+    (tmp_path / "notes.csv").write_text("note\n" + "He said no; she said yes\n" * 20)
+    (tmp_path / "table.tsv").write_text("a\tb\n" + "1,234\tx, y\n" * 20)
+    assert dialect(str(tmp_path / "said.csv")) == (";", ".")
+    assert dialect(str(tmp_path / "notes.csv")) == (",", ".")
+    assert dialect(str(tmp_path / "table.tsv")) == ("\t", ".")
     assert dialect(str(tmp_path / "semi.csv")) == (";", ",")
     assert dialect(str(tmp_path / "semi_dots.csv")) == (";", ".")
     assert dialect(str(tmp_path / "numbers.csv")) == (";", ",")

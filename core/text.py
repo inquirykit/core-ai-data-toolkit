@@ -11,7 +11,7 @@ library), a paragraph a line and a PDF's pages apart by a blank line. Those two
 are refused (Refused, saying why) when they do not parse, are encrypted with a
 password, hold more than MAX_PAGES pages or MAX_EXTRACTED characters (their
 bytes, compressed, say little of how long their text is), or, a PDF, take
-longer than PDF_SECONDS to read. Nothing in a file is run: a PDF's scripts and
+longer than PDF_SECONDS to read (in a process of its own, core/pdf_reader.py). Nothing in a file is run: a PDF's scripts and
 a document's macros are never read.
 
 ``snippet`` cuts the part of a text around the first word a search looks for.
@@ -21,7 +21,6 @@ import email
 import email.policy
 import io
 import re
-import time
 import zipfile
 from html import unescape
 from html.parser import HTMLParser
@@ -37,8 +36,10 @@ SNIPPET = 160
 # What file_text reads of a PDF or a Word document at most: its pages, and its text's characters.
 MAX_PAGES = 2000
 MAX_EXTRACTED = 10_000_000
-# The longest a PDF's text takes to read: a small file can draw one form a million times, each read again.
+# The longest a PDF's text takes to read, and the most memory its reader may take (where the system holds a process
+# to it: Linux): a small file can draw one form a million times, each read again.
 PDF_SECONDS = 60
+PDF_MEMORY = 2 * 1024 ** 3
 
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 PDF_TYPES = ("application/pdf",)
@@ -51,8 +52,10 @@ DOCX_CHUNK = 1024 ** 2
 # Its elements as the parser names them (namespace, a space, the local name): a paragraph, a run's text, a tab, breaks.
 WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main "
 W_P, W_T, W_TAB, W_BREAKS = WORD + "p", WORD + "t", WORD + "tab", (WORD + "br", WORD + "cr")
-# The copy of a text box (or a drawing) Word keeps for readers that cannot show it, whose text is read once already.
-FALLBACK = "http://schemas.openxmlformats.org/markup-compatibility/2006 Fallback"
+# What Word keeps twice: a text box or a symbol (mc:AlternateContent), as it shows it (Choice) and for readers that
+# cannot (Fallback).
+MC = "http://schemas.openxmlformats.org/markup-compatibility/2006 "
+ALTERNATE, CHOICE, FALLBACK = MC + "AlternateContent", MC + "Choice", MC + "Fallback"
 MHTML_TYPES = ("multipart/related", "message/rfc822", "application/x-mimearchive")
 # Elements whose content is not text a reader sees.
 HIDDEN = {"script", "style", "noscript", "template", "svg", "head"}
@@ -168,35 +171,55 @@ def _paragraphs(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
-def _capped(name: str, length: int) -> None:
-    if length > MAX_EXTRACTED:
-        raise Refused(f"{name} holds more than {MAX_EXTRACTED:,} characters of text, more than this reads")
+def _capped(name: str, length: int, most: int | None = None) -> None:
+    most = MAX_EXTRACTED if most is None else most
+    if length > most:
+        raise Refused(f"{name} holds more than {most:,} characters of text, more than this reads")
 
 
 def pdf_text(name: str, data: bytes, seconds: float = PDF_SECONDS) -> str:
     """A PDF's text, its pages apart by a blank line. One that only an owner's password locks (against copying or
-    printing) is read, as a viewer reads it. Reading stops (Refused) past ``seconds``: pypdf's reading runs on a
-    thread, which nothing else could stop."""
+    printing) is read, as a viewer reads it. It is read in a process of its own (core/pdf_reader.py), killed past
+    ``seconds`` (Refused): pypdf can spend hours on a small file (a form drawn a million times, a font named ten
+    thousand times), which on a thread of this one nothing could stop."""
+    import json
+    import subprocess
+    import sys
+
+    from . import PROJECT_ROOT, procs
+
+    try:
+        done = subprocess.run([sys.executable, "-m", "core.pdf_reader", name, str(MAX_PAGES), str(MAX_EXTRACTED),
+                               str(seconds)], input=data, capture_output=True, timeout=seconds, cwd=PROJECT_ROOT,
+                              env=procs.python_env(cpu_only=True), start_new_session=True)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"{name} takes longer than {seconds:g} s to read") from None
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:  # killed (out of memory: PDF_MEMORY), or it crashed
+        reason = done.stderr.decode(errors="replace").strip().splitlines()[-1:] or [f"exit {done.returncode}"]
+        raise Refused(f"{name} is not a PDF this can read (its reader stopped: {reason[0][:200]})") from None
+    if "refused" in answer:
+        raise Refused(answer["refused"])
+    return answer["text"]
+
+
+def read_pdf(name: str, data: bytes, max_pages: int, max_chars: int) -> str:
+    """pdf_text's reading, in the reader's process."""
     from pypdf import PdfReader
-
-    deadline = time.monotonic() + seconds
-
-    def in_time(*_: object) -> None:  # before every operator, a form's too
-        if time.monotonic() > deadline:
-            raise Refused(f"{name} takes longer than {seconds:g} s to read")
 
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
             raise Refused(f"{name} is encrypted with a password")
         pages = len(reader.pages)
-        if pages > MAX_PAGES:
-            raise Refused(f"{name} has {pages:,} pages, more than the {MAX_PAGES:,} this reads")
+        if pages > max_pages:
+            raise Refused(f"{name} has {pages:,} pages, more than the {max_pages:,} this reads")
         texts, length = [], 0
         for page in reader.pages:
-            text = _paragraphs(page.extract_text(visitor_operand_before=in_time) or "")
+            text = _paragraphs(page.extract_text() or "")
             length += len(text)
-            _capped(name, length)
+            _capped(name, length, max_chars)
             texts.append(text)
     except Refused:
         raise
@@ -207,21 +230,37 @@ def pdf_text(name: str, data: bytes, seconds: float = PDF_SECONDS) -> str:
 
 def docx_text(name: str, data: bytes) -> str:
     """A Word document's text, a paragraph a line (a table's cells each one), tabs and line breaks kept. Its body is
-    read as a stream, never as a tree: a body of millions of empty elements costs no memory, and one that declares
-    entities (a billion laughs, in any encoding) is refused before they are read."""
+    read as a stream, never as a tree, and its text counted as it comes: a body of millions of empty elements, or of
+    one text of millions of line breaks, costs no memory, and one that declares entities (a billion laughs, in any
+    encoding) is refused before they are read. Of what Word keeps twice (mc:AlternateContent: a text box, a symbol),
+    the Choice is read, and the Fallback only when the Choice gave no text."""
     from xml.parsers import expat
 
     lines: list[str | None] = []
     # The paragraphs open, innermost last: each its place in ``lines`` (taken when it starts, so a text box's
     # paragraph comes after the one it is in) and its parts.
     open_: list[tuple[int, list[str]]] = []
+    # The mc:AlternateContent open, innermost last: whether its Choice is being read, and whether it gave text.
+    alternates: list[dict[str, bool]] = []
     in_text = skipped = 0
     length = 0
 
+    def add(piece: str) -> None:
+        nonlocal length
+        length += len(piece)
+        _capped(name, length)
+        open_[-1][1].append(piece)
+        for alternate in alternates:
+            alternate["gave"] = alternate["gave"] or alternate["choice"]
+
     def start(tag: str, _attrs: dict) -> None:
         nonlocal in_text, skipped
-        if tag == FALLBACK or skipped:
+        if skipped or (tag == FALLBACK and alternates and alternates[-1]["gave"]):
             skipped += tag == FALLBACK
+        elif tag == ALTERNATE:
+            alternates.append({"choice": False, "gave": False})
+        elif tag == CHOICE and alternates:
+            alternates[-1]["choice"] = True
         elif tag == W_P:
             lines.append(None)
             open_.append((len(lines) - 1, []))
@@ -230,26 +269,28 @@ def docx_text(name: str, data: bytes) -> str:
         elif tag == W_T:
             in_text += 1
         elif tag == W_TAB:
-            open_[-1][1].append("\t")
+            add("\t")
         elif tag in W_BREAKS:
-            open_[-1][1].append("\n")
+            add("\n")
 
     def end(tag: str) -> None:
         nonlocal in_text, length, skipped
-        if tag == FALLBACK or skipped:
+        if skipped:
             skipped -= tag == FALLBACK
+        elif tag == ALTERNATE and alternates:
+            alternates.pop()
+        elif tag == CHOICE and alternates:
+            alternates[-1]["choice"] = False
         elif tag == W_T and in_text:
             in_text -= 1
         elif tag == W_P and open_:
             at, parts = open_.pop()
-            line = "".join(parts).strip()
-            length += len(line) + 1
-            _capped(name, length)
-            lines[at] = line
+            lines[at] = line = "".join(parts).strip()
+            length += 1 if line else 0
 
     def text(data: str) -> None:
         if in_text and open_ and not skipped:
-            open_[-1][1].append(data)
+            add(data)
 
     def entities(*_: object) -> None:  # a Word document declares none: one that does is a trap
         raise Refused(f"{name} declares XML entities, which a Word document does not")

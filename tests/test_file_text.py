@@ -1,5 +1,6 @@
 """A file's text (core/text.py's file_text): PDFs and Word documents read, refused plainly when they cannot be."""
 
+import contextlib
 import io
 import time
 import zipfile
@@ -108,6 +109,29 @@ def test_a_pdf_that_draws_one_form_over_and_over_is_refused_in_time():
     assert time.monotonic() - started < 5
 
 
+def test_a_pdf_whose_fonts_take_long_to_read_is_refused_in_time():
+    # Pages without an operator, each naming a font with a long ToUnicode map, which pypdf reads again for each.
+    import zlib
+
+    def packed(data: bytes) -> bytes:
+        z = zlib.compress(data)
+        return b"<< /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream" % (len(z), z)
+
+    pages = 40
+    codes = b"\n".join(b"<%04X> <0041>" % i for i in range(30_000))
+    cmap = b"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 30000 beginbfchar\n%s\nendbfchar endcmap" % codes
+    page = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+            b"/Resources << /Font << /F1 3 0 R >> >> >>")
+    data = written([b"<< /Type /Catalog /Pages 2 0 R >>",
+                    b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % (6 + i) for i in range(pages)), pages),
+                    b"<< /Type /Font /Subtype /Type0 /BaseFont /F /Encoding /Identity-H /ToUnicode 4 0 R >>",
+                    packed(cmap), packed(b""), *[page] * pages])
+    started = time.monotonic()
+    with pytest.raises(Refused, match="takes longer than 0.5 s to read"):
+        text.pdf_text("fonts.pdf", data, seconds=0.5)
+    assert time.monotonic() - started < 5
+
+
 def test_a_word_documents_paragraphs_are_its_lines():
     body = ("<w:p><w:r><w:t>Title</w:t></w:r></w:p>"
             "<w:p><w:r><w:t xml:space=\"preserve\">Split </w:t></w:r><w:r><w:t>runs</w:t><w:tab/><w:t>tab</w:t></w:r></w:p>"
@@ -140,11 +164,37 @@ def test_a_text_box_word_keeps_twice_is_read_once():
     body = (f"<w:p><w:r><w:t>Outer</w:t></w:r><w:r><mc:AlternateContent {mc}><mc:Choice Requires=\"wps\">{box}"
             f"</mc:Choice><mc:Fallback>{box}</mc:Fallback></mc:AlternateContent></w:r></w:p>")
     assert file_text("memo.docx", "", docx(body)) == "Outer\nBoxed"
+    # A Fallback is read when its Choice gave no text: a symbol Word draws from a font, written as text for others.
+    smile = (f"<w:p><w:r><w:t xml:space=\"preserve\">Thanks </w:t></w:r><mc:AlternateContent {mc}><mc:Choice "
+             f"Requires=\"w14\"><w:r><w:sym w:char=\"1F60A\"/></w:r></mc:Choice><mc:Fallback><w:r><w:t>😊</w:t>"
+             f"</w:r></mc:Fallback></mc:AlternateContent><w:r><w:t xml:space=\"preserve\"> all</w:t></w:r></w:p>")
+    assert file_text("memo.docx", "", docx(smile)) == "Thanks 😊 all"
 
 
-def test_a_word_documents_body_is_read_as_a_stream():
-    # Millions of empty runs: no text, and no tree of them in memory.
-    assert file_text("empty.docx", "", docx("<w:p>" + "<w:r/>" * 2_000_000 + "</w:p>")) == ""
+def peak_bytes(read) -> int:
+    """The most memory Python held while ``read()`` ran."""
+    import tracemalloc
+
+    tracemalloc.start()
+    with contextlib.suppress(Refused):
+        read()
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    return peak
+
+
+def test_a_word_documents_body_is_read_as_a_stream(monkeypatch):
+    # Millions of empty runs: no text, and no tree of them in memory (a tree of them is hundreds of megabytes).
+    empty = docx("<w:p>" + "<w:r/>" * 2_000_000 + "</w:p>")
+    assert file_text("empty.docx", "", empty) == ""
+    assert peak_bytes(lambda: file_text("empty.docx", "", empty)) < 20 * 1024 ** 2
+    # One text of millions of characters is refused as they come, not once its paragraph ends.
+    monkeypatch.setattr(text, "MAX_EXTRACTED", 1000)
+    long = docx("<w:p><w:r><w:t>" + "a" * 20_000_000 + "</w:t></w:r></w:p>")
+    with pytest.raises(Refused, match="more than 1,000 characters"):
+        file_text("long.docx", "", long)
+    assert peak_bytes(lambda: file_text("long.docx", "", long)) < 10 * 1024 ** 2
+    monkeypatch.undo()
     # Entities declared in a body that is not UTF-8 are refused as well.
     laughs = '<!DOCTYPE d [<!ENTITY lol "lol">]>'
     body = f'<?xml version="1.0" encoding="UTF-16"?>{laughs}<w:document {W}><w:body><w:p><w:r><w:t>&lol;</w:t>' \

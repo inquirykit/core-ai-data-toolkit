@@ -130,12 +130,13 @@ function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[
   const client = useApi();
   const { loaded } = props;
   const { schema: spec, error } = useApiSchema("Endpoint");
-  // The events GET /queue/webhooks names are its events' choices, so they are ticked rather than typed.
+  // The events GET /queue/webhooks names, and those it was saved with, are its events' choices, ticked rather than typed.
   const schema = useMemo(() => {
     if (!spec) return null;
-    const events = { ...(spec.properties?.events as FormSchema), uniqueItems: true, items: { type: "string", enum: props.events.filter((e) => e !== "test") } };
+    const choices = [...new Set([...props.events.filter((e) => e !== "test"), ...(loaded?.events ?? [])])];
+    const events = { ...(spec.properties?.events as FormSchema), uniqueItems: true, items: { type: "string", enum: choices } };
     return { ...spec, properties: { ...spec.properties, events } } as FormSchema;
-  }, [spec, props.events]);
+  }, [spec, props.events, loaded]);
   const [value, setValue] = useState<Partial<EndpointBody> | null>(null);
   if (schema && value === null) setValue(loaded ? formValue(schema, loaded) : {});
   const form = useRef<SchemaFormHandle>(null);
@@ -145,7 +146,7 @@ function EndpointDialog(props: { loaded: WebhookEndpoint | null; events: string[
     async (event: FormEvent) => {
       event.preventDefault();
       if (!value || !form.current?.validate()) throw new Error("Some fields need fixing: see under each");
-      const body = value as EndpointBody;
+      const body = { ...value, url: value.url?.trim(), description: value.description?.trim() } as EndpointBody;
       await client.put("/queue/webhooks/endpoints/{name}", { params: { path: { name: body.name } }, body });
       if (secretValue.trim() && body.secret)
         await client.put("/queue/webhooks/endpoints/{name}/secret", { params: { path: { name: body.name } }, body: { value: secretValue } });

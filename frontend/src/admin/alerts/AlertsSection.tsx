@@ -25,11 +25,11 @@ export function AlertsSection() {
 
   let view: ReactNode;
   if (!data) view = <DetailSkeleton />;
-  else if (loc.view === "new") view = <AlertEditor key="new" loaded={null} measures={data.measures} />;
+  else if (loc.view === "new") view = <AlertEditor key="new" loaded={null} measures={data.measures} kinds={data.kinds} />;
   else if (loc.view === "edit") {
     const current = data.rules.find((r) => r.name === loc.name);
     view = current ? (
-      <AlertEditor key={current.name} loaded={current} measures={data.measures} />
+      <AlertEditor key={current.name} loaded={current} measures={data.measures} kinds={data.kinds} />
     ) : (
       <EmptyCard icon={BellRing} title={`No alert named ${loc.name}`} body="It may have been deleted. Pick one on the left." />
     );
@@ -51,6 +51,12 @@ export function AlertsSection() {
 
   return (
     <MasterDetail list={<RulesCard rules={data?.rules ?? null} measures={data?.measures ?? []} loc={loc} error={errorText(query.error)} reload={query.refetch} />}>
+      {data && !data.heard && data.rules.length > 0 && (
+        <p role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          Nobody hears these alerts: no <code>WEBHOOK_URLS</code> are set and no webhook endpoint names <code>alert.fired</code>. A rule that fires
+          only shows here. Add an endpoint in Jobs, under Webhooks.
+        </p>
+      )}
       {view}
     </MasterDetail>
   );

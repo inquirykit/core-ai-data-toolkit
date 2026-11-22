@@ -74,7 +74,8 @@ def client():
         yield c
 
 
-def test_schedules_are_created_run_and_deleted(client):
+def test_schedules_are_created_run_and_deleted(client, monkeypatch):
+    monkeypatch.setattr(client.app.state.webhooks, "allow_private", True)  # its webhook_url is this host's
     r = client.post("/jobs/schedules", json={"name": "nightly", "job": "test-echo", "params": {"text": "hi", "steps": 1},
                                              "cron": "0 3 * * *", "webhook_url": "http://127.0.0.1:9/hook"})
     assert r.status_code == 201, r.text
@@ -109,7 +110,8 @@ def test_schedules_are_created_run_and_deleted(client):
     assert client.get("/jobs/schedules").json()["schedules"] == []
 
 
-def test_a_change_that_leaves_the_cadence_keeps_the_next_run(client):
+def test_a_change_that_leaves_the_cadence_keeps_the_next_run(client, monkeypatch):
+    monkeypatch.setattr(client.app.state.webhooks, "allow_private", True)  # its webhook_url is this host's
     """Each save pushed the next run a whole period out: an hourly schedule saved more often never ran."""
     body = {"job": "test-echo", "params": {"text": "x"}, "interval_s": 3600}
     sched = client.post("/jobs/schedules", json=body).json()
@@ -302,9 +304,17 @@ def wait_received(n, timeout=10.0):
     until(lambda: len(Receiver.received) >= n, timeout, lambda: f"received {Receiver.received}")
 
 
-def test_a_webhook_url_the_admin_gives_reaches_no_private_address(client):
-    r = client.post("/jobs", json={"job": "test-echo", "params": {"text": "hook", "steps": 1},
-                                   "webhook_url": "http://127.0.0.1:9/internal"})
+def test_a_webhook_url_the_admin_gives_reaches_no_private_address(client, monkeypatch):
+    hook = "http://127.0.0.1:9/internal"
+    job = {"job": "test-echo", "params": {"text": "hook", "steps": 1}, "webhook_url": hook}
+    for r in (client.post("/jobs", json=job),
+              client.post("/jobs/schedules", json={"name": "s", "job": "test-echo", "params": {"text": "x"},
+                                                   "cron": "0 3 * * *", "webhook_url": hook})):
+        assert r.status_code == 400 and "not a public address" in r.json()["detail"]
+    # One given while WEBHOOK_ALLOW_PRIVATE was on is checked again at each try: refused there once it is off.
+    monkeypatch.setattr(client.app.state.webhooks, "allow_private", True)
+    r = client.post("/jobs", json=job)
+    monkeypatch.setattr(client.app.state.webhooks, "allow_private", False)
     wait(client, r.json()["id"])
 
     def tried():
@@ -386,21 +396,21 @@ def test_a_delivery_outlives_a_restart(own_db, receiver):
     from db.tables import TableStore
     from tasks.runner import TaskRunner
     from tasks.store import TaskStore
-    from tasks.webhooks import Webhooks
+    from tasks.webhooks import Endpoints, Webhooks
     from tests.waits import until_async
 
     store = TaskStore(own_db, TableStore(own_db))
 
     async def scenario():
         # Two sent before the runner started: the service stopped first, and died while the second was going out.
-        await Webhooks([receiver], tasks=TaskRunner(store)).send("job.finished", {"id": "j1"})
-        await Webhooks([receiver], tasks=TaskRunner(store)).send("run.finished", {"id": "r1"})
+        await Webhooks([receiver], tasks=TaskRunner(store), endpoints=Endpoints(own_db)).send("job.finished", {"id": "j1"})
+        await Webhooks([receiver], tasks=TaskRunner(store), endpoints=Endpoints(own_db)).send("run.finished", {"id": "r1"})
         sent, _ = await store.due("webhook", time.time())
         assert await store.claim(sent[1]["id"])
 
         # The next start sends both.
         runner = TaskRunner(store)
-        hooks = Webhooks([receiver], tasks=runner)
+        hooks = Webhooks([receiver], tasks=runner, endpoints=Endpoints(own_db))
         await runner.start()
         try:
             async def delivered():
@@ -422,11 +432,11 @@ def test_finished_deliveries_are_deleted_after_their_days(own_db):
     from db.tables import TableStore
     from tasks.runner import TaskRunner
     from tasks.store import TaskStore
-    from tasks.webhooks import Webhooks
+    from tasks.webhooks import Endpoints, Webhooks
 
     store = TaskStore(own_db, TableStore(own_db))
     runner = TaskRunner(store)
-    Webhooks(tasks=runner)
+    Webhooks(tasks=runner, endpoints=Endpoints(own_db))
 
     async def scenario():
         delivered = await runner.submit("webhook", params={})
@@ -542,10 +552,10 @@ def test_signature_is_hmac_of_the_body(own_db):
     from db.tables import TableStore
     from tasks.runner import TaskRunner
     from tasks.store import TaskStore
-    from tasks.webhooks import Webhooks
+    from tasks.webhooks import Endpoints, Webhooks
     import base64, hashlib, hmac
     tasks = TaskRunner(TaskStore(own_db, TableStore(own_db)))
-    hooks = Webhooks(["http://x"], secret="k", tasks=tasks)
+    hooks = Webhooks(["http://x"], secret="k", tasks=tasks, endpoints=Endpoints(own_db))
     body = hooks.body("test", {"a": 1})
     headers = hooks.headers("test", body, message_id="msg_1", sent_at=1700000000)
     assert headers["X-Toolkit-Signature"] == "sha256=" + hmac.new(b"k", body, hashlib.sha256).hexdigest()
@@ -555,11 +565,11 @@ def test_signature_is_hmac_of_the_body(own_db):
     assert headers["webhook-signature"] == "v1," + base64.b64encode(signed).decode()
     assert hooks.standard_secret == "whsec_" + base64.b64encode(b"k").decode()
     # Each message gets its own id; without a secret, no signature.
-    plain = Webhooks(["http://x"], tasks=tasks)
+    plain = Webhooks(["http://x"], tasks=tasks, endpoints=Endpoints(own_db))
     first, second = plain.headers("test", body), plain.headers("test", body)
     assert first["webhook-id"].startswith("msg_") and first["webhook-id"] != second["webhook-id"]
     assert "X-Toolkit-Signature" not in first and "webhook-signature" not in first and plain.standard_secret is None
-    assert Webhooks(["http://x", " ", "http://y"], tasks=tasks).urls == ["http://x", "http://y"]
+    assert Webhooks(["http://x", " ", "http://y"], tasks=tasks, endpoints=Endpoints(own_db)).urls == ["http://x", "http://y"]
 
 
 def test_a_cron_run_more_than_an_hour_late_is_skipped(client):

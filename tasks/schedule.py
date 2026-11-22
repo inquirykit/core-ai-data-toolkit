@@ -173,7 +173,8 @@ class ScheduleSpec(Retries):
     interval_s: float | None = Field(None, ge=1, allow_inf_nan=False,
                                         description="Seconds between runs (at least 60), instead of cron")
     enabled: bool = True
-    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when what it submits finishes")
+    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when what it submits finishes; a public address, "
+                                                                       "unless WEBHOOK_ALLOW_PRIVATE")
     priority: Priority = Field("normal", description="The priority of what it submits")
     keep_last: int | None = Field(KEEP_LAST, ge=1, le=100_000,
                                      description="A job schedule's: the latest of the jobs it made that ended are "

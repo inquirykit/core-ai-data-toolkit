@@ -283,7 +283,7 @@ function ScheduleDialog(props: {
             options={PRIORITY_OPTIONS}
           />
           <RetryFields value={form} onChange={set} />
-          <Field label="Webhook URL" hint="Optional: POSTed the finished job, besides the URLs in WEBHOOK_URLS">
+          <Field label="Webhook URL" hint="Optional: POSTed the finished job, besides the URLs in WEBHOOK_URLS. A public address, unless WEBHOOK_ALLOW_PRIVATE">
             <Input
               type="url"
               placeholder="https://…"

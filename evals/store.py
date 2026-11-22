@@ -37,6 +37,10 @@ logger = logging.getLogger(__name__)
 WORKSPACE = "evals"
 DATASET, EXAMPLE, RUN, ITEM, SCORE = (table_type(WORKSPACE, t) for t in ("datasets", "examples", "runs", "items", "scores"))
 PREVIEW_CHARS = 240
+# What a dataset's training file is for (training_rows): the task the model learns, the job that trains on it and the
+# file's name after the dataset's id.
+TRAINING: dict[str, tuple[str, str]] = {"text-classification": ("text-classifier", ".jsonl"),
+                                        "token-classification": ("token-classifier", ".entities.jsonl")}
 
 # The evals workspace's tables (each has a unique string id besides).
 TABLES: dict[str, TableSchema] = {

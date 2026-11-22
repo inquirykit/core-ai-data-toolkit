@@ -75,6 +75,8 @@ export type EnricherTest = Schemas["EnricherTest"];
 // ------------------------------------------------------------ traces, evals
 export type Trace = Schemas["Trace"];
 export type TraceFeedback = Schemas["TraceFeedback"];
+/** POST /admin/datasets/{id}/training-file?task=: what a model learns from a dataset's examples. */
+export type TrainingTask = NonNullable<NonNullable<operations["write_training_file_admin_datasets__dataset_id__training_file_post"]["parameters"]["query"]>["task"]>;
 /** GET /admin/requests?feedback=: which feedback a request's first input got. */
 export type FeedbackFilter = NonNullable<NonNullable<operations["recent_requests_admin_requests_get"]["parameters"]["query"]>["feedback"]>;
 export type TraceCapture = Schemas["TraceCapture"];

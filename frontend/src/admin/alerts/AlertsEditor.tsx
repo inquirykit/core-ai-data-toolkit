@@ -17,7 +17,7 @@ import { ALERTS, alertHash, fmtCheck, fmtCondition, fmtFilters, fmtValue, NEW_RU
 type Edited = Partial<AlertBody>;
 
 /** How the editor lays out and words a rule's fields beyond its schema; the filters its measure does not take hidden. */
-function alertUi(opts: { isNew: boolean; measure: AlertMeasure | undefined; measures: AlertMeasure[] }): UiSchema {
+function alertUi(opts: { isNew: boolean; measure: AlertMeasure | undefined; measures: AlertMeasure[]; kinds: string[] }): UiSchema {
   const takes = (f: string) => (opts.measure?.takes.includes(f) ? {} : { "ui:widget": "hidden" });
   return {
     "ui:layout": [
@@ -37,7 +37,7 @@ function alertUi(opts: { isNew: boolean; measure: AlertMeasure | undefined; meas
     kind: {
       ...takes("kind"),
       "ui:placeholder": opts.measure?.needs.includes("kind") ? "backup" : "any",
-      "ui:description": "A kind of task: backup, job, run, workflow, import, copy, vectors, webhook",
+      "ui:description": `A kind of task: ${opts.kinds.join(", ")}`,
     },
     window_s: opts.measure?.windowed ? { "ui:title": "Window (seconds)" } : { "ui:widget": "hidden" },
     op: { "ui:title": "Fires when the value is" },
@@ -47,10 +47,10 @@ function alertUi(opts: { isNew: boolean; measure: AlertMeasure | undefined; meas
 }
 
 /** The form for one rule (``loaded`` null for a new one), its state, and a check now. Saving PUTs the whole rule. */
-export function AlertEditor(props: { loaded: AlertRule | null; measures: AlertMeasure[] }) {
+export function AlertEditor(props: { loaded: AlertRule | null; measures: AlertMeasure[]; kinds: string[] }) {
   const client = useApi();
   const { schema, error: schemaError } = useApiSchema("Rule");
-  const { loaded, measures } = props;
+  const { loaded, measures, kinds } = props;
   const isNew = !loaded;
   const start = (): Edited => (loaded && schema ? formValue(schema, loaded) : NEW_RULE);
   const [value, setValue] = useState<Edited | null>(null);
@@ -101,7 +101,7 @@ export function AlertEditor(props: { loaded: AlertRule | null; measures: AlertMe
           <CardContent className="grid gap-6">
             <Notice notice={save.notice} />
             {schema && value ? (
-              <SchemaForm ref={form} schema={schema} uiSchema={alertUi({ isNew, measure, measures })} value={value} onChange={setValue} />
+              <SchemaForm ref={form} schema={schema} uiSchema={alertUi({ isNew, measure, measures, kinds })} value={value} onChange={setValue} />
             ) : schemaError ? (
               <Notice notice={{ text: schemaError, kind: "error" }} />
             ) : (

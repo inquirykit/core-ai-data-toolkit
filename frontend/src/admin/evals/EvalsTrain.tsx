@@ -15,15 +15,16 @@ import { Notice, SelectField, SubmitButton } from "../../shared/components";
 import { formSchema } from "../../shared/form-schema";
 import { plural } from "../../shared/format";
 import { SchemaForm, type SchemaFormHandle } from "../../shared/schema-form";
-import type { Dataset } from "../../shared/types";
+import type { Dataset, TrainingTask } from "../../shared/types";
 import { trainingSchema } from "./evals";
 
-/** What a model learns from the examples: the task its training file is written for, and the job that trains it. */
-const TRAINING = {
+/** What a model learns from the examples: the task its training file is written for (keyed by the API's, so tsc
+ * fails on one missing), and the job that trains it. */
+const TRAINING: Record<TrainingTask, { job: string; label: string }> = {
   "text-classification": { job: "text-classifier", label: "A classifier, from each example's label" },
   "token-classification": { job: "token-classifier", label: "An entity tagger, from each example's entities" },
-} as const;
-type Task = keyof typeof TRAINING;
+};
+type Task = TrainingTask;
 
 export function TrainDialog({ dataset }: { dataset: Dataset }) {
   const [open, setOpen] = useState(false);

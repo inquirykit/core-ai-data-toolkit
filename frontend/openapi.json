@@ -368,6 +368,17 @@
             "title": "Events",
             "type": "array"
           },
+          "heard": {
+            "title": "Heard",
+            "type": "boolean"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
           "measures": {
             "items": {
               "$ref": "#/components/schemas/AlertMeasure"
@@ -386,7 +397,9 @@
         "required": [
           "rules",
           "measures",
-          "events"
+          "kinds",
+          "events",
+          "heard"
         ],
         "title": "Alerts",
         "type": "object"
@@ -2827,7 +2840,7 @@
                 "type": "null"
               }
             ],
-            "description": "POSTed to when the run finishes, besides WEBHOOK_URLS",
+            "description": "POSTed to when the run finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE",
             "title": "Webhook Url"
           }
         },
@@ -11649,7 +11662,7 @@
                 "type": "null"
               }
             ],
-            "description": "POSTed to when what it submits finishes",
+            "description": "POSTed to when what it submits finishes; a public address, unless WEBHOOK_ALLOW_PRIVATE",
             "title": "Webhook Url"
           }
         },
@@ -11824,7 +11837,7 @@
                 "type": "null"
               }
             ],
-            "description": "POSTed to when the run finishes, besides WEBHOOK_URLS",
+            "description": "POSTed to when the run finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE",
             "title": "Webhook Url"
           }
         },
@@ -11954,7 +11967,7 @@
                 "type": "null"
               }
             ],
-            "description": "POSTed to when what it submits finishes",
+            "description": "POSTed to when what it submits finishes; a public address, unless WEBHOOK_ALLOW_PRIVATE",
             "title": "Webhook Url"
           }
         },
@@ -13017,7 +13030,7 @@
                 "type": "null"
               }
             ],
-            "description": "POSTed to when the run finishes, besides WEBHOOK_URLS",
+            "description": "POSTed to when the run finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE",
             "title": "Webhook Url"
           }
         },
@@ -13156,7 +13169,7 @@
                 "type": "null"
               }
             ],
-            "description": "POSTed to when the job finishes, besides WEBHOOK_URLS",
+            "description": "POSTed to when the job finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE",
             "title": "Webhook Url"
           }
         },
@@ -18496,7 +18509,7 @@
     },
     "/admin/alerts": {
       "get": {
-        "description": "Every rule with its state (an admin's handful), the measures a rule may watch, and the events rules send.",
+        "description": "Every rule with its state (an admin's handful), the measures a rule may watch, the kinds of task its ``kind``\nmay name, the events rules send, and whether anyone hears them (``heard``: WEBHOOK_URLS, or an endpoint naming\nalert.fired).",
         "operationId": "list_alerts_admin_alerts_get",
         "responses": {
           "200": {
@@ -18658,7 +18671,7 @@
         ]
       },
       "put": {
-        "description": "Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at\nthe next check. 400 for a filter its measure does not take, or a missing one it needs (hours_since_ok's kind).",
+        "description": "Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at\nthe next check. 400 for a filter its measure does not take, a missing one it needs (hours_since_ok's kind), or a\nkind of task or a task the service has none of.",
         "operationId": "put_alert_admin_alerts__name__put",
         "parameters": [
           {
@@ -20287,7 +20300,7 @@
         ]
       },
       "post": {
-        "description": "Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its\nthreshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither, 404 for no such\ndataset.",
+        "description": "Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its\nthreshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither or a webhook_url that\nis not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no such dataset.",
         "operationId": "schedule_runs_admin_evals_schedules_post",
         "requestBody": {
           "content": {
@@ -21886,7 +21899,7 @@
         ]
       },
       "post": {
-        "description": "Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age).",
+        "description": "Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).",
         "operationId": "create_run_admin_runs_post",
         "requestBody": {
           "content": {
@@ -29315,7 +29328,7 @@
         ]
       },
       "post": {
-        "description": "Queue a job. 400 for an unknown job, params its schema rejects, or an environment not set up.",
+        "description": "Queue a job. 400 for an unknown job, params its schema rejects, an environment not set up, or a webhook_url\nthat is not a public address (unless WEBHOOK_ALLOW_PRIVATE).",
         "operationId": "submit_job_jobs_post",
         "requestBody": {
           "content": {
@@ -29653,7 +29666,7 @@
         ]
       },
       "post": {
-        "description": "Add a schedule. 400 for an unknown job, params its schema rejects, or a cadence that is not cron / interval_s.",
+        "description": "Add a schedule. 400 for an unknown job, params its schema rejects, a cadence that is not cron / interval_s, or\na webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE).",
         "operationId": "create_schedule_jobs_schedules_post",
         "requestBody": {
           "content": {
@@ -29826,7 +29839,7 @@
         ]
       },
       "put": {
-        "description": "Replace a schedule's fields; its next run is recomputed from now when its cadence changed or it was switched\non or off, and stays as planned otherwise.",
+        "description": "Replace a schedule's fields; its next run is recomputed from now when its cadence changed or it was switched\non or off, and stays as planned otherwise. A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).",
         "operationId": "update_schedule_jobs_schedules__id__put",
         "parameters": [
           {
@@ -33635,7 +33648,7 @@
     },
     "/workflows/{id}/run": {
       "post": {
-        "description": "Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never\noverlap: one may wait while one runs, and while one waits, this answers with it (409 when it was asked for with\nanother ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403).",
+        "description": "Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never\noverlap: one may wait while one runs, and while one waits, this answers with it (409 when it was asked for with\nanother ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).",
         "operationId": "start_run_workflows__id__run_post",
         "parameters": [
           {

@@ -33,7 +33,9 @@ export interface paths {
         };
         /**
          * List Alerts
-         * @description Every rule with its state (an admin's handful), the measures a rule may watch, and the events rules send.
+         * @description Every rule with its state (an admin's handful), the measures a rule may watch, the kinds of task its ``kind``
+         *     may name, the events rules send, and whether anyone hears them (``heard``: WEBHOOK_URLS, or an endpoint naming
+         *     alert.fired).
          */
         get: operations["list_alerts_admin_alerts_get"];
         put?: never;
@@ -76,7 +78,8 @@ export interface paths {
         /**
          * Put Alert
          * @description Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at
-         *     the next check. 400 for a filter its measure does not take, or a missing one it needs (hours_since_ok's kind).
+         *     the next check. 400 for a filter its measure does not take, a missing one it needs (hours_since_ok's kind), or a
+         *     kind of task or a task the service has none of.
          */
         put: operations["put_alert_admin_alerts__name__put"];
         post?: never;
@@ -414,8 +417,8 @@ export interface paths {
         /**
          * Schedule Runs
          * @description Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
-         *     threshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither, 404 for no such
-         *     dataset.
+         *     threshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither or a webhook_url that
+         *     is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no such dataset.
          */
         post: operations["schedule_runs_admin_evals_schedules_post"];
         delete?: never;
@@ -778,7 +781,7 @@ export interface paths {
         put?: never;
         /**
          * Create Run
-         * @description Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age).
+         * @description Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).
          */
         post: operations["create_run_admin_runs_post"];
         delete?: never;
@@ -2374,7 +2377,8 @@ export interface paths {
         put?: never;
         /**
          * Submit Job
-         * @description Queue a job. 400 for an unknown job, params its schema rejects, or an environment not set up.
+         * @description Queue a job. 400 for an unknown job, params its schema rejects, an environment not set up, or a webhook_url
+         *     that is not a public address (unless WEBHOOK_ALLOW_PRIVATE).
          */
         post: operations["submit_job_jobs_post"];
         delete?: never;
@@ -2464,7 +2468,8 @@ export interface paths {
         put?: never;
         /**
          * Create Schedule
-         * @description Add a schedule. 400 for an unknown job, params its schema rejects, or a cadence that is not cron / interval_s.
+         * @description Add a schedule. 400 for an unknown job, params its schema rejects, a cadence that is not cron / interval_s, or
+         *     a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE).
          */
         post: operations["create_schedule_jobs_schedules_post"];
         delete?: never;
@@ -2488,7 +2493,7 @@ export interface paths {
         /**
          * Update Schedule
          * @description Replace a schedule's fields; its next run is recomputed from now when its cadence changed or it was switched
-         *     on or off, and stays as planned otherwise.
+         *     on or off, and stays as planned otherwise. A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).
          */
         put: operations["update_schedule_jobs_schedules__id__put"];
         post?: never;
@@ -3637,7 +3642,7 @@ export interface paths {
          * Start Run
          * @description Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never
          *     overlap: one may wait while one runs, and while one waits, this answers with it (409 when it was asked for with
-         *     another ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403).
+         *     another ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).
          */
         post: operations["start_run_workflows__id__run_post"];
         delete?: never;
@@ -3815,6 +3820,10 @@ export interface components {
         Alerts: {
             /** Events */
             events: string[];
+            /** Heard */
+            heard: boolean;
+            /** Kinds */
+            kinds: string[];
             /** Measures */
             measures: components["schemas"]["AlertMeasure"][];
             /** Rules */
@@ -4670,7 +4679,7 @@ export interface components {
             threshold?: components["schemas"]["Threshold"] | null;
             /**
              * Webhook Url
-             * @description POSTed to when the run finishes, besides WEBHOOK_URLS
+             * @description POSTed to when the run finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE
              */
             webhook_url?: string | null;
         };
@@ -8328,7 +8337,7 @@ export interface components {
             updated: number;
             /**
              * Webhook Url
-             * @description POSTed to when what it submits finishes
+             * @description POSTed to when what it submits finishes; a public address, unless WEBHOOK_ALLOW_PRIVATE
              */
             webhook_url: string | null;
         };
@@ -8395,7 +8404,7 @@ export interface components {
             threshold?: components["schemas"]["Threshold"] | null;
             /**
              * Webhook Url
-             * @description POSTed to when the run finishes, besides WEBHOOK_URLS
+             * @description POSTed to when the run finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE
              */
             webhook_url?: string | null;
         };
@@ -8468,7 +8477,7 @@ export interface components {
             timeout_s?: number | null;
             /**
              * Webhook Url
-             * @description POSTed to when what it submits finishes
+             * @description POSTed to when what it submits finishes; a public address, unless WEBHOOK_ALLOW_PRIVATE
              */
             webhook_url?: string | null;
         };
@@ -8888,7 +8897,7 @@ export interface components {
             priority?: "high" | "normal" | "low";
             /**
              * Webhook Url
-             * @description POSTed to when the run finishes, besides WEBHOOK_URLS
+             * @description POSTed to when the run finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE
              */
             webhook_url?: string | null;
         };
@@ -8957,7 +8966,7 @@ export interface components {
             timeout_s?: number | null;
             /**
              * Webhook Url
-             * @description POSTed to when the job finishes, besides WEBHOOK_URLS
+             * @description POSTed to when the job finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE
              */
             webhook_url?: string | null;
         };

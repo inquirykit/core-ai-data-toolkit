@@ -325,7 +325,8 @@ workflow run (`workflow.finished`), backup (`backup.finished`), import
 the URLs in `WEBHOOK_URLS`, to the endpoints saved in `/admin` that name it,
 and to the `webhook_url` the job, schedule or run
 names itself (`POST /jobs`, `POST /jobs/schedules`, `POST /admin/runs` and
-`POST /workflows/{id}/run` take one). `X-Toolkit-Event`
+`POST /workflows/{id}/run` take one; it must be a public address, as a saved
+endpoint's must, unless `WEBHOOK_ALLOW_PRIVATE`). `X-Toolkit-Event`
 names the event.
 
 An endpoint hears only the events it names (every one when it names none),
@@ -604,7 +605,7 @@ Most settings can be changed from `/admin` too (Settings, Service settings), whi
 take effect at once (`ALLOWED_MODELS`, `MAX_MEMORY_GB`, `JUDGE_MODEL`, the evidence ones); the rest when the service
 restarts, and the card offers the restart once one waits for it. The keys, the folders, the address and port, and the
 guards that keep the admin key from running code on the host or reaching its network (`MODEL_SERVERS_ALLOW_COMMANDS`,
-`WORKFLOW_SCRIPTS`, `TRUST_REMOTE_CODE*`, `ENRICH_ALLOW_PRIVATE`, `DEBUG`) are set on the host only, and so is any setting a real environment
+`WORKFLOW_SCRIPTS`, `TRUST_REMOTE_CODE*`, `ENRICH_ALLOW_PRIVATE`, `WEBHOOK_ALLOW_PRIVATE`, `DEBUG`) are set on the host only, and so is any setting a real environment
 variable gives, since it wins over the file:
 
 ```bash
@@ -2061,7 +2062,7 @@ TRACE=$(curl -s -D - -o /dev/null localhost:8000/inference -H "Authorization: Be
 curl -X POST localhost:8000/traces/$TRACE/feedback -H "Authorization: Bearer $CLIENT_KEY" -H 'Content-Type: application/json' \
   -d '{"score": 0, "correction": "billing", "comment": "it is about a charge"}'
 # the corrected ones, then into a dataset, labeled already
-curl "localhost:8000/admin/requests?feedback=corrected&since=$(date -v-7d +%s)" -H "X-API-Key: $ADMIN_API_KEY"
+curl "localhost:8000/admin/requests?feedback=corrected&since=$(( $(date +%s) - 7 * 86400 ))" -H "X-API-Key: $ADMIN_API_KEY"
 curl -X POST localhost:8000/admin/datasets/$DATASET/examples -H "X-API-Key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
   -d '{"trace_ids": ["'$TRACE'"]}'
 ```

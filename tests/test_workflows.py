@@ -278,6 +278,7 @@ def test_a_run_waiting_takes_the_workflow_as_saved_when_it_starts(client, ticket
 
 def test_a_run_takes_a_webhook_url_and_a_run_waiting_keeps_its_own(client, tickets, monkeypatch):
     monkeypatch.setattr(Classifier, "predict", _slowly)
+    monkeypatch.setattr(client.app.state.webhooks, "allow_private", True)  # its webhook_urls are this host's
     workflow = client.post("/workflows", json=spec([read(), CLASSIFY, write("K", "hooked")],
                                                    [edge("A", "B"), edge("B", "K")], page_size=1)).json()
     start = lambda hook=None: client.post(f"/workflows/{workflow['id']}/run", json={"webhook_url": hook} if hook else {})

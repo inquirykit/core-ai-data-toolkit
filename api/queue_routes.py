@@ -14,7 +14,6 @@ from pydantic import Field
 
 from core.bodies import NoExtra
 from core.errors import Refused
-from core.net import check_public
 from tasks.runner import public
 from tasks.webhooks import Endpoint
 from . import audit, deps
@@ -104,6 +103,5 @@ async def test_webhook(hooks: deps.Webhooks, body: WebhookTest):
     if body.endpoint is not None:
         return await hooks.test_endpoint(body.endpoint)
     assert body.url is not None
-    if body.url not in hooks.urls:
-        await check_public(body.url, hooks.allow_private)
+    await hooks.check_url(body.url)
     return await hooks.test(body.url)

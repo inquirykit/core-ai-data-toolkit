@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 
 from evals.scoring import METRICS, Threshold
+from evals.store import TRAINING
 from .tasks import TaskStatus
 from .common import Json, Out
 
@@ -199,7 +200,8 @@ class ExamplesAdded(Out):
     added: int
 
 
-TrainingTask = Literal["text-classification", "token-classification"]
+# The tasks a dataset's training file is written for (evals/store.py's TRAINING)
+TrainingTask = Literal[tuple(TRAINING)]  # type: ignore[valid-type]
 
 
 class TrainingFile(Out):

@@ -41,7 +41,8 @@ class SubmitJob(Retries):
 
     job: str = Field(..., min_length=1, max_length=128, description="A name from GET /jobs/types")
     params: dict[str, Any] = Field(default_factory=dict, description="The job's params (see its schema)")
-    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when the job finishes, besides WEBHOOK_URLS")
+    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when the job finishes, besides WEBHOOK_URLS; a "
+                             "public address, unless WEBHOOK_ALLOW_PRIVATE")
     priority: responses.Priority = Field("normal", description="Queued jobs start the most urgent first, then the oldest")
 
 
@@ -106,8 +107,10 @@ async def delete_data(runner: deps.Jobs, path: str):
 
 # -------------------------------------------------------------------- jobs
 @router.post("", **responses.answering(responses.Task), status_code=202)
-async def submit_job(runner: deps.Jobs, body: SubmitJob):
-    """Queue a job. 400 for an unknown job, params its schema rejects, or an environment not set up."""
+async def submit_job(runner: deps.Jobs, hooks: deps.Webhooks, body: SubmitJob):
+    """Queue a job. 400 for an unknown job, params its schema rejects, an environment not set up, or a webhook_url
+    that is not a public address (unless WEBHOOK_ALLOW_PRIVATE)."""
+    await hooks.check_url(body.webhook_url)
     return public(await runner.submit(body.job, body.params, webhook_url=body.webhook_url, priority=body.priority,
                                       retries=body.retries, retry_delay_s=body.retry_delay_s, timeout_s=body.timeout_s))
 
@@ -133,8 +136,10 @@ async def list_schedules(runner: deps.Jobs):
 
 
 @router.post("/schedules", **responses.answering(responses.Schedule), status_code=201)
-async def create_schedule(runner: deps.Jobs, body: ScheduleSpec):
-    """Add a schedule. 400 for an unknown job, params its schema rejects, or a cadence that is not cron / interval_s."""
+async def create_schedule(runner: deps.Jobs, hooks: deps.Webhooks, body: ScheduleSpec):
+    """Add a schedule. 400 for an unknown job, params its schema rejects, a cadence that is not cron / interval_s, or
+    a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE)."""
+    await hooks.check_url(body.webhook_url)
     return await runner.scheduler.create(body)
 
 
@@ -145,9 +150,10 @@ async def get_schedule(runner: deps.Jobs, id: str = ScheduleId):
 
 
 @router.put("/schedules/{id}", **responses.answering(responses.Schedule))
-async def update_schedule(runner: ExistingSchedule, body: ScheduleSpec, id: str = ScheduleId):
+async def update_schedule(runner: ExistingSchedule, hooks: deps.Webhooks, body: ScheduleSpec, id: str = ScheduleId):
     """Replace a schedule's fields; its next run is recomputed from now when its cadence changed or it was switched
-    on or off, and stays as planned otherwise."""
+    on or off, and stays as planned otherwise. A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400)."""
+    await hooks.check_url(body.webhook_url)
     return await runner.scheduler.update(id, body)
 
 

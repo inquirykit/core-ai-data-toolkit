@@ -28,9 +28,10 @@ from typing import Any, Literal, get_args
 from pydantic import Field, model_validator
 
 from core.bodies import NoExtra
-from core.errors import NotFound, ServiceError, describe
+from core.errors import NotFound, Refused, ServiceError, describe
 from db import Database, on_pool
 from db.specs import SpecStore
+from models import contracts
 from tasks.webhooks import Webhooks
 
 from .measures import MEASURES, Sources
@@ -114,10 +115,19 @@ class Alerts(SpecStore):
             raise NotFound(f"No alert {name!r}")
         return found
 
+    def known(self, rule: Rule) -> Rule:
+        """``rule``, Refused when it names a kind of task or a task the service has none of: mistyped, a measure would
+        read 0 (or "never") for ever, and the rule be silently wrong."""
+        if rule.kind and rule.kind not in self.sources.tasks.kinds:
+            raise Refused(f"No kind of task {rule.kind!r}: the kinds are {', '.join(sorted(self.sources.tasks.kinds))}")
+        if rule.task and rule.task not in contracts.defined():
+            raise Refused(f"No task {rule.task!r} (GET /tasks lists them)")
+        return rule
+
     @on_pool
     def put(self, rule: Rule) -> dict[str, Any]:
-        """Create or replace a rule; a replaced one keeps its state."""
-        return self._save("", rule.name, rule.model_dump())
+        """Create or replace a rule (``known``); a replaced one keeps its state."""
+        return self._save("", rule.name, self.known(rule).model_dump())
 
     async def delete(self, name: str) -> None:
         if not await self._run(self._remove, "", name):
@@ -141,7 +151,7 @@ class Alerts(SpecStore):
     async def measure(self, rule: Rule) -> dict[str, Any]:
         """Read the rule's measure now, changing nothing: the value, whether the condition holds, or why it could not
         be read."""
-        value, error = await self._read(rule, time.time())
+        value, error = await self._read(self.known(rule), time.time())
         return {"value": _finite(value), "holds": None if error else rule.holds(value), "error": error}
 
     async def tick(self, now: float | None = None) -> None:

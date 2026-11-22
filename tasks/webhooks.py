@@ -121,7 +121,7 @@ class Endpoints(SpecStore):
 
 class Webhooks:
     def __init__(self, urls: Iterable[str] = (), secret: str | None = None, timeout: float = 10.0, *,
-                 tasks: TaskRunner, endpoints: Endpoints | None = None, allow_private: bool = False):
+                 tasks: TaskRunner, endpoints: Endpoints, allow_private: bool = False):
         self.urls: list[str] = [u.strip() for u in urls if u and u.strip()]
         self.secret = secret or None
         self.timeout = timeout
@@ -148,7 +148,7 @@ class Webhooks:
         return list(dict.fromkeys([*(kind.event for kind in self.tasks.kinds.values() if kind.event), *self.declared]))
 
     async def describe(self) -> dict[str, Any]:
-        endpoints = await self.endpoints.list() if self.endpoints is not None else []
+        endpoints = await self.endpoints.list()
         return {"urls": list(self.urls), "secret_set": self.secret is not None, "events": [*self.events, TEST],
                 "endpoints": [self.endpoint_info(e) for e in endpoints], "allow_private": self.allow_private}
 
@@ -165,16 +165,11 @@ class Webhooks:
         if unknown:
             raise Refused(f"No such event: {', '.join(unknown)} (the events are {', '.join(self.events)})")
         await check_public(endpoint.url, self.allow_private)
-        return self.endpoint_info(await self._endpoints().save(endpoint))
+        return self.endpoint_info(await self.endpoints.save(endpoint))
 
     async def delete_endpoint(self, name: str) -> None:
         """Delete a saved endpoint (NotFound for none). Its deliveries still queued go out."""
-        await self._endpoints().delete(name)
-
-    def _endpoints(self) -> Endpoints:
-        if self.endpoints is None:
-            raise NotFound("No webhook endpoints are kept here")
-        return self.endpoints
+        await self.endpoints.delete(name)
 
     def body(self, event: str, data: Any) -> bytes:
         return json.dumps({"event": event, "time": time.time(), "data": data}, default=str).encode()
@@ -202,13 +197,25 @@ class Webhooks:
         """WEBHOOK_SECRET as a Standard Webhooks library wants it (``whsec_`` and base64); None without one."""
         return "whsec_" + base64.b64encode(self.secret.encode()).decode() if self.secret else None
 
+    async def check_url(self, url: str | None) -> None:
+        """Refused (400) for a URL the admin gave (a webhook_url, a test's) that is not public, unless it is one of
+        WEBHOOK_URLS (the host's) or WEBHOOK_ALLOW_PRIVATE lets it: checked when it is given and at each try, since
+        its name may resolve elsewhere since."""
+        if url and url not in self.urls:
+            await check_public(url, self.allow_private)
+
+    async def hears(self, event: str) -> bool:
+        """Whether anyone is told of ``event``: WEBHOOK_URLS, or a saved endpoint that names it (or names none)."""
+        endpoints = await self.endpoints.list()
+        return bool(self.urls) or any(not e["events"] or event in e["events"] for e in endpoints)
+
     async def send(self, event: str, data: Any, extra_urls: Iterable[str | None] = ()) -> int:
         """Queue ``event`` for WEBHOOK_URLS, the saved endpoints that name it (or name none) and ``extra_urls``, a
         delivery each (one per URL); returns how many."""
         # A URL -> the saved endpoint it is (None: WEBHOOK_URLS' or the task's own, which are the host's or the admin's
         # for that one task). The host's win over an endpoint saved with the same URL.
         targets: dict[str, dict[str, Any] | None] = dict.fromkeys(self.urls)
-        for endpoint in await self.endpoints.list() if self.endpoints is not None else []:
+        for endpoint in await self.endpoints.list():
             if not endpoint["events"] or event in endpoint["events"]:
                 targets.setdefault(endpoint["url"], endpoint)
         for url in extra_urls:
@@ -252,7 +259,7 @@ class Webhooks:
         body = p["body"].encode()
         if p["url"] not in self.urls:
             try:
-                await check_public(p["url"], self.allow_private)
+                await self.check_url(p["url"])
             except ValueError as e:
                 raise TaskFailed(str(e)) from None
         headers = self.headers(p["event"], body, p["message_id"], secret=self._secret_of(p.get("secret")))
@@ -299,7 +306,7 @@ class Webhooks:
         return await self.test(endpoint["url"], secret)
 
     async def get_endpoint(self, name: str) -> dict[str, Any]:
-        return await self._endpoints().get(name)
+        return await self.endpoints.get(name)
 
     async def close(self) -> None:
         """Close the HTTP client. A delivery under way was stopped with the task runner; it goes out at the next start."""

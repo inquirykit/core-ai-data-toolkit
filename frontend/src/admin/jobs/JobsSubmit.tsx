@@ -70,7 +70,7 @@ export function SubmitDialog(props: { types: JobType[] | null; typesError: strin
             options={PRIORITY_OPTIONS}
           />
           <RetryFields value={retries} onChange={(patch) => setRetries((r) => ({ ...r, ...patch }))} />
-          <Field label="Webhook URL" hint="Optional: POSTed the finished job, besides the URLs in WEBHOOK_URLS">
+          <Field label="Webhook URL" hint="Optional: POSTed the finished job, besides the URLs in WEBHOOK_URLS. A public address, unless WEBHOOK_ALLOW_PRIVATE">
             <Input type="url" placeholder="https://…" autoComplete="off" spellCheck={false} value={webhook} onChange={(e) => setWebhook(e.target.value)} />
           </Field>
           <Notice notice={submit.notice} />

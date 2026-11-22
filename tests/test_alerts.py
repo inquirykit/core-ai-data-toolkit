@@ -13,6 +13,7 @@ from api import app as app_module
 from alerts import FIRED, RESOLVED, Alerts, Rule, Sources
 from db.tables import TableStore
 from monitoring import MonitoringStore
+from core.errors import Refused
 from tasks.runner import FAILED, SUCCEEDED, Kind, TaskRunner
 from tasks.store import TaskStore
 
@@ -53,16 +54,16 @@ def rule(**fields):
 def test_the_requests_measures_read_the_window(world):
     alerts, requests, _, _ = world
     for ms in (10, 20, 30):
-        requests.record_request("m", "t", "ok", ms, cold=False)
-    requests.record_request("m", "t", "error", 40, cold=False, error="RuntimeError")
-    requests.record_request("m", "t", "client_error", 5, cold=False, error="ValueError")
-    requests.record_request("other", "t", "ok", 1, cold=False)
+        requests.record_request("m", "text-generation", "ok", ms, cold=False)
+    requests.record_request("m", "text-generation", "error", 40, cold=False, error="RuntimeError")
+    requests.record_request("m", "text-generation", "client_error", 5, cold=False, error="ValueError")
+    requests.record_request("other", "text-generation", "ok", 1, cold=False)
     requests.flush()
 
     measured = asyncio.run(alerts.measure(rule(measure="error_rate", model_id="m", op=">", threshold=10)))
     assert measured == {"value": pytest.approx(20.0), "holds": True, "error": None}, "a client's error is not ours"
     assert asyncio.run(alerts.measure(rule(measure="requests")))["value"] == 6
-    assert asyncio.run(alerts.measure(rule(measure="p95_ms", model_id="m", task="t")))["value"] == pytest.approx(40, abs=4)
+    assert asyncio.run(alerts.measure(rule(measure="p95_ms", model_id="m", task="text-generation")))["value"] == pytest.approx(40, abs=4)
     # Nothing to judge: no requests of that model in the window.
     assert asyncio.run(alerts.measure(rule(measure="error_rate", model_id="none"))) == {
         "value": None, "holds": False, "error": None}
@@ -149,6 +150,16 @@ def test_a_measure_that_cannot_be_read_keeps_the_state_and_says_why(own_db, tmp_
     assert asyncio.run(alerts.get("errors"))["checked"] == checked
 
 
+def test_a_rule_naming_a_kind_or_task_the_service_lacks_is_refused(world):
+    alerts, _, tasks, _ = world
+    tasks.add(Kind("backup", run=lambda task: None))
+    with pytest.raises(Refused, match="No kind of task 'bakup': the kinds are backup"):
+        asyncio.run(alerts.put(rule(name="old", measure="hours_since_ok", kind="bakup", threshold=25)))
+    with pytest.raises(Refused, match="No task 'text-genration'"):
+        asyncio.run(alerts.measure(rule(measure="error_rate", task="text-genration")))
+    assert asyncio.run(alerts.put(rule(name="old", measure="hours_since_ok", kind="backup", threshold=25)))
+
+
 def test_a_rule_takes_only_the_filters_its_measure_does():
     with pytest.raises(ValidationError, match="disk_free_gb takes no kind"):
         rule(measure="disk_free_gb", kind="backup")
@@ -159,7 +170,7 @@ def test_a_rule_takes_only_the_filters_its_measure_does():
     assert rule(measure="error_rate", model_id="m", task="t").holds(None) is False
 
 
-def test_the_routes(client):
+def test_the_routes(client, monkeypatch):
     body = {"name": "backup-age", "measure": "hours_since_ok", "kind": "backup", "threshold": 25,
             "description": "No backup for a day"}
     assert client.put("/admin/alerts/other", json=body).status_code == 400
@@ -172,6 +183,14 @@ def test_the_routes(client):
     assert [x["name"] for x in listed["rules"]] == ["backup-age"]
     assert {m["name"] for m in listed["measures"]} >= {"error_rate", "hours_since_ok", "disk_free_gb"}
     assert listed["events"] == ["alert.fired", "alert.resolved"]
+    assert {"backup", "job", "run", "workflow", "webhook"} <= set(listed["kinds"])
+    # Heard by WEBHOOK_URLS, or by an endpoint that names alert.fired (or nothing); the page says when nobody is.
+    monkeypatch.setattr(client.app.state.webhooks, "urls", [])
+    endpoints = client.get("/queue/webhooks").json()["endpoints"]
+    heard = any(not e["events"] or "alert.fired" in e["events"] for e in endpoints)
+    assert client.get("/admin/alerts").json()["heard"] is heard
+    monkeypatch.setattr(client.app.state.webhooks, "urls", ["https://example.com/hook"])
+    assert client.get("/admin/alerts").json()["heard"] is True
     # Rules' events are among those a webhook endpoint may name.
     assert {"alert.fired", "alert.resolved", "import.finished", "vectors.finished", "copy.finished"} <= set(
         client.get("/queue/webhooks").json()["events"])

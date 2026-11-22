@@ -39,8 +39,11 @@ class AlertMeasure(Out):
 class Alerts(Out):
     rules: list[AlertRule]
     measures: list[AlertMeasure]
-    # The webhook events a rule sends, which an endpoint names to hear them
+    # The kinds of task a rule's kind may name (backup, job, run, workflow...)
+    kinds: list[str]
+    # The webhook events a rule sends, which an endpoint names to hear them, and whether anyone hears alert.fired
     events: list[str]
+    heard: bool
 
 
 class AlertCheck(Out):

@@ -18,6 +18,7 @@ from pydantic import Field, StringConstraints
 from core.bodies import NoExtra
 from core.config import Config
 from evals.runner import RunTemplate
+from evals.store import TRAINING
 from tasks.schedule import KEEP_LAST
 from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
 from core.errors import NotFound, Refused
@@ -180,10 +181,6 @@ async def export_dataset(store: deps.Evals, dataset_id: str):
                              headers={"Content-Disposition": f'attachment; filename="{name}.jsonl"'})
 
 
-# What a dataset's training file is for: the job that trains on it, and the file's name after the dataset's ID.
-TRAINING = {"text-classification": ("text-classifier", ".jsonl"), "token-classification": ("token-classifier", ".entities.jsonl")}
-
-
 @router.post("/datasets/{dataset_id}/training-file", **responses.answering(responses.TrainingFile))
 async def write_training_file(store: deps.Evals, jobs: deps.Jobs, dataset_id: str,
                               task: responses.TrainingTask = Query("text-classification",
@@ -207,7 +204,8 @@ async def write_training_file(store: deps.Evals, jobs: deps.Jobs, dataset_id: st
 # ------------------------------------------------------------------ runs
 class CreateRun(RunTemplate):
     dataset_id: str = Field(..., min_length=1, max_length=64)
-    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when the run finishes, besides WEBHOOK_URLS")
+    webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when the run finishes, besides WEBHOOK_URLS; a "
+                             "public address, unless WEBHOOK_ALLOW_PRIVATE")
     priority: responses.Priority = Field(
         "normal", description="Queued runs start the most urgent first, then one whose model is loaded, then the oldest; "
                               "the run's requests carry it when models compete for room")
@@ -261,8 +259,9 @@ def _allowed_run(body: CreateRun) -> CreateRun:
 
 
 @router.post("/runs", **responses.answering(responses.Run))
-async def create_run(body: Annotated[CreateRun, Depends(_allowed_run)], runs: deps.Runs):
-    """Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age)."""
+async def create_run(body: Annotated[CreateRun, Depends(_allowed_run)], runs: deps.Runs, hooks: deps.Webhooks):
+    """Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400)."""
+    await hooks.check_url(body.webhook_url)
     return await runs.create(body.dataset_id, body.model_id, body.task, body.params, body.name, body.webhook_url,
                              body.priority, body.threshold.model_dump() if body.threshold else None)
 
@@ -275,11 +274,12 @@ async def list_run_schedules(runs: deps.Runs, dataset_id: str | None = None):
 
 
 @router.post("/evals/schedules", **responses.answering(responses.Schedule), status_code=201)
-async def schedule_runs(body: ScheduleRuns, runs: deps.Runs):
+async def schedule_runs(body: ScheduleRuns, runs: deps.Runs, hooks: deps.Webhooks):
     """Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
-    threshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither, 404 for no such
-    dataset."""
+    threshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither or a webhook_url that
+    is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no such dataset."""
     deps.check_model_allowed(body.model_id)
+    await hooks.check_url(body.webhook_url)
     template = RunTemplate(**body.model_dump(include=set(RunTemplate.model_fields)))
     return await runs.schedule(body.dataset_id, template, body.cron, body.interval_s, body.webhook_url, body.priority,
                                body.keep_last)

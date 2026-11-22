@@ -758,9 +758,9 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="split", label="Split", settings=SplitNode, run=_split, result=True,
              gives=lambda s: ["id", "index", "start", "text"], outputs=lambda s: ["out", "error"],
              expressions=lambda s: [s.text],
-             description="Cut a text into chunks, each a row of its own: the row's fields, and under the node's id "
-                         "the chunk's id, index, start and text. Give the Table write after it its fields, or each "
-                         "chunk writes the whole text again"),
+             description="Cut a text into chunks, each a row of its own: the row's fields but that text, and under "
+                         "the node's id the chunk's id, index, start and text; a Table write by its id writes a text "
+                         "split again in place"),
     NodeType(type="search", label="Search", settings=SearchNode, run=_nearest, check=_check_search, result=True,
              gives=lambda s: ["results"], outputs=lambda s: ["out", "error"],
              expressions=lambda s: [s.text, *s.filters.values()],

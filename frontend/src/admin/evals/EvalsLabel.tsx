@@ -35,6 +35,15 @@ import {
   type Span,
 } from "./evals";
 
+/** Whether a key is the labeler's: not held down or with a modifier, not while typing or choosing, and not Enter on
+ * a focused button (that button's). */
+function forLabeling(e: KeyboardEvent): boolean {
+  const target = e.target as HTMLElement | null;
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (target?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=listbox], [role=combobox]")) return false;
+  return !(e.key === "Enter" && target?.closest("button, a"));
+}
+
 export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
   const client = useApi();
   const { dataset } = props;
@@ -72,11 +81,7 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
   // Keys: 1-9 pick a choice, Enter the suggestion, S passes over; not while typing or choosing, nor held down.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (marking || !ready || label.busy || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (target?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=listbox], [role=combobox]")) return;
-      // Enter on a focused button is that button's.
-      if (e.key === "Enter" && target?.closest("button, a")) return;
+      if (marking || !ready || label.busy || !forLabeling(e)) return;
       const picked = labelForKey(e.key, labels) ?? (e.key === "Enter" ? suggested : null);
       if (picked) {
         e.preventDefault();
@@ -267,11 +272,7 @@ function EntityMarks(props: { text: string; start: Span[]; labels: string[]; bus
   keys.current = { mark, save, picked, labels, skip: props.onSkip };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (busy || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (target?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=listbox], [role=combobox]")) return;
-      // Enter on a focused button is that button's.
-      if (e.key === "Enter" && target?.closest("button, a")) return;
+      if (busy || !forLabeling(e)) return;
       const k = keys.current;
       const label = labelForKey(e.key, k.labels);
       if (label && k.picked) (e.preventDefault(), k.mark(label));
@@ -288,7 +289,6 @@ function EntityMarks(props: { text: string; start: Span[]; labels: string[]; bus
       <p
         ref={box}
         onMouseUp={select}
-        onKeyUp={select}
         className="max-h-72 overflow-y-auto whitespace-pre-wrap text-base leading-8 [overflow-wrap:anywhere]"
         aria-label="Text: select an entity"
       >

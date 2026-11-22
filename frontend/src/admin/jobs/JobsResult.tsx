@@ -88,7 +88,7 @@ function ServeAs({ trained }: { trained: { model_id: string; task: string } }) {
     async (event: FormEvent) => {
       event.preventDefault();
       const id = name.trim();
-      const entry = servingEntry(trained, listing.data?.models.find((m) => m.model_id === id));
+      const entry = servingEntry(trained, listing.data?.models.find((m) => m.model_id === id), id);
       await client.put("/admin/model-servers/models/{model_id}", { params: { path: { model_id: id } }, body: entry });
       toast.success(`${id} is now served by ${trained.model_id}.`);
       setName("");
@@ -98,7 +98,8 @@ function ServeAs({ trained }: { trained: { model_id: string; task: string } }) {
   return (
     <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void serve.run(e)}>
       <Input aria-label="Serve it as" autoComplete="off" spellCheck={false} className="h-8 w-56 font-mono text-xs" placeholder="a name, e.g. support-intent" value={name} onChange={(e) => setName(e.target.value)} />
-      <SubmitButton size="sm" variant="outline" busy={serve.busy} disabled={!name.trim()}>
+      {/* The entries load first: a name already taken by an entry of another task is refused from them. */}
+      <SubmitButton size="sm" variant="outline" busy={serve.busy} disabled={!name.trim() || !listing.data}>
         Serve as
       </SubmitButton>
       <span className="text-xs text-muted-foreground">

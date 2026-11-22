@@ -162,9 +162,14 @@ type Verdict = "" | "good" | "bad";
 function FeedbackForm({ trace }: { trace: Trace }) {
   const client = useApi();
   const given = trace.feedback ?? null;
-  const [verdict, setVerdict] = useState<Verdict>(given?.score == null ? "" : given.score >= GOOD_FEEDBACK ? "good" : "bad");
-  const [correction, setCorrection] = useState(typeof given?.correction === "string" ? given.correction : "");
-  const [comment, setComment] = useState(given?.comment ?? "");
+  const was = {
+    verdict: (given?.score == null ? "" : given.score >= GOOD_FEEDBACK ? "good" : "bad") as Verdict,
+    correction: typeof given?.correction === "string" ? given.correction : "",
+    comment: given?.comment ?? "",
+  };
+  const [verdict, setVerdict] = useState<Verdict>(was.verdict);
+  const [correction, setCorrection] = useState(was.correction);
+  const [comment, setComment] = useState(was.comment);
   const keptCorrection = given?.correction != null && typeof given.correction !== "string";
 
   const save = useAction(
@@ -172,7 +177,8 @@ function FeedbackForm({ trace }: { trace: Trace }) {
       await client.post("/traces/{trace_id}/feedback", {
         params: { path: { trace_id: trace.id } },
         body: {
-          score: verdict === "" ? null : verdict === "good" ? 1 : 0,
+          // A score the client gave (0.7) is kept as it was while the verdict it reads as is not changed.
+          score: verdict === was.verdict && given?.score != null ? given.score : verdict === "" ? null : verdict === "good" ? 1 : 0,
           // A correction that is not text (a result object) is kept as it was, unless text replaces it.
           correction: correction.trim() || (keptCorrection ? given!.correction : null),
           comment: comment.trim() || null,
@@ -182,7 +188,8 @@ function FeedbackForm({ trace }: { trace: Trace }) {
     },
     { failed: "Could not save the feedback", invalidates: [["admin", "trace", trace.id], ["admin", "activity"]] },
   );
-  const changed = verdict !== "" || correction.trim() !== "" || comment.trim() !== "" || keptCorrection;
+  const changed = verdict !== was.verdict || correction !== was.correction || comment !== was.comment;
+  const anything = verdict !== "" || correction.trim() !== "" || comment.trim() !== "" || keptCorrection;
 
   return (
     <div className="space-y-2 border-t pt-4">
@@ -191,7 +198,7 @@ function FeedbackForm({ trace }: { trace: Trace }) {
         {given && (
           <span className="ml-1.5 font-normal">
             · {given.key_id ? `from key ${given.key_id}` : "from the admin"}, {new Date(given.ts * 1000).toLocaleString()}
-            {given.score != null && ` · score ${given.score}`}
+            {given.score != null && ` · score ${given.score}`} · saving replaces it with yours
           </span>
         )}
       </h3>
@@ -214,7 +221,7 @@ function FeedbackForm({ trace }: { trace: Trace }) {
         <Field label="Comment" className="w-64">
           <Input value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} />
         </Field>
-        <SubmitButton type="button" onClick={save.run} busy={save.busy} icon={<MessageSquareText aria-hidden="true" />} disabled={!changed}>
+        <SubmitButton type="button" onClick={save.run} busy={save.busy} icon={<MessageSquareText aria-hidden="true" />} disabled={!changed || !anything}>
           Save feedback
         </SubmitButton>
       </div>

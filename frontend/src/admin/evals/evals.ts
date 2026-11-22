@@ -302,8 +302,9 @@ export function entityReference(text: string, spans: Span[]): { entities: (Span 
 }
 
 // ---------------------------------------------------------------- training
-/** The job's params the dataset gives itself: its training file, and the fields of each row in it. */
-export const TRAINING_FILE_FIELDS = ["train_file", "text_column", "label_column"];
+/** The job's params the dataset gives itself: its training file, and the fields of each row in it (a label, or a
+ * text's entities). */
+export const TRAINING_FILE_FIELDS = ["train_file", "text_column", "label_column", "entities_column"];
 
 /** A job's params schema without the fields the dataset's training file fills in. */
 export function trainingSchema<S extends { properties?: Record<string, unknown>; required?: string[] }>(schema: S): S {

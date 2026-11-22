@@ -44,7 +44,9 @@ export function servable(job: Pick<Job, "status" | "result">): { model_id: strin
  * or a new one. So the next model trained can take over the name clients, workflows and grants already hold. Throws
  * when the name's entry is for another task.
  */
-export function servingEntry(trained: { model_id: string; task: string }, existing?: ModelServerInfo): ModelEntry {
+export function servingEntry(trained: { model_id: string; task: string }, existing?: ModelServerInfo, name?: string): ModelEntry {
+  // An entry named as a trained model (its own ID, or another's) would hide that model, and serve nothing.
+  if (name !== undefined && name.startsWith(TRAINED_PREFIX)) throw new Error(`${name} is a trained model's ID: pick a name of your own`);
   if (existing && existing.task !== trained.task) throw new Error(`${existing.model_id} is for ${existing.task}, not ${trained.task}: pick another name`);
   return {
     task: trained.task,

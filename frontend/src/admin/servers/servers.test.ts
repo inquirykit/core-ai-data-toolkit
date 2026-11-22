@@ -29,6 +29,9 @@ const entry: ModelEntry = {
   ],
 };
 
+// The tasks a server elsewhere answers, as GET /admin/model-servers gives them (remote_tasks).
+const REMOTE = ["text-generation", "vision-language", "embedding", "rerank", "speech-to-text"];
+
 describe("the location in the hash", () => {
   it("reads the view", () => {
     expect(locationFromHash("#/servers")).toEqual({ view: "overview" });
@@ -68,7 +71,7 @@ describe("the entry form", () => {
     expect(form.backends.map((b) => b.kind)).toEqual(["provider", "cmd", "hub"]);
     expect(form.backends[1].cmd).toBe("mlx_vlm.server --model mlx-community/Qwen3.5-4B-4bit --port {port}");
     expect(form.tags).toBe("chat, image");
-    expect(validateEntry(form, ["ollama"])).toEqual([]);
+    expect(validateEntry(form, ["ollama"], REMOTE)).toEqual([]);
     expect(entryFromForm(form)).toEqual(entry);
   });
 
@@ -88,24 +91,24 @@ describe("the entry form", () => {
     form.backends[1].cmd = "a 'b";
     form.backends[1].max_concurrency = "0.5"; // the schema's to refuse: the server says so
     form.backends[2].extra = "[1]";
-    expect(validateEntry(form, ["ollama"])).toEqual([
+    expect(validateEntry(form, ["ollama"], REMOTE)).toEqual([
       "The model ID is letters, digits and ._:/@+-, up to 200",
       "Backend 1: there is no provider named nope",
       "Backend 2: The command has an unclosed '",
       "Backend 3: Extra fields are a JSON object",
     ]);
-    expect(validateEntry({ ...emptyEntry(), model_id: "m", backends: [] }, [])).toEqual(["Add at least one backend"]);
+    expect(validateEntry({ ...emptyEntry(), model_id: "m", backends: [] }, [], REMOTE)).toEqual(["Add at least one backend"]);
   });
 
   it("keeps a hub backend's load settings, and only a hub backend's", () => {
     const hub: ModelEntry = { task: "rerank", backends: [{ hub: "BAAI/bge-reranker-v2-m3", revision: "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", max_length: 512 }] };
     const form = entryForm(hub, "bge-rerank");
-    expect(validateEntry(form, [])).toEqual([]);
+    expect(validateEntry(form, [], REMOTE)).toEqual([]);
     expect(entryFromForm(form)).toEqual(hub);
     // Another kind drops them.
     expect(backendFromForm({ ...form.backends[0], kind: "url", url: "http://gpu:8000" })).toEqual({ url: "http://gpu:8000" });
     form.backends[0].hub = " ";
-    expect(validateEntry(form, [])).toEqual(["Backend 1: give the Hub model ID"]);
+    expect(validateEntry(form, [], REMOTE)).toEqual(["Backend 1: give the Hub model ID"]);
   });
 
   it("gives a task no server elsewhere answers only in-process backends", () => {

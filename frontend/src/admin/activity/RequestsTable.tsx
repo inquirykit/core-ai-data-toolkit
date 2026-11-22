@@ -17,10 +17,6 @@ export const STATUS_STYLE: Record<RequestRow["status"], Status> = {
   error: { label: "Server error", color: "var(--critical)" },
 };
 
-/**
- * The requests of Activity & logs, each with the first words of its input and output while they are kept. A row
- * opens them (onOpen with its trace id).
- */
 /** The feedback a request's first input got: thumbs up or down by its score, and whether it was corrected. */
 export function FeedbackMark({ score, corrected }: { score: number | null; corrected: boolean }) {
   if (score == null && !corrected) return null;
@@ -33,6 +29,10 @@ export function FeedbackMark({ score, corrected }: { score: number | null; corre
   );
 }
 
+/**
+ * The requests of Activity & logs, each with the first words of its input and output while they are kept. A row
+ * opens them (onOpen with its trace id).
+ */
 export function RecentRequests({ requests, filtered, onOpen }: { requests: RequestItem[]; filtered: boolean; onOpen(traceId: string): void }) {
   const columns: GridColumn<RequestItem>[] = [
     { key: "time", label: "Time", className: "text-muted-foreground tabular-nums", title: (r) => new Date(r.ts * 1000).toLocaleString(), render: (r) => fmtTime(r.ts) },

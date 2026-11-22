@@ -186,6 +186,8 @@ def test_an_entry_can_name_a_classifier_a_job_trained(client):
         assert r.json()["chosen"] == 0 and "TrainedClassifier" in r.json()["backends"][0]["detail"]
         servers.register_specs({"intent": parse_entry("intent", entry)})
         assert ServerModel.weights_source("intent") == str(workdir / "model")
+        # An entry serving a job's model keeps the job from being deleted, which would leave it serving nothing.
+        assert servers.serving(f"trained:{id}") == ["intent"] and servers.serving("trained:other") == []
     finally:
         shutil.rmtree(workdir)
 

@@ -196,7 +196,8 @@ async def cancel_job(runner: ExistingJob, id: str = JobId):
 
 @router.delete("/{id}", **responses.answering(responses.Deleted))
 async def delete_job(runner: ExistingJob, id: str = JobId):
-    """Delete a finished job and its files. A model it trained goes too, and is unloaded if it was loaded."""
+    """Delete a finished job and its files. A model it trained goes too, and is unloaded if it was loaded; 409 while a
+    model server entry serves that model under its own name (Serve as)."""
     await runner.delete(id)
     return {"deleted": id}
 

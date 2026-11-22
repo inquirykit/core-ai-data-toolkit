@@ -30010,7 +30010,7 @@
     },
     "/jobs/{id}": {
       "delete": {
-        "description": "Delete a finished job and its files. A model it trained goes too, and is unloaded if it was loaded.",
+        "description": "Delete a finished job and its files. A model it trained goes too, and is unloaded if it was loaded; 409 while a\nmodel server entry serves that model under its own name (Serve as).",
         "operationId": "delete_job_jobs__id__delete",
         "parameters": [
           {
@@ -32492,7 +32492,7 @@
     },
     "/traces/{trace_id}/feedback": {
       "post": {
-        "description": "Say how good a request's answer was (``score``), what it should have been (``correction``), or why\n(``comment``), by the trace its reply named in X-Trace-Id; it replaces any feedback the trace had. A client key\nreaches only the traces of its own requests; 404 for another's, and for a trace not kept (TRACE_RETENTION_DAYS).",
+        "description": "Say how good a request's answer was (``score``), what it should have been (``correction``), or why\n(``comment``), by the trace its reply named in X-Trace-Id; it replaces any feedback the trace had. A client key\nreaches only the traces of its own requests, and API_KEY those of requests no client key sent; 404 for another's,\nand for a trace not kept (TRACE_RETENTION_DAYS). The admin's key reaches every one.",
         "operationId": "give_feedback_traces__trace_id__feedback_post",
         "parameters": [
           {

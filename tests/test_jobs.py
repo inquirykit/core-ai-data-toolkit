@@ -585,6 +585,24 @@ def test_deleting_a_job_unloads_the_predictor_it_trained(client, predictor):
     assert infer(client, model_id, "tabular-prediction", rows=[{"x": 1}]).status_code == 400
 
 
+def test_a_job_whose_model_an_entry_serves_is_not_deleted(client):
+    from models import servers
+    from models.servers.entries import parse_entry
+
+    id = "ef" * 8
+    store = client.app.state.jobs.tasks.store
+    client.portal.call(store.insert, id, "text-classifier", {})
+    client.portal.call(store.claim, id)
+    client.portal.call(lambda: store.finish(id, SUCCEEDED, result={"model_id": f"trained:{id}",
+                                                                   "task": "text-classification"}))
+    entry = {"task": "text-classification", "backends": [{"hub": f"trained:{id}"}]}
+    with servers.restored():
+        servers.register_specs({"intent": parse_entry("intent", entry)})
+        r = client.delete(f"/jobs/{id}")
+        assert r.status_code == 409 and "served as intent" in r.json()["detail"]
+    assert client.delete(f"/jobs/{id}").status_code == 200
+
+
 def test_tables_are_read_with_their_own_delimiter_and_decimal_mark(tmp_path):
     from core.csvfiles import dialect
 

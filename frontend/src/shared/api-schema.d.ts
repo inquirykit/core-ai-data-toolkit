@@ -2559,7 +2559,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Job
-         * @description Delete a finished job and its files. A model it trained goes too, and is unloaded if it was loaded.
+         * @description Delete a finished job and its files. A model it trained goes too, and is unloaded if it was loaded; 409 while a
+         *     model server entry serves that model under its own name (Serve as).
          */
         delete: operations["delete_job_jobs__id__delete"];
         options?: never;
@@ -3263,7 +3264,8 @@ export interface paths {
          * Give Feedback
          * @description Say how good a request's answer was (``score``), what it should have been (``correction``), or why
          *     (``comment``), by the trace its reply named in X-Trace-Id; it replaces any feedback the trace had. A client key
-         *     reaches only the traces of its own requests; 404 for another's, and for a trace not kept (TRACE_RETENTION_DAYS).
+         *     reaches only the traces of its own requests, and API_KEY those of requests no client key sent; 404 for another's,
+         *     and for a trace not kept (TRACE_RETENTION_DAYS). The admin's key reaches every one.
          */
         post: operations["give_feedback_traces__trace_id__feedback_post"];
         delete?: never;

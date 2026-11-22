@@ -68,10 +68,14 @@ class JobRunner:
         num_cpus: int = 0,
         device: str = "cpu",
         unload: Callable[[str, str], Awaitable[Any]] | None = None,
+        serving: Callable[[str], list[str]] | None = None,
     ):
         self.tasks = tasks
         # Unloads a model (its ID and task; NotFound when it is not loaded): a job deleted takes the model it trained.
         self.unload = unload
+        # The model server entries that serve a model (its ID) under their own names, which a job deleted would leave
+        # serving nothing (models/servers, serving).
+        self.serving = serving
         # The service's one Scheduler (api/app.py), which the schedule routes reach through the runner.
         self.scheduler = scheduler
         self.jobs_dir = Path(jobs_dir)
@@ -205,12 +209,18 @@ class JobRunner:
         return await self.tasks.cancel(id)
 
     async def delete(self, id: str) -> dict[str, Any]:
-        """Remove a finished job and its files; returns its row. Conflict while it is queued or running. A model it
-        trained goes too, and is unloaded if it was loaded: after its files, so a request arriving in between finds
-        nothing to load again."""
+        """Remove a finished job and its files; returns its row. Conflict while it is queued or running, or while a
+        model server entry serves the model it trained (Serve as), which would then serve nothing. A model it trained
+        goes too, and is unloaded if it was loaded: after its files, so a request arriving in between finds nothing to
+        load again."""
         row = await self.get(id)
         if row["status"] not in FINISHED:
             raise Conflict("Cancel the job before deleting it")
+        trained = row["result"].get("model_id") if isinstance(row.get("result"), dict) else None
+        if trained and self.serving is not None and (names := self.serving(trained)):
+            entries = "that entry" if len(names) == 1 else "those entries"
+            raise Conflict(f"{trained} is served as {', '.join(names)}: point {entries} at another model, or delete "
+                           f"{'it' if len(names) == 1 else 'them'}, before the job")
         await asyncio.to_thread(shutil.rmtree, self.workdir(id), ignore_errors=True)
         await self.tasks.delete(id)
         result = row.get("result")

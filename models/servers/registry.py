@@ -44,6 +44,12 @@ def specs() -> dict[str, ServerSpec]:
     return dict(_specs)
 
 
+def serving(model_id: str) -> list[str]:
+    """The entries with a backend that runs ``model_id`` in this process (``hub``), by name: a trained model's
+    aliases."""
+    return sorted(name for name, spec in _specs.items() if any(b.hub == model_id for b in spec.backends))
+
+
 def _register() -> None:
     """Serve ``_specs`` with ServerModel, registered last, so they win over model files claiming the same IDs."""
     from .model import ServerModel

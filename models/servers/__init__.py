@@ -52,5 +52,5 @@ from .entries import (  # noqa: F401  (the names the rest of the service uses, t
 from .model import NoBackend, ServerModel, probe  # noqa: F401
 from .processes import _free_port, _processes, _sleeping, stop_all  # noqa: F401
 from .registry import (  # noqa: F401
-    configured, load_configured, register_specs, reload, restored, specs,
+    configured, load_configured, register_specs, reload, restored, serving, specs,
 )

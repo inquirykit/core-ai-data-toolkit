@@ -158,7 +158,8 @@ export function RoutingView({ source, label }: { source: RoutingSource; label: (
 }
 
 /** Live: the request log's new requests, read every POLL_MS while the page is seen, each played as a flight a few
- * seconds after it came. The log is read by its rows' ids, newest first, so the browser's clock does not matter. The
+ * seconds after it came. The log is read by its rows' ids, newest first, and from the newest one's time by the
+ * service's clock, so the browser's clock does not matter and a read while nothing came answers only that one. The
  * first read, and the first after the page was hidden, only note where the log is, and count the last minute's by
  * the service's clock (``until``); the rest are all counted, those of models not drawn too. */
 function useLiveFlights(live: boolean, until: number | undefined) {
@@ -169,31 +170,31 @@ function useLiveFlights(live: boolean, until: number | undefined) {
   useEffect(() => {
     state.current = { flights: [], came: [] };
     if (!live) return;
-    let lastId: number | null = null;
+    let last: { id: number; ts: number } | null = null;
     let stopped = false;
     const read = async () => {
       if (document.hidden) {
-        lastId = null;
+        last = null;
         return;
       }
       try {
-        const reply = await client.get("/admin/requests", { params: { query: { limit: lastId == null ? 500 : 200 } } });
+        const reply = await client.get("/admin/requests", { params: { query: last ? { limit: 200, since: last.ts } : { limit: 500 } } });
         if (stopped || !reply.requests.length) return;
         const now = performance.now();
         const s = state.current;
-        if (lastId == null) {
+        if (last == null) {
           const at = clock.current ?? reply.requests[0].ts;
           s.flights = [];
           s.came = reply.requests
             .filter((r) => r.ts > at - 60)
             .map((r) => ({ at: now - Math.max(0, at - r.ts) * 1000, source: sourceOf(r.source) }))
             .sort((a, b) => a.at - b.at);
-          lastId = reply.requests[0].id;
+          last = reply.requests[0];
           return;
         }
-        const rows = reply.requests.filter((r) => r.id > lastId!).sort((a, b) => a.id - b.id);
+        const rows = reply.requests.filter((r) => r.id > last!.id).sort((a, b) => a.id - b.id);
         if (!rows.length) return;
-        lastId = rows[rows.length - 1].id;
+        last = rows[rows.length - 1];
         // Played over the next poll's time, as they were spaced, squeezed in if they came over longer.
         const first = rows[0].ts;
         const spread = Math.max(1, (rows[rows.length - 1].ts - first) * 1000);

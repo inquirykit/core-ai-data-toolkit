@@ -5,7 +5,7 @@
 // drawn. Each keeps its draft and recent queries in the browser, offers
 // examples written with the workspace's own names, and downloads its result as
 // JSON or CSV. Values are drawn by DataRows.tsx's Cell.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, Spline, Table2, Waypoints, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useApi, AuthError } from "../../../shared/api";
-import { download } from "../../../shared/browser";
+import { download, lazyPart } from "../../../shared/browser";
 import { CodeEditor, type CodeEditorHandle } from "../../../shared/code-editor";
 import { message } from "../../../shared/errors";
 import { Field, Notice, Segmented, SelectField } from "../../../shared/components";
@@ -37,7 +37,7 @@ import { Cell } from "../DataRows";
 import { graphFromRows } from "../graph/graph";
 
 // sigma.js and graphology load only when a graph query's page opens.
-const GraphView = lazy(() => import("../graph/GraphView"));
+const GraphView = lazyPart(() => import("../graph/GraphView"));
 
 interface QueryDraft {
   text: string;

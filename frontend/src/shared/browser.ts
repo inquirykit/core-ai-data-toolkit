@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, useEffect, useState, type ComponentType } from "react";
 
 /** What the location hash points at, by ``parse``, following the hash as it changes. */
 export function useHash<T>(parse: (hash: string) => T): T {
@@ -87,4 +87,33 @@ export async function downloadResponse(response: Response, name: string) {
     }
   }
   save(new Blob([await response.blob()], { type: "application/octet-stream" }), name);
+}
+
+/** When the page was last opened again for scripts that were gone, so a load that keeps failing is not a loop. */
+const RELOADED_AT = "pages-reloaded-at";
+
+/**
+ * A part loaded when it is first drawn (React's lazy). A rebuild of the pages renames their scripts and removes the
+ * old ones, which a page opened before it still names: such a load fails, and the page is opened again, at most once
+ * a minute, to name the new ones. React keeps a failed load, so without this only a reload by hand would do.
+ */
+export function lazyPart<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return lazy(() =>
+    load().catch((error: unknown) => {
+      reloadForNewScripts();
+      throw error;
+    }),
+  );
+}
+
+/** Open the page again for the scripts a rebuild named anew, unless it was in the last minute. */
+export function reloadForNewScripts() {
+  let last = 0;
+  try {
+    last = Number(sessionStorage.getItem(RELOADED_AT)) || 0;
+    sessionStorage.setItem(RELOADED_AT, String(Date.now()));
+  } catch {
+    /* no storage (a private window): reloaded all the same */
+  }
+  if (Date.now() - last > 60_000) location.reload();
 }

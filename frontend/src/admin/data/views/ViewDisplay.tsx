@@ -6,7 +6,7 @@
 // downloads, images as thumbnails fetched with the page's key. A chart can be
 // read as a table too, and a display that names fields the answer lacks says
 // so, then shows the answer as a table, rather than draw nothing.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChartBar, ChartLine, ChartPie, Download, FileIcon, Files, Hash, Network, Table2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useAction } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
-import { downloadResponse } from "../../../shared/browser";
+import { downloadResponse, lazyPart } from "../../../shared/browser";
 import { Notice, Segmented } from "../../../shared/components";
 import { EChart, TOOLTIP_BOX, tooltipHtml, useChartColors, type ChartOption, type TooltipRow } from "../../../shared/echart";
 import { fmtAgo, fmtBytes, fmtCompact, fmtInt, fmtPct } from "../../../shared/format";
@@ -39,7 +39,7 @@ import {
   type ViewSpec,
 } from "./views";
 
-const GraphView = lazy(() => import("../graph/GraphView"));
+const GraphView = lazyPart(() => import("../graph/GraphView"));
 
 type AnyRow = Record<string, unknown>;
 

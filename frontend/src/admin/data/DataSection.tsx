@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, Suspense, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronRight, Database, Files, LayoutDashboard, Link2Off, Lock, Network, Pin, Plus, Search, Shapes, Spline, SquareTerminal, Table2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { useHash } from "../../shared/browser";
+import { lazyPart, useHash } from "../../shared/browser";
 import { errorText } from "../../shared/query";
 import { EmptyCard, Notice, SubmitButton } from "../../shared/components";
 import { fmtBytes, fmtInt, plural } from "../../shared/format";
@@ -38,7 +38,7 @@ import { useWorkspaceViews, ViewPage } from "./views/DataViews";
 import { ViewIcon } from "./views/ViewDisplay";
 import { TableBrowser } from "./tables/TableBrowser";
 // Lazy, as the workflow canvas is: React Flow loads only when a diagram is opened.
-const WorkspaceDiagram = lazy(() => import("./diagram/DataDiagram").then((m) => ({ default: m.WorkspaceDiagram })));
+const WorkspaceDiagram = lazyPart(() => import("./diagram/DataDiagram").then((m) => ({ default: m.WorkspaceDiagram })));
 import { DetailSkeleton, ListCard, MasterDetail, NavRow, NoRows } from "../layout";
 
 /**

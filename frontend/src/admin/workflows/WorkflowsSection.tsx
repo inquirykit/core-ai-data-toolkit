@@ -1,8 +1,8 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useApi, ApiError } from "../../shared/api";
-import { useHash } from "../../shared/browser";
+import { lazyPart, useHash } from "../../shared/browser";
 import { EmptyCard } from "../../shared/components";
 import { fmtAgo, fmtClock } from "../../shared/format";
 import { DataGrid } from "../../shared/grid";
@@ -13,7 +13,7 @@ import { locationFromHash, workflowHash, type WorkflowLocation } from "./workflo
 import { describeCadence } from "../../shared/tasks";
 
 // The editor and its canvas (React Flow) load the first time one opens, so the list costs the page nothing more.
-const WorkflowEditor = lazy(() => import("./WorkflowEditor").then((m) => ({ default: m.WorkflowEditor })));
+const WorkflowEditor = lazyPart(() => import("./WorkflowEditor").then((m) => ({ default: m.WorkflowEditor })));
 
 /** The workflows a page of the list shows. */
 const PAGE = 50;

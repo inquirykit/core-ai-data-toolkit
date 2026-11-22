@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { downloadResponse } from "./browser";
+import { downloadResponse, reloadForNewScripts } from "./browser";
 
 describe("downloadResponse", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -56,5 +56,22 @@ describe("downloadResponse", () => {
     await downloadResponse(new Response("small", { headers: { "Content-Length": "5" } }), "small.txt");
     await downloadResponse(new Response("streamed"), "export.csv");
     expect(anchor.click).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("reloadForNewScripts", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens the page again once a minute at most, so a script that stays missing is no loop", () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v) });
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    reloadForNewScripts();
+    reloadForNewScripts();
+    expect(reload).toHaveBeenCalledOnce();
+    stored.set("pages-reloaded-at", String(Date.now() - 61_000));
+    reloadForNewScripts();
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 });

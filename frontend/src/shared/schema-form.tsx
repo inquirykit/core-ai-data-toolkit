@@ -8,7 +8,8 @@
 // first time a page shows one. It is part of the page's <form>, which the page
 // sends after validate(); that form takes noValidate, so the fields' checks are
 // the schema's, said under each field, not the browser's.
-import { lazy, Suspense, useMemo, type ReactNode, type Ref } from "react";
+import { Suspense, useMemo, type ReactNode, type Ref } from "react";
+import { lazyPart } from "./browser";
 import { useQuery } from "@tanstack/react-query";
 import type { RJSFSchema, UiSchema } from "@rjsf/utils";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,7 +46,7 @@ export interface SchemaFormProps<T> {
   ref?: Ref<SchemaFormHandle>;
 }
 
-const View = lazy(() => import("./schema-form-view"));
+const View = lazyPart(() => import("./schema-form-view"));
 
 export function SchemaForm<T>(props: SchemaFormProps<T>) {
   return (

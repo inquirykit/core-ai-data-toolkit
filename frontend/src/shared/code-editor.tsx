@@ -2,7 +2,8 @@
 // request body, params), JSON Lines and Python (a workflow's Script node). CodeMirror is large, so the editor
 // itself (code-editor-view.tsx) loads the first time a page shows one; until
 // then its frame stands in, the size the editor will be.
-import { lazy, Suspense, type Ref } from "react";
+import { Suspense, type Ref } from "react";
+import { lazyPart } from "./browser";
 import { cn } from "@/lib/utils";
 
 export type CodeLanguage = "json" | "jsonl" | "sql" | "python";
@@ -44,7 +45,7 @@ export const editorFrame = (props: Pick<CodeEditorProps, "readOnly" | "invalid" 
     props.className,
   );
 
-const View = lazy(() => import("./code-editor-view"));
+const View = lazyPart(() => import("./code-editor-view"));
 
 export function CodeEditor(props: CodeEditorProps) {
   return (

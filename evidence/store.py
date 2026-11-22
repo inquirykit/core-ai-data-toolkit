@@ -378,14 +378,6 @@ class Ledger(DocumentStore):
     annotations_by_case = on_pool(_annotations_by_case)
 
     @on_pool
-    def get_annotation(self, capture_id: str) -> dict[str, Any] | None:
-        if not self._opened():
-            return None
-        sql = f"SELECT capture_id, tags, notes, updated_at FROM {self._annotations} WHERE capture_id = $id"
-        rows = self._select(sql, {"id": capture_id})
-        return self._annotation(rows[0]) if rows else None
-
-    @on_pool
     def annotate(self, capture_id: str, tags: list[str] | None, notes: list[dict[str, Any]] | None) -> dict[str, Any]:
         """Replace the capture's tags, its notes, or both (None keeps a list); 404 for an unknown capture.
 

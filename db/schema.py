@@ -170,11 +170,6 @@ class Field:
     on_delete: str | None = None
 
     @property
-    def index_key(self) -> tuple[str, bool, bool] | None:
-        """What its index depends on; None when it has none."""
-        return (self.type, self.list, self.unique) if self.indexed else None
-
-    @property
     def vector_options(self) -> tuple[Any, ...]:
         """What a vector field's index and values depend on, so none of it changes once the field is made (the
         query prompt is not among them: only searches use it)."""

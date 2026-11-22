@@ -192,11 +192,6 @@ class Webhooks:
             headers["X-Toolkit-Signature"] = "sha256=" + hmac.new(key, body, hashlib.sha256).hexdigest()
         return headers
 
-    @property
-    def standard_secret(self) -> str | None:
-        """WEBHOOK_SECRET as a Standard Webhooks library wants it (``whsec_`` and base64); None without one."""
-        return "whsec_" + base64.b64encode(self.secret.encode()).decode() if self.secret else None
-
     async def check_url(self, url: str | None) -> None:
         """Refused (400) for a URL the admin gave (a webhook_url, a test's) that is not public, unless it is one of
         WEBHOOK_URLS (the host's) or WEBHOOK_ALLOW_PRIVATE lets it: checked when it is given and at each try, since

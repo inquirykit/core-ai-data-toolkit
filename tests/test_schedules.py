@@ -564,12 +564,11 @@ def test_signature_is_hmac_of_the_body(own_db):
     assert headers["webhook-id"] == "msg_1" and headers["webhook-timestamp"] == "1700000000"
     signed = hmac.new(b"k", b"msg_1.1700000000." + body, hashlib.sha256).digest()
     assert headers["webhook-signature"] == "v1," + base64.b64encode(signed).decode()
-    assert hooks.standard_secret == "whsec_" + base64.b64encode(b"k").decode()
     # Each message gets its own id; without a secret, no signature.
     plain = Webhooks(["http://x"], tasks=tasks, endpoints=Endpoints(own_db))
     first, second = plain.headers("test", body), plain.headers("test", body)
     assert first["webhook-id"].startswith("msg_") and first["webhook-id"] != second["webhook-id"]
-    assert "X-Toolkit-Signature" not in first and "webhook-signature" not in first and plain.standard_secret is None
+    assert "X-Toolkit-Signature" not in first and "webhook-signature" not in first
     assert Webhooks(["http://x", " ", "http://y"], tasks=tasks, endpoints=Endpoints(own_db)).urls == ["http://x", "http://y"]
 
 

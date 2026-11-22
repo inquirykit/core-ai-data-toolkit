@@ -136,8 +136,9 @@ class MonitoringInfo(Out):
 
 
 Window = Literal["1h", "24h", "7d"]
-# The key an audited request carried (api/deps.py caller): open is that no key is set.
-Actor = Literal["admin", "client", "open"]
+# The key an audited request carried (api/deps.py caller): open is that no key is set. None (no key) and wrong (a key
+# that opens nothing) are no longer kept, but rows kept before have them until AUDIT_RETENTION_DAYS.
+Actor = Literal["admin", "client", "none", "wrong", "open"]
 
 
 class Stats(Timeline):

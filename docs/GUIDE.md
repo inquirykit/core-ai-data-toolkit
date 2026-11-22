@@ -492,7 +492,8 @@ curl -X PATCH localhost:8000/admin/keys/7c41d0b2 -H "X-API-Key: $ADMIN_API_KEY" 
 #### How much each key sends: usage
 Every request a client sends is counted under the key it carried, by route and hour: how many were answered,
 refused (4xx), throttled (429) or failed (5xx), and their time. An expired or revoked key counts under its own id,
-`api_key` counts the requests with `API_KEY`, and `unknown` those with a key that opens nothing; the admin's are not
+`api_key` counts the requests with `API_KEY`, `unknown` those with a key that opens nothing, and `none` those refused
+for having no key (a 401); the admin's are not
 counted (nor `API_KEY`'s while `ADMIN_API_KEY` is unset, as it is the admin's key then). The counts are written each minute and kept `KEY_USAGE_RETENTION_DAYS` (default 90). The **Usage** card of
 the API keys tab shows them.
 
@@ -506,19 +507,20 @@ curl "localhost:8000/admin/keys/usage?key_id=3f2a9c1e" -H "X-API-Key: $ADMIN_API
 ### Audit log
 ```bash
 GET /admin/audit                                         # the newest 100 changes, newest first
-GET /admin/audit?method=DELETE&outcome=refused&actor=wrong&route=/db&since=<unix time>&cursor=<the last page's next>
+GET /admin/audit?method=DELETE&outcome=refused&actor=client&route=/db&since=<unix time>&cursor=<the last page's next>
 GET /admin/audit?key_id=3f2a9c1e                         # what one client key changed or deleted
 ```
 
 Every change made through a route that needs the admin key or through the
 setup wizard (`POST`, `PUT`, `PATCH`, `DELETE`), and every delete whatever
 key it takes (a `DELETE`, a `POST` to `_bulk-delete` or `_edges/_delete`, and
-a `_transaction`, which may delete), goes in the audit log, refused attempts too: a `DELETE` with a
-wrong key is there with its `401`. An entry holds the method, the route
+a `_transaction`, which may delete), goes in the audit log, refused attempts too: a client key's
+`DELETE` it has no grant for is there with its `401`. One without a key, or with a key that opens
+nothing, changed nothing and is not kept: the key usage counts it by the hour (`none`, `unknown`),
+so strangers cannot fill the log. An entry holds the method, the route
 (`/db/{workspace}/{table}`) and the path asked for with its query, the
 status, how long it took, the key it carried (`actor`: `admin`, `client`,
-`none`, `wrong` for a key that opens nothing, or `open` while no key is set;
-`key_id` names a client key, live or not), the client's address,
+or `open` while no key is set; `key_id` names a client key, live or not), the client's address,
 `X-Forwarded-For` and the User-Agent. Request bodies are never kept, so no
 key an admin saves lands in it. The admin POSTs that only read or try
 something are left out: `/db/{ws}/_query`, the model server probe, an

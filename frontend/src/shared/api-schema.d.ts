@@ -776,8 +776,8 @@ export interface paths {
         };
         /**
          * Compare Runs
-         * @description The two runs' outputs and scores side by side, example by example, with each run's summary and
-         *     classification report.
+         * @description The two runs' outputs and scores side by side, example by example, a page of the first run's at a time, with
+         *     each run's summary and classification report.
          */
         get: operations["compare_runs_admin_runs_compare__run_a___run_b__get"];
         put?: never;
@@ -4491,6 +4491,8 @@ export interface components {
         Comparison: {
             a: components["schemas"]["RunSummary"];
             b: components["schemas"]["RunSummary"];
+            /** Next */
+            next?: string | null;
             /** Rows */
             rows: components["schemas"]["CompareRow"][];
         };
@@ -13037,7 +13039,11 @@ export interface operations {
     };
     compare_runs_admin_runs_compare__run_a___run_b__get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                /** @description The previous page's next */
+                cursor?: string | null;
+            };
             header?: never;
             path: {
                 run_a: string;

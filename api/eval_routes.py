@@ -348,8 +348,9 @@ async def judge_run(runs: deps.Runs, run_id: str, body: JudgeRequest):
 
 
 @router.get("/runs/compare/{run_a}/{run_b}", **responses.answering(responses.Comparison))
-async def compare_runs(runs: deps.Runs, run_a: str, run_b: str):
-    """The two runs' outputs and scores side by side, example by example, with each run's summary and
-    classification report."""
-    return await runs.compare(run_a, run_b)
+async def compare_runs(runs: deps.Runs, run_a: str, run_b: str, limit: int = Query(100, ge=1, le=500),
+                       cursor: deps.Cursor = None):
+    """The two runs' outputs and scores side by side, example by example, a page of the first run's at a time, with
+    each run's summary and classification report."""
+    return await runs.compare(run_a, run_b, limit, cursor)
 

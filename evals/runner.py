@@ -191,15 +191,16 @@ class RunExecutor:
         by_item = _by_item(await self.store.scores(run_id, [i["id"] for i in page]))
         return [{**i, "scores": by_item.get(i["id"], [])} for i in page], after
 
-    async def compare(self, run_a: str, run_b: str) -> dict[str, Any]:
-        """Two runs of one dataset side by side, example by example, with each run's summary and reports; Refused
-        for runs of different datasets."""
+    async def compare(self, run_a: str, run_b: str, limit: int, cursor: str | None) -> dict[str, Any]:
+        """Two runs of one dataset side by side, a page of ``run_a``'s items at a time (as ``items``), each beside
+        ``run_b``'s of its example, with each run's summary and reports; Refused for runs of different datasets."""
         a, b = await self.run(run_a), await self.run(run_b)
         if a["dataset_id"] != b["dataset_id"]:
             raise Refused("The runs must be of the same dataset")
-        items_a, items_b = await self.store.items(run_a), await self.store.items(run_b)
-        scores_a, scores_b = await self.store.scores(run_a), await self.store.scores(run_b)
-        sa, sb = _by_item(scores_a), _by_item(scores_b)
+        items_a, after = await self.store.item_page(run_a, limit, cursor)
+        items_b = await self.store.items(run_b, examples=[i["example_id"] for i in items_a]) if items_a else []
+        sa = _by_item(await self.store.scores(run_a, [i["id"] for i in items_a]))
+        sb = _by_item(await self.store.scores(run_b, [i["id"] for i in items_b]))
 
         def side(item: dict[str, Any], scores: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
             return {**{k: item.get(k) for k in ("id", "output", "status", "error", "duration_ms")},
@@ -209,7 +210,8 @@ class RunExecutor:
         rows = [{"example_id": ia["example_id"], "input": ia["input"], "reference": ia["reference"],
                  "a": side(ia, sa), "b": None if (ib := other.get(ia["example_id"])) is None else side(ib, sb)}
                 for ia in items_a]
-        return {"a": {**a, **await self._report(run_a)}, "b": {**b, **await self._report(run_b)}, "rows": rows}
+        return {"a": {**a, **await self._report(run_a)}, "b": {**b, **await self._report(run_b)}, "rows": rows,
+                "next": after}
 
     async def score(self, run_id: str, metrics: list[str]) -> dict[str, dict[str, Any]]:
         """Score the run's items with ``metrics``, which need no model, replacing their earlier scores; the summary

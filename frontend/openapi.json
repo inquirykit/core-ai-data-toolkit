@@ -2351,6 +2351,17 @@
           "b": {
             "$ref": "#/components/schemas/RunSummary"
           },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/CompareRow"
@@ -21839,7 +21850,7 @@
     },
     "/admin/runs/compare/{run_a}/{run_b}": {
       "get": {
-        "description": "The two runs' outputs and scores side by side, example by example, with each run's summary and\nclassification report.",
+        "description": "The two runs' outputs and scores side by side, example by example, a page of the first run's at a time, with\neach run's summary and classification report.",
         "operationId": "compare_runs_admin_runs_compare__run_a___run_b__get",
         "parameters": [
           {
@@ -21858,6 +21869,36 @@
             "schema": {
               "title": "Run B",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The previous page's next",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's next",
+              "title": "Cursor"
             }
           }
         ],

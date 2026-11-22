@@ -236,6 +236,7 @@ class Comparison(Out):
     a: RunSummary
     b: RunSummary
     rows: list[CompareRow]
+    next: str | None = None
 
 
 # The metrics POST /admin/runs/{id}/score takes

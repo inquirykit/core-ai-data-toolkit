@@ -16,12 +16,17 @@ import type { Comparison, Dataset } from "../../shared/types";
 import { TONE_CLASS, evalsHref, fmtScore, inputPreview, metricLabel, outputPreview, referencePreview, scoreTone } from "./evals";
 import { MetricChip } from "./EvalsRun";
 import { EntityChips, ReportChips } from "./EvalsReport";
-import { DetailSkeleton } from "../layout";
+import { DetailSkeleton, Pager, useCursorPages } from "../layout";
+
+const ROWS_PAGE = 100;
 
 export function CompareView({ dataset, runs }: { dataset: Dataset; runs: [string, string] }) {
   const client = useApi();
   const [open, setOpen] = useState<string | null>(null);
-  const query = client.useQuery("get", "/admin/runs/compare/{run_a}/{run_b}", { params: { path: { run_a: runs[0], run_b: runs[1] } } });
+  const pages = useCursorPages(runs.join("|"));
+  const query = client.useQuery("get", "/admin/runs/compare/{run_a}/{run_b}", {
+    params: { path: { run_a: runs[0], run_b: runs[1] }, query: { limit: ROWS_PAGE, cursor: pages.cursor } },
+  });
   const { data } = query;
   const error = errorText(query.error);
   if (error) return <EmptyCard icon={FlaskConical} title="Could not compare" body={error} />;
@@ -124,7 +129,7 @@ export function CompareView({ dataset, runs }: { dataset: Dataset; runs: [string
             {data.b.name}
           </a>
         </CardTitle>
-        <CardDescription>{fmtInt(data.rows.length)} examples side by side</CardDescription>
+        <CardDescription>{fmtInt(data.a.done)} examples side by side</CardDescription>
       </CardHeader>
       <div className="grid gap-3 border-b px-6 py-3 sm:grid-cols-2">
         {sides.map(([side, run]) => (
@@ -156,6 +161,20 @@ export function CompareView({ dataset, runs }: { dataset: Dataset; runs: [string
           empty="No examples"
         />
       </div>
+      {(pages.hasPrevious || data.next) && (
+        <div className="border-t px-6 py-2">
+          <Pager
+            start={pages.index * ROWS_PAGE}
+            shown={data.rows.length}
+            count={data.a.done}
+            hasPrevious={pages.hasPrevious}
+            hasNext={!!data.next}
+            loading={query.isFetching}
+            onPrevious={pages.previous}
+            onNext={() => pages.next(data.next ?? undefined)}
+          />
+        </div>
+      )}
     </Card>
   );
 }

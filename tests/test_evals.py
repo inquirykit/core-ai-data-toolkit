@@ -477,9 +477,14 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     assert (pairwise["wins"], pairwise["ties"], pairwise["losses"]) == (0, 0, 3) and pairwise["mean"] == 0.0
 
     compare = client.get(f"/admin/runs/compare/{run_a['id']}/{run_b['id']}").json()
-    assert len(compare["rows"]) == 3
+    assert len(compare["rows"]) == 3 and compare.get("next") is None
     assert compare["rows"][0]["a"]["output"]["text"] == "echo: one" and compare["rows"][0]["b"]["output"]["text"].startswith("echo: one, and")
     assert compare["a"]["summary"]["exact_match"]["mean"] == pytest.approx(2 / 3)
+    # A page at a time, each row beside the other run's item of its example, with its scores.
+    first = client.get(f"/admin/runs/compare/{run_a['id']}/{run_b['id']}", params={"limit": 2}).json()
+    rest = client.get(f"/admin/runs/compare/{run_a['id']}/{run_b['id']}", params={"limit": 2, "cursor": first["next"]}).json()
+    assert first["rows"] + rest["rows"] == compare["rows"] and rest.get("next") is None
+    assert rest["rows"][0]["a"]["scores"] and rest["a"]["summary"] == compare["a"]["summary"]
     assert client.get(f"/admin/datasets/{dataset['id']}").json()["run_list"][0]["id"] == run_b["id"]
 
 

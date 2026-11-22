@@ -438,15 +438,18 @@ class EvalStore(DocumentStore):
         """The examples the run has an item for (a resumed run skips them)."""
         return {r["example_id"] for r in self._select(f"SELECT example_id FROM {ITEM} WHERE run_id = $r", {"r": run_id})}
 
-    def _items(self, run_id: str, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
+    def _items(self, run_id: str, limit: int | None = None, offset: int = 0,
+               examples: list[str] | None = None) -> list[dict[str, Any]]:
         """The run's items with their example's input and reference, in the examples' order (``limit`` of them from
-        ``offset``): one join, which reads the run's examples only. NotFound for no such run. Blocking."""
+        ``offset``; of these ``examples`` only): one join, which reads the run's examples only. NotFound for no such
+        run. Blocking."""
         self._get_run(run_id)
         page = "" if limit is None else f" LIMIT {int(limit)} OFFSET {int(offset)}"
+        where = Where().add("i.run_id", "=", run_id).among("i.example_id", examples)
         rows = self._select(
             f"SELECT i.* EXCLUDE (text), e.input, e.reference, e.task, e.source_output, e.source_model_id "
-            f"FROM {ITEM} AS i JOIN {EXAMPLE} AS e ON e.id = i.example_id WHERE i.run_id = $r "
-            f"ORDER BY e.created, e.id{page}", {"r": run_id})
+            f"FROM {ITEM} AS i JOIN {EXAMPLE} AS e ON e.id = i.example_id{where} "
+            f"ORDER BY e.created, e.id{page}", where.params)
         return [{**decoded(r), "input": r["input"], "reference": _loads(r["reference"]), "task": r["task"],
                  "source_output": r["source_output"], "source_model_id": r["source_model_id"]} for r in rows]
 

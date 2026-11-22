@@ -60,6 +60,8 @@ const CONTEXT_REFRESH_MS = 60_000;
 /** How many requests of the range the table lists. */
 const REQUEST_LIMIT = 200;
 const LOG_LIMIT = 2000;
+// How often the log is read while another tab shows, for the count on its tab: only the lines since the last read.
+const LOG_COUNT_MS = 30_000;
 /** The chart's side margins (ActivityChart M.l + M.r), to size the plot. */
 const CHART_MARGINS = 64;
 
@@ -183,7 +185,8 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
     }).data ?? null;
   const fetched = activity.data ?? NOTHING;
   const activityError = errorText(activity.error);
-  // The log, whatever the range, polled while its tab shows: each load asks for the lines after the last one the cache holds.
+  // The log, whatever the range, polled while its tab shows, and now and then for its tab's count: each load asks for the
+  // lines after the last one the cache holds.
   const queries = useQueryClient();
   const logsLoad = useQuery({
     queryKey: ["admin", "logs"],
@@ -192,7 +195,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
       const log = await client.get("/admin/logs", { params: { query: { after_id: lines.length ? lines[lines.length - 1].id : 0, limit: LOG_LIMIT } }, signal });
       return { lines: mergeLogs(lines, log.lines, log.capacity), info: { capacity: log.capacity, level: log.level } };
     },
-    ...poll(tab === "logs" ? REFRESH_MS : 0),
+    ...poll(tab === "logs" ? REFRESH_MS : LOG_COUNT_MS),
   });
   const logs = logsLoad.data?.lines ?? NO_LINES;
   const logsInfo = logsLoad.data?.info ?? null;

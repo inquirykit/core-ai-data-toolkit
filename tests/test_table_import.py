@@ -91,10 +91,14 @@ def test_a_tsv_and_a_new_table(client):
     assert rows(client, "fresh") == [{"id": "w1", "word": "hello world"}]
 
 
-def test_a_csv_split_by_semicolons_with_decimal_commas(client):
-    task = imported(client, "goods", b"n;price;code\n7;1,5;S1\n8;2;S2\n")
+def test_a_csv_split_by_semicolons_and_one_of_a_column(client):
+    task = imported(client, "goods", b"n;price;code\n7;1.5;S1\n8;2;S2\n")
     assert task["result"]["written"] == 2
     assert {r["code"]: r["price"] for r in rows(client, "goods", "&code=S1")} == {"S1": 1.5}
+    # A decimal comma is no number (1,234 may be a thousand): refused, not misread.
+    assert imported(client, "goods", b"n;price;code\n9;1,5;S3\n")["result"]["skipped"] == 1
+    said = b"note\n" + b"".join(b"He said no; she said yes %d\n" % i for i in range(40))
+    assert imported(client, "notes", said)["result"]["written"] == 40
 
 
 @pytest.mark.parametrize("body,fmt,error", [

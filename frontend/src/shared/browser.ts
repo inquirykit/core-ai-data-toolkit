@@ -54,11 +54,37 @@ export function download(name: string, text: string, type = "application/json") 
   save(new Blob([text], { type }), name);
 }
 
+/** The browser's picker of a file to save to (Chrome, Edge), which TypeScript's DOM types do not name yet. */
+type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
+
+/** Bytes past which a reply is not held in the page's memory to be saved, where the browser can help it. */
+const HELD_BYTES = 64 * 1024 * 1024;
+
 /**
- * Save a reply's body (``client.raw``) as a file named ``name``. Saved as plain bytes whatever type it came
- * with: the link to it is an object URL of this origin, which must never open as a page here (an uploaded
- * web page would then run beside the key the admin keeps).
+ * Save a reply's body (``client.raw``) as a file named ``name``. One larger than HELD_BYTES, or of a size it does
+ * not tell (a table's export), is written as it arrives to a file the admin picks, where the browser lets the page
+ * (Chrome, Edge), so a backup of gigabytes never sits in the page's memory. Otherwise, or when the browser will not
+ * show the picker (the click too long ago), it is read whole, then saved as plain bytes whatever type it came with:
+ * the link to it is an object URL of this origin, which must never open as a page here (an uploaded web page would
+ * then run beside the key the admin keeps).
  */
 export async function downloadResponse(response: Response, name: string) {
+  const pick = (globalThis as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  const size = Number(response.headers.get("Content-Length") ?? NaN);
+  if (pick && response.body && !(size <= HELD_BYTES)) {
+    let file: FileSystemFileHandle | null = null;
+    try {
+      file = await pick({ suggestedName: name });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        await response.body.cancel(); // the picker closed: nothing saved
+        return;
+      }
+    }
+    if (file) {
+      await response.body.pipeTo(await file.createWritable());
+      return;
+    }
+  }
   save(new Blob([await response.blob()], { type: "application/octet-stream" }), name);
 }

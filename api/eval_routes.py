@@ -7,6 +7,7 @@ dataset, scored by metrics or an LLM judge, and two runs compare example by
 example. Every route needs the admin key.
 """
 
+import asyncio
 import json
 from collections import Counter
 from typing import Annotated, Any
@@ -132,7 +133,7 @@ async def add_examples(store: deps.Evals, requests: deps.Monitoring, dataset_id:
     """Add examples given directly, copied from traces, or parsed from JSON Lines; any mix."""
     examples = [e.model_dump() for e in body.examples]
     if body.jsonl:
-        examples += _parse_jsonl(body.jsonl)
+        examples += await asyncio.to_thread(_parse_jsonl, body.jsonl)
     if not examples and not body.trace_ids:
         raise Refused("Give examples, trace_ids or jsonl")
     added = 0
@@ -141,7 +142,7 @@ async def add_examples(store: deps.Evals, requests: deps.Monitoring, dataset_id:
     if body.trace_ids:
         if requests is None:
             raise NotFound("The request history is off: MONITORING_RETENTION_DAYS is 0")
-        added += await store.add_from_traces(dataset_id, [await requests.trace(id) for id in body.trace_ids])
+        added += await store.add_from_traces(dataset_id, await requests.traces(body.trace_ids))
     return {"added": added}
 
 

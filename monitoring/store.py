@@ -462,18 +462,27 @@ class MonitoringStore(QueuedStore):
     def trace(self, trace_id: str) -> dict[str, Any]:
         """One input of a request with its output, and the request's model, outcome and timing; NotFound once it is
         gone (TRACE_RETENTION_DAYS)."""
+        return self._traces([trace_id])[0]
+
+    def _traces(self, trace_ids: list[str]) -> list[dict[str, Any]]:
+        """Those traces, as ``trace`` gives each, in the order given: NotFound for the first one gone."""
         rows = self._select(f"SELECT t.id, t.ts, t.input, t.output, t.input_chars, t.output_chars, t.error, "
                             f"left(t.text, {PREVIEW_CHARS}) AS preview, r.model_id, r.task, r.status, r.duration_ms, "
                             f"r.cold, r.tags, r.session, r.backend, f.trace_id AS f_trace_id, f.ts AS f_ts, "
                             f"f.score AS f_score, f.correction AS f_correction, f.comment AS f_comment, "
                             f"f.key_id AS f_key_id FROM {TRACE} t JOIN {REQUEST} r ON r.id = t.request_id "
-                            f"LEFT JOIN {FEEDBACK} f ON f.trace_id = t.id WHERE t.id = $id", {"id": trace_id})
-        if not rows:
-            raise NotFound(f"No trace {trace_id!r}")
-        row = rows[0]
-        given = {k.removeprefix("f_"): row.pop(k) for k in list(row) if k.startswith("f_")}
-        row["feedback"] = given if given["trace_id"] is not None else None
-        return row
+                            f"LEFT JOIN {FEEDBACK} f ON f.trace_id = t.id WHERE t.id = ANY($ids)", {"ids": list(trace_ids)})
+        found = {}
+        for row in rows:
+            given = {k.removeprefix("f_"): row.pop(k) for k in list(row) if k.startswith("f_")}
+            row["feedback"] = given if given["trace_id"] is not None else None
+            found[row["id"]] = row
+        gone = next((id for id in trace_ids if id not in found), None)
+        if gone is not None:
+            raise NotFound(f"No trace {gone!r}")
+        return [found[id] for id in trace_ids]
+
+    traces = on_pool(_traces)
 
     @on_pool
     def give_feedback(self, trace_id: str, feedback: dict[str, Any], key_id: str | None = None,

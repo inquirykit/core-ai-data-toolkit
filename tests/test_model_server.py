@@ -758,6 +758,9 @@ def test_a_server_ends_with_a_service_killed_without_stopping_it():
             os.killpg(group, 0)
         except ProcessLookupError:
             return True
+        except PermissionError:
+            # macOS, while every process of the group has ended and one is not reaped yet (Linux gives no error).
+            return False
         return False
 
     until(ended, 8, "the server's process group to end")

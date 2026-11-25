@@ -63,7 +63,7 @@ logger = logging.getLogger(__name__)
 # propagate to the root, so they are attached too.
 log_buffer = LogBuffer().install(None, "uvicorn", "uvicorn.access")
 # The service's version, as the API schema and each evidence record state it.
-APP_VERSION = "0.5alpha28"
+APP_VERSION = "0.7alpha4"
 
 
 def _answer(request: Request, message: str, status: int, headers: dict[str, str] | None = None) -> JSONResponse:

@@ -1,7 +1,7 @@
 {
   "name": "ai-toolkit-frontend",
   "private": true,
-  "version": "0.5.0-alpha.28",
+  "version": "0.7.0-alpha.4",
   "type": "module",
   "description": "The /admin and /admin/setup pages. Builds into ../api/static.",
   "scripts": {

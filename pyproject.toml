@@ -5,7 +5,7 @@
 # environment (jobs/README.md), whose versions conflict with these.
 [project]
 name = "ai-toolkit"
-version = "0.5alpha28"
+version = "0.7alpha4"
 description = "A self-hosted service for small AI models and the data work around them"
 license = "MIT"
 requires-python = ">=3.11"

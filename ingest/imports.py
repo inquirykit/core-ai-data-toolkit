@@ -110,7 +110,7 @@ def row_id(started_ms: int, salt: int, n: int) -> str:
     return f"{value:032x}"
 
 
-def _cell(text: str, field: dict[str, Any] | None, number: Callable[[str], float | None] = lambda _: None) -> Any:
+def _cell(text: str, field: dict[str, Any] | None, number: Callable[[str], float | None]) -> Any:
     """A CSV cell as its field's type (ValueError when it is not one), or as a filter reads it on an undeclared field;
     a number written with the file's decimal comma (``number``: Rows.number) is a number, for a number field or any."""
     written = number(text)

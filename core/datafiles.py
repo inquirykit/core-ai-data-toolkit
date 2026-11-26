@@ -7,15 +7,17 @@ shows are the columns training finds, and an import reads a file as they do. Its
 (FORMATS); Parquet is read by DuckDB and pandas only.
 
 A data file is UTF-8 text, a byte order mark before it (Excel's "CSV UTF-8" writes one) left out; one in another
-encoding is refused. A CSV's first line names its columns, each name trimmed of the spaces around it; a header with
-a column of no name, or two of one name, is refused, which every reader would name its own way (DuckDB "a_1" and
-"column1", pandas "a.1" and "Unnamed: 1"), so DuckDB and pandas are given the names. Its delimiter and decimal mark
-are guessed from its first lines: a spreadsheet saved in many locales writes ";" between fields and "," in numbers ("1,5"); left to its own
-sniffer, DuckDB would split such a file on the commas. A JSON file is an array of objects, or an object a line as JSON
-Lines is. A CSV's row with more cells than its header names is left out, and one cut short has its missing cells
-empty; DuckDB, which cannot do both in one read, leaves out both (and a cell, past the rows it typed the columns by,
-that does not fit its column's type): a summary is a guide. The standard library only, so any environment can import
-it.
+encoding is refused. A JSON file is an array of objects, or an object a line as JSON Lines is.
+
+A CSV's first line names its columns, each name trimmed of the spaces around it. A header with a column of no name, or
+two of one name, is refused, since every reader would name them its own way (DuckDB "a_1" and "column1", pandas "a.1"
+and "Unnamed: 1"); DuckDB and pandas are given the names. Its delimiter and decimal mark are guessed from its first
+lines: a spreadsheet saved in many locales writes ";" between fields and "," in numbers ("1,5"); left to its own
+sniffer, DuckDB would split such a file on the commas. A row with more cells than the header names is left out, and
+one cut short has its missing cells empty. DuckDB cannot do both in one read, so a summary leaves out both, and a cell
+that does not fit the type it gave its column from the rows before: a summary is a guide.
+
+The standard library only, so any environment can import it.
 """
 
 import codecs
@@ -119,11 +121,9 @@ def _dialect(path: str) -> tuple[str, str]:
 class Rows:
     """A data file's rows, read a batch at a time and never the whole file at once, each ``(where, row)``: where it is
     in the file ("line 3", "row 3") and the row, a dict of its columns, or why it does not fit (a text). A CSV's row
-    is its cells as text by the columns its header names (``names``), one cut short given its missing cells empty
-    (``decimal``: its decimal mark, ``number``: a cell written with it as a number); a
-    row with more cells than the header names does not fit. Unreadable for a header of a column of no name, or of two
-    of one name. A JSON object is taken as written, anything else in its
-    place does not fit.
+    is its cells as text by the columns its header names (``names``), one cut short given its missing cells empty; a
+    row with more cells than the header names does not fit. ``decimal`` is its decimal mark, and ``number`` reads a
+    cell written with a decimal comma. A JSON object is taken as written; anything else in its place does not fit.
 
     ``format`` is the file's, else its name's ending says it (FORMATS). Unreadable for a file that cannot be read as
     its format, when it is opened or at the batch that finds it. Its progress is how far into the file's bytes it has

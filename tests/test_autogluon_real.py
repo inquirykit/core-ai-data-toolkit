@@ -209,4 +209,4 @@ def test_pandas_reads_each_data_file_as_the_other_readers_do(tmp_path):
         if sample.refused:
             assert sample.refused in read[path].get("error", ""), (sample.name, read[path])
         else:
-            assert read[path] == {"columns": sample.columns, "rows": sample.typed or sample.rows}, sample.name
+            assert read[path] == {"columns": sample.columns, "rows": sample.found("pandas")}, sample.name

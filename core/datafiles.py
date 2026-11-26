@@ -12,7 +12,10 @@ a column of no name, or two of one name, is refused, which every reader would na
 "column1", pandas "a.1" and "Unnamed: 1"), so DuckDB and pandas are given the names. Its delimiter and decimal mark
 are guessed from its first lines: a spreadsheet saved in many locales writes ";" between fields and "," in numbers ("1,5"); left to its own
 sniffer, DuckDB would split such a file on the commas. A JSON file is an array of objects, or an object a line as JSON
-Lines is. The standard library only, so any environment can import it.
+Lines is. A CSV's row with more cells than its header names is left out, and one cut short has its missing cells
+empty; DuckDB, which cannot do both in one read, leaves out both (and a cell, past the rows it typed the columns by,
+that does not fit its column's type): a summary is a guide. The standard library only, so any environment can import
+it.
 """
 
 import codecs
@@ -62,7 +65,7 @@ def duckdb_source(path: str | Path) -> tuple[str, dict[str, Any]]:
     if format in ("csv", "tsv"):
         source["delim"], source["decimal"], source["names"] = _csv(path, format)
         return ("read_csv($p, delim = $delim, decimal_separator = $decimal, header = true, names = $names, "
-                f"auto_type_candidates = {DUCKDB_TYPES})"), source
+                f"ignore_errors = true, auto_type_candidates = {DUCKDB_TYPES})"), source
     if format == "parquet":
         return "read_parquet($p)", source
     return f"read_json($p, format = '{'array' if format == 'json' else 'newline_delimited'}')", source
@@ -75,7 +78,8 @@ def pandas_read(path: str | Path) -> tuple[str, dict[str, Any]]:
     format = _format(path)
     if format in ("csv", "tsv"):
         delimiter, decimal, names = _csv(path, format)
-        return "read_csv", {"sep": delimiter, "decimal": decimal, "encoding": "utf-8-sig", "header": 0, "names": names}
+        return "read_csv", {"sep": delimiter, "decimal": decimal, "encoding": "utf-8-sig", "header": 0, "names": names,
+                            "on_bad_lines": "skip"}
     if format == "parquet":
         return "read_parquet", {}
     return "read_json", {"lines": format == "jsonl", "encoding": "utf-8-sig"}

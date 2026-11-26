@@ -22,7 +22,9 @@ TEXTS = [{"text": "great", "label": "pos"}, {"text": "awful", "label": "neg"}, {
 @dataclass(frozen=True)
 class Sample:
     """A data file, and what every reader finds in it: its columns and rows (a CSV's cells as text), and the rows as
-    an import and a summary type them when that differs; or the refusal every reader gives."""
+    an import, a summary and pandas type them when that differs; or the refusal every reader gives. ``differs``: what
+    one of those three ("import", "summary", "pandas") finds where it cannot find the same (the import leaves an
+    empty cell out, a summary a row cut short, pandas gives an empty cell null)."""
 
     name: str
     body: bytes
@@ -30,6 +32,10 @@ class Sample:
     rows: list[dict[str, Any]] = field(default_factory=list)
     typed: list[dict[str, Any]] | None = None
     refused: str | None = None
+    differs: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+
+    def found(self, reader: str) -> list[dict[str, Any]]:
+        return self.differs.get(reader, self.typed or self.rows)
 
 
 def _lines(rows: list[dict[str, Any]]) -> bytes:
@@ -51,6 +57,15 @@ SAMPLES = [
     Sample("decimal.csv", b"city;price\noslo;1,5\nrome;-12,25\n", ["city", "price"],
            [{"city": "oslo", "price": "1,5"}, {"city": "rome", "price": "-12,25"}],
            typed=[{"city": "oslo", "price": 1.5}, {"city": "rome", "price": -12.25}]),
+    # A row with more cells than the header names is left out; one cut short has its missing cells empty.
+    Sample("long.csv", b"text,label\ngreat,pos\nawful,neg,extra\nfine,pos\n", ["text", "label"],
+           [{"text": "great", "label": "pos"}, {"text": "fine", "label": "pos"}]),
+    Sample("short.csv", b"text,label\ngreat,pos\nawful\nfine,pos\n", ["text", "label"],
+           [{"text": "great", "label": "pos"}, {"text": "awful", "label": ""}, {"text": "fine", "label": "pos"}],
+           differs={"import": [{"text": "great", "label": "pos"}, {"text": "awful"}, {"text": "fine", "label": "pos"}],
+                    "summary": [{"text": "great", "label": "pos"}, {"text": "fine", "label": "pos"}],
+                    "pandas": [{"text": "great", "label": "pos"}, {"text": "awful", "label": None},
+                               {"text": "fine", "label": "pos"}]}),
     # A header's names trimmed; one of no name, or two of one name, refused by every reader alike.
     Sample("spaced.csv", b" text , label\ngreat,pos\n", ["text", "label"], TEXTS[:1]),
     Sample("twice.csv", b"text,text,label\ngreat,awful,pos\n", refused="Two columns are named 'text'"),
@@ -77,7 +92,8 @@ def test_records_and_the_trainers_read_a_sample(sample, tmp_path):
         return
     assert records(path) == sample.rows
     if "text" in sample.columns and "label" in sample.columns:
-        assert read_rows(str(path), "text", "label") == [(r["text"], r["label"]) for r in sample.rows]
+        # The rows with a text and a label: a trainer skips the others.
+        assert read_rows(str(path), "text", "label") == [(r["text"], r["label"]) for r in sample.rows if r["label"]]
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=IDS)
@@ -97,7 +113,7 @@ def test_an_import_reads_a_sample(sample, client):
         return
     assert task["status"] == "succeeded", task["error"]
     got = client.get(f"/db/{WORKSPACE}/{table}?_limit=1000").json()["rows"]
-    assert [{k: v for k, v in row.items() if k != "id"} for row in got] == (sample.typed or sample.rows)
+    assert [{k: v for k, v in row.items() if k != "id"} for row in got] == sample.found("import")
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=IDS)
@@ -109,7 +125,7 @@ def test_a_summary_reads_a_sample(sample, client):
         return
     assert r.status_code == 200, r.text
     assert [c["name"] for c in r.json()["columns"]] == sample.columns
-    assert r.json()["head"] == (sample.typed or sample.rows)
+    assert r.json()["head"] == sample.found("summary")
 
 
 def test_a_json_array_is_read_a_window_at_a_time_across_its_edges(tmp_path):
@@ -138,7 +154,7 @@ def test_pandas_is_told_how_each_format_is_read(tmp_path):
         (tmp_path / name).write_bytes(body)
         return pandas_read(tmp_path / name)
 
-    csv = {"encoding": "utf-8-sig", "decimal": "."}
+    csv = {"encoding": "utf-8-sig", "decimal": ".", "on_bad_lines": "skip"}
     assert told("excel.csv", SAMPLES[0].body) == ("read_csv", {**csv, "sep": ";", "header": 0, "names": ["text", "label"]})
     assert told("sheet.tab", b"a\tb\n1,5\t2\n") == ("read_csv", {**csv, "sep": "\t", "header": 0, "names": ["a", "b"]})
     assert told("lines.json", _lines(TEXTS)) == ("read_json", {"lines": True, "encoding": "utf-8-sig"})

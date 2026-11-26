@@ -337,8 +337,8 @@ def test_the_wait_is_the_passes_ahead_at_the_average_pass_shared_among_the_slots
         assert line.wait_ms == 0  # a slot is free
         model.gate.clear()
         calls = [await started(line, ["r"]) for _ in range(5)]
-        # Two running and three waiting: four passes before the next request's turn, two at a time.
-        assert line.waiting == 3 and line.wait_ms == pytest.approx(200)
+        # Two running and three waiting, a pass each: five passes before the next request's turn, two at a time.
+        assert line.waiting == 3 and line.wait_ms == pytest.approx(250)
         model.gate.set()
         await asyncio.gather(*calls)
         assert line.waiting == 0 and line.wait_ms == 0
@@ -347,17 +347,17 @@ def test_the_wait_is_the_passes_ahead_at_the_average_pass_shared_among_the_slots
 
 
 def test_a_request_going_alone_is_its_passes_to_wait_for():
-    """POST /inference/batch's requests skip the batcher and wait for the model's slot: each is as many passes as its
-    items make, not one."""
+    """POST /inference/batch's requests skip the batcher and wait for the model's slot: each, running or waiting, is as
+    many passes as its items make, not one."""
     async def scenario():
         model = Passes(batch_size=4)
         line = Line(model, batch_wait_s=0.005)
         line.avg_ms = 100.0
         model.gate.clear()
-        running = await started(line, ["r"])
+        running = await started(line, [list("abcd"), list("efgh")])
         waiting = [await started(line, [["a", "b"]]), await started(line, [list("abcd"), list("efgh")])]
-        # One pass running; one of 2 items waiting (a pass) and one of 8 (two).
-        assert line.waiting == 2 and line.wait_ms == pytest.approx(400)
+        # 8 items running (two passes); one of 2 items waiting (a pass) and one of 8 (two).
+        assert line.waiting == 2 and line.wait_ms == pytest.approx(500)
         model.gate.set()
         await asyncio.gather(running, *waiting)
 

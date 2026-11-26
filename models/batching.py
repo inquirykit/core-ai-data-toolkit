@@ -183,6 +183,8 @@ class Batcher:
         # How many batches went out, and of how many requests: what /models/status could show.
         self.batches = 0
         self.requests = 0
+        # The passes of the batch running now (a bulk request's batch is several); 0 while none runs.
+        self.running = 0
 
     @property
     def waiting(self) -> int:
@@ -229,6 +231,7 @@ class Batcher:
                         continue
                     self.batches += 1
                     self.requests += len(batch)
+                    self.running = max(1, math.ceil(sum(w.items for w in batch) / self.max_size))
                     started = time.perf_counter()
                     try:
                         results = await self.model.run_batch([w.request for w in batch])
@@ -236,9 +239,10 @@ class Batcher:
                     except Exception as e:
                         failed = e
                     else:
-                        # The time of a pass of up to max_size items: a bulk request's batch is several passes.
-                        passes = max(1, math.ceil(sum(w.items for w in batch) / self.max_size))
-                        self.note((time.perf_counter() - started) * 1000 / passes)
+                        # The time of a pass of up to max_size items.
+                        self.note((time.perf_counter() - started) * 1000 / self.running)
+                    finally:
+                        self.running = 0
                 if failed is None:
                     for waiting, result in zip(batch, results):
                         _settle(waiting.future, result)
@@ -322,6 +326,8 @@ class Line:
                         if batch_wait_s > 0 and self._size is not None else None)
         # Running average of a pass's time in ms, recent ones weighing more; None until one finishes.
         self.avg_ms: float | None = None
+        # The passes of the requests running now alone (the batcher's batch counts its own).
+        self._running = 0
 
     @property
     def max_concurrency(self) -> int:
@@ -358,8 +364,12 @@ class Line:
             return [await self.batcher.run(requests[0], priority)]
         passes = self._passes(requests)
         async with self.slots.take(priority, passes):
+            self._running += passes
             started = time.perf_counter()
-            results = await call(self.model, requests)
+            try:
+                results = await call(self.model, requests)
+            finally:
+                self._running -= passes
             self._note((time.perf_counter() - started) * 1000 / passes)
         return results
 
@@ -375,11 +385,14 @@ class Line:
         self.avg_ms = ms if self.avg_ms is None else 0.8 * self.avg_ms + 0.2 * ms
 
     def _ahead(self, priority: int, batched: bool) -> int:
-        """The passes a request of ``priority`` joining now waits for: with every slot held, the pass running and those
-        of the waits for a slot that go before it; and the batches of the batcher's requests that go before it. One
-        that goes alone takes a free slot at once; one that joins the batcher waits for the full batches ahead of the
-        one it joins."""
-        passes = self.slots.ahead(priority) + int(self.slots.full)
+        """The passes a request of ``priority`` joining now waits for: with every slot held, those running (at least
+        one) and those of the waits for a slot that go before it; and the batches of the batcher's requests that go
+        before it. One that goes alone takes a free slot at once; one that joins the batcher waits for the full
+        batches ahead of the one it joins."""
+        passes = 0
+        if self.slots.full:
+            running = self._running + (self.batcher.running if self.batcher is not None else 0)
+            passes = max(1, running) + self.slots.ahead(priority)
         if self.batcher is not None:
             items = self.batcher.items_at(priority)
             if batched:

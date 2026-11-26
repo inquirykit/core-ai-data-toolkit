@@ -98,8 +98,14 @@ def test_a_csv_split_by_semicolons_and_one_of_a_column(client):
     task = imported(client, "goods", b"n;price;code\n7;1.5;S1\n8;2;S2\n")
     assert task["result"]["written"] == 2
     assert {r["code"]: r["price"] for r in rows(client, "goods", "&code=S1")} == {"S1": 1.5}
-    # A decimal comma is no number (1,234 may be a thousand): refused, not misread.
-    assert imported(client, "goods", b"n;price;code\n9;1,5;S3\n")["result"]["skipped"] == 1
+    # A ";" file whose numbers are written with a decimal comma, as its locales save one: a number field's 1,5 is 1.5,
+    # as a data file's summary and AutoGluon read it; an integer's 1,0 is no integer.
+    assert imported(client, "goods", b"n;price;code\n9;1,5;S3\n")["result"]["written"] == 1
+    assert {r["code"]: r["price"] for r in rows(client, "goods", "&code=S3")} == {"S3": 1.5}
+    assert imported(client, "goods", b"n;price;code\n1,0;2,5;S4\n")["result"]["skipped"] == 1
+    # Undeclared: written so, a number too; with thousands separators, text, since nothing says what its dots mean.
+    imported(client, "sums", b"city;sum\noslo;-12,25\nrome;1.234,5\nlima;3,5\n")
+    assert {r["city"]: r["sum"] for r in rows(client, "sums")} == {"oslo": -12.25, "rome": "1.234,5", "lima": 3.5}
     said = b"note\n" + b"".join(b"He said no; she said yes %d\n" % i for i in range(40))
     assert imported(client, "notes", said)["result"]["written"] == 40
     # A header split only by ";", the lines' commas making the sniffer guess ",".

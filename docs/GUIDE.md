@@ -1104,7 +1104,9 @@ batch at a time, each row checked as any write is; the table is made by its
 first rows if it is not there. A CSV's cells are text: a declared field's is
 read as its type (`true`/`false`/`1`/`0`/`yes`/`no` for a boolean, JSON for a
 list or an object), another's as a filter reads it, so `n=3` finds the row
-whose cell said 3, and an empty cell is no value. Column names become field
+whose cell said 3, and an empty cell is no value. In a `;` file whose numbers
+are written with a decimal comma, as many locales save one, `1,5` is the
+number 1.5 (`1.234,5` stays text). Column names become field
 names (`First Name` is `First_Name`); a column `id` is the row's id. A row with
 an id replaces the row of that id; one without gets a new one, in the file's
 order. A row that does not fit is skipped, and the task's result counts the

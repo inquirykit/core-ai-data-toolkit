@@ -115,7 +115,8 @@ def _dialect(path: str) -> tuple[str, str]:
 class Rows:
     """A data file's rows, read a batch at a time and never the whole file at once, each ``(where, row)``: where it is
     in the file ("line 3", "row 3") and the row, a dict of its columns, or why it does not fit (a text). A CSV's row
-    is its cells as text by the columns its header names (``names``), one cut short given its missing cells empty; a
+    is its cells as text by the columns its header names (``names``), one cut short given its missing cells empty
+    (``decimal``: its decimal mark, ``number``: a cell written with it as a number); a
     row with more cells than the header names does not fit. Unreadable for a header of a column of no name, or of two
     of one name. A JSON object is taken as written, anything else in its
     place does not fit.
@@ -130,6 +131,7 @@ class Rows:
         if self.format not in TEXT:
             raise Unreadable(f"{path.name}: give a CSV, TSV, JSON Lines or JSON file")
         self.names: list[str] = []
+        self.decimal = "."
         self.raw: BinaryIO = open(path, "rb")
         try:
             self.size = max(1, os.fstat(self.raw.fileno()).st_size)
@@ -137,7 +139,7 @@ class Rows:
                 self.format = "jsonl"
             self.text: TextIO = io.TextIOWrapper(self.raw, encoding="utf-8-sig", newline="")
             if self.format in ("csv", "tsv"):
-                delimiter, _ = _split(path, self.format)
+                delimiter, self.decimal = _split(path, self.format)
                 # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB.
                 csv.field_size_limit(max(csv.field_size_limit(), self.size))
                 self._csv_reader = csv.reader(self.text, delimiter=delimiter)
@@ -167,6 +169,14 @@ class Rows:
             if not done:
                 break
             n -= len(done)
+
+    def number(self, cell: str) -> float | None:
+        """A CSV's cell written as a number with the file's decimal comma (digits, a comma, digits: "-12,5"), as a
+        number; None for any other cell, and in a file whose decimal mark is a dot. A cell with thousands separators
+        ("1.234,5") is none, since nothing guessed what its dots mean."""
+        if self.decimal != "," or not _COMMA_DECIMAL.fullmatch(cell := cell.strip()):
+            return None
+        return float(cell.replace(",", "."))
 
     def fraction(self) -> float:
         return min(1.0, self.raw.tell() / self.size)

@@ -17,7 +17,10 @@ before it ("First Name" is First_Name). A column named id is the row's id. A
 cell is text: a declared field's is read as its type (an integer, a number, a
 boolean as true/false/1/0/yes/no; a list, an object or a vector as JSON); an
 undeclared field's as a filter reads it (a number, true, false as such, else the
-text), so ?n=3 finds the row whose CSV gave n 3. An empty cell is no value. A
+text), so ?n=3 finds the row whose CSV gave n 3. In a file whose numbers are
+written with a decimal comma (core/datafiles.py guesses it, for a ";" file), a
+cell written so ("-12,5") is a number, for a number field or an undeclared one,
+as a data file's summary and AutoGluon read it. An empty cell is no value. A
 JSON Lines or JSON row is an object, taken as written.
 
 A row without an id gets one made from the task's start and the row's place in
@@ -54,7 +57,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 from core.datafiles import Rows, Unreadable
 from core.errors import Forbidden, NotFound, Refused, TooLarge
@@ -107,14 +110,20 @@ def row_id(started_ms: int, salt: int, n: int) -> str:
     return f"{value:032x}"
 
 
-def _cell(text: str, field: dict[str, Any] | None) -> Any:
-    """A CSV cell as its field's type (ValueError when it is not one), or as a filter reads it on an undeclared field."""
+def _cell(text: str, field: dict[str, Any] | None, number: Callable[[str], float | None] = lambda _: None) -> Any:
+    """A CSV cell as its field's type (ValueError when it is not one), or as a filter reads it on an undeclared field;
+    a number written with the file's decimal comma (``number``: Rows.number) is a number, for a number field or any."""
+    written = number(text)
     if field is None:
+        if written is not None:
+            return written
         try:
             return filter_value(text)
         except RecursionError:
             raise ValueError(f"{text[:100]!r} is nested too deeply") from None
     kind = field["type"]
+    if written is not None and kind in ("number", "any") and not field.get("list"):
+        return written
     try:
         if field.get("list") or kind in ("object", "vector"):
             return json.loads(text)
@@ -151,7 +160,7 @@ def _batch(rows: Rows, columns: dict[str, str] | None, fields: dict[str, dict[st
     for where, row in rows.batch(size):
         if columns is not None and isinstance(row, dict):
             try:
-                row = {columns[c]: (cell if columns[c] == "id" else _cell(cell, fields.get(columns[c])))
+                row = {columns[c]: (cell if columns[c] == "id" else _cell(cell, fields.get(columns[c]), rows.number))
                        for c, cell in row.items() if cell != ""}
             except ValueError as e:
                 row = str(e)

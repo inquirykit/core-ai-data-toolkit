@@ -47,6 +47,10 @@ SAMPLES = [
     Sample("lines.json", _lines(TEXTS), ["text", "label"], TEXTS),
     Sample("array.json", json.dumps(TEXTS).encode(), ["text", "label"], TEXTS),
     Sample("utf16.csv", "text,label\nhé,pos\n".encode("utf-16"), refused="not UTF-8"),
+    # A ";" file whose numbers are written with a decimal comma: numbers to an import, a summary and pandas.
+    Sample("decimal.csv", b"city;price\noslo;1,5\nrome;-12,25\n", ["city", "price"],
+           [{"city": "oslo", "price": "1,5"}, {"city": "rome", "price": "-12,25"}],
+           typed=[{"city": "oslo", "price": 1.5}, {"city": "rome", "price": -12.25}]),
     # A header's names trimmed; one of no name, or two of one name, refused by every reader alike.
     Sample("spaced.csv", b" text , label\ngreat,pos\n", ["text", "label"], TEXTS[:1]),
     Sample("twice.csv", b"text,text,label\ngreat,awful,pos\n", refused="Two columns are named 'text'"),

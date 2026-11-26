@@ -31,8 +31,9 @@ value taken, a ref to no row) is skipped and counted, the first MAX_ERRORS
 kept with their line. A batch the table refuses is halved until the rows it
 refuses are found, so the others are written, its vectors embedded once
 (the table store's ``put_fitting``). What stops the whole import: a
-file that cannot be read (not UTF-8, a CSV without a header, JSON that is not an
-array of objects), a table it may not write (a bucket, a kept table, the
+file that cannot be read (core/datafiles.py, which reads it as the trainers
+and a data file's summary do: not UTF-8, JSON cut short, two columns that
+are one field), a table it may not write (a bucket, a kept table, the
 service's own, past VECTOR_MAX_ROWS), or the service.
 
 Each batch written is checkpointed (the rows of the file done, and the
@@ -44,9 +45,7 @@ ended or were deleted while the service was down, and uploads cut short.
 
 import asyncio
 import contextlib
-import csv
 import hashlib
-import io
 import json
 import logging
 import os
@@ -54,10 +53,10 @@ import re
 import time
 import uuid
 from pathlib import Path
-from typing import Any, BinaryIO, TextIO
-from collections.abc import AsyncIterator, Iterator
+from typing import Any
+from collections.abc import AsyncIterator
 
-from core.datafiles import dialect
+from core.datafiles import Rows, Unreadable
 from core.errors import Forbidden, NotFound, Refused, TooLarge
 from core.uploads import receive
 from core.priorities import LOW
@@ -87,10 +86,6 @@ BOOLEANS = {"true": True, "1": True, "yes": True, "false": False, "0": False, "n
 NOT_NAME = re.compile(r"[^A-Za-z0-9_]+")
 
 Row = dict[str, Any]
-
-
-class Unreadable(Exception):
-    """The file cannot be read as its format: the import stops."""
 
 
 def format_of(media_type: str | None) -> str | None:
@@ -135,129 +130,33 @@ def _cell(text: str, field: dict[str, Any] | None) -> Any:
     return filter_value(text) if kind == "any" else text
 
 
-class Reader:
-    """A file of rows read a row at a time, each ``(where, row)``: the row, or why it does not fit (a text). Its
-    progress is how far into the file's bytes it has read. Blocking."""
+def _columns(rows: Rows) -> dict[str, str] | None:
+    """A CSV's columns, each with the field it fills (``field_name``); None for JSON, whose keys are the fields.
+    Unreadable when two columns would fill one field."""
+    if rows.format not in ("csv", "tsv"):
+        return None
+    fields = [field_name(column) for column in rows.names]
+    twice = next((n for n in fields if fields.count(n) > 1), None)
+    if twice:
+        raise Unreadable(f"Two columns are the field {twice}: name them apart")
+    return dict(zip(rows.names, fields))
 
-    def __init__(self, path: Path, format: str, fields: dict[str, dict[str, Any]]):
-        self.raw: BinaryIO = open(path, "rb")
-        self.size = max(1, os.fstat(self.raw.fileno()).st_size)
-        self.text: TextIO = io.TextIOWrapper(self.raw, encoding="utf-8-sig", newline="")
-        # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB by default.
-        csv.field_size_limit(max(csv.field_size_limit(), self.size))
-        if format in ("csv", "tsv"):
-            # The delimiter as the trainers and a data file's summary guess it (core/datafiles.py).
-            self.rows = self._csv(fields, "\t" if format == "tsv" else dialect(str(path))[0])
-        else:
-            self.rows = {"jsonl": self._lines, "json": self._array}[format](fields)
 
-    def batch(self, size: int) -> list[tuple[str, Row | str]]:
-        """The next ``size`` rows at most; none at the end."""
-        out = []
-        try:
-            for item in self.rows:
-                out.append(item)
-                if len(out) == size:
-                    break
-        except UnicodeDecodeError:
-            raise Unreadable("The file is not UTF-8 text") from None
-        except csv.Error as e:
-            raise Unreadable(f"The CSV cannot be read: {e}") from None
-        return out
-
-    def skip(self, n: int) -> None:
-        """Pass the first ``n`` rows: those a resumed import has done."""
-        while n > 0:
-            done = self.batch(min(n, BATCH))
-            if not done:
-                break
-            n -= len(done)
-
-    def fraction(self) -> float:
-        return min(1.0, self.raw.tell() / self.size)
-
-    def close(self) -> None:
-        self.text.close()
-
-    def _csv(self, fields: dict[str, dict[str, Any]], delimiter: str) -> Iterator[tuple[str, Row | str]]:
-        reader = csv.reader(self.text, delimiter=delimiter)
-        header = next(reader, None)
-        if header is None:
-            return
-        names = [field_name(c) for c in header]
-        twice = next((n for n in names if names.count(n) > 1), None)
-        if twice:
-            raise Unreadable(f"Two columns are the field {twice}: name them apart")
-        for record in reader:
-            where = f"line {reader.line_num}"
-            if not any(record):
-                continue
-            if len(record) > len(names):
-                yield where, f"{len(record)} cells, where the header names {len(names)}"
-                continue
+def _batch(rows: Rows, columns: dict[str, str] | None, fields: dict[str, dict[str, Any]],
+           size: int) -> list[tuple[str, Row | str]]:
+    """The next ``size`` rows of the file as the table's rows, each ``(where, row)``: a CSV's columns as their fields,
+    each cell of its field's type and an empty one no value; or why it does not fit (a text). None at the end.
+    Blocking."""
+    out = []
+    for where, row in rows.batch(size):
+        if columns is not None and isinstance(row, dict):
             try:
-                yield where, {n: (cell if n == "id" else _cell(cell, fields.get(n))) for n, cell in zip(names, record)
-                              if cell != ""}
+                row = {columns[c]: (cell if columns[c] == "id" else _cell(cell, fields.get(columns[c])))
+                       for c, cell in row.items() if cell != ""}
             except ValueError as e:
-                yield where, str(e)
-
-    def _lines(self, fields: dict[str, dict[str, Any]]) -> Iterator[tuple[str, Row | str]]:
-        for number, line in enumerate(self.text, 1):
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError as e:
-                yield f"line {number}", f"not JSON: {e}"
-                continue
-            except RecursionError:
-                yield f"line {number}", "nested too deeply"
-                continue
-            yield f"line {number}", row if isinstance(row, dict) else "not a JSON object"
-
-    def _array(self, fields: dict[str, dict[str, Any]]) -> Iterator[tuple[str, Row | str]]:
-        """The objects of a JSON array, decoded one at a time from a window of the file, never all of it at once."""
-        decoder, text, at, ended, number = json.JSONDecoder(), "", 0, False, 0
-
-        def more() -> bool:
-            nonlocal text, at, ended
-            chunk = self.text.read(1 << 16)
-            text, at, ended = text[at:] + chunk, 0, not chunk
-            return bool(chunk)
-
-        def next_char() -> str:
-            nonlocal at
-            while True:
-                while at < len(text) and text[at] in " \t\r\n":
-                    at += 1
-                if at < len(text) or not more():
-                    return text[at] if at < len(text) else ""
-
-        if next_char() != "[":
-            raise Unreadable("The JSON is not an array of rows: it starts with " + repr(next_char() or "nothing"))
-        at += 1
-        if next_char() == "]":
-            return
-        while True:
-            # raw_decode takes no space before its value.
-            next_char()
-            while True:
-                try:
-                    value, end = decoder.raw_decode(text, at)
-                    break
-                except RecursionError:
-                    raise Unreadable(f"The JSON cannot be read after row {number}: nested too deeply") from None
-                except ValueError as e:
-                    if ended or not more():
-                        raise Unreadable(f"The JSON cannot be read after row {number}: {e}") from None
-            at, number = end, number + 1
-            yield f"row {number}", value if isinstance(value, dict) else "not a JSON object"
-            sign = next_char()
-            if sign == "]":
-                return
-            if sign != ",":
-                raise Unreadable(f"The JSON cannot be read after row {number}: {sign or 'the end'} where , or ] goes")
-            at += 1
+                row = str(e)
+        out.append((where, row))
+    return out
 
 
 class Imports:
@@ -336,10 +235,14 @@ class Imports:
         fields = {f["name"]: f for f in schema["fields"]}
         started_ms = int(task["created"] * 1000)
         salt = int(hashlib.sha256(task["id"].encode()).hexdigest()[:9], 16)
-        reader = await asyncio.to_thread(Reader, path, params["format"], fields)
         try:
+            reader = await asyncio.to_thread(Rows, path, params["format"])
+        except Unreadable as e:
+            raise TaskFailed(str(e), retry=False) from None
+        try:
+            columns = _columns(reader)
             await asyncio.to_thread(reader.skip, done)
-            while batch := await asyncio.to_thread(reader.batch, BATCH):
+            while batch := await asyncio.to_thread(_batch, reader, columns, fields, BATCH):
                 if made and not await self._there(workspace, table):
                     raise TaskFailed(f"{workspace}/{table} was dropped while it was imported ({counts['written']} rows "
                                      "written before)", retry=False)

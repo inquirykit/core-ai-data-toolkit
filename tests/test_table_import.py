@@ -81,8 +81,11 @@ def test_json_lines_and_a_json_array_and_ids_replace(client):
     assert (task["result"]["written"], task["result"]["skipped"]) == (2, 2)
     array = json.dumps([{"id": "a", "n": 10}, {"n": 3}]).encode()
     assert imported(client, "j", array, "?_format=json")["result"]["written"] == 2
+    # A JSON file of an object a line is JSON Lines, as a data file's summary and the trainers read it.
+    assert imported(client, "j", b'{"id": "c", "n": 4}\n', "?_format=json")["result"]["written"] == 1
     got = {r.get("id"): r for r in rows(client, "j")}
-    assert got["a"] == {"id": "a", "n": 10} and got["b"]["deep"] == {"x": [1]} and len(got) == 3
+    assert got["a"] == {"id": "a", "n": 10} and got["b"]["deep"] == {"x": [1]} and got["c"] == {"id": "c", "n": 4}
+    assert len(got) == 4
 
 
 def test_a_tsv_and_a_new_table(client):
@@ -105,7 +108,6 @@ def test_a_csv_split_by_semicolons_and_one_of_a_column(client):
 
 
 @pytest.mark.parametrize("body,fmt,error", [
-    (b'{"rows": []}', "json", "not an array"),
     (b'[{"n": 1}, oops]', "json", "cannot be read"),
     (b"a,a\n1,2\n", "csv", "Two columns"),
     ("n\n1\n".encode("utf-16"), "csv", "not UTF-8"),
@@ -196,19 +198,6 @@ def test_an_import_resumed_writes_no_row_twice(own_db, tmp_path, monkeypatch):
 
     result, count = asyncio.run(scenario())
     assert count == 5 and result == {"written": 5, "skipped": 0, "errors": []}
-
-
-def test_a_json_array_is_read_a_window_at_a_time_across_its_edges(tmp_path):
-    # Rows of several sizes, so values fall across the 64 KiB windows the reader decodes from.
-    data = [{"id": f"r{i}", "text": "x" * (i % 700), "deep": {"list": list(range(i % 9))}} for i in range(3000)]
-    path = tmp_path / "rows.json"
-    path.write_text("[\n  " + ",\n  ".join(json.dumps(row) for row in data) + "\n]\n")
-    reader = imports_module.Reader(path, "json", {})
-    read = []
-    while batch := reader.batch(1000):
-        read += [row for _, row in batch]
-    reader.close()
-    assert read == data
 
 
 def test_a_csv_cell_longer_than_pythons_default_limit_is_read(client):

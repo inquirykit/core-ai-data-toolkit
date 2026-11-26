@@ -1,24 +1,49 @@
 """
-How a data file (GLOSSARY.md) written as CSV is split: its delimiter and its decimal mark, guessed from its first lines.
+How a data file (GLOSSARY.md) is read, decided here once for everything that reads one: an import into a /db table
+(ingest/imports.py) and the jobs that read one without pandas (``records``: the classifiers' training) read its rows
+with ``Rows``; a data file's summary (jobs/data.py, read by DuckDB) and the AutoGluon jobs (jobs/autogluon/_common.py,
+read by pandas, in another environment) split a CSV by ``dialect``. So the columns the page shows are the columns
+training finds, and an import reads a file as they do.
 
-A data file's summary (jobs/data.py, read by DuckDB), the AutoGluon jobs (jobs/autogluon/_common.py, read by
-pandas, in another environment) and the jobs that read a file without pandas (``records``: the text classifier's
-training) read a file by this one guess, and an import into a /db table (ingest/imports.py) splits by its
-delimiter, so the columns the page shows are the columns training finds. A spreadsheet saved in many locales writes
-";" between fields and "," in numbers ("1,5"); left to its own sniffer, DuckDB would split such a file on the
-commas. The standard library only, so any environment can import it.
+A data file is UTF-8 text, a byte order mark before it (Excel's "CSV UTF-8" writes one) left out; one in another
+encoding is refused. A CSV's first line names its columns. Its delimiter and decimal mark are guessed from its first
+lines: a spreadsheet saved in many locales writes ";" between fields and "," in numbers ("1,5"); left to its own
+sniffer, DuckDB would split such a file on the commas. A JSON file is an array of objects, or an object a line as JSON
+Lines is. The standard library only, so any environment can import it.
 """
 
+import codecs
 import csv
+import io
 import json
 import os
 import re
-from typing import Any
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any, BinaryIO, TextIO
+
+from core.errors import Refused
 
 HEAD_CHARS = 64 * 1024
 DELIMITERS = ",;\t|"
 _COMMA_DECIMAL = re.compile(r"-?\d+,\d+")
 _DOT_DECIMAL = re.compile(r"-?\d+\.\d+")
+# A data file's format by its name's ending.
+FORMATS = {".csv": "csv", ".txt": "csv", ".tsv": "tsv", ".jsonl": "jsonl", ".ndjson": "jsonl", ".json": "json"}
+# The rows ``records`` reads at a time.
+BATCH = 1000
+NOT_UTF8 = "The file is not UTF-8 text"
+
+Row = dict[str, Any]
+
+
+class Unreadable(Refused):
+    """A data file that cannot be read as its format (400)."""
+
+
+def format_of(path: str | Path) -> str | None:
+    """The format a file's name says (FORMATS), or None."""
+    return FORMATS.get(os.path.splitext(str(path))[1].lower())
 
 
 def dialect(path: str) -> tuple[str, str]:
@@ -26,9 +51,12 @@ def dialect(path: str) -> tuple[str, str]:
     sniffer's guess when that splits its header, else by the first of DELIMITERS that does, else by ","; so a file of
     one column is split by nothing its lines hold. A decimal comma only in a file split by ";", the delimiter of the
     locales whose decimal mark is the comma, when its numbers are written with one: elsewhere "1,234" may be a
-    thousand."""
-    with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
-        head = f.read(HEAD_CHARS)
+    thousand. Unreadable when its first lines are not UTF-8."""
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            head = f.read(HEAD_CHARS)
+    except UnicodeDecodeError:
+        raise Unreadable(NOT_UTF8) from None
     head = head[:head.rfind("\n")] or head  # whole lines only
     if path.lower().endswith(".tsv"):
         delimiter = "\t"
@@ -49,24 +77,166 @@ def dialect(path: str) -> tuple[str, str]:
     return delimiter, "," if commas > dots else "."
 
 
-def records(path: str) -> list[dict[str, Any]]:
-    """The rows of a CSV, TSV or text file (split by ``dialect``, as the page's summary splits it), of JSON Lines or of
-    a JSON array, each a dict of its fields: for a job that reads a data file without pandas. ValueError for a file of
-    another kind (Parquet)."""
-    suffix = os.path.splitext(path)[1].lower()
-    if suffix in (".csv", ".tsv", ".txt"):
-        delimiter, _ = dialect(path)
-        with open(path, encoding="utf-8", newline="") as f:
-            return list(csv.DictReader(f, delimiter=delimiter))
-    if suffix in (".jsonl", ".ndjson"):
-        with open(path, encoding="utf-8") as f:
-            return [json.loads(line) for line in f if line.strip()]
-    if suffix == ".json":
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
+class Rows:
+    """A data file's rows, read a batch at a time and never the whole file at once, each ``(where, row)``: where it is
+    in the file ("line 3", "row 3") and the row, a dict of its columns, or why it does not fit (a text). A CSV's row
+    is its cells as text by the columns its header names (``names``), one cut short given its missing cells empty; a
+    row with more cells than the header names does not fit. A JSON object is taken as written, anything else in its
+    place does not fit.
+
+    ``format`` is the file's, else its name's ending says it (FORMATS). Unreadable for a file that cannot be read as
+    its format, when it is opened or at the batch that finds it. Its progress is how far into the file's bytes it has
+    read. Blocking."""
+
+    def __init__(self, path: str | Path, format: str | None = None):
+        path = Path(path)
+        self.format = format or format_of(path)
+        if self.format not in ("csv", "tsv", "jsonl", "json"):
+            raise Unreadable(f"{path.name}: give a CSV, TSV, JSON Lines or JSON file")
+        self.names: list[str] = []
+        self.raw: BinaryIO = open(path, "rb")
         try:
-            data = json.loads(text)
-        except ValueError:  # JSON Lines under .json, which the summary's read_json reads too
-            return [json.loads(line) for line in text.splitlines() if line.strip()]
-        return data if isinstance(data, list) else [data]
-    raise ValueError(f"{os.path.basename(path)}: give a CSV, TSV, JSON Lines or JSON file")
+            self.size = max(1, os.fstat(self.raw.fileno()).st_size)
+            if self.format == "json" and not _starts_array(self.raw):
+                self.format = "jsonl"
+            self.text: TextIO = io.TextIOWrapper(self.raw, encoding="utf-8-sig", newline="")
+            if self.format in ("csv", "tsv"):
+                delimiter = "\t" if self.format == "tsv" else dialect(str(path))[0]
+                # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB.
+                csv.field_size_limit(max(csv.field_size_limit(), self.size))
+                self._csv_reader = csv.reader(self.text, delimiter=delimiter)
+                self.names = _reading(lambda: next(self._csv_reader, None)) or []
+            self._rows = {"csv": self._csv, "tsv": self._csv, "jsonl": self._lines, "json": self._array}[self.format]()
+        except BaseException:
+            self.raw.close()
+            raise
+
+    def batch(self, size: int) -> list[tuple[str, Row | str]]:
+        """The next ``size`` rows at most; none at the end."""
+        out: list[tuple[str, Row | str]] = []
+
+        def fill() -> None:
+            for item in self._rows:
+                out.append(item)
+                if len(out) == size:
+                    break
+
+        _reading(fill)
+        return out
+
+    def skip(self, n: int) -> None:
+        """Pass the first ``n`` rows: those a resumed reader has done."""
+        while n > 0:
+            done = self.batch(min(n, BATCH))
+            if not done:
+                break
+            n -= len(done)
+
+    def fraction(self) -> float:
+        return min(1.0, self.raw.tell() / self.size)
+
+    def close(self) -> None:
+        self.text.close()
+
+    def __enter__(self) -> "Rows":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _csv(self) -> Iterator[tuple[str, Row | str]]:
+        names = self.names
+        for record in self._csv_reader:
+            where = f"line {self._csv_reader.line_num}"
+            if not any(record):
+                continue
+            if len(record) > len(names):
+                yield where, f"{len(record)} cells, where the header names {len(names)}"
+                continue
+            yield where, dict(zip(names, record + [""] * (len(names) - len(record))))
+
+    def _lines(self) -> Iterator[tuple[str, Row | str]]:
+        for number, line in enumerate(self.text, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError as e:
+                yield f"line {number}", f"not JSON: {e}"
+                continue
+            except RecursionError:
+                yield f"line {number}", "nested too deeply"
+                continue
+            yield f"line {number}", row if isinstance(row, dict) else "not a JSON object"
+
+    def _array(self) -> Iterator[tuple[str, Row | str]]:
+        """The objects of a JSON array, decoded one at a time from a window of the file, never all of it at once."""
+        decoder, text, at, ended, number = json.JSONDecoder(), "", 0, False, 0
+
+        def more() -> bool:
+            nonlocal text, at, ended
+            chunk = self.text.read(1 << 16)
+            text, at, ended = text[at:] + chunk, 0, not chunk
+            return bool(chunk)
+
+        def next_char() -> str:
+            nonlocal at
+            while True:
+                while at < len(text) and text[at] in " \t\r\n":
+                    at += 1
+                if at < len(text) or not more():
+                    return text[at] if at < len(text) else ""
+
+        if next_char() != "[":
+            raise Unreadable("The JSON is not an array of rows: it starts with " + repr(next_char() or "nothing"))
+        at += 1
+        if next_char() == "]":
+            return
+        while True:
+            # raw_decode takes no space before its value.
+            next_char()
+            while True:
+                try:
+                    value, end = decoder.raw_decode(text, at)
+                    break
+                except RecursionError:
+                    raise Unreadable(f"The JSON cannot be read after row {number}: nested too deeply") from None
+                except ValueError as e:
+                    if ended or not more():
+                        raise Unreadable(f"The JSON cannot be read after row {number}: {e}") from None
+            at, number = end, number + 1
+            yield f"row {number}", value if isinstance(value, dict) else "not a JSON object"
+            sign = next_char()
+            if sign == "]":
+                return
+            if sign != ",":
+                raise Unreadable(f"The JSON cannot be read after row {number}: {sign or 'the end'} where , or ] goes")
+            at += 1
+
+
+def records(path: str | Path) -> list[Row]:
+    """The rows of a data file that fit (``Rows``), each a dict of its columns, a CSV's cells as text: for a job that
+    reads one without pandas. Unreadable for a file it cannot read, as for a Parquet file."""
+    out: list[Row] = []
+    with Rows(path) as rows:
+        while batch := rows.batch(BATCH):
+            out += [row for _, row in batch if isinstance(row, dict)]
+    return out
+
+
+def _starts_array(raw: BinaryIO) -> bool:
+    """Whether the JSON file ``raw`` is an array: its first character, past a byte order mark and white space, is
+    "[". It is left at its start."""
+    head = raw.read(HEAD_CHARS).removeprefix(codecs.BOM_UTF8).lstrip()
+    raw.seek(0)
+    return head[:1] == b"["
+
+
+def _reading(read: Callable[[], Any]) -> Any:
+    """``read()``, a file read as UTF-8 text, with what stops it said as Unreadable."""
+    try:
+        return read()
+    except UnicodeDecodeError:
+        raise Unreadable(NOT_UTF8) from None
+    except csv.Error as e:
+        raise Unreadable(f"The CSV cannot be read: {e}") from None

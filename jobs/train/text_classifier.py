@@ -66,8 +66,8 @@ class ClassifierResult(JobResult):
 
 def read_rows(path: str, text_column: str, label_column: str) -> list[tuple[str, str]]:
     """The (text, label) pairs of a CSV, TSV, JSON Lines or JSON file, read as the page's summary of it reads it
-    (core/csvfiles.py); rows without both are skipped."""
-    from core.csvfiles import records
+    (core/datafiles.py); rows without both are skipped."""
+    from core.datafiles import records
 
     pairs = []
     for record in records(path):

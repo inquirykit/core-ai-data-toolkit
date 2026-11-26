@@ -11,7 +11,7 @@ own, confined to the folder the files are in (allowed_directories, then external
 refuses the folder once access is off), with a small memory limit and two threads, and reads the one path it is given
 as a parameter.
 
-A CSV's delimiter and decimal mark are the ones the training jobs read it with (core/csvfiles.py), and its columns
+A CSV's delimiter and decimal mark are the ones the training jobs read it with (core/datafiles.py), and its columns
 are typed as numbers, dates and text only: DuckDB would type a yes/no column as BOOLEAN where pandas, and so
 AutoGluon, reads text. The types are a guide; the trained predictor's are its own.
 """
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from collections.abc import AsyncIterator
 
-from core.csvfiles import dialect
+from core.datafiles import dialect
 from core.errors import NotFound, Refused
 from core.uploads import receive
 import builtins

@@ -69,7 +69,7 @@ def read_table(path: str):
     if suffix == ".json":
         return pd.read_json(path)
     # Its delimiter and decimal mark as the page's summary of the file reads them (jobs/data.py).
-    from core.csvfiles import dialect
+    from core.datafiles import dialect
 
     delimiter, decimal = dialect(path)
     return pd.read_csv(path, sep=delimiter, decimal=decimal)

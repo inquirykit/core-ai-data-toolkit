@@ -604,7 +604,7 @@ def test_a_job_whose_model_an_entry_serves_is_not_deleted(client):
 
 
 def test_tables_are_read_with_their_own_delimiter_and_decimal_mark(tmp_path):
-    from core.csvfiles import dialect
+    from core.datafiles import dialect
 
     (tmp_path / "semi.csv").write_text("a;b;c\n1;2,5;x\n3;4,25;y\n")
     (tmp_path / "semi_dots.csv").write_text("age;income;city\n70;41.2;oslo\n57;42.9;rome\n")

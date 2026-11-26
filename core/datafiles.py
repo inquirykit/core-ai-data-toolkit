@@ -1,5 +1,5 @@
 """
-How a CSV file is written: its delimiter and its decimal mark, guessed from its first lines.
+How a data file (GLOSSARY.md) written as CSV is split: its delimiter and its decimal mark, guessed from its first lines.
 
 A data file's summary (jobs/data.py, read by DuckDB), the AutoGluon jobs (jobs/autogluon/_common.py, read by
 pandas, in another environment) and the jobs that read a file without pandas (``records``: the text classifier's

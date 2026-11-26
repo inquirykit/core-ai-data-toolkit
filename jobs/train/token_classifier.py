@@ -83,7 +83,7 @@ def read_rows(path: str, text_column: str, entities_column: str) -> list[tuple[s
     """Each row's text and its entities (a list, or one as JSON text), sorted, those that do not fit the text or
     overlap one before them left out; rows without a text are skipped (a text without entities is kept: it teaches
     what is none)."""
-    from core.csvfiles import records
+    from core.datafiles import records
 
     rows = []
     for record in records(path):

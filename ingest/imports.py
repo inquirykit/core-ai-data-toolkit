@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 from collections.abc import AsyncIterator, Iterator
 
-from core.csvfiles import dialect
+from core.datafiles import dialect
 from core.errors import Forbidden, NotFound, Refused, TooLarge
 from core.uploads import receive
 from core.priorities import LOW
@@ -146,7 +146,7 @@ class Reader:
         # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB by default.
         csv.field_size_limit(max(csv.field_size_limit(), self.size))
         if format in ("csv", "tsv"):
-            # The delimiter as the trainers and a data file's summary guess it (core/csvfiles.py).
+            # The delimiter as the trainers and a data file's summary guess it (core/datafiles.py).
             self.rows = self._csv(fields, "\t" if format == "tsv" else dialect(str(path))[0])
         else:
             self.rows = {"jsonl": self._lines, "json": self._array}[format](fields)

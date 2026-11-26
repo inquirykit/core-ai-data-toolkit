@@ -47,6 +47,11 @@ SAMPLES = [
     Sample("lines.json", _lines(TEXTS), ["text", "label"], TEXTS),
     Sample("array.json", json.dumps(TEXTS).encode(), ["text", "label"], TEXTS),
     Sample("utf16.csv", "text,label\nhé,pos\n".encode("utf-16"), refused="not UTF-8"),
+    # A header's names trimmed; one of no name, or two of one name, refused by every reader alike.
+    Sample("spaced.csv", b" text , label\ngreat,pos\n", ["text", "label"], TEXTS[:1]),
+    Sample("twice.csv", b"text,text,label\ngreat,awful,pos\n", refused="Two columns are named 'text'"),
+    Sample("blank.csv", b"text,,label\ngreat,x,pos\n", refused="Column 2 has no name"),
+    Sample("trailing.csv", b"text,label,\ngreat,pos,\n", refused="Column 3 has no name"),
 ]
 IDS = [s.name for s in SAMPLES]
 
@@ -130,8 +135,8 @@ def test_pandas_is_told_how_each_format_is_read(tmp_path):
         return pandas_read(tmp_path / name)
 
     csv = {"encoding": "utf-8-sig", "decimal": "."}
-    assert told("excel.csv", SAMPLES[0].body) == ("read_csv", {**csv, "sep": ";"})
-    assert told("sheet.tab", b"a\tb\n1,5\t2\n") == ("read_csv", {**csv, "sep": "\t"})
+    assert told("excel.csv", SAMPLES[0].body) == ("read_csv", {**csv, "sep": ";", "header": 0, "names": ["text", "label"]})
+    assert told("sheet.tab", b"a\tb\n1,5\t2\n") == ("read_csv", {**csv, "sep": "\t", "header": 0, "names": ["a", "b"]})
     assert told("lines.json", _lines(TEXTS)) == ("read_json", {"lines": True, "encoding": "utf-8-sig"})
     assert told("array.json", b" \n[]") == ("read_json", {"lines": False, "encoding": "utf-8-sig"})
     assert told("rows.parquet", b"PAR1") == ("read_parquet", {})

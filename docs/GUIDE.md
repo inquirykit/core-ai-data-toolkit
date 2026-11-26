@@ -1097,7 +1097,8 @@ An admin imports a file of rows into a table: a CSV (or TSV) whose first line
 names its columns, JSON Lines (an object a line) or a JSON array of objects.
 It is UTF-8 text (a byte order mark before it, as Excel's "CSV UTF-8" writes,
 is left out), read as a training job and a data file's summary read it: the
-same delimiter, and a JSON file either an array or an object a line.
+same delimiter, a header's names trimmed (one with a column of no name, or two
+of one name, is refused), and a JSON file either an array or an object a line.
 The file is streamed to disk, then a task of the kind `import` writes it a
 batch at a time, each row checked as any write is; the table is made by its
 first rows if it is not there. A CSV's cells are text: a declared field's is

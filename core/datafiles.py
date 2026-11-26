@@ -7,8 +7,10 @@ shows are the columns training finds, and an import reads a file as they do. Its
 (FORMATS); Parquet is read by DuckDB and pandas only.
 
 A data file is UTF-8 text, a byte order mark before it (Excel's "CSV UTF-8" writes one) left out; one in another
-encoding is refused. A CSV's first line names its columns. Its delimiter and decimal mark are guessed from its first
-lines: a spreadsheet saved in many locales writes ";" between fields and "," in numbers ("1,5"); left to its own
+encoding is refused. A CSV's first line names its columns, each name trimmed of the spaces around it; a header with
+a column of no name, or two of one name, is refused, which every reader would name its own way (DuckDB "a_1" and
+"column1", pandas "a.1" and "Unnamed: 1"), so DuckDB and pandas are given the names. Its delimiter and decimal mark
+are guessed from its first lines: a spreadsheet saved in many locales writes ";" between fields and "," in numbers ("1,5"); left to its own
 sniffer, DuckDB would split such a file on the commas. A JSON file is an array of objects, or an object a line as JSON
 Lines is. The standard library only, so any environment can import it.
 """
@@ -58,8 +60,8 @@ def duckdb_source(path: str | Path) -> tuple[str, dict[str, Any]]:
     path the parameter ``$p``) and the parameters it takes. Unreadable for a file of no format FORMATS names."""
     format, source = _format(path), {"p": str(path)}
     if format in ("csv", "tsv"):
-        source["delim"], source["decimal"] = _split(path, format)
-        return ("read_csv($p, delim = $delim, decimal_separator = $decimal, "
+        source["delim"], source["decimal"], source["names"] = _csv(path, format)
+        return ("read_csv($p, delim = $delim, decimal_separator = $decimal, header = true, names = $names, "
                 f"auto_type_candidates = {DUCKDB_TYPES})"), source
     if format == "parquet":
         return "read_parquet($p)", source
@@ -72,8 +74,8 @@ def pandas_read(path: str | Path) -> tuple[str, dict[str, Any]]:
     FORMATS names."""
     format = _format(path)
     if format in ("csv", "tsv"):
-        delimiter, decimal = _split(path, format)
-        return "read_csv", {"sep": delimiter, "decimal": decimal, "encoding": "utf-8-sig"}
+        delimiter, decimal, names = _csv(path, format)
+        return "read_csv", {"sep": delimiter, "decimal": decimal, "encoding": "utf-8-sig", "header": 0, "names": names}
     if format == "parquet":
         return "read_parquet", {}
     return "read_json", {"lines": format == "jsonl", "encoding": "utf-8-sig"}
@@ -114,7 +116,8 @@ class Rows:
     """A data file's rows, read a batch at a time and never the whole file at once, each ``(where, row)``: where it is
     in the file ("line 3", "row 3") and the row, a dict of its columns, or why it does not fit (a text). A CSV's row
     is its cells as text by the columns its header names (``names``), one cut short given its missing cells empty; a
-    row with more cells than the header names does not fit. A JSON object is taken as written, anything else in its
+    row with more cells than the header names does not fit. Unreadable for a header of a column of no name, or of two
+    of one name. A JSON object is taken as written, anything else in its
     place does not fit.
 
     ``format`` is the file's, else its name's ending says it (FORMATS). Unreadable for a file that cannot be read as
@@ -138,7 +141,7 @@ class Rows:
                 # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB.
                 csv.field_size_limit(max(csv.field_size_limit(), self.size))
                 self._csv_reader = csv.reader(self.text, delimiter=delimiter)
-                self.names = _reading(lambda: next(self._csv_reader, None)) or []
+                self.names = _names(_reading(lambda: next(self._csv_reader, None)) or [])
             self._rows = {"csv": self._csv, "tsv": self._csv, "jsonl": self._lines, "json": self._array}[self.format]()
         except BaseException:
             self.raw.close()
@@ -272,6 +275,26 @@ def _format(path: str | Path) -> str:
 def _split(path: str | Path, format: str) -> tuple[str, str]:
     """(delimiter, decimal mark) of a CSV or TSV file: a TSV's are a tab and a dot, whatever its name."""
     return ("\t", ".") if format == "tsv" else _dialect(str(path))
+
+
+def _csv(path: str | Path, format: str) -> tuple[str, str, list[str]]:
+    """(delimiter, decimal mark, columns) of a CSV or TSV file."""
+    delimiter, decimal = _split(path, format)
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return delimiter, decimal, _names(_reading(lambda: next(csv.reader(f, delimiter=delimiter), None)) or [])
+
+
+def _names(header: list[str]) -> list[str]:
+    """A CSV's columns, as its header names them, each trimmed of the spaces around it. Unreadable for a column of no
+    name (a header that ends in its delimiter has one) and for two of one name."""
+    names = [name.strip() for name in header]
+    blank = next((n for n, name in enumerate(names, 1) if not name), None)
+    if blank:
+        raise Unreadable(f"Column {blank} has no name: name it or delete it")
+    twice = next((name for name in names if names.count(name) > 1), None)
+    if twice:
+        raise Unreadable(f"Two columns are named {twice!r}: name them apart")
+    return names
 
 
 def _starts_array(raw: BinaryIO) -> bool:

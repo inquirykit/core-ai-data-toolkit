@@ -439,3 +439,26 @@ def test_a_request_joining_the_batcher_is_refused_for_the_full_batches_ahead_of_
         await asyncio.gather(first, *joined)
 
     asyncio.run(scenario())
+
+
+def test_a_request_going_alone_waits_for_one_of_the_batchers_batches_not_all():
+    """The batcher asks for a slot a batch at a time, so one that goes alone (the batch route, a stream) waits for the
+    batch running, and the next only if the batcher asked first: not for every batch its queue holds."""
+    async def scenario():
+        model = Passes(batch_size=2)
+        line = Line(model, batch_wait_s=0.005, max_wait_s=0.55)
+        line.avg_ms = 100.0
+        model.gate.clear()
+        first = await started(line, ["first"], grouped=True)
+        await until_async(lambda: line.waiting == 0, what="the first batch to start")
+        # The first batch running and ten waiting, five batches: one more joining them would wait 0.6 s, but one
+        # alone waits for the running batch only, 0.1 s.
+        joined = [await started(line, [f"r{i}"], grouped=True) for i in range(10)]
+        assert not any(j.done() for j in joined) and line.wait_ms == pytest.approx(600)
+        alone = await started(line, ["alone"])
+        assert not alone.done()
+        model.gate.set()
+        assert await alone == ["alone"]
+        await asyncio.gather(first, *joined)
+
+    asyncio.run(scenario())

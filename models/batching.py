@@ -386,9 +386,9 @@ class Line:
 
     def _ahead(self, priority: int, batched: bool) -> int:
         """The passes a request of ``priority`` joining now waits for: with every slot held, those running (at least
-        one) and those of the waits for a slot that go before it; and the batches of the batcher's requests that go
-        before it. One that goes alone takes a free slot at once; one that joins the batcher waits for the full
-        batches ahead of the one it joins."""
+        one) and those of the waits for a slot that go before it. One that joins the batcher waits for the full
+        batches ahead of the one it joins too; one that goes alone takes a free slot at once, and else waits for the
+        batcher's next batch only if the batcher asked for a slot before it, since it asks a batch at a time."""
         passes = 0
         if self.slots.full:
             running = self._running + (self.batcher.running if self.batcher is not None else 0)
@@ -397,8 +397,8 @@ class Line:
             items = self.batcher.items_at(priority)
             if batched:
                 passes += items // self.batcher.max_size
-            elif self.slots.full:
-                passes += math.ceil(items / self.batcher.max_size)
+            elif self.slots.full and self.batcher.asking and items:
+                passes += 1
         return passes
 
     def _wait_s(self, priority: int, batched: bool) -> float | None:

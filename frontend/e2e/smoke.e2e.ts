@@ -45,6 +45,9 @@ async function opens(seen: ReturnType<typeof watch>, at: string, open: () => Pro
 async function signIn(page: Page) {
   await page.goto("/admin");
   const key = page.locator('input[type="password"][autocomplete="current-password"]');
+  // The form is the whole page: no menu to open a section by before the key is taken.
+  await expect(key).toBeVisible();
+  await expect(page.locator("aside nav")).toHaveCount(0);
   await key.fill(ADMIN_KEY);
   await key.press("Enter");
   await expect(key).toBeHidden();

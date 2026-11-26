@@ -97,6 +97,34 @@ function SectionTabs({ entry, active }: { entry: NavKey; active: NavKey }) {
   );
 }
 
+/** The soft gradient behind the frame; globals.css draws the blobs and moves them. */
+function Sky() {
+  return (
+    <div className="shell-sky" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
+/**
+ * The page in place of the frame until a key opens it: the sky and the product's name over ``children`` (the
+ * sign-in form, or nothing while the first answer is awaited), with no menu to reach the sections by.
+ */
+export function SignInFrame({ children }: { children?: ReactNode }) {
+  return (
+    <div className="relative isolate flex min-h-svh flex-col text-foreground">
+      <Sky />
+      <div className="p-4">
+        <Brand />
+      </div>
+      {children}
+    </div>
+  );
+}
+
 /**
  * The frame of /admin: the menu on the left (across the top
  * on a narrow screen), frosted over a soft gradient that drifts behind it,
@@ -130,13 +158,7 @@ export function Shell(props: {
   }, [props.active]);
   return (
     <div className="relative isolate flex min-h-svh flex-col text-foreground md:flex-row">
-      {/* globals.css draws the blobs and moves them. */}
-      <div className="shell-sky" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <span />
-      </div>
+      <Sky />
 
       <aside className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-glass-edge bg-glass p-2 backdrop-blur-xl backdrop-saturate-150 md:sticky md:top-2 md:m-2 md:mr-0 md:h-[calc(100svh-1rem)] md:w-60 md:flex-col md:items-stretch md:gap-1 md:overflow-x-visible md:rounded-2xl md:border-0 md:p-3 md:shadow-[inset_0_0_0_1px_var(--glass-edge),0_10px_30px_-12px_var(--glass-shadow)]">
         {/* On a narrow screen the brand starts the strip and Sign out ends it, past Settings, away from the menu's

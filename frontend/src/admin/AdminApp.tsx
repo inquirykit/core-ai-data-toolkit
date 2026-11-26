@@ -8,7 +8,7 @@ import { fmtTime } from "../shared/format";
 import { navItem, sectionFromHash } from "../shared/nav";
 import { errorText, poll } from "../shared/query";
 import { ADMIN_KEY_STORAGE, useSession } from "../shared/session";
-import { PageMain, Shell } from "../shared/Shell";
+import { PageMain, Shell, SignInFrame } from "../shared/Shell";
 import type { Catalog, StatsWindow } from "../shared/types";
 import { useMenuStatus } from "./MenuStatus";
 import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
@@ -65,6 +65,29 @@ export function AdminApp() {
   const login = session.login ?? (configError ? { message: `The service did not answer: ${configError}` } : null);
   const view = SECTIONS[section];
 
+  // Until a key opens it, the sign-in form is the whole page, with no menu to reach the sections by. With no key
+  // kept, the first answer is awaited on that page too: it is most likely the refusal that asks for one.
+  if (login || (!ready && !session.hasKey)) {
+    return (
+      <SignInFrame>
+        {login && (
+          <LoginForm
+            title="Admin key"
+            description={
+              <>
+                Enter <code>ADMIN_API_KEY</code>, or <code>API_KEY</code> if no admin key is set. It is kept for this browser
+                tab only.
+              </>
+            }
+            submitLabel="Open dashboard"
+            message={login.message}
+            onSubmit={session.signIn}
+          />
+        )}
+      </SignInFrame>
+    );
+  }
+
   return (
     <ApiProvider value={client}>
       <Shell
@@ -83,37 +106,22 @@ export function AdminApp() {
           )
         }
         // From the first frame while a key is kept, so the menu does not move when the first loads come.
-        onSignOut={!login && session.hasKey ? session.signOut : undefined}
+        onSignOut={session.hasKey ? session.signOut : undefined}
       >
-        {login ? (
-          <LoginForm
-            title="Admin key"
-            description={
-              <>
-                Enter <code>ADMIN_API_KEY</code>, or <code>API_KEY</code> if no admin key is set. It is kept for this browser
-                tab only.
-              </>
-            }
-            submitLabel="Open dashboard"
-            message={login.message}
-            onSubmit={session.signIn}
-          />
-        ) : (
-          config.data && (
-            <PageMain className={view.fill ? "flex-1 pb-0 lg:pb-0" : undefined}>
-              {/* A section that throws shows what failed in its place, the menu still works, and a link followed
-                  (another section, another view of it) draws it again. */}
-              <Boundary what={navItem(section).label} resetKey={hash}>
-                <Suspense fallback={<DetailSkeleton />}>
-                  {view.render({
-                    config: config.data,
-                    stats: stats.data ?? null,
-                    catalog: catalog.data ?? NO_CATALOG,
-                  })}
-                </Suspense>
-              </Boundary>
-            </PageMain>
-          )
+        {config.data && (
+          <PageMain className={view.fill ? "flex-1 pb-0 lg:pb-0" : undefined}>
+            {/* A section that throws shows what failed in its place, the menu still works, and a link followed
+                (another section, another view of it) draws it again. */}
+            <Boundary what={navItem(section).label} resetKey={hash}>
+              <Suspense fallback={<DetailSkeleton />}>
+                {view.render({
+                  config: config.data,
+                  stats: stats.data ?? null,
+                  catalog: catalog.data ?? NO_CATALOG,
+                })}
+              </Suspense>
+            </Boundary>
+          </PageMain>
         )}
       </Shell>
 

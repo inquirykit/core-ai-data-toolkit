@@ -20,16 +20,18 @@ workspace (db/tables.py): browsable in /admin's Data section,
 read-only there, written only here.
 """
 
+import functools
 import json
 import logging
 import time
 import uuid
 from typing import Any
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 
 from core.errors import NotFound, Refused
 from db import Database, DocumentStore, Where, on_pool
-from db.tables import TableSchema, TableStore, decode_cursor, decoded, encode_cursor, schema_of, table_type
+from db.tables import (TableSchema, TableStore, decode_cursor, decode_place, decoded, encode_cursor, encode_place,
+                       schema_of, table_type)
 from models.capture import GOOD_FEEDBACK, as_map, compact, compacted, output_text, text_of
 
 logger = logging.getLogger(__name__)
@@ -49,19 +51,26 @@ TABLES: dict[str, TableSchema] = {
     "examples": schema_of("dataset_id:string+", "created:number", "task:string", "input:object", "reference:string",
                         "text:string", "tags:string[]", "source_trace_id:string", "source_model_id:string",
                         "source_output:object"),
-    # A run's status, times and error are its newest task's (evals/runner.py).
+    # A run's status, times and error are its newest task's (evals/runner.py), and how many it answered and of
+    # those failed are counted from its items (EvalStore.run): neither is kept here, so neither can disagree.
+    # total: the examples its dataset held when it last started.
     # threshold: {metric, value}, checked when the run ends: passed, and the metric's value it measured.
     # schedule_id: the schedule that made it, if one did.
     "runs": schema_of("dataset_id:string+", "name:string", "model_id:string", "task:string", "params:object",
-                    "created:number", "total:integer", "done:integer", "failed:integer", "webhook_url:string",
-                    "threshold:object", "passed:boolean", "measured:number", "schedule_id:string+"),
+                    "created:number", "total:integer", "webhook_url:string", "threshold:object", "passed:boolean",
+                    "measured:number", "schedule_id:string+"),
     "items": schema_of("run_id:string+", "example_id:string+", "created:number", "output:object", "text:string",
                      "status:string", "error:string", "duration_ms:number", "cold:boolean"),
     "scores": schema_of("run_id:string+", "item_id:string+", "example_id:string+", "metric:string", "value:number",
                       "label:string", "rationale:string", "judge:string", "against:string", "created:number"),
 }
-# Examples are read this many at a time (runs, exports).
+# Examples are read this many at a time (runs, exports, training files).
 EXAMPLE_PAGE = 500
+# The order of a dataset's examples, oldest first, which its pages and its runs go in, and its items' pages too (by
+# their example's). A page goes on after the last one's place in it (Where.after), never from an offset, so an
+# example deleted meanwhile does not make it skip another. Not by _seq: an example rewritten (labeled) gets a new one,
+# where its created never changes.
+EXAMPLE_ORDER = ("e.created", "e.id")
 
 
 def new_id() -> str:
@@ -233,22 +242,38 @@ class EvalStore(DocumentStore):
             r["preview"] = (r.pop("text", "") or "")[:PREVIEW_CHARS]
         return rows
 
-    def _examples(self, dataset_id: str, limit: int = 100, skip: int = 0) -> list[dict[str, Any]]:
-        rows = [decoded(r) for r in self._select(f"SELECT * FROM {EXAMPLE} WHERE dataset_id = $d ORDER BY created ASC, "
-                                                 f"id ASC LIMIT {int(limit)} OFFSET {int(skip)}", {"d": dataset_id})]
-        return self._example_rows(rows)
+    def _example_page(self, dataset_id: str, limit: int, after: tuple | None = None,
+                      unanswered_by: str | None = None) -> tuple[list[dict[str, Any]], tuple | None]:
+        """``limit`` of the dataset's examples in their order (EXAMPLE_ORDER), after the place ``after``, and the
+        place of the last of them when more follow; with ``unanswered_by``, only those that run has no item for.
+        Blocking."""
+        unanswered = f"NOT EXISTS (SELECT 1 FROM {ITEM} AS i WHERE i.run_id = $run AND i.example_id = e.id)"
+        where = Where(*([unanswered] if unanswered_by else []))
+        where.add("e.dataset_id", "=", dataset_id).after(EXAMPLE_ORDER, after)
+        rows = self._select(f"SELECT * FROM {EXAMPLE} AS e{where} ORDER BY {', '.join(EXAMPLE_ORDER)} "
+                            f"LIMIT {int(limit) + 1}", {**where.params, "run": unanswered_by})
+        last = (rows[limit - 1]["created"], rows[limit - 1]["id"]) if len(rows) > limit else None
+        return self._example_rows([decoded(r) for r in rows[:limit]]), last
 
-    examples = on_pool(_examples)
+    @on_pool
+    def example_page(self, dataset_id: str, limit: int, cursor: str | None
+                     ) -> tuple[list[dict[str, Any]], str | None]:
+        """A page of the dataset's examples, oldest first, after the page whose ``next`` is ``cursor``, and this
+        page's next."""
+        examples, last = self._example_page(dataset_id, limit, decode_place(cursor, float, str) if cursor else None)
+        return examples, encode_place(*last) if last else None
 
-    def _all_examples(self, dataset_id: str) -> Iterator[dict[str, Any]]:
-        """Every example of the dataset, a page at a time. Blocking."""
-        skip = 0
+    async def every_example(self, dataset_id: str, unanswered_by: str | None = None
+                            ) -> AsyncIterator[list[dict[str, Any]]]:
+        """The dataset's examples, EXAMPLE_PAGE at a time, oldest first (with ``unanswered_by``, those that run has
+        no item for): for work over all of them (a run, an export, a training file), which holds one page at a time."""
+        after = None
         while True:
-            page = self._examples(dataset_id, EXAMPLE_PAGE, skip)
-            yield from page
-            if len(page) < EXAMPLE_PAGE:
+            page, after = await self._run(self._example_page, dataset_id, EXAMPLE_PAGE, after, unanswered_by)
+            if page:
+                yield page
+            if after is None:
                 return
-            skip += EXAMPLE_PAGE
 
     @on_pool
     def delete_example(self, dataset_id: str, example_id: str) -> None:
@@ -300,44 +325,44 @@ class EvalStore(DocumentStore):
             examples.append({**self._example_rows([decoded(r)])[0], "suggestion": suggestion})
         return examples, left
 
-    @on_pool
-    def training_rows(self, dataset_id: str, task: str = "text-classification") -> list[dict[str, Any]]:
+    async def training_rows(self, dataset_id: str, task: str = "text-classification") -> list[dict[str, Any]]:
         """The labeled examples a model learns from, each one's text (its input's ``text``) and, for
         text-classification, its label (its reference, as text), or for token-classification its entities (the
         reference's ``entities``, each a label, start and end within the text). Only examples with both, and of
         those with entities, only the entities that fit their text. Labels that differ only in case are one, spelled
         as first seen, as the reports count them."""
-        self._dataset(dataset_id)
+        await self.dataset(dataset_id)
         rows: list[dict[str, Any]] = []
         spelled: dict[str, str] = {}
 
         def label(text: str) -> str:
             return spelled.setdefault(text.strip().casefold(), text.strip())
 
-        for e in self._all_examples(dataset_id):
-            text, reference = (e.get("input") or {}).get("text"), e.get("reference")
-            if not isinstance(text, str) or not text.strip() or reference is None:
-                continue
-            entities = reference.get("entities") if isinstance(reference, dict) else None
-            if task == "token-classification":
-                if isinstance(entities, list):
-                    rows.append({"text": text, "entities": [
-                        {"label": label(s["label"]), "start": s["start"], "end": s["end"]} for s in entities
-                        if isinstance(s, dict) and isinstance(s.get("label"), str) and s["label"].strip()
-                        and type(s.get("start")) is int and type(s.get("end")) is int
-                        and 0 <= s["start"] < s["end"] <= len(text)]})
-            elif not isinstance(entities, list) and (as_text := (reference_text(reference) or "").strip()):
-                rows.append({"text": text, "label": label(as_text)})
+        async for page in self.every_example(dataset_id):
+            for e in page:
+                text, reference = (e.get("input") or {}).get("text"), e.get("reference")
+                if not isinstance(text, str) or not text.strip() or reference is None:
+                    continue
+                entities = reference.get("entities") if isinstance(reference, dict) else None
+                if task == "token-classification":
+                    if isinstance(entities, list):
+                        rows.append({"text": text, "entities": [
+                            {"label": label(s["label"]), "start": s["start"], "end": s["end"]} for s in entities
+                            if isinstance(s, dict) and isinstance(s.get("label"), str) and s["label"].strip()
+                            and type(s.get("start")) is int and type(s.get("end")) is int
+                            and 0 <= s["start"] < s["end"] <= len(text)]})
+                elif not isinstance(entities, list) and (as_text := (reference_text(reference) or "").strip()):
+                    rows.append({"text": text, "label": label(as_text)})
         return rows
 
-    @on_pool
-    def export(self, dataset_id: str) -> str:
+    async def export(self, dataset_id: str) -> str:
         """The examples as JSON Lines, one object per line, as POST .../examples takes them back."""
-        self._dataset(dataset_id)
+        await self.dataset(dataset_id)
         lines = []
-        for e in self._all_examples(dataset_id):
-            lines.append(json.dumps({k: e.get(k) for k in ("id", "task", "input", "reference", "tags", "source_model_id", "source_output")},
-                                    ensure_ascii=False, default=str))
+        async for page in self.every_example(dataset_id):
+            lines += [json.dumps({k: e.get(k) for k in ("id", "task", "input", "reference", "tags", "source_model_id",
+                                                         "source_output")}, ensure_ascii=False, default=str)
+                      for e in page]
         return "\n".join(lines) + ("\n" if lines else "")
 
     # ------------------------------------------------------------------ runs
@@ -351,18 +376,18 @@ class EvalStore(DocumentStore):
         self._dataset(dataset_id)
         doc = {
             "id": new_id(), "dataset_id": dataset_id, "name": name or model_id, "model_id": model_id, "task": task,
-            "params": params or {}, "created": time.time(), "total": 0, "done": 0, "failed": 0,
-            "webhook_url": webhook_url, "threshold": threshold, "passed": None, "measured": None,
-            "schedule_id": schedule_id,
+            "params": params or {}, "created": time.time(), "total": 0, "webhook_url": webhook_url,
+            "threshold": threshold, "passed": None, "measured": None, "schedule_id": schedule_id,
         }
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "runs", doc))
-        return doc
+        return {**doc, "done": 0, "failed": 0}
 
     @on_pool
     def runs(self, dataset_id: str | None = None) -> list[dict[str, Any]]:
         """Every run (of one dataset), newest first."""
         where = Where().add("dataset_id", "=", dataset_id)
-        return [decoded(r) for r in self._select(f"SELECT * FROM {RUN}{where} ORDER BY _seq DESC", where.params)]
+        return self._counted([decoded(r) for r in self._select(f"SELECT * FROM {RUN}{where} ORDER BY _seq DESC",
+                                                               where.params)])
 
     @on_pool
     def run_page(self, dataset_id: str | None, limit: int, cursor: str | None
@@ -372,7 +397,7 @@ class EvalStore(DocumentStore):
         where = Where().add("dataset_id", "=", dataset_id).add("_seq", "<", decode_cursor(cursor, "s") if cursor else None)
         rows = self._select(f"SELECT * FROM {RUN}{where} ORDER BY _seq DESC LIMIT {int(limit) + 1}", where.params)
         after = encode_cursor(rows[limit - 1]["_seq"], "s") if len(rows) > limit else None
-        return [decoded(r) for r in rows[:limit]], after
+        return self._counted([decoded(r) for r in rows[:limit]]), after
 
     @on_pool
     def schedule_runs(self, schedule_id: str) -> list[str]:
@@ -380,31 +405,50 @@ class EvalStore(DocumentStore):
         rows = self._select(f"SELECT id FROM {RUN} WHERE schedule_id = $s ORDER BY _seq DESC", {"s": schedule_id})
         return [r["id"] for r in rows]
 
-    def _get_run(self, run_id: str) -> dict[str, Any]:
+    def _run_row(self, run_id: str) -> dict[str, Any]:
+        """The run's row, without its counts; NotFound for none. Blocking."""
         run = self._one(f"SELECT * FROM {RUN} WHERE id = $id", {"id": run_id})
         if run is None:
             raise NotFound(f"No run {run_id!r}")
         return decoded(run)
 
-    run = on_pool(_get_run)
+    @on_pool
+    def run(self, run_id: str) -> dict[str, Any]:
+        """The run, with its counts (``_counted``); NotFound for none."""
+        return self._counted([self._run_row(run_id)])[0]
+
+    def _counted(self, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The runs, each with how many examples it answered (``done``) and how many of those failed (``failed``),
+        counted from its items: so a stop between storing a page and counting it, or an example deleted (which takes
+        its items), cannot leave them wrong. Blocking."""
+        if not runs:
+            return runs
+        counts = {r["run_id"]: r for r in self._select(
+            f"SELECT run_id, count(*) AS done, count(*) FILTER (WHERE status = 'error') AS failed FROM {ITEM} "
+            f"WHERE run_id = ANY($ids) GROUP BY run_id", {"ids": [r["id"] for r in runs]})}
+        none = {"done": 0, "failed": 0}
+        return [{**r, **{k: counts.get(r["id"], none)[k] for k in none}} for r in runs]
+
+    def _set(self, run_id: str, **fields: Any) -> None:
+        db = self._db()
+        sets = ", ".join(f"{k} = ${k}" for k in fields)
+        self._commit(db, lambda: db.execute(f"UPDATE {RUN} SET {sets} WHERE id = $id", {**fields, "id": run_id}))
 
     @on_pool
-    def update_run(self, run_id: str, **fields: Any) -> None:
-        db = self._db()
-        allowed = {k: v for k, v in fields.items() if k in TABLES["runs"].fields}
-        if not allowed:
-            return
-        fields = TABLES["runs"].fields
-        # An object field's value goes in as its JSON text.
-        objects = {k for k in allowed if fields[k].type in ("object", "any")}
-        values = {k: (json.dumps(v) if k in objects and v is not None else v) for k, v in allowed.items()}
-        sets = ", ".join(f"{k} = ${k}{'::JSON' if k in objects else ''}" for k in allowed)
-        self._commit(db, lambda: db.execute(f"UPDATE {RUN} SET {sets} WHERE id = $id", {**values, "id": run_id}))
+    def start_run(self, run_id: str, total: int) -> None:
+        """A run's task starting, or going on after a stop: ``total``, the examples its dataset holds now, and no
+        verdict until it ends."""
+        self._set(run_id, total=total, passed=None, measured=None)
+
+    @on_pool
+    def set_verdict(self, run_id: str, measured: float | None, passed: bool | None) -> None:
+        """Keep what the run's threshold measured as it ended, and whether it passed."""
+        self._set(run_id, measured=measured, passed=passed)
 
     @on_pool
     def delete_run(self, run_id: str) -> None:
         db = self._db()
-        self._get_run(run_id)
+        self._run_row(run_id)
 
         def delete() -> None:
             db.execute(f"DELETE FROM {SCORE} WHERE run_id = $r", {"r": run_id})
@@ -423,57 +467,63 @@ class EvalStore(DocumentStore):
         }
 
     async def add_items(self, run_id: str, items: list[dict[str, Any]]) -> None:
-        """Store a page of the run's answers in one transaction (about 25 times faster than one each); each item is
-        ``example_id``, ``output``, ``status``, ``duration_ms``, ``cold`` and ``error``."""
+        """Store a page of the run's answers in one transaction (about 25 times faster than one each), which is all
+        a page's recording takes: the run's counts are its items' (``_counted``). Not those of examples deleted
+        meanwhile: an example's items go with it (``delete_example``). Each item is ``example_id``, ``output``,
+        ``status``, ``duration_ms``, ``cold`` and ``error``."""
         if items:
             await self._run(self._add_items, run_id, items)
 
     def _add_items(self, run_id: str, items: list[dict[str, Any]]) -> None:
         db = self._db()
         docs = [self._item(run_id, **item) for item in items]
-        self._commit(db, lambda: self._t.write_rows(db, WORKSPACE, "items", docs))
+
+        def work() -> None:
+            kept = {r["id"] for r in db.rows(f"SELECT id FROM {EXAMPLE} WHERE id = ANY($ids)",
+                                             {"ids": [d["example_id"] for d in docs]})}
+            self._t.write_rows(db, WORKSPACE, "items", [d for d in docs if d["example_id"] in kept])
+
+        self._commit(db, work)
+
+    def _items(self, run_id: str, examples: list[str] | None = None, limit: int | None = None,
+               after: tuple | None = None) -> tuple[list[dict[str, Any]], tuple | None]:
+        """The run's items with their example's input and reference, in their examples' order (EXAMPLE_ORDER): of
+        these ``examples`` only, or ``limit`` of them after the place ``after``; and the place of the last of them
+        when more follow. One join, which reads the run's examples only. NotFound for no such run. Blocking."""
+        self._run_row(run_id)
+        where = Where().add("i.run_id", "=", run_id).among("i.example_id", examples).after(EXAMPLE_ORDER, after)
+        page = "" if limit is None else f" LIMIT {int(limit) + 1}"
+        rows = self._select(
+            f"SELECT i.* EXCLUDE (text), e.created AS _example_created, e.input, e.reference, e.task, "
+            f"e.source_output, e.source_model_id FROM {ITEM} AS i JOIN {EXAMPLE} AS e ON e.id = i.example_id{where} "
+            f"ORDER BY {', '.join(EXAMPLE_ORDER)}{page}", where.params)
+        last = None
+        if limit is not None and len(rows) > limit:
+            rows, last = rows[:limit], (rows[limit - 1]["_example_created"], rows[limit - 1]["example_id"])
+        return [{**decoded(r), "input": r["input"], "reference": _loads(r["reference"]), "task": r["task"],
+                 "source_output": r["source_output"], "source_model_id": r["source_model_id"]} for r in rows], last
 
     @on_pool
-    def answered(self, run_id: str) -> set:
-        """The examples the run has an item for (a resumed run skips them)."""
-        return {r["example_id"] for r in self._select(f"SELECT example_id FROM {ITEM} WHERE run_id = $r", {"r": run_id})}
-
-    def _items(self, run_id: str, limit: int | None = None, offset: int = 0,
-               examples: list[str] | None = None, after: int | None = None) -> list[dict[str, Any]]:
-        """The run's items with their example's input and reference, in the examples' order (``limit`` of them from
-        ``offset``; of these ``examples`` only), or with ``after`` in the order they were written, from the first
-        after the one whose ``_seq`` it is (each with its ``_seq``): one join, which reads the run's examples only.
-        NotFound for no such run. Blocking."""
-        self._get_run(run_id)
-        page = "" if limit is None else f" LIMIT {int(limit)} OFFSET {int(offset)}"
-        where = Where().add("i.run_id", "=", run_id).among("i.example_id", examples).add("i._seq", ">", after)
-        order = "e.created, e.id" if after is None else "i._seq"
-        rows = self._select(
-            f"SELECT i.* EXCLUDE (text), e.input, e.reference, e.task, e.source_output, e.source_model_id "
-            f"FROM {ITEM} AS i JOIN {EXAMPLE} AS e ON e.id = i.example_id{where} "
-            f"ORDER BY {order}{page}", where.params)
-        return [{**decoded(r), "input": r["input"], "reference": _loads(r["reference"]), "task": r["task"],
-                 "source_output": r["source_output"], "source_model_id": r["source_model_id"],
-                 **({"_seq": r["_seq"]} if after is not None else {})} for r in rows]
-
-    items = on_pool(_items)
-
-    async def every_item(self, run_id: str, batch: int) -> AsyncIterator[list[dict[str, Any]]]:
-        """The run's items, ``batch`` at a time, in the order they were written: for work over all of them (scoring,
-        judging), which an example deleted meanwhile does not make skip another, as an offset would."""
-        after = -1
-        while items := await self.items(run_id, batch, after=after):
-            yield items
-            after = items[-1]["_seq"]
-            if len(items) < batch:
-                break
+    def items(self, run_id: str, examples: list[str] | None = None) -> list[dict[str, Any]]:
+        """The run's items (``_items``), or of these ``examples`` only, in one read: for a page's worth (a
+        comparison's other run, a judge's)."""
+        return self._items(run_id, examples)[0]
 
     @on_pool
     def item_page(self, run_id: str, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the run's items (``_items``) after the page whose ``next`` is ``cursor``, and this page's next."""
-        offset = decode_cursor(cursor) if cursor else 0
-        rows = self._items(run_id, limit + 1, offset)
-        return rows[:limit], encode_cursor(offset + limit) if len(rows) > limit else None
+        items, last = self._items(run_id, limit=limit, after=decode_place(cursor, float, str) if cursor else None)
+        return items, encode_place(*last) if last else None
+
+    async def every_item(self, run_id: str) -> AsyncIterator[list[dict[str, Any]]]:
+        """The run's items, EXAMPLE_PAGE at a time (``_items``): for work over all of them (scoring, judging)."""
+        after = None
+        while True:
+            items, after = await self._run(functools.partial(self._items, run_id, limit=EXAMPLE_PAGE, after=after))
+            if items:
+                yield items
+            if after is None:
+                return
 
     # ---------------------------------------------------------------- scores
     @on_pool

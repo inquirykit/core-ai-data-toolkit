@@ -138,9 +138,10 @@ frontend    React pages, typed from the API's schema                          th
   as small (with why) or as still to page. It takes `limit` and `cursor` (`deps.Cursor`) and answers `next`, the next page's cursor
   (`responses.page`); /db's routes call them `_limit` and `_cursor`, since their other parameters are a table's
   fields. A list new rows arrive at the top of (the queue, the audit log, eval runs) pages by a number each row
-  keeps, not by an offset, so a page goes on where the last stopped. The dashboard's views of a time range (the
-  request log, model events) take `since`, `until` and `limit` instead, and a tail (events, the server log) follows
-  with `after_id`.
+  keeps, not by an offset, so a page goes on where the last stopped; one rows leave while it is walked (a dataset's
+  examples, a run's items) pages by its last row's place in its order (`encode_place`, `Where.after`). The
+  dashboard's views of a time range (the request log, model events) take `since`, `until` and `limit` instead, and a
+  tail (events, the server log) follows with `after_id`.
 
 ### Models, tasks, jobs
 - A model is one file in `models/families/<family>/` with `@register`. Heavy imports (torch, transformers, an SDK)

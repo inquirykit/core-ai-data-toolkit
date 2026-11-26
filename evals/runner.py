@@ -11,15 +11,16 @@ through best (ModelManager.width): a full batch for one that answers several in
 one pass (models/batching.py); as many as a model server runs at once; one at a
 time for a model that answers one at a time, so a live request waits behind one
 of the run's, not a page of them. Each example still has its own answer, error
-and timing, and they are recorded in the dataset's order, a page in one
-transaction.
+and timing, and a page's are recorded in one transaction. The store walks the
+dataset (EvalStore.every_example), so an example deleted meanwhile does not
+make the run skip another, and counts what the run answered from its items.
 
 A request the service refuses for want of room (errors.Unavailable), or for a
 model no longer allowed (errors.Forbidden), is no answer: the run stops there,
 failed, and resumes like one.
 
 A run's status, when it started and ended, and why it failed are those of its
-newest task: the run's row keeps only what it is and its counts. A run resumes
+newest task: the run's row keeps only what it is and its total. A run resumes
 where it stopped: the examples it has items for are skipped. One the service
 stopped under resumes by itself, as far as tasks/runner.py allows
 (MAX_RESUMES). After that, and for a failed or cancelled one, POST
@@ -43,7 +44,7 @@ import logging
 import time
 import uuid
 from typing import Any
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 
 import httpx
 from pydantic import ConfigDict, Field
@@ -58,7 +59,7 @@ from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
 from . import scoring
 from .scoring import Judge, Threshold
-from .store import EXAMPLE_PAGE, EvalStore
+from .store import EvalStore
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +219,7 @@ class RunExecutor:
         of all its scores. The items are read a page at a time, and scored off the event loop: a word error rate over
         long transcripts takes seconds."""
         rows: dict[str, list[dict[str, Any]]] = {metric: [] for metric in metrics}  # a metric named twice is one
-        async for items in self.store.every_item(run_id, EXAMPLE_PAGE):
+        async for items in self.store.every_item(run_id):
             for metric in rows:
                 rows[metric] += await asyncio.to_thread(scoring.score_metric, items, scoring.METRICS[metric][1])
         for metric in rows:
@@ -321,17 +322,21 @@ class RunExecutor:
         """Run the task's run over its dataset; TaskCancelled when a cancel stopped it."""
         run_id = task["ref"]
         run = await self.store.run(run_id)
-        total = (await self.store.dataset(run["dataset_id"]))["examples"]
-        # A resumed run keeps its items and goes on from there.
-        answered = await self.store.answered(run_id)
-        done, failed = len(answered), (run.get("failed") or 0) if answered else 0
-        await self.store.update_run(run_id, total=total, done=done, failed=failed, passed=None, measured=None)
-        async for page in self._pages(run["dataset_id"], answered):
-            done, failed = await self._answer_page(task, run, page, done, failed, total)
+        await self.store.start_run(run_id, (await self.store.dataset(run["dataset_id"]))["examples"])
+        # A resumed run keeps its items and goes on from there: the examples it has none for, RUN_PAGE at a time (the
+        # last of one read going with the first of the next, so a batch stays full).
+        page: list[dict[str, Any]] = []
+        async for examples in self.store.every_example(run["dataset_id"], unanswered_by=run_id):
+            page += examples
+            while len(page) >= RUN_PAGE:
+                await self._answer_page(task, run, page[:RUN_PAGE])
+                page = page[RUN_PAGE:]
+        if page:
+            await self._answer_page(task, run, page)
         if run.get("threshold"):
-            await self.tasks.stoppable(task, self._check(run_id, run["threshold"], failed))
+            await self.tasks.stoppable(task, self._check(run_id, run["threshold"]))
 
-    async def _check(self, run_id: str, threshold: dict[str, Any], failed: int) -> None:
+    async def _check(self, run_id: str, threshold: dict[str, Any]) -> None:
         """Measure the run by its threshold's metric (scoring it first, for one of METRICS), and keep whether it
         passed: what its run.finished tells."""
         metric = threshold["metric"]
@@ -341,11 +346,11 @@ class RunExecutor:
             which, figure = scoring.REPORT_METRICS[metric]
             report = (await self._report(run_id))[which]
             measured = report[figure] if report else None
-        await self.store.update_run(run_id, measured=measured, passed=scoring.passes(threshold, measured, failed))
+        failed = (await self.store.run(run_id))["failed"]
+        await self.store.set_verdict(run_id, measured, scoring.passes(threshold, measured, failed))
 
-    async def _answer_page(self, task: dict[str, Any], run: dict[str, Any], page: list[dict[str, Any]], done: int,
-                           failed: int, total: int) -> tuple[int, int]:
-        """Send a page of examples at once and record their answers; the run's counts after it.
+    async def _answer_page(self, task: dict[str, Any], run: dict[str, Any], page: list[dict[str, Any]]) -> None:
+        """Send a page of examples at once and record their answers.
 
         A cancel drops the requests still waiting (a resume asks them again), records the answers already in, and
         raises TaskCancelled; the service stopping records them too, then stops.
@@ -366,16 +371,14 @@ class RunExecutor:
         finally:
             for request in requests:
                 request.cancel()
-            done, failed = await asyncio.shield(self._record(run_id, page, requests, done, failed, total))
+            await asyncio.shield(self._record(run_id, page, requests))
         refused = next((r.exception() for r in requests if r.done() and not r.cancelled() and r.exception()), None)
         if refused is not None:
             raise refused
-        return done, failed
 
-    async def _record(self, run_id: str, page: list[dict[str, Any]], requests: list[asyncio.Task], done: int,
-                      failed: int, total: int) -> tuple[int, int]:
-        """The page's answers stored as items, in the dataset's order; those dropped, refused or still waiting are
-        left out."""
+    async def _record(self, run_id: str, page: list[dict[str, Any]], requests: list[asyncio.Task]) -> None:
+        """The page's answers stored as items, in one transaction; those dropped, refused or still waiting are left
+        out, for a resume to ask again."""
         items = []
         for example, request in zip(page, requests):
             if not request.done() or request.cancelled() or request.exception() is not None:
@@ -383,11 +386,7 @@ class RunExecutor:
             answer = request.result()
             items.append({"example_id": example["id"], "output": answer["output"], "status": answer["status"],
                           "duration_ms": answer["ms"], "cold": answer["cold"], "error": answer["error"]})
-            failed += answer["status"] == "error"
         await self.store.add_items(run_id, items)
-        done += len(items)
-        await self.store.update_run(run_id, done=done, failed=failed)
-        return done, failed
 
     async def _answer(self, run: dict[str, Any], example: dict[str, Any]) -> dict[str, Any]:
         """One example sent to the run's model: its output, or its error, and how long it took (its batch's time).
@@ -409,30 +408,6 @@ class RunExecutor:
                     "error": f"{type(e).__name__}: {str(e)[:400]}"}
         return {"output": output["result"], "status": "ok", "ms": (time.perf_counter() - started) * 1000,
                 "cold": output.get("cold_start", False), "error": None}
-
-    async def _pages(self, dataset_id: str, answered: set) -> AsyncIterator[list[dict[str, Any]]]:
-        """The dataset's examples not answered yet, RUN_PAGE at a time."""
-        page: list[dict[str, Any]] = []
-        async for example in self._examples_of(dataset_id):
-            if example["id"] in answered:
-                continue
-            page.append(example)
-            if len(page) == RUN_PAGE:
-                yield page
-                page = []
-        if page:
-            yield page
-
-    async def _examples_of(self, dataset_id: str):
-        """The dataset's examples, a page at a time, so a run holds one page in memory."""
-        skip = 0
-        while True:
-            page = await self.store.examples(dataset_id, limit=EXAMPLE_PAGE, skip=skip)
-            for example in page:
-                yield example
-            if len(page) < EXAMPLE_PAGE:
-                return
-            skip += EXAMPLE_PAGE
 
     # ----------------------------------------------------------------- judge
     async def judge(self, run_id: str, judge: Judge, against: str | None = None, concurrency: int = 4,
@@ -480,7 +455,7 @@ class RunExecutor:
             # A page of the run's items at a time, each beside the other run's of its example.
             total, before = max((await self.store.run(run_id))["done"], 1), 0
             rows: list[dict[str, Any]] = []
-            async for items in self.store.every_item(run_id, EXAMPLE_PAGE):
+            async for items in self.store.every_item(run_id):
                 others = None
                 if against:
                     examples = [i["example_id"] for i in items]

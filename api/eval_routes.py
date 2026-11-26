@@ -23,7 +23,6 @@ from evals.store import TRAINING
 from tasks.schedule import KEEP_LAST
 from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
 from core.errors import NotFound, Refused
-from db.tables import decode_cursor, encode_cursor
 from . import deps
 from . import responses
 
@@ -106,10 +105,8 @@ async def list_examples(store: deps.Evals, dataset_id: str, limit: int = Query(1
                         cursor: deps.Cursor = None):
     """A page of the dataset's examples, oldest first, and how many it holds."""
     dataset = await store.dataset(dataset_id)
-    offset = decode_cursor(cursor) if cursor else 0
-    examples = await store.examples(dataset_id, limit + 1, offset)
-    after = encode_cursor(offset + limit) if len(examples) > limit else None
-    return {**responses.page("examples", examples[:limit], after), "total": dataset["examples"]}
+    examples, after = await store.example_page(dataset_id, limit, cursor)
+    return {**responses.page("examples", examples, after), "total": dataset["examples"]}
 
 
 def _parse_jsonl(text: str) -> list[dict[str, Any]]:

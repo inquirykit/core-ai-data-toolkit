@@ -13,6 +13,7 @@ from tenacity import stop_after_attempt  # noqa: E402
 
 from api import app as app_module  # noqa: E402
 from core.config import Config  # noqa: E402
+from db.tables import encode_cursor  # noqa: E402
 from evals import judge as judging, scoring  # noqa: E402
 from models.capture import compact, compacted, input_text, output_text, text_of  # noqa: E402
 from evals.scoring import METRICS, score_metric  # noqa: E402
@@ -120,9 +121,7 @@ def test_metrics_score_items_and_summaries_count_them():
 
 @pytest.fixture
 def evals_store(own_db):
-    from db.graph import GraphStore
-
-    return EvalStore(own_db, GraphStore(own_db))
+    return eval_store(own_db)
 
 
 def _run_with(store, examples, items):
@@ -130,7 +129,7 @@ def _run_with(store, examples, items):
     example's index, its output and status): the run's id and its items' ids."""
     dataset = asyncio.run(store.create_dataset("d"))
     asyncio.run(store.add_examples(dataset["id"], [{"input": {"text": t}, "reference": r} for t, r in examples]))
-    stored = asyncio.run(store.examples(dataset["id"], limit=100))
+    stored = asyncio.run(store.example_page(dataset["id"], 100, None))[0]
     run = asyncio.run(store.create_run(dataset["id"], "m", None, {}))
     asyncio.run(store.add_items(run["id"], [{"example_id": stored[i]["id"], "output": output, "status": status,
                                              "duration_ms": 1.0, "cold": False} for i, output, status in items]))
@@ -187,12 +186,12 @@ def test_metrics_score_off_the_event_loop(client, monkeypatch):
     async def loop_thread():
         return threading.get_ident()
 
-    async def one_item(run_id, batch, after):
-        return [{"id": "i", "example_id": "e", "_seq": 0}] if after < 0 else []
+    async def one_item(run_id):
+        yield [{"id": "i", "example_id": "e"}]
 
     runs = client.app.state.runs
     monkeypatch.setattr(scoring, "score_metric", recording)
-    monkeypatch.setattr(runs.store, "items", one_item)
+    monkeypatch.setattr(runs.store, "every_item", one_item)
     monkeypatch.setattr(runs.store, "replace_scores", lambda *args: asyncio.sleep(0))
     client.portal.call(runs.score, "a-run", ["wer"])
     assert where["scored"] != client.portal.call(loop_thread)
@@ -419,7 +418,7 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     monkeypatch.setattr(judging, "judge_model", lambda judge, local: fake_judge(failing_on="three"))
     monkeypatch.setattr(judging, "JUDGE_RETRY", RetryConfig(stop=stop_after_attempt(2), reraise=True))
     # Two examples a page, so the three are read, scored and judged over two.
-    monkeypatch.setattr("evals.runner.EXAMPLE_PAGE", 2)
+    monkeypatch.setattr("evals.store.EXAMPLE_PAGE", 2)
     traced = lambda: [r for r in client.get("/admin/requests?model=wordy").json()["requests"] if r["trace_id"]]  # noqa: E731
     before = traced()
     a = client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model", "task": "text-generation", "name": "plain"})
@@ -491,31 +490,40 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     assert client.get(f"/admin/datasets/{dataset['id']}").json()["run_list"][0]["id"] == run_b["id"]
 
 
-def test_scoring_reads_every_item_once_though_an_example_goes_meanwhile(client, monkeypatch):
-    dataset = client.post("/admin/datasets", json={"name": "going"}).json()  # its own: an example of it goes
-    client.post(f"/admin/datasets/{dataset['id']}/examples", json={"examples": [
-        {"input": {"text": t}, "reference": f"echo: {t}"} for t in ("one", "two", "three")]})
-    run = client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model", "task": "text-generation"}).json()
-    finished(client, run["id"])
-    store = client.app.state.runs.store
-    examples = client.get(f"/admin/datasets/{dataset['id']}/examples").json()["examples"]
-    monkeypatch.setattr("evals.runner.EXAMPLE_PAGE", 1)
-    real = store.items
+def test_every_item_is_read_once_though_an_example_goes_meanwhile(evals_store, monkeypatch):
+    """Work over all of a run's items (scoring, judging) reads a page at a time, each after the last one's place: an
+    example deleted meanwhile does not make it skip another, and a score of an item gone meanwhile is not kept."""
+    monkeypatch.setattr("evals.store.EXAMPLE_PAGE", 1)
+    run_id, ids = _run_with(evals_store, [("a", "x"), ("b", "y"), ("c", "z")],
+                            [(0, {"text": "x"}, "ok"), (1, {"text": "y"}, "ok"), (2, {"text": "z"}, "ok")])
+    run = asyncio.run(evals_store.run(run_id))
 
-    async def deleting_the_first(run_id, *args, **kwargs):
-        got = await real(run_id, *args, **kwargs)
-        if kwargs.get("after") == -1:  # the first batch read: its example goes before the next is
-            await store.delete_example(dataset["id"], examples[0]["id"])
-        return got
+    async def walk():
+        read = []
+        async for items in evals_store.every_item(run_id):
+            if not read:  # the first page's example goes before the next is read
+                await evals_store.delete_example(run["dataset_id"], items[0]["example_id"])
+            read += items
+        return read
 
-    monkeypatch.setattr(store, "items", deleting_the_first)
-    # A metric named twice is scored once.
-    r = client.post(f"/admin/runs/{run['id']}/score", json={"metrics": ["exact_match", "exact_match"]})
-    assert r.status_code == 200, r.text
-    summary = r.json()["summary"]
-    scores = client.get(f"/admin/runs/{run['id']}/items").json()["items"]
-    assert len(scores) == 2 and all(len(item["scores"]) == 1 for item in scores)
-    assert summary["exact_match"]["count"] == 2  # not the deleted one's, though it was read
+    read = asyncio.run(walk())
+    assert [i["input"]["text"] for i in read] == ["a", "b", "c"]
+    asyncio.run(evals_store.replace_scores(run_id, "exact_match", score_metric(read, METRICS["exact_match"][1])))
+    assert [c["count"] for c in asyncio.run(evals_store.score_counts(run_id))] == [2]
+
+
+def test_a_runs_counts_are_its_items(evals_store):
+    """How many a run answered and failed are counted from its items, so a stop between storing a page and counting
+    it, or an example deleted, cannot leave them wrong."""
+    run_id, ids = _run_with(evals_store, [("a", "x"), ("b", "y"), ("c", "z")],
+                            [(0, {"text": "x"}, "ok"), (1, None, "error")])
+    run = asyncio.run(evals_store.run(run_id))
+    assert (run["done"], run["failed"]) == (2, 1) and "done" not in evals_store.TABLES["runs"].fields
+    failed = asyncio.run(evals_store.items(run_id))[1]
+    asyncio.run(evals_store.delete_example(run["dataset_id"], failed["example_id"]))
+    listed = asyncio.run(evals_store.runs(run["dataset_id"]))[0]
+    assert (listed["done"], listed["failed"]) == (1, 0)
+    assert asyncio.run(evals_store.run_page(None, 10, None))[0][0]["done"] == 1
 
 
 def test_a_classifier_run_reports_its_labels_against_the_references(client):
@@ -783,33 +791,43 @@ def task_runner(own_db):
     return TaskRunner(TaskStore(own_db, TableStore(own_db)))
 
 
-async def run_is(tasks, *statuses, run_id="r1"):
+async def run_is(tasks, *statuses, run_id):
     """Whether the run's newest task is in one of ``statuses``: the run's status (RunExecutor.with_status)."""
     task = await tasks.find("run", run_id)
     return task is not None and task["status"] in statuses
 
 
-async def note_status(tasks, store, run_id="r1"):
-    """The fake store's row with its run's status and error, as RunExecutor.with_status gives them: its task's."""
-    task = await tasks.find("run", run_id)
-    store.rows[run_id].update(status=task["status"], error=task["error"])
+def eval_store(db):
+    """An eval store on ``db``, as create_app() makes one."""
+    from db.graph import GraphStore
+
+    return EvalStore(db, GraphStore(db))
+
+
+async def a_run(store, n=3):
+    """A run of model "m" on task "t" over a dataset of ``n`` examples, q0 to q{n-1} oldest first, as POST
+    /admin/runs creates it before it is queued."""
+    dataset = await store.create_dataset("d")
+    await store.add_examples(dataset["id"], [{"input": {"text": f"q{i}"}} for i in range(n)])
+    return await store.create_run(dataset["id"], "m", "t", {})
+
+
+async def answers(store, run_id):
+    """The run's items as (their example's text, status), in the examples' order."""
+    return [(i["input"]["text"], i["status"]) for i in await store.items(run_id)]
+
+
+async def run_to_the_end(runner, tasks, run_id, until=("succeeded", "cancelled", "failed")):
+    """Queue the run (again) and run the task queue until it ends: the run as it ended."""
+    await runner.submit(run_id)
+    await tasks.start()
+    await until_async(lambda: run_is(tasks, *until, run_id=run_id), 10, f"run {run_id} never ended")
+    await tasks.stop()
+    return await runner.run(run_id)
 
 
 def test_a_run_cancelled_while_queued_is_reported_once(own_db):
     from evals.runner import RunExecutor
-
-    class Store:
-        def __init__(self):
-            self.rows = {}
-
-        async def runs(self):
-            return list(self.rows.values())
-
-        async def run(self, run_id):
-            return dict(self.rows[run_id])
-
-        async def update_run(self, run_id, **fields):
-            self.rows[run_id].update(fields)
 
     class Hooks:
         sent = []
@@ -819,14 +837,14 @@ def test_a_run_cancelled_while_queued_is_reported_once(own_db):
 
     async def scenario():
         hooks = Hooks()
-        store = Store()
+        store = eval_store(own_db)
         tasks = task_runner(own_db)
         runner = RunExecutor(store, manager=None, tasks=tasks, scheduler=Scheduler(tasks.store))
         tasks.announce = hooks.send  # as tasks/webhooks.py sets it
-        store.rows["r1"] = {"id": "r1"}  # as POST /admin/runs creates it
-        await runner.submit("r1")  # the task runner is not started, so it stays queued
-        await runner.cancel("r1")
-        return hooks.sent, (await runner.run("r1"))["status"]
+        run = await a_run(store)
+        await runner.submit(run["id"])  # the task runner is not started, so it stays queued
+        await runner.cancel(run["id"])
+        return hooks.sent, (await runner.run(run["id"]))["status"]
 
     sent, status = asyncio.run(scenario())
     assert sent == [("run.finished", "cancelled")] and status == "cancelled"
@@ -835,58 +853,66 @@ def test_a_run_cancelled_while_queued_is_reported_once(own_db):
 def test_a_resumed_run_skips_the_examples_it_answered(own_db):
     from evals.runner import RunExecutor
 
-    examples = [{"id": f"e{n}", "input": {"text": f"q{n}"}, "task": None} for n in (1, 2, 3)]
-
-    class Store:
-        def __init__(self):
-            # A run that stopped short with one example answered already, which POST /admin/runs/{id}/resume queues.
-            self.rows = {"r1": {"id": "r1", "dataset_id": "d", "model_id": "m", "failed": 0}}
-            self.items = []
-
-        async def runs(self):
-            return list(self.rows.values())
-
-        async def run(self, run_id):
-            return dict(self.rows[run_id])
-
-        async def update_run(self, run_id, **fields):
-            self.rows[run_id].update(fields)
-
-        async def dataset(self, dataset_id):
-            return {"examples": 3}
-
-        async def answered(self, run_id):
-            return {"e1"}
-
-        async def examples(self, dataset_id, limit, skip):
-            return examples if skip == 0 else []
-
-        async def add_items(self, run_id, items):
-            self.items.extend((item["example_id"], item["status"]) for item in items)
-
     class Manager:
         width = ModelManager.width  # the real gate, over this fake's parallelism
+
+        def __init__(self):
+            self.asked = []
 
         def parallelism(self, model_id, task):
             return 32
 
         async def run_inference(self, model_id, task, request):
+            self.asked.append(request["text"])
             return {"result": {"text": "ok"}}
 
     async def scenario():
-        store = Store()
-        tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks.store))
-        await runner.submit("r1")
-        await tasks.start()
-        await until_async(lambda: run_is(tasks, "succeeded"), 2, lambda: f"run {store.rows['r1']}")
-        await tasks.stop()
-        return store
+        store = eval_store(own_db)
+        run = await a_run(store)
+        # A run that stopped short with one example answered already, which POST /admin/runs/{id}/resume queues.
+        first = (await store.example_page(run["dataset_id"], 1, None))[0][0]
+        await store.add_items(run["id"], [{"example_id": first["id"], "output": {"text": "ok"}, "status": "ok",
+                                           "duration_ms": 1.0, "cold": False}])
+        manager, tasks = Manager(), task_runner(own_db)
+        runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store))
+        return manager.asked, await run_to_the_end(runner, tasks, run["id"])
 
-    store = asyncio.run(scenario())
-    assert store.items == [("e2", "ok"), ("e3", "ok")] and store.rows["r1"]["done"] == 3
+    asked, run = asyncio.run(scenario())
+    assert asked == ["q1", "q2"] and (run["status"], run["done"], run["total"]) == ("succeeded", 3, 3)
 
 
+def test_a_run_answers_every_example_though_one_goes_meanwhile(own_db, monkeypatch):
+    """An example deleted while a run goes does not make it skip another: the run reads its dataset a page at a time,
+    each after the last one's place, not from an offset (8 examples read 4 at a time used to skip q4)."""
+    from evals.runner import RunExecutor
+
+    monkeypatch.setattr("evals.store.EXAMPLE_PAGE", 4)
+    monkeypatch.setattr("evals.runner.RUN_PAGE", 2)
+    store = eval_store(own_db)
+
+    class Manager:
+        width = ModelManager.width  # the real gate, over this fake's parallelism
+        going = None  # (dataset, example): deleted as the run asks its first example
+
+        def parallelism(self, model_id, task):
+            return 32
+
+        async def run_inference(self, model_id, task, request):
+            if self.going is not None:
+                going, self.going = self.going, None
+                await store.delete_example(*going)
+            return {"result": {"text": "ok"}}
+
+    async def scenario():
+        run = await a_run(store, 8)
+        manager, tasks = Manager(), task_runner(own_db)
+        manager.going = (run["dataset_id"], (await store.example_page(run["dataset_id"], 1, None))[0][0]["id"])
+        runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store))
+        return await run_to_the_end(runner, tasks, run["id"]), await answers(store, run["id"])
+
+    run, items = asyncio.run(scenario())
+    assert run["status"] == "succeeded" and items == [(f"q{i}", "ok") for i in range(1, 8)]
+    assert (run["done"], run["total"]) == (7, 8)
 
 
 async def finished_run(self, run_id):
@@ -972,34 +998,6 @@ async def until_status(tasks, id, status, timeout=10.0):
 def test_a_run_the_service_stopped_under_goes_on_by_itself(own_db):
     from evals.runner import RunExecutor
 
-    examples = [{"id": f"e{n}", "input": {"text": f"q{n}"}, "task": None} for n in (1, 2, 3)]
-
-    class Store:
-        def __init__(self):
-            self.rows = {"r1": {"id": "r1", "dataset_id": "d", "model_id": "m", "failed": 0}}
-            self.items = []
-
-        async def runs(self):
-            return list(self.rows.values())
-
-        async def run(self, run_id):
-            return dict(self.rows[run_id])
-
-        async def update_run(self, run_id, **fields):
-            self.rows[run_id].update(fields)
-
-        async def dataset(self, dataset_id):
-            return {"examples": 3}
-
-        async def answered(self, run_id):
-            return {example_id for example_id, _ in self.items}
-
-        async def examples(self, dataset_id, limit, skip):
-            return examples if skip == 0 else []
-
-        async def add_items(self, run_id, items):
-            self.items.extend((item["example_id"], item["status"]) for item in items)
-
     class Manager:
         width = ModelManager.width  # the real gate, over this fake's parallelism
 
@@ -1017,69 +1015,31 @@ def test_a_run_the_service_stopped_under_goes_on_by_itself(own_db):
             return {"result": {"text": "ok"}}
 
     async def scenario():
-        store = Store()
-        # The first service answers e1 and e3 (a page goes at once), then stops while it works on e2.
+        store = eval_store(own_db)
+        run = await a_run(store)
+        # The first service answers q0 and q2 (a page goes at once), then stops while it works on q1.
         tasks = task_runner(own_db)
-        first = Manager(stall_on="q2")
+        first = Manager(stall_on="q1")
         runner = RunExecutor(store, manager=first, tasks=tasks, scheduler=Scheduler(tasks.store))
-        await runner.submit("r1")
+        await runner.submit(run["id"])
         await tasks.start()
         await until_async(lambda: len(first.answered) == 2, 4, lambda: f"answered {first.answered}")
         await tasks.stop()
-        stopped, items = (await runner.run("r1"))["status"], list(store.items)
+        stopped, items = (await runner.run(run["id"]))["status"], await answers(store, run["id"])
         # The next one goes on from there.
         tasks = task_runner(own_db)
         second = Manager()
-        runner = RunExecutor(store, manager=second, tasks=tasks, scheduler=Scheduler(tasks.store))
+        RunExecutor(store, manager=second, tasks=tasks, scheduler=Scheduler(tasks.store))
         await tasks.start()
-        await until_async(lambda: run_is(tasks, "succeeded"), 4, lambda: f"run {store.rows['r1']}")
+        await until_async(lambda: run_is(tasks, "succeeded", run_id=run["id"]), 4, "the run never went on")
         await tasks.stop()
-        return stopped, items, second.answered, store
+        return stopped, items, second.answered, await store.run(run["id"])
 
-    stopped, items, asked_again, store = asyncio.run(scenario())
+    stopped, items, asked_again, run = asyncio.run(scenario())
     # The answers in when it stopped were kept; only the one in flight was asked again.
-    assert stopped == "queued" and items == [("e1", "ok"), ("e3", "ok")]
-    assert asked_again == ["q2"]
-    assert store.rows["r1"]["done"] == 3
-
-
-class PageStore:
-    """An eval store with one queued run over ``n`` examples, for the run executor alone."""
-
-    def __init__(self, n):
-        self.dataset_examples = [{"id": f"e{i}", "input": {"text": f"q{i}"}, "task": None} for i in range(n)]
-        self.rows = {}
-        self.items = []
-
-    async def runs(self):
-        return list(self.rows.values())
-
-    async def run(self, run_id):
-        return dict(self.rows[run_id])
-
-    async def update_run(self, run_id, **fields):
-        self.rows[run_id].update(fields)
-
-    async def dataset(self, dataset_id):
-        return {"examples": len(self.dataset_examples)}
-
-    async def answered(self, run_id):
-        return {example_id for example_id, _ in self.items}
-
-    async def examples(self, dataset_id, limit, skip):
-        return self.dataset_examples[skip:skip + limit]
-
-    async def add_items(self, run_id, items):
-        self.items.extend((item["example_id"], item["status"]) for item in items)
-
-
-async def run_to_the_end(runner, tasks, store, run_id="r1", until=("succeeded", "cancelled", "failed")):
-    store.rows[run_id] = {"id": run_id, "dataset_id": "d", "model_id": "m", "task": "t", "failed": 0}
-    await runner.submit(run_id)
-    await tasks.start()
-    await until_async(lambda: run_is(tasks, *until, run_id=run_id), 10, lambda: f"run {store.rows[run_id]}")
-    await tasks.stop()
-    await note_status(tasks, store, run_id)
+    assert stopped == "queued" and items == [("q0", "ok"), ("q2", "ok")]
+    assert asked_again == ["q1"]
+    assert run["done"] == 3
 
 
 def test_a_run_sends_its_examples_a_page_at_a_time_so_they_share_forward_passes(own_db):
@@ -1088,18 +1048,18 @@ def test_a_run_sends_its_examples_a_page_at_a_time_so_they_share_forward_passes(
     from tests.test_batching import BatchingModel
 
     async def scenario():
-        store = PageStore(64)
+        store = eval_store(own_db)
+        run = await a_run(store, 64)
         tasks = task_runner(own_db)
         runner = RunExecutor(store, manager=ModelManager(device="cpu", batch_wait_s=0.005), tasks=tasks, scheduler=Scheduler(tasks.store))
-        await run_to_the_end(runner, tasks, store)
-        return store
+        return await run_to_the_end(runner, tasks, run["id"]), await answers(store, run["id"])
 
     BatchingModel.batch_calls.clear()
     with registered(BatchingModel, task="t", fallback=True):
-        store = asyncio.run(scenario())
-    assert store.rows["r1"]["status"] == "succeeded" and store.rows["r1"]["done"] == 64
-    # In the dataset's order, each with its own answer; one at a time would have been 64 passes.
-    assert store.items == [(f"e{i}", "ok") for i in range(64)]
+        run, items = asyncio.run(scenario())
+    assert run["status"] == "succeeded" and run["done"] == 64
+    # Each with its own answer; one at a time would have been 64 passes.
+    assert items == [(f"q{i}", "ok") for i in range(64)]
     assert BatchingModel.batch_calls["requests"] == 64 and BatchingModel.batch_calls["calls"] <= 4
 
 
@@ -1118,24 +1078,23 @@ def test_cancelling_a_run_drops_the_requests_of_its_page_still_waiting(own_db):
             return {"result": {"text": "ok"}}
 
     async def scenario():
-        store = PageStore(5)
+        store = eval_store(own_db)
+        run = await a_run(store, 5)
         tasks = task_runner(own_db)
         runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks.store))
-        store.rows["r1"] = {"id": "r1", "dataset_id": "d", "model_id": "m", "failed": 0}
-        await runner.submit("r1")
+        await runner.submit(run["id"])
         await tasks.start()
-        await until_async(lambda: run_is(tasks, "running"), 5, "the run never started")
+        await until_async(lambda: run_is(tasks, "running", run_id=run["id"]), 5, "the run never started")
         await asyncio.sleep(0.05)  # q0 is answered; the rest wait
         started = time.monotonic()
-        await runner.cancel("r1")
+        await runner.cancel(run["id"])
         took = time.monotonic() - started
         await tasks.stop()
-        await note_status(tasks, store)
-        return store, took
+        return await runner.run(run["id"]), await answers(store, run["id"]), took
 
-    store, took = asyncio.run(scenario())
-    assert store.rows["r1"]["status"] == "cancelled" and took < 5
-    assert store.items == [("e0", "ok")]
+    run, items, took = asyncio.run(scenario())
+    assert run["status"] == "cancelled" and took < 5
+    assert items == [("q0", "ok")]
 
 
 def test_a_model_that_answers_one_at_a_time_gets_the_run_one_at_a_time(own_db):
@@ -1155,15 +1114,15 @@ def test_a_model_that_answers_one_at_a_time_gets_the_run_one_at_a_time(own_db):
     manager = ModelManager(device="cpu", batch_wait_s=0.005)
 
     async def scenario():
-        store = PageStore(40)
+        store = eval_store(own_db)
+        run = await a_run(store, 40)
         tasks = task_runner(own_db)
         runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store))
-        await run_to_the_end(runner, tasks, store)
-        return store
+        return await run_to_the_end(runner, tasks, run["id"])
 
     with registered(OneAtATime, task="t", fallback=True):
-        store = asyncio.run(scenario())
-    assert store.rows["r1"]["status"] == "succeeded" and len(store.items) == 40
+        run = asyncio.run(scenario())
+    assert run["status"] == "succeeded" and run["done"] == 40
     assert max(waiting) == 1
 
 
@@ -1186,21 +1145,22 @@ def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_resumes
             return {"result": {"text": "ok"}}
 
     async def scenario():
-        store = PageStore(5)
+        store = eval_store(own_db)
+        run = await a_run(store, 5)
         manager = Manager()
         tasks = task_runner(own_db)
-        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, store)
-        stopped = dict(store.rows["r1"]), list(store.items)
+        stopped = await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, run["id"])
+        kept = await answers(store, run["id"])
         # Resumed (run_to_the_end queues it again): the answers kept are skipped, the refused one is asked again.
         manager.busy = False
         tasks = task_runner(own_db)
-        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, store)
-        return stopped, store
+        resumed = await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, run["id"])
+        return stopped, kept, resumed, await answers(store, run["id"])
 
-    (stopped, items), store = asyncio.run(scenario())
+    stopped, kept, resumed, items = asyncio.run(scenario())
     assert stopped["status"] == "failed" and "resume the run" in stopped["error"]
-    assert sorted(items) == [("e0", "ok"), ("e1", "ok"), ("e3", "ok"), ("e4", "ok")]
-    assert store.rows["r1"]["status"] == "succeeded" and ("e2", "ok") in store.items and len(store.items) == 5
+    assert kept == [("q0", "ok"), ("q1", "ok"), ("q3", "ok"), ("q4", "ok")]
+    assert resumed["status"] == "succeeded" and items == [(f"q{i}", "ok") for i in range(5)]
 
 
 def test_a_page_widens_once_an_answer_has_loaded_the_model(own_db):
@@ -1229,13 +1189,14 @@ def test_a_page_widens_once_an_answer_has_loaded_the_model(own_db):
     manager = Manager()
 
     async def scenario():
-        store = PageStore(20)
+        store = eval_store(own_db)
+        run = await a_run(store, 20)
         tasks = task_runner(own_db)
-        await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, store)
-        return store
+        ended = await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, run["id"])
+        return ended, await answers(store, run["id"])
 
-    store = asyncio.run(scenario())
-    assert store.rows["r1"]["status"] == "succeeded" and store.items[0] == ("e0", "error") and len(store.items) == 20
+    run, items = asyncio.run(scenario())
+    assert run["status"] == "succeeded" and items[0] == ("q0", "error") and len(items) == 20 and run["failed"] == 1
     assert manager.most > 1
 
 
@@ -1244,22 +1205,19 @@ def test_resumes_at_once_queue_one_task_and_a_run_never_queued_resumes(own_db):
     whose task was never made (the service stopped between the two) is cancelled, so it can be resumed."""
     from evals.runner import RunExecutor
 
-    class Store:
-        rows = {"r1": {"id": "r1", "model_id": "m"}, "r2": {"id": "r2", "model_id": "m"}}
-
-        async def run(self, run_id):
-            return dict(self.rows[run_id])
-
     async def scenario():
+        store = eval_store(own_db)
+        first = await a_run(store)
+        r1, r2 = first["id"], (await store.create_run(first["dataset_id"], "m", "t", {}))["id"]
         tasks = task_runner(own_db)
-        runner = RunExecutor(Store(), manager=None, tasks=tasks, scheduler=Scheduler(tasks.store))
-        never = (await runner.run("r2"))["status"]
-        await runner.submit("r1")
-        await runner.cancel("r1")
-        resumed = await asyncio.gather(*(runner.resume("r1") for _ in range(4)), return_exceptions=True)
-        waiting = await tasks.list(10, kind="run", ref="r1", status="queued")
-        await runner.cancel("r1")
-        return never, resumed, waiting, (await runner.run("r1"))["status"], await runner.resume("r2")
+        runner = RunExecutor(store, manager=None, tasks=tasks, scheduler=Scheduler(tasks.store))
+        never = (await runner.run(r2))["status"]
+        await runner.submit(r1)
+        await runner.cancel(r1)
+        resumed = await asyncio.gather(*(runner.resume(r1) for _ in range(4)), return_exceptions=True)
+        waiting = await tasks.list(10, kind="run", ref=r1, status="queued")
+        await runner.cancel(r1)
+        return never, resumed, waiting, (await runner.run(r1))["status"], await runner.resume(r2)
 
     never, resumed, waiting, after_cancel, again = asyncio.run(scenario())
     assert never == "cancelled" and again["status"] == "queued"
@@ -1286,14 +1244,15 @@ def test_a_run_whose_model_is_no_longer_allowed_stops(own_db):
             return {"result": {"text": "ok"}}
 
     async def scenario():
-        store = PageStore(5)
+        store = eval_store(own_db)
+        run = await a_run(store, 5)
         tasks = task_runner(own_db)
-        await run_to_the_end(RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, store)
-        return store
+        ended = await run_to_the_end(RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks.store)), tasks, run["id"])
+        return ended, await answers(store, run["id"])
 
-    store = asyncio.run(scenario())
-    assert store.rows["r1"]["status"] == "failed" and "ALLOWED_MODELS" in store.rows["r1"]["error"]
-    assert ("e2", "error") not in store.items
+    run, items = asyncio.run(scenario())
+    assert run["status"] == "failed" and "ALLOWED_MODELS" in run["error"]
+    assert ("q2", "error") not in items
 
 
 def test_runs_and_examples_page_with_a_cursor(client):
@@ -1304,6 +1263,12 @@ def test_runs_and_examples_page_with_a_cursor(client):
     first = client.get(f"/admin/datasets/{d['id']}/examples", params={"limit": 2}).json()
     rest = client.get(f"/admin/datasets/{d['id']}/examples", params={"limit": 2, "cursor": first["next"]}).json()
     assert [e["input"]["text"] for e in first["examples"] + rest["examples"]] == ["e0", "e1", "e2"] and "next" not in rest
+    # A page goes on after the last one's place, so an example deleted meanwhile does not make it skip another.
+    client.delete(f"/admin/datasets/{d['id']}/examples/{first['examples'][0]['id']}")
+    rest = client.get(f"/admin/datasets/{d['id']}/examples", params={"limit": 2, "cursor": first["next"]}).json()
+    assert [e["input"]["text"] for e in rest["examples"]] == ["e2"]
+    # An offset, another list's cursor, is refused.
+    assert client.get(f"/admin/datasets/{d['id']}/examples", params={"cursor": encode_cursor(2)}).status_code == 400
     made = [client.post("/admin/runs", json={"dataset_id": d["id"], "model_id": "ev/model"}).json()["id"] for _ in range(3)]
     page = client.get("/admin/runs", params={"dataset_id": d["id"], "limit": 2}).json()
     assert [r["id"] for r in page["runs"]] == made[:0:-1]

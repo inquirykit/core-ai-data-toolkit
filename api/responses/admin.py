@@ -66,9 +66,10 @@ class LoadedModel(Out):
     in_use: int
     # Requests waiting for the model now: for one of its slots, and for a batch when it batches
     waiting: int
-    # How long a request arriving now would wait for a slot, in ms; None before one has finished
+    # How long a request arriving now would wait for the model, in ms; None before one has finished
     estimated_wait_ms: float | None
-    # Running average of a request's time in ms; None before one has finished
+    # Running average of a forward pass's time in ms (a request's, for a model that does not batch); None before one
+    # has finished
     avg_request_ms: float | None
     # Requests it runs at once
     max_concurrency: int

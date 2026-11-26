@@ -30,10 +30,10 @@ room take turns the same way, by priority, then age, and none holds the load
 slot while it waits: so an urgent load that comes later goes first, instead
 of waiting behind one that may never get room.
 
-Each entry also keeps a running average of its request times, which the
-stats turn into the wait a queued request can expect. A request that would
-wait for its model longer than ``wait_timeout`` is refused (``Entry.admit``):
-the same rule whether it waits for a slot or for a batch (models/batching.py).
+Each entry holds its model's line of requests (``Line``, models/batching.py):
+its slots and batcher, how long a pass takes, and the wait a request can
+expect, which the stats show and which refuses a request that would wait
+longer than ``wait_timeout``.
 """
 
 import asyncio
@@ -42,17 +42,17 @@ import math
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 from collections.abc import AsyncIterator, Callable, Sequence
 
 from core.background import to_its_end
 from core.errors import Unavailable
-from core.priorities import HIGH, LOW
+from core.priorities import HIGH
 
 from . import memory
 from .base import BaseModel, ModelInfo, NullMonitor
-from .batching import Batcher, Slots
+from .batching import Line
 from .events import ModelState
 
 logger = logging.getLogger(__name__)
@@ -69,25 +69,14 @@ class CapacityError(Unavailable):
         self.retry_after = retry_after
 
 
-class Overloaded(Unavailable):
-    """More is waiting for the model than a new request should wait for; Retry-After says when to try again."""
-
-
 @dataclass
 class Entry:
     model: BaseModel
     info: ModelInfo
     size: int  # bytes counted against the budget
+    line: Line  # its requests: slots, batcher, the wait (models/batching.py)
     inflight: int = 0  # requests holding this entry, waiting or running
-    slots: Slots = field(default=None)  # requests running at once, given out most urgent first
     pinned: bool = False  # never evicted (idle timeout and room-making skip it)
-    avg_ms: float | None = None  # running average request time; None until one finishes
-    # Seconds a single request waits for others to share a forward pass with; 0 answers each alone.
-    batch_wait_s: float = 0.0
-    # The longest a request is expected to wait for the model before it is refused (the cache's wait_timeout); None: never.
-    max_wait_s: float | None = None
-    # Groups single requests for a model that answers several in one call (models/batching.py); None otherwise.
-    batcher: Batcher | None = None
     # How urgent its work is: the highest priority among the requests since it was last idle, kept while it is idle.
     priority: int = HIGH
     # When its last request finished (time.monotonic()).
@@ -95,69 +84,14 @@ class Entry:
     # Taken by a load that outranks its work: new requests wait, and it is evicted once idle.
     draining: bool = False
 
-    def __post_init__(self):
-        self.slots = Slots(self.model.max_concurrency)
-        if self.batch_wait_s > 0 and self.model.batches:
-            self.batcher = Batcher(self.model, self.slots, self.note, self.batch_wait_s,
-                                   max_size=getattr(self.model, "batch_size", 32))
-
     @property
     def pool(self) -> str:
         return memory.pool(self.model.memory_device)
 
     @property
-    def max_concurrency(self) -> int:
-        return max(1, self.model.max_concurrency)
-
-    @property
     def queued(self) -> int:
-        """Requests waiting for a slot on this model."""
-        return max(0, self.inflight - self.max_concurrency)
-
-    @property
-    def waiting(self) -> int:
-        """Requests waiting for the model now: for a slot, and when it batches, for a batch too (the batcher's own wait
-        for a slot is for those, so it is not counted again)."""
-        if self.batcher is None:
-            return self.queued
-        return self.batcher.waiting + self.slots.ahead(LOW) - int(self.batcher.asking)
-
-    @property
-    def estimated_wait_ms(self) -> float | None:
-        """How long the next request would wait for a slot; None before any request has finished. When the model
-        batches, a batch running or waiting for a slot is one pass, however many it holds, and so is each request that
-        waits for a slot of its own (the batch route's, a stream)."""
-        if self.avg_ms is None:
-            return None
-        if self.batcher is not None:
-            if not self.slots.full:
-                return 0.0
-            passes = self.slots.ahead(LOW) + self.batcher.items_at() // self.batcher.max_size + 1
-            return passes * self.avg_ms / self.max_concurrency
-        return (self.queued + 1) * self.avg_ms / self.max_concurrency if self.inflight >= self.max_concurrency else 0.0
-
-    def note(self, ms: float) -> None:
-        """Fold one request's time into the running average (recent ones weigh more)."""
-        self.avg_ms = ms if self.avg_ms is None else 0.8 * self.avg_ms + 0.2 * ms
-
-    def admit(self, batched: bool, priority: int = LOW) -> None:
-        """Refuse a request of ``priority`` checked out of this entry that would wait longer than ``max_wait_s``:
-        Overloaded (503), with a Retry-After. ``batched``: it joins the batcher's queue, which empties a batch at a
-        time; else it waits for a slot. Either way only the requests as urgent or more go before it, so only theirs
-        is its wait. Before a request has finished nothing says how long one takes, so nothing is refused."""
-        if batched and self.batcher is not None:
-            ahead, expected = self.batcher.waiting_at(priority), self.batcher.expected_wait_s(priority)
-        else:
-            # With every slot held, it waits for those ahead and then for a slot to free: each max_concurrency of them
-            # is a request's time.
-            ahead = self.slots.ahead(priority)
-            expected = None if self.avg_ms is None else (
-                (ahead + 1) * self.avg_ms / self.max_concurrency / 1000 if self.slots.full else 0.0)
-        if self.max_wait_s and expected is not None and expected > self.max_wait_s:
-            raise Overloaded(
-                f"{ahead} requests are ahead of this one for the model, about {expected:.0f} s of work",
-                headers={"Retry-After": str(max(1, math.ceil(expected - self.max_wait_s)))},
-            )
+        """Requests holding this entry beyond those it runs at once (the metrics' model_queued)."""
+        return max(0, self.inflight - self.line.max_concurrency)
 
 
 class ModelCache:
@@ -257,7 +191,7 @@ class ModelCache:
     def _retry_after(self, since: float | None = None) -> float:
         """Seconds until a busy model is likely free again, from their request times (5 when unknown); for a load waiting
         since ``since``, no sooner than its turn comes."""
-        waits = [e.estimated_wait_ms for e in self.entries.values() if e.inflight and e.estimated_wait_ms]
+        waits = [wait for e in self.entries.values() if e.inflight and (wait := e.line.wait_ms)]
         after = max(1.0, min(waits) / 1000) if waits else 5.0
         if since is not None and self.turn_s > 0:
             after = max(after, since + self.turn_s - time.monotonic())
@@ -317,8 +251,8 @@ class ModelCache:
                     info = model.get_model_info()
                     info.loaded_at = info.last_used = time.time()
                     info.memory_usage = size / memory.GB
-                    entry = Entry(model, info, size, inflight=1, batch_wait_s=self.batch_wait_s,
-                                  max_wait_s=self.wait_timeout, priority=priority)
+                    entry = Entry(model, info, size, Line(model, self.batch_wait_s, self.wait_timeout), inflight=1,
+                                  priority=priority)
                     # Entered under the lock, so the next load counts this one.
                     self.entries[key] = entry
             finally:
@@ -592,14 +526,14 @@ class ModelCache:
                     "peer": e.model.peer,
                     "revision": e.model.revision,
                     "pinned": e.pinned,
-                    "max_concurrency": e.max_concurrency,
-                    "batch_size": e.batcher.max_size if e.batcher is not None else None,
-                    # Requests waiting for a slot (the metrics' model_queued), those waiting for the model at all
-                    # (for a batch, when it batches), and the wait the next one can expect.
+                    "max_concurrency": e.line.max_concurrency,
+                    "batch_size": e.line.batch_size,
+                    # Requests holding it beyond those it runs at once (the metrics' model_queued), those waiting for
+                    # the model (for a slot, or a batch when it batches), and the wait the next one can expect.
                     "queued": e.queued,
-                    "waiting": e.waiting,
-                    "avg_request_ms": e.avg_ms,
-                    "estimated_wait_ms": e.estimated_wait_ms,
+                    "waiting": e.line.waiting,
+                    "avg_request_ms": e.line.avg_ms,
+                    "estimated_wait_ms": e.line.wait_ms,
                 }
                 for key, e in self.entries.items()
             },

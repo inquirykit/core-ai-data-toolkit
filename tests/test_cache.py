@@ -355,24 +355,25 @@ def test_only_pinned_models_left_means_the_load_goes_ahead():
 
 # -------------------------------------------------------------- queue stats
 def test_queue_and_expected_wait_are_reported():
+    """The figures of a model's line (tests/test_batching.py has how they are made) and the requests holding it."""
     async def scenario():
         cache = ModelCache()
         entry, _ = await cache.checkout("a", maker("a"))
         details = lambda: cache.get_cache_stats()["model_details"]["a"]
         assert details()["estimated_wait_ms"] is None  # nothing has finished yet
         assert details()["queued"] == details()["waiting"] == 0 and details()["max_concurrency"] == 1
-
-        entry.note(100)
-        entry.note(300)  # recent requests weigh more
-        assert 100 < entry.avg_ms < 300
-        # One request running at concurrency 1: the next one waits a whole request.
-        assert details()["estimated_wait_ms"] == pytest.approx(entry.avg_ms)
         second, _ = await cache.checkout("a", maker("a"))
-        assert details()["queued"] == details()["waiting"] == 1
-        assert details()["estimated_wait_ms"] == pytest.approx(2 * entry.avg_ms)
+        assert details()["in_use"] == 2 and details()["queued"] == 1
+
+        async def call(model, requests):
+            await asyncio.sleep(0.01)
+            return requests
+
+        await entry.line.run(["x"], call)
+        assert details()["avg_request_ms"] >= 10 and details()["estimated_wait_ms"] == 0  # its one slot is free
         await cache.checkin(second)
         await cache.checkin(entry)
-        assert details()["in_use"] == 0 and details()["estimated_wait_ms"] == 0
+        assert details()["in_use"] == details()["queued"] == 0
 
     run(scenario())
 
@@ -381,14 +382,24 @@ def test_capacity_error_suggests_when_to_retry():
     async def scenario():
         cache = ModelCache(max_memory_gb=1, wait_timeout=0.05)
         busy, _ = await cache.checkout("busy", maker("busy"))
+        held = asyncio.Event()
+
+        async def call(model, requests):
+            await held.wait()
+            return requests
+
+        running = asyncio.create_task(busy.line.run(["x"], call))
+        await asyncio.sleep(0)
         with pytest.raises(CapacityError) as caught:
             await use(cache, "other")
         assert caught.value.retry_after == 5.0  # no request has finished: the default
-        busy.note(2500)
+        busy.line.avg_ms = 2500.0  # its request running takes a pass of 2.5 s
         with pytest.raises(CapacityError) as caught:
             await use(cache, "other")
         assert caught.value.retry_after == pytest.approx(2.5)
         assert cache.get_cache_stats()["loads_pending"] == 0
+        held.set()
+        await running
 
     run(scenario())
 

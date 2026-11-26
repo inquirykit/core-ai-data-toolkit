@@ -34,10 +34,15 @@ and those go as soon as nothing more urgent does. The batcher takes the most
 urgent waiting requests first too, and asks for the slot at the most urgent
 priority among them, moving up when a more urgent one joins while it waits.
 
-How long a request joining now would wait (``expected_wait_s``) is what the
-cache's entry refuses one by (``Entry.admit``, models/cache.py), as for any
-request that waits for the model. Only the wait of the requests that go before
-it counts (``expected_wait_s`` of its priority).
+A loaded model's ``Line`` holds its slots and its batcher, and is the one way
+its requests reach it (the cache's entry holds it, models/cache.py). It keeps
+one average, of a pass's time: a batch's time over its passes, and a request
+that goes alone the same way (a bulk request of POST /inference/batch is
+several passes). From it comes the wait a request joining now can expect: the
+passes that go before it, at that average, shared among the slots. The
+dashboard shows that wait, and a request that would wait longer than
+``MODEL_WAIT_TIMEOUT`` is refused (``Overloaded``, 503). Only the requests that
+go before it count: those as urgent or more.
 """
 
 import asyncio
@@ -50,7 +55,7 @@ import math
 import time
 from collections import deque
 from typing import Any, NamedTuple
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from core.errors import Unavailable
 from core.priorities import HIGH, LOW
@@ -58,6 +63,10 @@ from core.priorities import HIGH, LOW
 from .events import check_left, unless_left
 
 logger = logging.getLogger(__name__)
+
+
+class Overloaded(Unavailable):
+    """More is waiting for the model than a new request should wait for; Retry-After says when to try again."""
 
 
 class Slots:
@@ -68,25 +77,37 @@ class Slots:
     def __init__(self, size: int):
         self.size = max(1, size)
         self._free = self.size
-        # (-priority, order asked, the future set when the slot is handed over)
-        self._waiters: list[tuple[int, int, asyncio.Future[None]]] = []
+        # (-priority, order asked, the future set when the slot is handed over, the passes it will run)
+        self._waiters: list[tuple[int, int, asyncio.Future[None], int]] = []
         self._asked = itertools.count()
 
-    def take(self, priority: int = HIGH) -> "Ask":
-        """One slot, held for an ``async with`` block, waited for behind the more urgent and the earlier requests."""
-        return Ask(self, priority)
+    def take(self, priority: int = HIGH, passes: int = 1) -> "Ask":
+        """One slot, held for an ``async with`` block, waited for behind the more urgent and the earlier requests.
+        ``passes``: the forward passes it will run, which those behind it wait for (``ahead``); the batcher's wait
+        carries none, since the requests it waits for are counted in its queue."""
+        return Ask(self, priority, passes)
 
     @property
     def full(self) -> bool:
         """Whether every slot is held: a request asking now waits."""
         return self._free == 0
 
-    def ahead(self, priority: int) -> int:
-        """The requests waiting for a slot that go before one asking at ``priority`` now: those as urgent or more."""
-        return len({id(handed) for p, _, handed in self._waiters if -p >= priority and not handed.done()})
+    @property
+    def waiting(self) -> int:
+        """The waits for a slot now."""
+        return len(self._asks(LOW))
 
-    def _wait(self, priority: int, handed: "asyncio.Future[None]") -> None:
-        heapq.heappush(self._waiters, (-priority, next(self._asked), handed))
+    def ahead(self, priority: int) -> int:
+        """The passes of the waits for a slot that go before one asking at ``priority`` now: those as urgent or more."""
+        return sum(self._asks(priority).values())
+
+    def _asks(self, priority: int) -> dict[int, int]:
+        """The waits as urgent as ``priority`` or more, each once (one that hurried is in the heap twice): their
+        passes."""
+        return {id(handed): passes for p, _, handed, passes in self._waiters if -p >= priority and not handed.done()}
+
+    def _wait(self, priority: int, handed: "asyncio.Future[None]", passes: int) -> None:
+        heapq.heappush(self._waiters, (-priority, next(self._asked), handed, passes))
 
     def _release(self) -> None:
         while self._waiters:
@@ -101,8 +122,8 @@ class Ask:
     """A wait for one of a model's slots (``Slots.take``), then the slot held for an ``async with`` block. ``hurry``
     makes the wait more urgent while it lasts: the batcher's, as a more urgent request joins those it waits for."""
 
-    def __init__(self, slots: Slots, priority: int):
-        self.slots, self.priority = slots, priority
+    def __init__(self, slots: Slots, priority: int, passes: int = 1):
+        self.slots, self.priority, self.passes = slots, priority, passes
         self._handed: asyncio.Future[None] | None = None
 
     def hurry(self, priority: int) -> None:
@@ -111,7 +132,7 @@ class Ask:
         if priority > self.priority:
             self.priority = priority
             if self._handed is not None and not self._handed.done():
-                self.slots._wait(priority, self._handed)
+                self.slots._wait(priority, self._handed, self.passes)
 
     async def __aenter__(self) -> None:
         slots = self.slots
@@ -121,7 +142,7 @@ class Ask:
             slots._free -= 1
             return
         self._handed = handed = asyncio.get_running_loop().create_future()
-        slots._wait(self.priority, handed)
+        slots._wait(self.priority, handed, self.passes)
         try:
             await unless_left(handed)
         except asyncio.CancelledError:
@@ -142,7 +163,8 @@ class Waiting(NamedTuple):
 
 
 class Batcher:
-    """The requests waiting on one loaded model, answered a batch at a time by one worker task."""
+    """The requests waiting on one loaded model, answered a batch at a time by one worker task. ``note`` is told each
+    pass's time."""
 
     def __init__(self, model: Any, slots: Slots, note: Callable[[float], None], wait_s: float,
                  max_size: int = 32):
@@ -158,9 +180,6 @@ class Batcher:
         self._asking: Ask | None = None
         # Set when a full batch is waiting, so a worker waiting for company stops waiting.
         self._full = asyncio.Event()
-        # Running average of a pass's time in ms (a batch of up to max_size items), for the expected wait; None before
-        # the first batch.
-        self.avg_ms: float | None = None
         # How many batches went out, and of how many requests: what /models/status could show.
         self.batches = 0
         self.requests = 0
@@ -175,21 +194,10 @@ class Batcher:
         """Whether its worker waits for one of the model's slots now."""
         return self._asking is not None
 
-    def waiting_at(self, priority: int) -> int:
-        """Requests waiting that go before one of ``priority`` joining now: those as urgent or more."""
-        return sum(1 for p, waiting in self._pending.items() if p >= priority for w in waiting if not w.future.done())
-
     def items_at(self, priority: int = LOW) -> int:
         """The items of the requests waiting that go before one of ``priority`` joining now (not those whose caller
         stopped waiting, which the next batch leaves out)."""
         return sum(w.items for p, waiting in self._pending.items() if p >= priority for w in waiting if not w.future.done())
-
-    def expected_wait_s(self, priority: int = LOW) -> float | None:
-        """How long a request of ``priority`` joining now would wait: the passes ahead of it (of the items of the
-        requests as urgent or more), at the average time of a pass."""
-        if self.avg_ms is None:
-            return None
-        return (self.items_at(priority) // self.max_size + 1) * self.avg_ms / 1000
 
     async def run(self, request: Any, priority: int = HIGH) -> Any:
         """The result of ``request``, answered in the next batch the model runs that has room for it after the
@@ -213,7 +221,7 @@ class Batcher:
         try:
             while self.waiting:
                 await self._linger()
-                self._asking = self.slots.take(self._most_urgent())
+                self._asking = self.slots.take(self._most_urgent(), passes=0)
                 async with self._asking:
                     self._asking = None
                     batch = self._take()
@@ -230,9 +238,7 @@ class Batcher:
                     else:
                         # The time of a pass of up to max_size items: a bulk request's batch is several passes.
                         passes = max(1, math.ceil(sum(w.items for w in batch) / self.max_size))
-                        ms = (time.perf_counter() - started) * 1000 / passes
-                        self.note(ms)
-                        self.avg_ms = ms if self.avg_ms is None else 0.8 * self.avg_ms + 0.2 * ms
+                        self.note((time.perf_counter() - started) * 1000 / passes)
                 if failed is None:
                     for waiting, result in zip(batch, results):
                         _settle(waiting.future, result)
@@ -298,6 +304,107 @@ class Batcher:
                 _settle(waiting.future, error=one)
             else:
                 _settle(waiting.future, result)
+
+
+class Line:
+    """A loaded model's line of requests: its slots, its batcher when it answers several requests in one call
+    (``batch_wait_s`` above 0), the running average of a pass's time, and the wait a request joining now can expect.
+    ``max_wait_s`` (MODEL_WAIT_TIMEOUT) is the longest a request is expected to wait before it is refused; None: never.
+    """
+
+    def __init__(self, model: Any, batch_wait_s: float = 0.0, max_wait_s: float | None = None):
+        self.model = model
+        self.slots = Slots(model.max_concurrency)
+        self.max_wait_s = max_wait_s
+        # The items of a pass, for a model that answers several requests in one call; None: each request is a pass.
+        self._size = max(1, getattr(model, "batch_size", 32)) if model.batches else None
+        self.batcher = (Batcher(model, self.slots, self._note, batch_wait_s, self._size)
+                        if batch_wait_s > 0 and self._size is not None else None)
+        # Running average of a pass's time in ms, recent ones weighing more; None until one finishes.
+        self.avg_ms: float | None = None
+
+    @property
+    def max_concurrency(self) -> int:
+        """Requests it runs at once."""
+        return self.slots.size
+
+    @property
+    def batch_size(self) -> int | None:
+        """The most single requests' items it answers in one pass, when it batches them; None otherwise."""
+        return self.batcher.max_size if self.batcher is not None else None
+
+    @property
+    def waiting(self) -> int:
+        """Requests waiting for the model now: for a slot, and when it batches, for a batch too (the batcher's own wait
+        for a slot is for those, so it is not counted again)."""
+        if self.batcher is None:
+            return self.slots.waiting
+        return self.batcher.waiting + self.slots.waiting - int(self.batcher.asking)
+
+    @property
+    def wait_ms(self) -> float | None:
+        """How long a single request arriving now would wait for the model, in ms; None before a pass has finished."""
+        wait = self._wait_s(LOW, self.batcher is not None)
+        return None if wait is None else wait * 1000
+
+    async def run(self, requests: list[Any], call: Callable[[Any, list[Any]], Awaitable[list[Any]]],
+                  priority: int = HIGH, grouped: bool = False) -> list[Any]:
+        """The results of ``call(model, requests)``, run in one of the model's slots behind the more urgent and the
+        earlier requests. With ``grouped``, the one request goes through the batcher instead, when there is one,
+        sharing a pass with others arriving now. Overloaded (503) when it would wait longer than ``max_wait_s``."""
+        batched = grouped and self.batcher is not None
+        self._admit(priority, batched)
+        if batched:
+            return [await self.batcher.run(requests[0], priority)]
+        passes = self._passes(requests)
+        async with self.slots.take(priority, passes):
+            started = time.perf_counter()
+            results = await call(self.model, requests)
+            self._note((time.perf_counter() - started) * 1000 / passes)
+        return results
+
+    def _passes(self, requests: list[Any]) -> int:
+        """The passes ``requests`` take together: their items a batch at a time, for a model that answers several in
+        one call; else one each, since it answers them in turn."""
+        if self._size is None:
+            return max(1, len(requests))
+        return max(1, math.ceil(sum(max(1, self.model.items_in(r)) for r in requests) / self._size))
+
+    def _note(self, ms: float) -> None:
+        """Fold one pass's time into the running average."""
+        self.avg_ms = ms if self.avg_ms is None else 0.8 * self.avg_ms + 0.2 * ms
+
+    def _ahead(self, priority: int, batched: bool) -> int:
+        """The passes a request of ``priority`` joining now waits for: with every slot held, the pass running and those
+        of the waits for a slot that go before it; and the batches of the batcher's requests that go before it. One
+        that goes alone takes a free slot at once; one that joins the batcher waits for the full batches ahead of the
+        one it joins."""
+        passes = self.slots.ahead(priority) + int(self.slots.full)
+        if self.batcher is not None:
+            items = self.batcher.items_at(priority)
+            if batched:
+                passes += items // self.batcher.max_size
+            elif self.slots.full:
+                passes += math.ceil(items / self.batcher.max_size)
+        return passes
+
+    def _wait_s(self, priority: int, batched: bool) -> float | None:
+        """How long a request of ``priority`` joining now would wait: the passes ahead of it at the average pass,
+        shared among the slots. None before a pass has finished."""
+        if self.avg_ms is None:
+            return None
+        return self._ahead(priority, batched) * self.avg_ms / self.slots.size / 1000
+
+    def _admit(self, priority: int, batched: bool) -> None:
+        """Overloaded (503), with a Retry-After, when a request of ``priority`` would wait longer than
+        ``max_wait_s``. Before a pass has finished nothing says how long one takes, so nothing is refused."""
+        expected = self._wait_s(priority, batched)
+        if self.max_wait_s and expected is not None and expected > self.max_wait_s:
+            raise Overloaded(
+                f"{self._ahead(priority, batched)} passes of the model are ahead of this request, about {expected:.0f} s"
+                " of work",
+                headers={"Retry-After": str(max(1, math.ceil(expected - self.max_wait_s)))},
+            )
 
 
 def _settle(future: "asyncio.Future[Any]", result: Any = None, error: BaseException | None = None) -> None:

@@ -1,12 +1,14 @@
-"""Micro-batching (models/batching.py): single requests arriving together share one predict_batch() call."""
+"""A loaded model's line of requests (models/batching.py): single requests arriving together share one predict_batch()
+call, and the wait a request joining now can expect refuses one that would wait too long."""
 
 import asyncio
+import math
 import time
 from collections import Counter
 
 import pytest
 
-from core.errors import Unavailable
+from models.batching import Line, Overloaded
 from models.events import RequestContext, request_context
 from models.manager import ModelManager
 from core.priorities import HIGH, LOW, NORMAL
@@ -60,6 +62,11 @@ def make_manager(**kw):
     return ModelManager(device="cpu", batch_wait_s=0.02, **kw)
 
 
+def details(mgr):
+    """The one loaded model's figures, as GET /models/status shows them."""
+    return next(iter(mgr.get_cache_status()["model_details"].values()))
+
+
 def test_requests_arriving_together_share_one_call():
     async def scenario():
         mgr = make_manager()
@@ -111,14 +118,13 @@ def test_a_lone_request_waits_the_window_at_most_and_a_full_batch_goes_at_once()
 def test_requests_waiting_for_the_next_batch_are_reported_as_waiting():
     async def scenario():
         mgr = make_manager()
-        details = lambda: next(iter(mgr.get_cache_status()["model_details"].values()))
         first = asyncio.create_task(mgr.run_inference("m", "slow", "first"))
         await until_async(lambda: SlowBatchingModel.sizes, what="the first batch to start")
-        assert details()["waiting"] == 0
+        assert details(mgr)["waiting"] == 0
         rest = [asyncio.create_task(mgr.run_inference("m", "slow", f"r{i}")) for i in range(3)]
-        await until_async(lambda: details()["waiting"] == 3, what=lambda: f"3 waiting, not {details()['waiting']}")
+        await until_async(lambda: details(mgr)["waiting"] == 3, what=lambda: f"3 waiting, not {details(mgr)['waiting']}")
         await asyncio.gather(first, *rest)
-        assert details()["waiting"] == 0 and SlowBatchingModel.sizes == [1, 3]
+        assert details(mgr)["waiting"] == 0 and SlowBatchingModel.sizes == [1, 3]
 
     asyncio.run(scenario())
 
@@ -168,8 +174,7 @@ def test_a_batch_is_counted_in_items_so_a_bulk_request_does_not_carry_an_urgent_
             rest = [asyncio.create_task(ask(text, priority))
                     for text, priority in (("a b c d", LOW), ("e f g h", LOW), ("urgent", HIGH))]
             await asyncio.gather(first, *rest)
-            entry = next(iter(mgr.cache.entries.values()))
-            assert entry.batcher.items_at() == 0
+            assert details(mgr)["waiting"] == 0
         assert SlowBatchingModel.seen == [["first"], ["urgent"], ["a b c d"], ["e f g h"]]
 
     asyncio.run(scenario())
@@ -208,8 +213,7 @@ def test_models_without_predict_batch_and_the_batch_route_are_untouched():
         with registered(FakeModel, task="plain", fallback=True):
             mgr = make_manager()
             await asyncio.gather(*[mgr.run_inference("p", "plain", f"r{i}") for i in range(3)])
-            entry = next(iter(mgr.cache.entries.values()))
-            assert entry.batcher is None
+            assert details(mgr)["batch_size"] is None
         # POST /inference/batch's inputs already share a pass: one call, not a batch of a batch.
         BatchingModel.batch_calls.clear()
         mgr = make_manager()
@@ -218,7 +222,7 @@ def test_models_without_predict_batch_and_the_batch_route_are_untouched():
         # With the wait at 0 (BATCH_WAIT_MS=0) there is no batcher at all.
         mgr = ModelManager(device="cpu", batch_wait_s=0)
         await mgr.run_inference("m", "t", "x")
-        assert next(iter(mgr.cache.entries.values())).batcher is None
+        assert details(mgr)["batch_size"] is None
 
     asyncio.run(scenario())
 
@@ -257,48 +261,10 @@ def test_a_request_whose_caller_left_is_not_answered():
     asyncio.run(scenario())
 
 
-def test_a_request_that_would_wait_too_long_is_refused():
-    async def scenario():
-        SlowBatchingModel.batch_size = 1
-        try:
-            # A pass takes 0.2 s, so with one request a batch, a request with two or more ahead would wait past 0.3 s.
-            mgr = ModelManager(device="cpu", batch_wait_s=0.005, wait_timeout=0.3)
-            await mgr.run_inference("m", "slow", "warm")  # the batcher learns how long a pass takes
-            outcomes = await asyncio.gather(*[mgr.run_inference("m", "slow", f"r{i}") for i in range(6)],
-                                            return_exceptions=True)
-        finally:
-            del SlowBatchingModel.batch_size
-        refused = [o for o in outcomes if isinstance(o, Unavailable)]
-        assert refused and len(refused) < 6
-        assert all(int(o.headers["Retry-After"]) >= 1 for o in refused)
-        assert all(o["result"] == f"r{i}!" for i, o in enumerate(outcomes) if not isinstance(o, Exception))
-
-    asyncio.run(scenario())
-
-
 async def at(priority, call):
     """``call()`` as a request of ``priority`` makes it."""
     request_context.set(RequestContext(priority=priority, skip=True))
     return await call()
-
-
-def test_a_request_is_refused_only_for_the_requests_that_go_before_it():
-    """Low-priority requests waiting do not hold up a high one, which goes before them: it is not refused for them."""
-    async def scenario():
-        SlowBatchingModel.batch_size = 1
-        try:
-            # A pass takes 0.2 s: a request with two or more ahead of it would wait past 0.5 s. Before the first pass
-            # nothing says how long one takes, so the low ones all wait.
-            mgr = ModelManager(device="cpu", batch_wait_s=0.005, wait_timeout=0.5)
-            low = [asyncio.create_task(at(LOW, lambda i=i: mgr.run_inference("m", "slow", f"low{i}"))) for i in range(5)]
-            await asyncio.sleep(0.45)  # two passes on: three low ones wait, and a pass is known to take 0.2 s
-            high = await at(HIGH, lambda: mgr.run_inference("m", "slow", "high"))
-            await asyncio.gather(*low, return_exceptions=True)
-        finally:
-            del SlowBatchingModel.batch_size
-        assert high["result"] == "high!"
-
-    asyncio.run(scenario())
 
 
 def test_a_request_joining_the_batcher_hurries_its_wait_for_the_model():
@@ -322,34 +288,154 @@ def test_a_request_joining_the_batcher_hurries_its_wait_for_the_model():
     assert order.index("high") < order.index("n2a"), order
 
 
-def test_a_running_batch_is_one_pass_to_wait_for_not_a_pass_per_request():
+
+# --------------------------------------------------------------- the line alone
+class Passes:
+    """A model for a line alone: ``batch_size`` items to a pass when it batches (else none: each request is a pass), a
+    pass taking ``pass_s``; while ``gate`` is clear, its calls wait for it, holding their slot."""
+
+    def __init__(self, batch_size: int | None = None, max_concurrency: int = 1, pass_s: float = 0.0):
+        self.batches = batch_size is not None
+        if batch_size is not None:
+            self.batch_size = batch_size
+        self.max_concurrency = max_concurrency
+        self.pass_s = pass_s
+        self.gate = asyncio.Event()
+        self.gate.set()
+
+    def items_in(self, request):
+        return len(request) if isinstance(request, list) else 1
+
+    async def run_batch(self, requests):
+        items = sum(self.items_in(r) for r in requests)
+        await asyncio.sleep(self.pass_s * math.ceil(items / getattr(self, "batch_size", 1)))
+        await self.gate.wait()
+        return requests
+
+    async def run(self, request):
+        return (await self.run_batch([request]))[0]
+
+
+def together(model, requests):
+    """What POST /inference/batch runs: the requests in one call."""
+    return model.run_batch(requests)
+
+
+async def started(line, requests, priority=LOW, grouped=False):
+    """``requests`` run on ``line`` as a request of ``priority``, as a task, once it has joined the line."""
+    task = asyncio.create_task(line.run(requests, together, priority, grouped))
+    await asyncio.sleep(0)
+    return task
+
+
+def test_the_wait_is_the_passes_ahead_at_the_average_pass_shared_among_the_slots():
     async def scenario():
-        mgr = make_manager()
-        details = lambda: next(iter(mgr.get_cache_status()["model_details"].values()))
-        await mgr.run_inference("m", "slow", "warm")  # one pass timed
-        batch = [asyncio.create_task(mgr.run_inference("m", "slow", f"r{i}")) for i in range(16)]
-        await until_async(lambda: SlowBatchingModel.sizes == [1, 16], what="the batch of 16 to start")
-        shown = details()
-        # 16 running in one pass, none waiting: the next request waits about that pass, not 16 of them.
-        assert shown["in_use"] == 16 and shown["waiting"] == 0 and shown["batch_size"] == 32
-        assert shown["estimated_wait_ms"] < 2 * shown["avg_request_ms"]
-        await asyncio.gather(*batch)
-        assert details()["estimated_wait_ms"] == 0.0
+        model = Passes(max_concurrency=2)
+        line = Line(model)
+        assert line.wait_ms is None  # nothing has been timed yet
+        line.avg_ms = 100.0
+        assert line.wait_ms == 0  # a slot is free
+        model.gate.clear()
+        calls = [await started(line, ["r"]) for _ in range(5)]
+        # Two running and three waiting: four passes before the next request's turn, two at a time.
+        assert line.waiting == 3 and line.wait_ms == pytest.approx(200)
+        model.gate.set()
+        await asyncio.gather(*calls)
+        assert line.waiting == 0 and line.wait_ms == 0
 
     asyncio.run(scenario())
 
 
-def test_requests_waiting_for_a_slot_of_their_own_count_on_a_model_that_batches():
-    # The batch route's requests skip the batcher and wait for the model's slot: each is a pass to wait for.
+def test_a_request_going_alone_is_its_passes_to_wait_for():
+    """POST /inference/batch's requests skip the batcher and wait for the model's slot: each is as many passes as its
+    items make, not one."""
     async def scenario():
-        mgr = make_manager()
-        details = lambda: next(iter(mgr.get_cache_status()["model_details"].values()))
-        await mgr.run_batch("m", "slow", ["warm"])  # one pass timed
-        calls = [asyncio.create_task(mgr.run_batch("m", "slow", [f"r{i}", f"s{i}"])) for i in range(6)]
-        await until_async(lambda: len(SlowBatchingModel.sizes) >= 2 and details()["waiting"] == 5,
-                          what=lambda: f"one running and 5 waiting, not {details()}")
-        shown = details()
-        assert shown["in_use"] == 6 and shown["estimated_wait_ms"] > 5 * shown["avg_request_ms"]
+        model = Passes(batch_size=4)
+        line = Line(model, batch_wait_s=0.005)
+        line.avg_ms = 100.0
+        model.gate.clear()
+        running = await started(line, ["r"])
+        waiting = [await started(line, [["a", "b"]]), await started(line, [list("abcd"), list("efgh")])]
+        # One pass running; one of 2 items waiting (a pass) and one of 8 (two).
+        assert line.waiting == 2 and line.wait_ms == pytest.approx(400)
+        model.gate.set()
+        await asyncio.gather(running, *waiting)
+
+    asyncio.run(scenario())
+
+
+def test_a_running_batch_is_one_pass_to_wait_for_not_a_pass_per_request():
+    async def scenario():
+        model = Passes(batch_size=32)
+        line = Line(model, batch_wait_s=0.005)
+        line.avg_ms = 100.0
+        model.gate.clear()
+        batch = [await started(line, [f"r{i}"], grouped=True) for i in range(16)]
+        await until_async(lambda: line.waiting == 0, what="the batch of 16 to start")
+        # 16 running in one pass, none waiting: the next request waits about that pass, not 16 of them.
+        assert line.wait_ms == pytest.approx(100)
+        model.gate.set()
+        await asyncio.gather(*batch)
+        assert line.wait_ms == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_bulk_request_is_timed_by_its_passes():
+    """A bulk request of POST /inference/batch is many passes: its time over those is what the average takes, so the
+    wait a single request reads after it is a pass's, not the bulk request's whole time."""
+    async def scenario():
+        model = Passes(batch_size=4, pass_s=0.02)
+        line = Line(model, max_wait_s=0.1)
+        await line.run([list("abcd")] * 16, together)  # 64 items: 16 passes, 0.32 s
+        assert line.avg_ms < 100
+        model.gate.clear()
+        running = await started(line, ["r"])
+        # One pass ahead of it, about 20 ms: it waits, where the bulk request's 320 ms would have refused it.
+        alone = await started(line, ["s"])
+        assert line.waiting == 1 and not alone.done()
+        model.gate.set()
+        assert await asyncio.gather(running, alone) == [["r"], ["s"]]
+
+    asyncio.run(scenario())
+
+
+def test_a_request_that_would_wait_too_long_for_a_slot_is_refused_for_those_that_go_before_it():
+    async def scenario():
+        model = Passes()
+        line = Line(model, max_wait_s=0.25)
+        line.avg_ms = 100.0
+        model.gate.clear()
+        calls = [await started(line, [f"low{i}"]) for i in range(3)]
+        # One running and two waiting: a low one more would wait three passes, 0.3 s.
+        with pytest.raises(Overloaded) as refused:
+            await line.run(["low"], together, LOW)
+        assert int(refused.value.headers["Retry-After"]) >= 1
+        # A high one goes before them: it waits for the pass running alone.
+        calls.append(await started(line, ["high"], HIGH))
+        assert not calls[-1].done()
+        model.gate.set()
         await asyncio.gather(*calls)
+
+    asyncio.run(scenario())
+
+
+def test_a_request_joining_the_batcher_is_refused_for_the_full_batches_ahead_of_its_own():
+    async def scenario():
+        model = Passes(batch_size=2)
+        line = Line(model, batch_wait_s=0.005, max_wait_s=0.25)
+        line.avg_ms = 100.0
+        model.gate.clear()
+        first = await started(line, ["first"], grouped=True)
+        await until_async(lambda: line.waiting == 0, what="the first batch to start")
+        # The first batch running and four waiting, two full batches: a fifth would wait three passes.
+        joined = [await started(line, [f"r{i}"], grouped=True) for i in range(4)]
+        with pytest.raises(Overloaded):
+            await line.run(["late"], together, LOW, grouped=True)
+        # A high one goes before them, in the next batch.
+        joined.append(await started(line, ["high"], HIGH, grouped=True))
+        assert line.waiting == 5
+        model.gate.set()
+        await asyncio.gather(first, *joined)
 
     asyncio.run(scenario())

@@ -53,7 +53,7 @@ def test_inference_is_serialized_per_model_and_concurrent_across_models():
 
 def test_a_request_that_would_wait_too_long_for_a_slot_is_refused():
     """A model answering one request at a time (generation, a model server) is held to the batcher's rule."""
-    from models.cache import Overloaded
+    from models.batching import Overloaded
 
     async def scenario():
         FakeModel.predict_delay = 0.2

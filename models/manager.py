@@ -193,7 +193,7 @@ class ModelManager:
         waits on is at most one batch behind it; else as many as the task takes (a model server's, one HTTP call
         each)."""
         entry = self.cache.entries.get(self._create_model_key(model_id, task))
-        return entry.batcher.max_size if entry is not None and entry.batcher is not None else Config.MAX_EMBEDDING_INPUTS
+        return (entry.line.batch_size if entry is not None else None) or Config.MAX_EMBEDDING_INPUTS
 
     async def embed(self, model_id: str, texts: list[str]) -> tuple[list[list[float]], int]:
         """The texts' vectors by ``model_id`` (the embedding task), in requests of a batch of texts each (``_bulk``),
@@ -253,7 +253,8 @@ class ModelManager:
         self, model_id: str, task: str, requests: list[Any],
         call: Callable[[BaseModel, list[Any]], Awaitable[list[Any]]], batch: bool, grouped: bool = False,
     ) -> tuple[list[Any], list[str], dict[str, Any]]:
-        """Validate ``requests``, check the model out, run ``call(model, requests)`` in one slot, and report it.
+        """Validate ``requests``, check the model out, run ``call(model, requests)`` on its line (``Line.run``), check
+        it back in, and report it.
 
         The call is one RequestEvent; each input in it has its own trace id,
         so a trace is always one input with its output. Returns the results,
@@ -286,16 +287,8 @@ class ModelManager:
                 cold = cold or loaded
                 backend, revision = entry.model.backend, entry.model.revision
                 try:
-                    batched = grouped and entry.batcher is not None
                     # Overloaded (503) if it would wait for the model longer than MODEL_WAIT_TIMEOUT.
-                    entry.admit(batched, context.priority)
-                    if batched:
-                        results = [await entry.batcher.run(requests[0], context.priority)]
-                    else:
-                        async with entry.slots.take(context.priority):
-                            running = time.perf_counter()
-                            results = await call(entry.model, requests)
-                            entry.note(_ms_since(running))
+                    results = await entry.line.run(requests, call, context.priority, grouped)
                     break
                 except TryNextBackend as e:
                     # Its server went away before the request reached it: once more, on the backend chosen next.
@@ -364,7 +357,7 @@ class ModelManager:
         entry = self.cache.entries.get(self._create_model_key(model_id, task))
         if entry is None:
             return None
-        return entry.batcher.max_size if entry.batcher is not None else entry.max_concurrency
+        return entry.line.batch_size or entry.line.max_concurrency
 
     def width(self, model_id: str, task: str) -> "Width":
         """A gate for one caller's many requests to the model: one at a time until the model is loaded, then

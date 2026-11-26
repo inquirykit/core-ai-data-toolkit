@@ -189,7 +189,7 @@ class Copies:
         await self.tables.check_bucket(workspace, bucket)
         remote = await self.namings.remote_of(workspace, bucket)
         count = await self.tables.count(workspace, bucket)
-        waiting = await self.tables.count(workspace, bucket, [("copied", "null")]) if remote is not None else None
+        waiting = await self.tables.count(workspace, bucket, [("copied", None)]) if remote is not None else None
         ref = _ref(workspace, bucket)
         running = self.tasks.running_on(KIND, ref)
         task = await self.tasks.lookup(running) if running is not None else None
@@ -255,7 +255,7 @@ class Copies:
                           stop: threading.Event, done: dict[str, Any]) -> bool:
         """Copy the files waiting, by id, marking each copied; counted in ``done``. False when the bucket's remote
         was named again meanwhile (or the bucket went)."""
-        total = await self.tables.count(workspace, bucket, [("copied", "null")])
+        total = await self.tables.count(workspace, bucket, [("copied", None)])
         after, noted, copied = "", 0.0, 0
         while rows := await self.namings.uncopied(workspace, bucket, after, PAGE):
             for row in rows:

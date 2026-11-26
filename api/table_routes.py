@@ -27,7 +27,6 @@ Path segments and query parameters starting with ``_`` belong to the API
 with one.
 """
 
-import json
 import os
 import time
 import uuid
@@ -42,7 +41,7 @@ from core.bodies import NoExtra
 from db.tables import (
     BACK_LIMIT, DIRECTIONS, EXPAND_DEPTH, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS,
     MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, SIMILARITIES, TYPES, Field as SchemaField, TableSchema,
-    check_id, decode_cursor, make_schema, sort_keys,
+    Filters, QueryText, check_id, decode_cursor, make_schema, sort_keys,
 )
 from core.config import Config
 from core.errors import Refused
@@ -198,7 +197,7 @@ class Transaction(NoExtra):
                                      description="Edges to delete, before the deletes: each ``{type, from, to}``")
 
 
-# A filter's value: what the list's field=value says in its query string, here as JSON (a number, true or null as such).
+# A filter's value in a body, matched as the JSON value it is: a text is that text, though it reads "30" or "null".
 FilterValue = str | int | float | bool | None
 
 
@@ -211,8 +210,9 @@ class VectorQuery(NoExtra):
     k: int = Field(10, ge=1, le=MAX_K, description="How many rows, nearest first")
     filters: dict[str, FilterValue] = Field(
         default_factory=dict, max_length=64,
-        description="field: value, all of which must hold, as the list's field=value: a declared field's value is "
-                    "read as its type, a list field matches when it holds the value")
+        description="field: value, all of which must hold, each matched as the JSON value it is (the text \"30\" "
+                    "is no number, null is a field with no value), of a declared field's type; a list field matches "
+                    "when it holds the value")
     q: str | None = Field(None, min_length=1, max_length=MAX_SEARCH,
                              description="Words the full-text fields must hold, as the list's _search")
     hybrid: bool = Field(False, description="Rank by the text's words too: the nearest rows and those the full-text "
@@ -235,12 +235,12 @@ def _refuse_unknown(keys: Iterable[str], allowed: set) -> None:
                                                         f"this route takes {', '.join(sorted(allowed)) or 'none'}")
 
 
-def _filters(request: Request, allowed: set) -> list[tuple[str, str]]:
-    """The query's field=value filters, as text (the store reads them by field); refuses API parameters
-    (``_``) this route does not take."""
+def _filters(request: Request, allowed: set) -> Filters:
+    """The query's field=value filters, each value the text it is written in (QueryText, which the store reads as the
+    field's type); refuses API parameters (``_``) this route does not take."""
     items = request.query_params.multi_items()
     _refuse_unknown([key for key, _ in items if key.startswith("_")], allowed)
-    return [(key, raw) for key, raw in items if not key.startswith("_")]
+    return [(key, QueryText(raw)) for key, raw in items if not key.startswith("_")]
 
 
 def _offset(cursor: str | None) -> int:
@@ -478,9 +478,10 @@ async def vector_search(store: deps.Tables, workspace: str, table: str, body: Ve
     """The ``k`` rows nearest ``vector``, or ``text`` embedded with the table's vector field's model, nearest first:
     each ``{row, distance}``, the row without its vector, the distance by the field's similarity, lower nearer:
     for COSINE 1 minus the cosine, for EUCLIDEAN the squared distance (0 for both is the same vector), for
-    DOT_PRODUCT -(1 + the dot product) / 2 (-1 to 0 for unit vectors). Only rows ``filters`` (field: value, as the
-    list's field=value) and ``q`` (words of the full-text fields, as the list's _search) select are searched, so
-    ``k`` of them come back when there are. ``tokens`` says what the text took to embed.
+    DOT_PRODUCT -(1 + the dot product) / 2 (-1 to 0 for unit vectors). Only rows ``filters`` (field: value, each
+    matched as the JSON value it is: the text "30" is no number) and ``q`` (words of the full-text fields, as the
+    list's _search) select are searched, so ``k`` of them come back when there are. ``tokens`` says what the text
+    took to embed.
 
     With ``hybrid``, the text's words rank the rows as well as its meaning: the nearest rows and the rows whose
     full-text fields hold the most and rarest of the text's words (any of them, its first 64) are fused by
@@ -494,9 +495,8 @@ async def vector_search(store: deps.Tables, workspace: str, table: str, body: Ve
     400 for a table without a vector field, a text for one without a model, a vector of the wrong size, hybrid
     with a vector or on a table without full-text fields, or a reranker with a vector; 403 for a model outside
     ALLOWED_MODELS."""
-    filters = [(name, value if isinstance(value, str) else json.dumps(value)) for name, value in body.filters.items()]
-    return await store.search(workspace, table, vector=body.vector, text=body.text, k=body.k, filters=filters,
-                              words=body.q, hybrid=body.hybrid, rerank=body.rerank)
+    return await store.search(workspace, table, vector=body.vector, text=body.text, k=body.k,
+                              filters=list(body.filters.items()), words=body.q, hybrid=body.hybrid, rerank=body.rerank)
 
 
 @router.put("/{workspace}/{table}/_bulk", status_code=204)

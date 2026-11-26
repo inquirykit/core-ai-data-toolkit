@@ -9,7 +9,7 @@ from typing import Any, Literal
 from collections.abc import AsyncIterator
 
 from core.errors import NotFound
-from db.tables import TableStore
+from db.tables import Filters, TableStore
 
 # Rows read for each part of the file sent.
 PAGE = 1000
@@ -33,7 +33,7 @@ def _csv(lines: list[list[str]]) -> str:
 
 
 async def exported(tables: TableStore, workspace: str, table: str, format: Literal["csv", "jsonl"],
-                   filters: dict[str, Any], search: str | None) -> AsyncIterator[str]:
+                   filters: Filters, search: str | None) -> AsyncIterator[str]:
     """The text of the file of the rows ``filters`` and ``search`` select, by id, as it is to be sent: CSV (a header
     of id, the declared fields, then the others by name) or JSON Lines. The first page is read before this returns,
     so a bad filter is refused before any of the file is sent; NotFound for a table that is not there."""

@@ -79,14 +79,14 @@ from collections.abc import Awaitable, Callable
 from .ddl import SCAN_BATCH, Ddl  # noqa: F401
 from .engine import Database, Gate, Store
 from .refs import BACK_LIMIT, EXPAND_DEPTH, Refs  # noqa: F401
-from .rows import Rows, decoded, words_held  # noqa: F401
+from .rows import Filters, Rows, decoded, words_held  # noqa: F401
 from .schema import TableSchema  # noqa: F401
 from .vectors import PROBE, VECTOR_MAX_ROWS, Embed, Prompts, Rerank, Vectors  # noqa: F401
 from .workspaces import (DEFAULT, FILES, KEPT_PREFIX, UNDECLARED, FileKeeper, Managed, Schemas,  # noqa: F401
                          Workspaces)
 # Also importable from here: what the packages above use of schema.py, which they do not import (tests/test_layers.py,
 # PUBLIC: db/ is theirs as db, db.tables, db.graph and db.specs).
-from .schema import (EMPTY, Conflict, Field, TableError, check_id, check_name, decode_cursor, decode_place,  # noqa: F401
+from .schema import (EMPTY, Conflict, Field, QueryText, TableError, check_id, check_name, decode_cursor, decode_place,  # noqa: F401
                      encode_cursor, encode_place, filter_value, make_schema, merge_patch, schema_of, search_query,
                      sort_keys, table_type)
 from .schema import (DIRECTIONS, FIELD, FILTER, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS, MAX_FILE_NAME,  # noqa: F401

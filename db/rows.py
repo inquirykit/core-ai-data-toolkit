@@ -11,12 +11,15 @@ that last changed it (from one sequence, so it grows with every write). Read
 back, a row holds the fields it has a value for, as it was written.
 
 Filters are on top-level fields: equality, or the operator written after the
-field (``price:gte``, schema.OPERATORS). On a declared field the value is read
-as the field's type, and the filter is the one predicate it needs (``=``, a
-comparison, or ``list_contains`` for a list), which the field's index serves
-when it has one. On a field kept in ``_rest``, a list matches when it holds the
-value, and any other value must equal it; a comparison takes the values of its
-value's kind (numbers, or texts). Field names and sort keys are checked against
+field (``price:gte``, schema.OPERATORS). A filter's value is matched as the
+value it is: a text, a number, true, false or null, of a declared field's type,
+so the text "30" is no number. Only the text a query string wrote (QueryText)
+is read first, as the field's type (schema.filter_by). On a declared field the
+filter is the one predicate it needs (``=``, a comparison, or ``list_contains``
+for a list), which the field's index serves when it has one. On a field kept in
+``_rest``, a list matches when it holds the value, and any other value must
+equal it; a comparison takes the values of its value's kind (numbers, or
+texts). Field names and sort keys are checked against
 FIELD (filters against FILTER) before they reach SQL, and values always go in
 as parameters.
 
@@ -55,7 +58,7 @@ from core.errors import Refused
 from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
 from .refs import expand_tree
 from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
-    Field, filter_value, IGNORE, MAX_ANY_WORDS, merge_patch, OPERATORS, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
+    Field, filter_by, IGNORE, MAX_ANY_WORDS, merge_patch, OPERATORS, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
 import builtins
 
 logger = logging.getLogger(__name__)
@@ -74,7 +77,7 @@ NO_ROWS = -1
 HELD = "tk_held"
 
 
-Filters = Sequence[tuple[str, str]]  # (field, or field:operator; the value as the query string gives it)
+Filters = Sequence[tuple[str, Any]]  # (field, or field:operator; the value as it is, or QueryText)
 # A row's id, filtered as a declared string field is.
 ID = Field("id", "string")
 
@@ -255,16 +258,16 @@ class Rows:
     # ---------------------------------------------------------------- filters
     @staticmethod
     def _where(filters: Filters, schema: TableSchema) -> tuple[list[str], dict[str, Any]]:
-        """The filters as conditions and their parameters: on a declared field (``id`` among them), equality as its
-        type (a list holding the value); on another, its JSON value equal to the value's, or a list of them holding
-        it. ``field:ne`` is the opposite of equality, a row without the field among those it keeps; ``field:gt`` (gte,
-        lt, lte) compares a number or a text, as the field's type on a declared one, else with the values of the same
-        kind (a number with numbers, a text with texts)."""
+        """The filters as conditions and their parameters, each value as ``filter_by`` reads it: on a declared field
+        (``id`` among them), equality as its type (a list holding the value); on another, its JSON value equal to the
+        value's, or a list of them holding it. ``field:ne`` is the opposite of equality, a row without the field among
+        those it keeps; ``field:gt`` (gte, lt, lte) compares a number or a text, as the field's type on a declared one,
+        else with the values of the same kind (a number with numbers, a text with texts)."""
         terms, params = [], {}
-        for i, (key, raw) in enumerate(filters):
+        for i, (key, given) in enumerate(filters):
             name, op = check_filter(key)
             declared = ID if name == "id" else schema.fields.get(name)
-            value = declared.parse(raw) if declared else filter_value(raw)
+            value = filter_by(name, declared, given)
             if op not in (None, "ne"):
                 terms.append(Rows._compared(name, declared, op, value, f"v{i}"))
                 params[f"v{i}"] = value

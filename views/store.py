@@ -298,15 +298,15 @@ class Views(SpecStore):
         elif isinstance(source, RowsSource):
             query = self._resolved(RowsQuery, source, params)
             limit = min(query.limit or cap, cap)
-            rows, after = await self.tables.list(workspace, source.table, _filters(query.filters), sort_keys(query.sort),
-                                                 limit, 0, query.search)
+            rows, after = await self.tables.list(workspace, source.table, list(query.filters.items()),
+                                                 sort_keys(query.sort), limit, 0, query.search)
             # Cut by the cap only when the cap is what limited it: a limit of the view's own is its choice.
             truncated = after is not None and (query.limit is None or query.limit > cap)
         else:
             query = self._resolved(SearchQuery, source, params)
             found = await self.tables.search(workspace, source.table, vector=query.vector, text=query.text,
-                                             k=min(query.k, cap + 1), filters=_filters(query.filters), words=query.q,
-                                             hybrid=query.hybrid, rerank=query.rerank)
+                                             k=min(query.k, cap + 1), filters=list(query.filters.items()),
+                                             words=query.q, hybrid=query.hybrid, rerank=query.rerank)
             hits = found["results"]
             rows = [{**hit["row"], "_distance": hit.get("distance"), **({"_score": hit["score"]} if "score" in hit else {})}
                     for hit in hits[:cap]]
@@ -327,10 +327,4 @@ class Views(SpecStore):
             where = ".".join(str(p) for p in error["loc"])
             raise Refused(f"The view's {source.kind}, with these params: {where + ': ' if where else ''}{error['msg']}") \
                 from None
-
-
-def _filters(filters: dict[str, Any]) -> list[tuple[str, str]]:
-    """Filters as the table store reads them, each value as JSON, text too, so it is matched as the value it is: the
-    text "null" or '"x"' as that text, where the list's query string, written as it is, would read null and x."""
-    return [(name, json.dumps(value)) for name, value in filters.items()]
 

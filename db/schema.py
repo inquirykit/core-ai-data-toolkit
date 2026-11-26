@@ -228,9 +228,7 @@ class Field:
                 raise TableError(f"{self.name!r} is {what}: {item!r} is not a finite number")
 
     def parse(self, raw: str) -> Any:
-        """A filter's text as this field's type (an item's, for a list)."""
-        if self.type == VECTOR:
-            raise TableError(f"Filter {self.name}: a vector field is searched (POST .../_search), not filtered")
+        """A filter's text, as a query string writes it, as this field's type (an item's, for a list)."""
         if raw == "null":
             return None
         if self.type in ("string", REF):
@@ -509,6 +507,30 @@ def filter_value(raw: str) -> Any:
     if isinstance(value, float) and not math.isfinite(value):
         return raw
     return value if isinstance(value, (str, int, float, bool)) or value is None else raw
+
+
+@dataclass(frozen=True)
+class QueryText:
+    """A filter's value as a query string writes it (``code=30``, ``code="30"``): text, which ``filter_by`` reads as
+    the field's type. The routes that take filters in their query string give them so; every other caller gives the
+    value itself."""
+    text: str
+
+
+def filter_by(name: str, declared: Field | None, value: Any) -> Any:
+    """A filter's value, as the rows are compared with it. QueryText is read as the declared field's type
+    (``Field.parse``), or on a field not declared as ``filter_value`` reads it. Any other value is matched as the value
+    it is: a text, a number, true, false or null, of the declared field's type (an item's, for a list), so the text
+    "30" or "null" is that text."""
+    if declared is not None and declared.type == VECTOR:
+        raise TableError(f"Filter {name}: a vector field is searched (POST .../_search), not filtered")
+    if isinstance(value, QueryText):
+        return declared.parse(value.text) if declared else filter_value(value.text)
+    if not (value is None or isinstance(value, (str, int)) or isinstance(value, float) and math.isfinite(value)):
+        raise TableError(f"Filter {name}: its value is a text, a number, true, false or null")
+    if value is None or declared is None or declared.type in ("any", "object") or _fits(declared.type, value):
+        return value
+    raise TableError(f"Filter {name}={json.dumps(value)}: the field is {declared.type}")
 
 
 def words_of(text: str) -> list[str]:

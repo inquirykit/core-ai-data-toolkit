@@ -1700,9 +1700,10 @@ export interface paths {
          * @description The ``k`` rows nearest ``vector``, or ``text`` embedded with the table's vector field's model, nearest first:
          *     each ``{row, distance}``, the row without its vector, the distance by the field's similarity, lower nearer:
          *     for COSINE 1 minus the cosine, for EUCLIDEAN the squared distance (0 for both is the same vector), for
-         *     DOT_PRODUCT -(1 + the dot product) / 2 (-1 to 0 for unit vectors). Only rows ``filters`` (field: value, as the
-         *     list's field=value) and ``q`` (words of the full-text fields, as the list's _search) select are searched, so
-         *     ``k`` of them come back when there are. ``tokens`` says what the text took to embed.
+         *     DOT_PRODUCT -(1 + the dot product) / 2 (-1 to 0 for unit vectors). Only rows ``filters`` (field: value, each
+         *     matched as the JSON value it is: the text "30" is no number) and ``q`` (words of the full-text fields, as the
+         *     list's _search) select are searched, so ``k`` of them come back when there are. ``tokens`` says what the text
+         *     took to embed.
          *
          *     With ``hybrid``, the text's words rank the rows as well as its meaning: the nearest rows and the rows whose
          *     full-text fields hold the most and rarest of the text's words (any of them, its first 64) are fused by
@@ -10244,7 +10245,7 @@ export interface components {
         VectorQuery: {
             /**
              * Filters
-             * @description field: value, all of which must hold, as the list's field=value: a declared field's value is read as its type, a list field matches when it holds the value
+             * @description field: value, all of which must hold, each matched as the JSON value it is (the text "30" is no number, null is a field with no value), of a declared field's type; a list field matches when it holds the value
              */
             filters?: {
                 [key: string]: string | number | boolean | null;

@@ -703,6 +703,9 @@ def test_a_search_nodes_filter_takes_a_rows_text_as_text(client, kb):
     for settings in ({"code": "'123'"}, {"lang": "'null'"}):
         found = {s["id"]: s["S"]["results"] for s in asked(client, ask(k=5, filters=settings))["samples"] if "S" in s}
         assert [hit["row"]["id"] for hit in found["q1"]] == ["n1"], settings
+    # A list is no value a field is matched with: the row fails, saying why.
+    errors = {s["id"]: s["_error"]["message"] for s in asked(client, ask(k=5, filters={"lang": '`["en"]`'}))["samples"]}
+    assert errors["q1"] == "TableError: Filter lang: its value is a text, a number, true, false or null"
 
 
 def test_a_search_node_reranks_what_it_found(client, kb):

@@ -1247,9 +1247,10 @@ prompt may, by a schema put with the field's new one, since only searches
 use it.
 
 `_search` takes a `vector` or a `text` (one of them), `k` (1 to 100,
-default 10), `filters` (`{"field": value}`, all of which must hold, read as
-the list's `field=value`) and `q` (words of the full-text fields, as the
-list's `_search`). The filters and the words apply during the search, which
+default 10), `filters` (`{"field": value}`, all of which must hold, each
+matched as the JSON value it is, of a declared field's type: `"30"` is a text,
+where the list's `code=30` is a number, and `null` is a field with no value)
+and `q` (words of the full-text fields, as the list's `_search`). The filters and the words apply during the search, which
 compares the vector with every row they select (so it is exact), so `k` of
 the rows they select come back when there are that many, nearest first, each
 `{row, distance}`: the row without its vector, and the distance

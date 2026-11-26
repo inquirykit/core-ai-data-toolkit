@@ -22,7 +22,6 @@ import asyncio
 import base64
 import contextlib
 import functools
-import json
 import logging
 import re
 from dataclasses import dataclass, field
@@ -529,8 +528,9 @@ class SearchNode(Settings):
                                                                       "JMESPath on the row")
     k: int = Field(5, ge=1, le=MAX_K, description="How many rows, nearest first")
     filters: dict[str, str] = Field(default_factory=dict, max_length=64,
-                                    description="field: a JMESPath on the row whose value the rows found hold, as the "
-                                                "list's field=value ('en', in quotes, for the same on every row)")
+                                    description="field: a JMESPath on the row whose value the rows found hold, "
+                                                "matched as the row holds it ('en', in quotes, for the same on every "
+                                                "row)")
     hybrid: bool = Field(False, description="Rank by the text's words too, as a search's hybrid: the table needs a "
                                             "full-text field")
     rerank: str | None = Field(None, min_length=1, max_length=256,
@@ -570,12 +570,8 @@ async def _nearest(step: Step, items: list[Row]) -> Outputs:
         text = search(s.text, row)
         if not isinstance(text, str) or not text.strip():
             raise RowFailed(f"{s.text} is not a text on this row")
-        filters = []
-        for name, path in s.filters.items():
-            value = search(path, row)
-            # As JSON, which the search route reads a filter's value as when it can: a row's "123" or "null" is that
-            # text, not the number or nothing.
-            filters.append((name, json.dumps(value)))
+        # Each value as the row holds it: a row's "123" or "null" is that text, not the number or nothing.
+        filters = [(name, search(path, row)) for name, path in s.filters.items()]
         async with width:
             found = await tables.search(s.workspace, s.table, text=text, k=s.k, filters=filters, hybrid=s.hybrid,
                                         rerank=s.rerank)

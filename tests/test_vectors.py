@@ -95,9 +95,12 @@ def test_a_text_finds_the_nearest_rows_first(client, docs):
 
 def test_filters_and_words_narrow_the_search(client, docs):
     assert set(found(client, text="cat", k=5, filters={"tenant": "acme", "year": 2025})) == {"2", "3"}
-    # As the list reads its query string: a declared field's value as its type.
-    assert set(found(client, text="cat", k=5, filters={"tenant": "acme", "year": "2025"})) == {"2", "3"}
+    # A value is the JSON it is, of the field's type: the text "2025" is no year, where the list's year=2025 is.
+    refused = search(client, status=400, text="cat", filters={"year": "2025"})
+    assert refused["detail"] == 'Filter year="2025": the field is integer'
+    assert search(client, status=400, text="cat", filters={"tenant": 5})["detail"] == "Filter tenant=5: the field is string"
     assert found(client, text="cat", k=5, filters={"tags": "young"}) == ["2"]
+    assert found(client, text="cat", k=5, filters={"year:gte": 2025, "tenant:ne": "acme"}) == ["4"]
     near_dog = found(client, text="dog", k=5, q="cat*")
     assert near_dog[0] == "4" and set(near_dog) == {"1", "2", "4"}
     assert found(client, text="stock", k=5, q="sleeps") == ["1"]
@@ -401,6 +404,49 @@ def test_a_text_too_long_to_embed_is_refused_by_name(client, docs, monkeypatch):
 def test_vector_field_rules(client, fields, message):
     r = client.put("/db/vectors/rules/_schema", json={"fields": fields})
     assert r.status_code == 400 and message in r.json()["detail"], r.text
+
+
+# (field, value, the rows it selects): a text that looks like a number, null or a quoted text is that text.
+SAME_VALUE = [
+    ("code", "30", ["t30"]), ("code", 30, ["n30"]), ("code", "null", ["tnull"]), ("code", None, ["bare", "none", "quoted"]),
+    ("label", '"x"', ["quoted"]), ("label", "x", ["bare"]),
+]
+
+
+def test_a_filters_value_selects_the_same_rows_in_a_search_a_view_and_a_workflow(client, docs):
+    fields = [{"name": "text", "type": "string"}, {"name": "label", "type": "string"},
+              {"name": "embedding", "type": "vector", "model": "kw:embed", "from": "text"}]
+    assert client.post("/db/vectors", json={"name": "same_value", "graph": False, "fields": fields}).status_code == 201
+    rows = [{"id": "n30", "code": 30}, {"id": "t30", "code": "30"}, {"id": "tnull", "code": "null"}, {"id": "none"},
+            {"id": "quoted", "label": '"x"'}, {"id": "bare", "label": "x"}]
+    rows = [{"text": "cat", **row} for row in rows]
+    assert client.put("/db/vectors/same_value/_bulk", json={"rows": rows}).status_code == 204
+
+    def searched(name, value):
+        return found(client, table="same_value", text="cat", k=10, filters={name: value})
+
+    def viewed(name, value):
+        view = {"name": "same_value", "source": {"kind": "search", "table": "same_value", "text": "cat", "k": 10,
+                                                 "filters": {name: value}}}
+        assert client.put("/db/vectors/_views/same_value", json=view).status_code == 200
+        r = client.post("/db/vectors/_views/same_value", json={})
+        assert r.status_code == 200, r.text
+        return [row["id"] for row in r.json()["rows"]]
+
+    def in_a_workflow(name, value):
+        assert client.put("/db/vectors/probes/p", json={"q": "cat", "v": value}).status_code in (200, 201)
+        nodes = [{"id": "A", "type": "table.read", "settings": {"workspace": "vectors", "table": "probes"}},
+                 {"id": "S", "type": "search", "settings": {"workspace": "vectors", "table": "same_value", "text": "q",
+                                                            "k": 10, "filters": {name: "v"}}}]
+        body = {"name": "probe", "nodes": nodes, "edges": [{"source": "A", "output": "out", "target": "S"}]}
+        r = client.post("/workflows/dry-run", json={"spec": body})
+        assert r.status_code == 200, r.text
+        [sample] = [s for s in r.json()["nodes"]["S"]["samples"] if "S" in s]
+        return [hit["row"]["id"] for hit in sample["S"]["results"]]
+
+    for name, value, expected in SAME_VALUE:
+        for way in (searched, viewed, in_a_workflow):
+            assert sorted(way(name, value)) == expected, (way.__name__, name, value)
 
 
 def test_search_rules(client, docs):

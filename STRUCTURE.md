@@ -51,7 +51,7 @@ ai_toolkit/
 │       ├── setup/            # The first-run wizard
 │       ├── components/ui/    # shadcn/ui components (Tailwind v4 + Radix), owned and edited here
 │       └── lib/              # shadcn's class-name helper
-├── scripts/                  # export_openapi.py (frontend/openapi.json), setup_job_env.sh (a job environment), make_zip.sh (`make zip`)
+├── scripts/                  # export_openapi.py (frontend/openapi.json), setup_job_env.sh (a job environment), make_zip.sh (`make zip`), bench_batching.py (a model's line of requests, measured with a fake model)
 ├── tests/                    # pytest with fake models (no downloads or torch), and the guard tests (AGENTS.md, Checks)
 ├── data/                     # Default data folders, not committed: the database, jobs, datasets, images, evidence, the buckets' files
 ├── envs/                     # Job environments, not committed, e.g. envs/autogluon

@@ -137,8 +137,9 @@ async def list_schedules(runner: deps.Jobs):
 
 @router.post("/schedules", **responses.answering(responses.Schedule), status_code=201)
 async def create_schedule(runner: deps.Jobs, hooks: deps.Webhooks, body: ScheduleSpec):
-    """Add a schedule. 400 for an unknown job, params its schema rejects, a cadence that is not cron / interval_s, or
-    a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE)."""
+    """Add a schedule. 400 for an unknown job, params its schema rejects, or a webhook_url that is not a public
+    address (unless WEBHOOK_ALLOW_PRIVATE); 422 for a cadence that is neither cron nor interval_s, both, or one it
+    cannot run on."""
     await hooks.check_url(body.webhook_url)
     return await runner.scheduler.create(body)
 

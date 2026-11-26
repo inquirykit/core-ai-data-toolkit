@@ -150,7 +150,8 @@ export interface paths {
         get?: never;
         /**
          * Set Schedule
-         * @description Take backups on a cron expression or every ``interval_s`` seconds; neither stops the schedule.
+         * @description Take backups on a cron expression or every ``interval_s`` seconds; neither stops the schedule. 422 for both,
+         *     or a cron expression or interval it cannot run on.
          */
         put: operations["set_schedule_admin_backups_schedule_put"];
         post?: never;
@@ -417,8 +418,9 @@ export interface paths {
         /**
          * Schedule Runs
          * @description Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
-         *     threshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither or a webhook_url that
-         *     is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no such dataset.
+         *     threshold when it ends, and the newest ``keep_last`` kept. 422 for a cadence that is neither, both, or
+         *     one it cannot run on; 400 for a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no
+         *     such dataset.
          */
         post: operations["schedule_runs_admin_evals_schedules_post"];
         delete?: never;
@@ -2446,8 +2448,9 @@ export interface paths {
         put?: never;
         /**
          * Create Schedule
-         * @description Add a schedule. 400 for an unknown job, params its schema rejects, a cadence that is not cron / interval_s, or
-         *     a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE).
+         * @description Add a schedule. 400 for an unknown job, params its schema rejects, or a webhook_url that is not a public
+         *     address (unless WEBHOOK_ALLOW_PRIVATE); 422 for a cadence that is neither cron nor interval_s, both, or one it
+         *     cannot run on.
          */
         post: operations["create_schedule_jobs_schedules_post"];
         delete?: never;
@@ -8224,7 +8227,7 @@ export interface components {
             created: number;
             /**
              * Cron
-             * @description minute hour day-of-month month day-of-week, local time
+             * @description minute hour day-of-month month day-of-week, server local time; or interval_s
              */
             cron: string | null;
             /**
@@ -8236,7 +8239,7 @@ export interface components {
             id: string;
             /**
              * Interval S
-             * @description Seconds between runs (at least 60), instead of cron
+             * @description Seconds between runs, at least 60; or cron
              */
             interval_s: number | null;
             /**
@@ -8302,16 +8305,19 @@ export interface components {
              */
             webhook_url: string | null;
         };
-        /** ScheduleRequest */
+        /**
+         * ScheduleRequest
+         * @description When backups are taken; neither stops them.
+         */
         ScheduleRequest: {
             /**
              * Cron
-             * @description Five fields, server local time; or interval_s
+             * @description minute hour day-of-month month day-of-week, server local time; or interval_s
              */
             cron?: string | null;
             /**
              * Interval S
-             * @description Seconds between backups, at least 60
+             * @description Seconds between runs, at least 60; or cron
              */
             interval_s?: number | null;
         };
@@ -8326,7 +8332,7 @@ export interface components {
             dataset_id: string;
             /**
              * Interval S
-             * @description Seconds between runs, at least 60
+             * @description Seconds between runs, at least 60; or cron
              */
             interval_s?: number | null;
             /**
@@ -8371,14 +8377,14 @@ export interface components {
         };
         /**
          * ScheduleSpec
-         * @description A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), on a
-         *     cron expression or every ``interval_s`` seconds, and the priority, webhook, retries and timeout of what it submits.
-         *     Its kind says the rest (Schedulable.check).
+         * @description A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), its
+         *     cadence, and the priority, webhook, retries and timeout of what it submits. Its kind says the rest
+         *     (Schedulable.check).
          */
         ScheduleSpec: {
             /**
              * Cron
-             * @description minute hour day-of-month month day-of-week, local time
+             * @description minute hour day-of-month month day-of-week, server local time; or interval_s
              */
             cron?: string | null;
             /**
@@ -8388,7 +8394,7 @@ export interface components {
             enabled?: boolean;
             /**
              * Interval S
-             * @description Seconds between runs (at least 60), instead of cron
+             * @description Seconds between runs, at least 60; or cron
              */
             interval_s?: number | null;
             /**
@@ -10076,16 +10082,19 @@ export interface components {
             /** Text */
             text: string;
         };
-        /** Trigger */
+        /**
+         * Trigger
+         * @description When the workflow runs by itself.
+         */
         Trigger: {
             /**
              * Cron
-             * @description Five fields, server local time
+             * @description minute hour day-of-month month day-of-week, server local time; or interval_s
              */
             cron?: string | null;
             /**
              * Interval S
-             * @description Seconds between runs, at least 60
+             * @description Seconds between runs, at least 60; or cron
              */
             interval_s?: number | null;
         };

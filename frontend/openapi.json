@@ -11461,7 +11461,7 @@
                 "type": "null"
               }
             ],
-            "description": "minute hour day-of-month month day-of-week, local time",
+            "description": "minute hour day-of-month month day-of-week, server local time; or interval_s",
             "title": "Cron"
           },
           "enabled": {
@@ -11476,14 +11476,14 @@
           "interval_s": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 60.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Seconds between runs (at least 60), instead of cron",
+            "description": "Seconds between runs, at least 60; or cron",
             "title": "Interval S"
           },
           "job": {
@@ -11627,14 +11627,14 @@
           }
         },
         "required": [
+          "cron",
+          "interval_s",
           "retries",
           "retry_delay_s",
           "timeout_s",
           "name",
           "job",
           "params",
-          "cron",
-          "interval_s",
           "enabled",
           "webhook_url",
           "priority",
@@ -11653,6 +11653,7 @@
       },
       "ScheduleRequest": {
         "additionalProperties": false,
+        "description": "When backups are taken; neither stops them.",
         "properties": {
           "cron": {
             "anyOf": [
@@ -11664,7 +11665,7 @@
                 "type": "null"
               }
             ],
-            "description": "Five fields, server local time; or interval_s",
+            "description": "minute hour day-of-month month day-of-week, server local time; or interval_s",
             "title": "Cron"
           },
           "interval_s": {
@@ -11677,7 +11678,7 @@
                 "type": "null"
               }
             ],
-            "description": "Seconds between backups, at least 60",
+            "description": "Seconds between runs, at least 60; or cron",
             "title": "Interval S"
           }
         },
@@ -11716,7 +11717,7 @@
                 "type": "null"
               }
             ],
-            "description": "Seconds between runs, at least 60",
+            "description": "Seconds between runs, at least 60; or cron",
             "title": "Interval S"
           },
           "keep_last": {
@@ -11810,7 +11811,7 @@
       },
       "ScheduleSpec": {
         "additionalProperties": false,
-        "description": "A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), on a\ncron expression or every ``interval_s`` seconds, and the priority, webhook, retries and timeout of what it submits.\nIts kind says the rest (Schedulable.check).",
+        "description": "A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), its\ncadence, and the priority, webhook, retries and timeout of what it submits. Its kind says the rest\n(Schedulable.check).",
         "properties": {
           "cron": {
             "anyOf": [
@@ -11822,7 +11823,7 @@
                 "type": "null"
               }
             ],
-            "description": "minute hour day-of-month month day-of-week, local time",
+            "description": "minute hour day-of-month month day-of-week, server local time; or interval_s",
             "title": "Cron"
           },
           "enabled": {
@@ -11833,14 +11834,14 @@
           "interval_s": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 60.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Seconds between runs (at least 60), instead of cron",
+            "description": "Seconds between runs, at least 60; or cron",
             "title": "Interval S"
           },
           "job": {
@@ -15756,6 +15757,7 @@
       },
       "Trigger": {
         "additionalProperties": false,
+        "description": "When the workflow runs by itself.",
         "properties": {
           "cron": {
             "anyOf": [
@@ -15767,19 +15769,20 @@
                 "type": "null"
               }
             ],
-            "description": "Five fields, server local time",
+            "description": "minute hour day-of-month month day-of-week, server local time; or interval_s",
             "title": "Cron"
           },
           "interval_s": {
             "anyOf": [
               {
+                "minimum": 60.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Seconds between runs, at least 60",
+            "description": "Seconds between runs, at least 60; or cron",
             "title": "Interval S"
           }
         },
@@ -19011,7 +19014,7 @@
     },
     "/admin/backups/schedule": {
       "put": {
-        "description": "Take backups on a cron expression or every ``interval_s`` seconds; neither stops the schedule.",
+        "description": "Take backups on a cron expression or every ``interval_s`` seconds; neither stops the schedule. 422 for both,\nor a cron expression or interval it cannot run on.",
         "operationId": "set_schedule_admin_backups_schedule_put",
         "requestBody": {
           "content": {
@@ -20248,7 +20251,7 @@
         ]
       },
       "post": {
-        "description": "Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its\nthreshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither or a webhook_url that\nis not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no such dataset.",
+        "description": "Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its\nthreshold when it ends, and the newest ``keep_last`` kept. 422 for a cadence that is neither, both, or\none it cannot run on; 400 for a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no\nsuch dataset.",
         "operationId": "schedule_runs_admin_evals_schedules_post",
         "requestBody": {
           "content": {
@@ -29587,7 +29590,7 @@
         ]
       },
       "post": {
-        "description": "Add a schedule. 400 for an unknown job, params its schema rejects, a cadence that is not cron / interval_s, or\na webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE).",
+        "description": "Add a schedule. 400 for an unknown job, params its schema rejects, or a webhook_url that is not a public\naddress (unless WEBHOOK_ALLOW_PRIVATE); 422 for a cadence that is neither cron nor interval_s, both, or one it\ncannot run on.",
         "operationId": "create_schedule_jobs_schedules_post",
         "requestBody": {
           "content": {

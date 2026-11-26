@@ -264,7 +264,7 @@ def test_a_schedule_takes_backups_and_can_be_stopped(client):
     _wait_for_backup(client)
     assert client.put("/admin/backups/schedule", json={}).json()["schedule"] is None
     assert client.get("/admin/backups").json()["schedule"] is None
-    assert client.put("/admin/backups/schedule", json={"cron": "0 3 * * *", "interval_s": 3600}).status_code == 400
+    assert client.put("/admin/backups/schedule", json={"cron": "0 3 * * *", "interval_s": 3600}).status_code == 422
 
 
 def test_a_backup_resumed_after_its_archive_was_made_ends_with_it(client):

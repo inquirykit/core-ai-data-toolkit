@@ -19,3 +19,8 @@ _Avoid_: server model (an entry's model may run here)
 One way a model server entry can be answered: a server that already runs, one this service starts, or a model run in
 this process. One is chosen when the entry loads, and it answers until the entry is unloaded.
 _Avoid_: provider (a server several backends name), server (for a model run here)
+
+**Cadence**:
+When a schedule runs: on a cron expression, or every so many seconds, never both. A job's schedule, a workflow's
+trigger, an eval's repeated runs and the backups each have one.
+_Avoid_: interval (one kind of cadence), trigger (for any schedule but a workflow's)

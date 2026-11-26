@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 import tests.fake_jobs  # noqa: F401  registers the test-* jobs
 from api import app as app_module
@@ -45,8 +46,47 @@ def test_next_run_follows_cron_in_local_time():
     assert schedule.next_run("0 9 18 * 1", ts(2026, 10, 17, 10, 0)) == ts(2026, 10, 18, 9, 0)
     with pytest.raises(ValueError):
         schedule.next_run("0 0 30 2 *", ts(2026, 1, 1))
-    assert schedule.compute_next(interval_s=600, after=100.0) == 700.0
-    assert schedule.describe("0 3 * * *") == "cron 0 3 * * *" and schedule.describe(interval_s=7200) == "every 2h"
+    assert schedule.Cadence(interval_s=600).next(100.0) == 700.0
+    assert schedule.Cadence(cron="0 3 * * *").describe() == "cron 0 3 * * *"
+    assert schedule.Cadence(interval_s=7200).describe() == "every 2h"
+
+
+@pytest.mark.parametrize("given, detail", [
+    ({}, "give cron or interval_s"),
+    ({"cron": "", "interval_s": None}, "give cron or interval_s"),
+    ({"cron": "0 3 * * *", "interval_s": 60}, "not both"),
+    ({"cron": "* *"}, "five fields"),
+    ({"cron": "99 * * * *"}, "outside 0-59"),
+    ({"cron": "0 0 30 2 *"}, "never matches"),
+    ({"interval_s": 30}, "greater than or equal to 60"),
+    # The pages show an interval in minutes, hours or days and save it back as whole seconds, so it stays as saved.
+    ({"interval_s": 90.5}, "valid integer"),
+])
+def test_a_cadence_is_one_cron_that_matches_or_one_whole_interval_of_a_minute_or_more(given, detail):
+    with pytest.raises(ValidationError, match=detail):
+        schedule.Cadence(**given)
+    assert schedule.Cadence(interval_s=90.0).interval_s == 90
+    assert schedule.Cadence(cron="", interval_s=60).cron is None
+
+
+ROUTES = {"POST /jobs/schedules": {"job": "test-echo", "params": {"text": "x"}},
+          "POST /admin/evals/schedules": {"dataset_id": "d1", "model_id": "m"},
+          "PUT /admin/backups/schedule": {},
+          "POST /workflows": None}
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_every_route_that_takes_a_cadence_refuses_a_bad_one_as_its_body_is_read(client, route):
+    method, path = route.split()
+    cadence = {"interval_s": 30}
+    if ROUTES[route] is None:  # a workflow's, in its trigger
+        from tests.test_workflows import edge, read, spec, write
+        body = spec([read(), write("K", "x")], [edge("A", "K")], name="Every 30 s", trigger=cadence)
+    else:
+        body = {**ROUTES[route], **cadence}
+    r = client.request(method, path, json=body)
+    assert r.status_code == 422, r.text
+    assert "interval_s" in r.json()["detail"][0]["loc"], r.text
 
 
 @pytest.fixture
@@ -127,26 +167,13 @@ def test_a_change_that_leaves_the_cadence_keeps_the_next_run(client, monkeypatch
 
 
 @pytest.mark.parametrize("body, detail", [
-    ({"job": "test-echo", "params": {"text": "x"}}, "cron or interval_s"),
-    ({"job": "test-echo", "params": {"text": "x"}, "cron": "0 3 * * *", "interval_s": 60}, "not both"),
-    ({"job": "test-echo", "params": {"text": "x"}, "cron": "* *"}, "five fields"),
-    ({"job": "test-echo", "params": {"text": "x"}, "interval_s": 5}, "at least 60"),
     ({"job": "test-echo", "params": {}, "interval_s": 60}, "text"),
     ({"job": "no-such-job", "params": {}, "interval_s": 60}, "no-such-job"),
 ])
-def test_bad_schedules_are_refused(client, body, detail):
+def test_a_schedule_of_a_job_that_is_not_there_or_of_params_it_refuses_is_refused(client, body, detail):
     r = client.post("/jobs/schedules", json=body)
     assert r.status_code == 400, r.text
     assert detail in r.json()["detail"]
-
-
-def test_an_interval_is_whole_seconds(client):
-    """The pages show it in minutes, hours or days and save it back as whole seconds, so it stays as it was saved."""
-    r = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "x"}, "interval_s": 90.5})
-    assert r.status_code == 422, r.text
-    r = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "x"}, "interval_s": 90.0})
-    assert r.status_code == 201 and r.json()["interval_s"] == 90, r.text
-    client.delete(f"/jobs/schedules/{r.json()['id']}")
 
 
 def test_due_schedules_submit_their_job_once(client):
@@ -270,10 +297,12 @@ def test_interval_schedules_keep_their_pace(client):
     wait(client, job["id"])
     client.delete(f"/jobs/schedules/{sched['id']}")
     # Runs missed while the service was down: one is made, and the next is the first on the grid still to come.
-    assert schedule.following(None, 600, due=1000.0, now=2900.0) == 3400.0
-    assert schedule.following(None, 600, due=1000.0, now=1000.0) == 1600.0
+    every_10min = schedule.Cadence(interval_s=600)
+    assert every_10min.following(due=1000.0, now=2900.0) == 3400.0
+    assert every_10min.following(due=1000.0, now=1000.0) == 1600.0
     # Cron goes by the clock, as before.
-    assert schedule.following("*/15 * * * *", None, ts(2026, 10, 17, 10, 15), ts(2026, 10, 17, 10, 15, 12)) == ts(2026, 10, 17, 10, 30)
+    quarters = schedule.Cadence(cron="*/15 * * * *")
+    assert quarters.following(ts(2026, 10, 17, 10, 15), ts(2026, 10, 17, 10, 15, 12)) == ts(2026, 10, 17, 10, 30)
 
 
 # ------------------------------------------------------------------ webhooks

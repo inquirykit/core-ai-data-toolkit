@@ -7,7 +7,8 @@ A schedule names the kind of task it submits and what that kind runs (a job's
 name, for "job"). Each kind that can be scheduled declares itself once
 (``Scheduler.add``): how a schedule's name and params are checked, and how its
 task is submitted. The schedules live with the tasks (store.py), so any kind
-can be scheduled without importing the others.
+can be scheduled without importing the others. A schedule's cadence is a
+``Cadence``, which every body that takes one builds on.
 
 Cron is the classic five fields, minute hour day-of-month month day-of-week,
 each ``*``, a number, a range ``a-b``, a list ``a,b`` or a step ``*/n`` /
@@ -24,10 +25,10 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, ClassVar, Self
 from collections.abc import Awaitable, Callable, Sequence
 
-from pydantic import ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from core.errors import NotFound, Refused, ServiceError
 
@@ -114,63 +115,76 @@ def next_run(expression: str, after: float) -> float:
     raise ValueError("the expression never matches")
 
 
-def check_cadence(cron: str | None, interval_s: float | None) -> None:
-    """ValueError, saying why, unless exactly one of ``cron`` (five fields that match some time) and ``interval_s``
-    (at least MIN_INTERVAL_S) is given: what a schedule's cadence must be, checked before anything keeps it."""
-    if bool(cron) == bool(interval_s):
-        raise ValueError("give cron or interval_s, not both")
-    if cron:
-        next_run(cron, time.time())  # parses it, and finds that it matches
-    elif interval_s < MIN_INTERVAL_S:
-        raise ValueError(f"interval_s must be at least {MIN_INTERVAL_S}")
+class Cadence(BaseModel):
+    """When a schedule runs: on a cron expression (five fields that match some time) or every ``interval_s`` seconds
+    (whole, at least MIN_INTERVAL_S), exactly one of them. It is checked as a body is read, so a bad one is a 422
+    wherever it is given. The bodies that take one build on it (ScheduleSpec, a workflow's trigger, the eval and
+    backup schedules' bodies), so its two fields stay flat in each."""
 
+    # Whether neither may be given, for a body where neither means no schedule (the backups').
+    OPTIONAL: ClassVar[bool] = False
 
-def describe(cron: str = None, interval_s: float = None) -> str:
-    if cron:
-        return f"cron {cron}"
-    if interval_s:
+    cron: str | None = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, server "
+                                                              "local time; or interval_s")
+    interval_s: int | None = Field(None, ge=MIN_INTERVAL_S, description="Seconds between runs, at least 60; or cron")
+
+    @field_validator("cron")
+    @classmethod
+    def _blank_is_none(cls, cron: str | None) -> str | None:
+        return cron or None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> Self:
+        if self.cron and self.interval_s is not None:
+            raise ValueError("give cron or interval_s, not both")
+        if self.cron:
+            next_run(self.cron, time.time())  # parses it, and finds that it matches
+        elif self.interval_s is None and not self.OPTIONAL:
+            raise ValueError("give cron or interval_s")
+        return self
+
+    @classmethod
+    def kept(cls, schedule: dict[str, Any]) -> "Cadence":
+        """A kept schedule's cadence, as it was checked when it was kept."""
+        return cls.model_construct(cron=schedule["cron"], interval_s=schedule["interval_s"])
+
+    def next(self, after: float) -> float:
+        """Its first time after ``after`` (Unix seconds); ValueError for a cron expression that no longer matches."""
+        return next_run(self.cron, after) if self.cron else after + self.interval_s
+
+    def following(self, due: float, now: float) -> float:
+        """The run after one that came due at ``due`` and was handled at ``now``. Cron's is its next time after now. An
+        interval's stays on its own grid, ``due`` plus whole intervals, the first after now: counted from now, each run
+        would start as late as the tick that found it (up to POLL_S) and the schedule would drift; runs missed while
+        the service was down are not made one by one."""
+        if self.cron:
+            return next_run(self.cron, now)
+        return due + (math.floor((now - due) / self.interval_s) + 1) * self.interval_s
+
+    def describe(self) -> str:
+        """In a few words: "cron 0 3 * * *", "every 2h"."""
+        if self.cron:
+            return f"cron {self.cron}"
         for unit, size in (("d", 86400), ("h", 3600), ("min", 60)):
-            if interval_s % size == 0:
-                return f"every {int(interval_s // size)}{unit}"
-        return f"every {int(interval_s)}s"
-    return "never"
-
-
-def compute_next(cron: str = None, interval_s: float = None, after: float = None) -> float:
-    after = time.time() if after is None else after
-    if cron:
-        return next_run(cron, after)
-    if interval_s:
-        return after + interval_s
-    raise ValueError("a schedule needs cron or interval_s")
-
-
-def following(cron: str | None, interval_s: float | None, due: float, now: float) -> float:
-    """The run after one that came due at ``due`` and was handled at ``now``. Cron's is its next time after now. An
-    interval's stays on its own grid, ``due`` plus whole intervals, the first after now: counted from now, each run
-    would start as late as the tick that found it (up to POLL_S) and the schedule would drift; runs missed while the
-    service was down are not made one by one."""
-    if cron or not interval_s:
-        return compute_next(cron, interval_s, now)
-    return due + (math.floor((now - due) / interval_s) + 1) * interval_s
+            if self.interval_s % size == 0:
+                return f"every {int(self.interval_s // size)}{unit}"
+        return f"every {int(self.interval_s)}s"
 
 
 # How many of the tasks a schedule made that ended it keeps, unless it says: an hourly job would leave 8,760 a year.
 KEEP_LAST = 100
 
 
-class ScheduleSpec(Retries):
-    """A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), on a
-    cron expression or every ``interval_s`` seconds, and the priority, webhook, retries and timeout of what it submits.
-    Its kind says the rest (Schedulable.check)."""
+class ScheduleSpec(Retries, Cadence):
+    """A schedule as it is given: what it submits (``job``, the name its kind knows it by, with its ``params``), its
+    cadence, and the priority, webhook, retries and timeout of what it submits. Its kind says the rest
+    (Schedulable.check)."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field("", max_length=240, description="Shown in the dashboard; what it runs when empty")
     job: str = Field(..., min_length=1, max_length=128, description="What it runs: a job's name, for a job")
     params: dict[str, Any] = Field(default_factory=dict)
-    cron: str | None = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, local time")
-    interval_s: int | None = Field(None, ge=1, description="Seconds between runs (at least 60), instead of cron")
     enabled: bool = True
     webhook_url: str | None = Field(None, max_length=2000, description="POSTed to when what it submits finishes; a public address, "
                                                                        "unless WEBHOOK_ALLOW_PRIVATE")
@@ -206,19 +220,17 @@ class Scheduler:
         self.kinds[schedulable.kind] = schedulable
 
     def check(self, kind: str, spec: ScheduleSpec) -> dict[str, Any]:
-        """A schedule's fields as kept, checked as its spec's fields cannot be alone: its kind, what it runs and the
-        params (by the kind), and exactly one of cron and interval_s. Refused for any of it that is wrong."""
+        """A schedule's fields as kept, checked as its spec's fields cannot be alone: its kind, and what it runs and
+        the params (by the kind). Refused for any of it that is wrong."""
         if kind not in self.kinds:
             raise Refused(f"Tasks of kind {kind!r} cannot be scheduled here")
-        cron, interval_s = spec.cron or None, spec.interval_s or None
         try:
             name, params = self.kinds[kind].check(spec.job, spec.params)
-            check_cadence(cron, interval_s)
-        except ValueError as e:  # the params' ValidationError, or the cadence
+        except ValueError as e:  # the params' ValidationError
             raise Refused(str(e)) from e
         # The tasks it submits wait among the others of their kind by its priority (runner.py).
         return {**spec.model_dump(), "name": spec.name.strip() or name, "kind": kind, "job": name, "params": params,
-                "cron": cron, "interval_s": interval_s, "webhook_url": (spec.webhook_url or "").strip() or None}
+                "webhook_url": (spec.webhook_url or "").strip() or None}
 
     async def _with_status(self, row: dict[str, Any]) -> dict[str, Any]:
         last = await self.store.get(row["last_task_id"]) if row.get("last_task_id") else None
@@ -226,7 +238,7 @@ class Scheduler:
 
     @staticmethod
     def _next(fields: dict[str, Any], now: float) -> float | None:
-        return compute_next(fields["cron"], fields["interval_s"], now) if fields["enabled"] else None
+        return Cadence.kept(fields).next(now) if fields["enabled"] else None
 
     async def list(self, kind: str | None = None) -> list[dict[str, Any]]:
         """Every schedule, or those of ``kind``."""
@@ -246,7 +258,7 @@ class Scheduler:
         now = time.time()
         row = {**fields, "id": uuid.uuid4().hex[:12], "created": now, "updated": now, "next_run": self._next(fields, now),
                "last_run": None, "last_task_id": None}
-        logger.info("Schedule %s (%s): %s", row["id"], row["name"], describe(row["cron"], row["interval_s"]))
+        logger.info("Schedule %s (%s): %s", row["id"], row["name"], Cadence.kept(row).describe())
         return await self._with_status(await self.store.put_schedule(row))
 
     async def update(self, id: str, spec: ScheduleSpec) -> dict[str, Any]:
@@ -304,7 +316,7 @@ class Scheduler:
             if row["kind"] not in self.kinds:
                 continue
             try:
-                next_run = following(row["cron"], row["interval_s"], row["next_run"], now)
+                next_run = Cadence.kept(row).following(row["next_run"], now)
             except ValueError as e:
                 logger.warning("Schedule %s (%s) has no next run: %s", row["id"], row["name"], e)
                 await self.store.mark_schedule_run(row["id"], now, None, None)

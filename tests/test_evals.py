@@ -604,7 +604,7 @@ def test_a_schedule_makes_runs_of_a_dataset_from_its_template(client, dataset):
     assert (run["name"], run["model_id"], run["passed"], run["schedule_id"]) == ("nightly", "ev/model", True, schedule["id"])
     assert client.portal.call(runs.tasks.get, task["id"])["schedule_id"] == schedule["id"]
 
-    assert client.post("/admin/evals/schedules", json={**body, "interval_s": None}).status_code == 400
+    assert client.post("/admin/evals/schedules", json={**body, "interval_s": None}).status_code == 422
     assert client.post("/admin/evals/schedules", json={**body, "dataset_id": "nope"}).status_code == 404
     assert client.delete(f"/admin/evals/schedules/{schedule['id']}").status_code == 204
     assert client.delete(f"/admin/evals/schedules/{schedule['id']}").status_code == 404

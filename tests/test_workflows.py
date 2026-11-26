@@ -799,18 +799,17 @@ def test_only_a_workflow_made_invokable_takes_a_client_key(client, tickets, monk
 
 
 # ------------------------------------------------------------------ triggers
-@pytest.mark.parametrize("trigger, detail", [
-    ({"cron": "99 * * * *"}, "outside 0-59"), ({"interval_s": 5}, "at least 60"),
-    ({"cron": "0 0 30 2 *"}, "never matches"), ({}, "not both")])
-def test_a_trigger_its_schedule_would_refuse_is_refused_before_anything_is_saved(client, tickets, trigger, detail):
-    name = f"Trigger {detail}"
+def test_a_trigger_its_schedule_would_refuse_is_refused_before_anything_is_saved(client, tickets):
+    """A trigger is a Cadence (tasks/schedule.py tests the rule): refused as the body is read, on a new workflow and
+    on a change."""
+    name, trigger = "Trigger that never matches", {"cron": "0 0 30 2 *"}
     r = client.post("/workflows", json=spec([read(), write("K", "x")], [edge("A", "K")], name=name, trigger=trigger))
-    assert r.status_code == 400 and detail in r.json()["detail"], r.text
+    assert r.status_code == 422 and "never matches" in r.text, r.text
     assert name not in {w["name"] for w in client.get("/workflows").json()["workflows"]}
     hourly = spec([read(), write("K", "x")], [edge("A", "K")], name=f"{name}, hourly", trigger={"interval_s": 3600})
     made = client.post("/workflows", json=hourly).json()
     r = client.put(f"/workflows/{made['id']}", json={**hourly, "trigger": trigger})
-    assert r.status_code == 400 and detail in r.json()["detail"], r.text
+    assert r.status_code == 422 and "never matches" in r.text, r.text
     assert client.get(f"/workflows/{made['id']}").json()["trigger"] == {"cron": None, "interval_s": 3600}
     client.delete(f"/workflows/{made['id']}")
 

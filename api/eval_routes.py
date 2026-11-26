@@ -20,7 +20,7 @@ from core.bodies import NoExtra
 from core.config import Config
 from evals.runner import RunTemplate
 from evals.store import TRAINING
-from tasks.schedule import KEEP_LAST
+from tasks.schedule import KEEP_LAST, Cadence
 from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
 from core.errors import NotFound, Refused
 from . import deps
@@ -209,10 +209,7 @@ class CreateRun(RunTemplate):
                               "the run's requests carry it when models compete for room")
 
 
-class ScheduleRuns(CreateRun):
-    cron: str | None = Field(None, max_length=120, description="minute hour day-of-month month day-of-week, server local "
-                                                              "time; or interval_s")
-    interval_s: int | None = Field(None, ge=60, description="Seconds between runs, at least 60")
+class ScheduleRuns(CreateRun, Cadence):
     keep_last: int | None = Field(KEEP_LAST, ge=1, le=100_000, description="The newest of the runs it made that are "
                                                                          "kept, the older deleted; null keeps every one")
 
@@ -274,8 +271,9 @@ async def list_run_schedules(runs: deps.Runs, dataset_id: str | None = None):
 @router.post("/evals/schedules", **responses.answering(responses.Schedule), status_code=201)
 async def schedule_runs(body: ScheduleRuns, runs: deps.Runs, hooks: deps.Webhooks):
     """Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
-    threshold when it ends, and the newest ``keep_last`` kept. 400 for a cadence that is neither or a webhook_url that
-    is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no such dataset."""
+    threshold when it ends, and the newest ``keep_last`` kept. 422 for a cadence that is neither, both, or
+    one it cannot run on; 400 for a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no
+    such dataset."""
     deps.check_model_allowed(body.model_id)
     await hooks.check_url(body.webhook_url)
     template = RunTemplate(**body.model_dump(include=set(RunTemplate.model_fields)))

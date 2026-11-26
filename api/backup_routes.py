@@ -5,21 +5,24 @@ the service stopped: ``python main.py restore <archive>`` (docs/GUIDE.md, Backup
 Backups tab of Settings in /admin is a client of these routes.
 """
 
+from typing import ClassVar
+
 from fastapi import APIRouter, Response
 from fastapi.responses import FileResponse
-from pydantic import Field
 
 from core.bodies import NoExtra
 from tasks.runner import public
+from tasks.schedule import Cadence
 from . import deps
 from . import responses
 
 router = APIRouter(prefix="/admin/backups", tags=["backups"], dependencies=deps.ADMIN)
 
 
-class ScheduleRequest(NoExtra):
-    cron: str | None = Field(None, max_length=120, description="Five fields, server local time; or interval_s")
-    interval_s: int | None = Field(None, ge=60, description="Seconds between backups, at least 60")
+class ScheduleRequest(Cadence, NoExtra):
+    """When backups are taken; neither stops them."""
+
+    OPTIONAL: ClassVar[bool] = True
 
 
 @router.get("", **responses.answering(responses.Backups))
@@ -39,7 +42,8 @@ async def start_backup(backups: deps.Backups):
 
 @router.put("/schedule", **responses.answering(responses.BackupSchedule))
 async def set_schedule(backups: deps.Backups, body: ScheduleRequest):
-    """Take backups on a cron expression or every ``interval_s`` seconds; neither stops the schedule."""
+    """Take backups on a cron expression or every ``interval_s`` seconds; neither stops the schedule. 422 for both,
+    or a cron expression or interval it cannot run on."""
     return {"schedule": await backups.set_schedule(body.cron, body.interval_s)}
 
 

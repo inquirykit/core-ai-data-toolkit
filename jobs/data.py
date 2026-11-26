@@ -11,9 +11,9 @@ own, confined to the folder the files are in (allowed_directories, then external
 refuses the folder once access is off), with a small memory limit and two threads, and reads the one path it is given
 as a parameter.
 
-A CSV's delimiter and decimal mark are the ones the training jobs read it with (core/datafiles.py), and its columns
-are typed as numbers, dates and text only: DuckDB would type a yes/no column as BOOLEAN where pandas, and so
-AutoGluon, reads text. The types are a guide; the trained predictor's are its own.
+A data file is read as core/datafiles.py says DuckDB should (``duckdb_source``), as the training jobs read it: the
+same columns, delimiter and decimal mark, its columns typed as pandas would. The types are a guide; the trained
+predictor's are its own.
 """
 
 import asyncio
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from collections.abc import AsyncIterator
 
-from core.datafiles import dialect
+from core.datafiles import duckdb_source
 from core.errors import NotFound, Refused
 from core.uploads import receive
 import builtins
@@ -38,10 +38,6 @@ MAX_LISTED = 2000
 MEMORY_LIMIT = "256MB"
 THREADS = 2
 HEAD_ROWS = 20
-_CSV = ("read_csv($p, delim = $delim, decimal_separator = $decimal, "
-        "auto_type_candidates = ['BIGINT', 'DOUBLE', 'DATE', 'TIMESTAMP', 'VARCHAR'])")
-READERS = {".csv": _CSV, ".tsv": _CSV, ".txt": _CSV, ".parquet": "read_parquet($p)", ".pq": "read_parquet($p)",
-           ".jsonl": "read_json($p)", ".ndjson": "read_json($p)", ".json": "read_json($p)"}
 
 
 def inside(base: Path, relative: str) -> Path:
@@ -85,16 +81,11 @@ def summarize(path: Path, folder: Path) -> dict[str, Any]:
     read as a table. Blocking."""
     import duckdb
 
-    reader = READERS.get(path.suffix.lower())
-    if reader is None:
-        raise Refused(f"{path.name}: a summary reads CSV, TSV, Parquet and JSON Lines files")
+    reader, source = duckdb_source(path)
     con = duckdb.connect(":memory:", config={"memory_limit": MEMORY_LIMIT, "threads": THREADS})
     try:
         con.execute("SET allowed_directories = ['" + str(folder.resolve()).replace("'", "''") + "/']")
         con.execute("SET enable_external_access = false")
-        source = {"p": str(path)}
-        if reader == _CSV:
-            source["delim"], source["decimal"] = dialect(str(path))
         summary = con.execute(f"SUMMARIZE SELECT * FROM {reader}", source).fetchall()
         head = con.execute(f"SELECT to_json(t) FROM (SELECT * FROM {reader} LIMIT {HEAD_ROWS}) t", source).fetchall()
     except (duckdb.Error, OSError) as e:

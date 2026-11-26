@@ -1,15 +1,17 @@
 """Every reader of a data file reads it alike (core/datafiles.py): the rows ``records`` gives the trainers, an import
-into a /db table, and the columns and first rows of the file's summary, for one table of sample files."""
+into a /db table, and the columns and first rows of the file's summary (DuckDB), for one table of sample files; what
+pandas is told for them here, and pandas itself reading them in tests/test_autogluon_real.py."""
 
 import json
 from dataclasses import dataclass, field
 from typing import Any
 
+import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
 from api import app as app_module
-from core.datafiles import Rows, Unreadable, format_of, records
+from core.datafiles import Rows, Unreadable, duckdb_source, format_of, pandas_read, records
 from jobs.train.text_classifier import read_rows
 from .waits import until
 
@@ -38,6 +40,9 @@ SAMPLES = [
     Sample("excel.csv", b"\xef\xbb\xbftext;label\ngreat;pos\nawful;neg\nfine, thanks;pos\n", ["text", "label"], TEXTS),
     Sample("semicolons.csv", b"text;label\ngreat;pos\nawful;neg\nfine, thanks;pos\n", ["text", "label"], TEXTS),
     Sample("tabs.tsv", b"text\tlabel\ngreat\tpos\nawful\tneg\nfine, thanks\tpos\n", ["text", "label"], TEXTS),
+    Sample("sheet.tab", b"text\tlabel\ngreat\tpos\nawful\tneg\nfine, thanks\tpos\n", ["text", "label"], TEXTS),
+    Sample("notes.txt", b"note\nHe said no; she said yes\nfine\n", ["note"],
+           [{"note": "He said no; she said yes"}, {"note": "fine"}]),
     Sample("lines.jsonl", _lines(TEXTS), ["text", "label"], TEXTS),
     Sample("lines.json", _lines(TEXTS), ["text", "label"], TEXTS),
     Sample("array.json", json.dumps(TEXTS).encode(), ["text", "label"], TEXTS),
@@ -117,3 +122,51 @@ def test_a_resumed_reader_goes_on_after_the_rows_it_skips(tmp_path):
         rows.skip(3)
         assert rows.batch(10) == [("line 5", {"word": "w3"}), ("line 6", {"word": "w4"})]
         assert rows.fraction() == 1.0
+
+
+def test_pandas_is_told_how_each_format_is_read(tmp_path):
+    def told(name: str, body: bytes) -> tuple[str, dict[str, Any]]:
+        (tmp_path / name).write_bytes(body)
+        return pandas_read(tmp_path / name)
+
+    csv = {"encoding": "utf-8-sig", "decimal": "."}
+    assert told("excel.csv", SAMPLES[0].body) == ("read_csv", {**csv, "sep": ";"})
+    assert told("sheet.tab", b"a\tb\n1,5\t2\n") == ("read_csv", {**csv, "sep": "\t"})
+    assert told("lines.json", _lines(TEXTS)) == ("read_json", {"lines": True, "encoding": "utf-8-sig"})
+    assert told("array.json", b" \n[]") == ("read_json", {"lines": False, "encoding": "utf-8-sig"})
+    assert told("rows.parquet", b"PAR1") == ("read_parquet", {})
+    with pytest.raises(Unreadable, match="give a CSV, TSV, JSON Lines, JSON or Parquet file"):
+        told("photo.png", b"png")
+
+
+def test_a_csv_is_split_by_its_own_delimiter_and_decimal_mark(tmp_path):
+    def split(name: str, text: str) -> tuple[str, str]:
+        (tmp_path / name).write_text(text)
+        options = pandas_read(tmp_path / name)[1]
+        return options["sep"], options["decimal"]
+
+    assert split("semi.csv", "a;b;c\n1;2,5;x\n3;4,25;y\n") == (";", ",")
+    assert split("semi_dots.csv", "age;income;city\n70;41.2;oslo\n57;42.9;rome\n") == (";", ".")
+    assert split("numbers.csv", "a;b\n" + "1,5;2,5\n" * 30) == (";", ",")
+    assert split("comma.csv", 'a,b\n"1;2",3\n4,5\n') == (",", ".")
+    assert split("one.csv", "a\n1\n2\n") == (",", ".")
+    # What the sniffer may misread: a header split only by ";", a column whose lines hold ";", a TSV's commas.
+    assert split("said.csv", "id;text\n" + "".join(f"{i};she said, 'hi', then left\n" for i in range(20))) == (";", ".")
+    assert split("notes.csv", "note\n" + "He said no; she said yes\n" * 20) == (",", ".")
+    assert split("table.tsv", "a\tb\n" + "1,234\tx, y\n" * 20) == ("\t", ".")
+
+
+def test_parquet_is_read_by_the_engines_only(client):
+    from core.config import Config
+
+    path = Config.JOB_DATA_DIR / "rows.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    duckdb.connect().execute(f"COPY (SELECT 'great' AS text, 'pos' AS label) TO '{path}'")
+    assert duckdb_source(path) == ("read_parquet($p)", {"p": str(path)})
+    summary = client.get("/jobs/data/rows.parquet/summary").json()
+    assert [c["name"] for c in summary["columns"]] == ["text", "label"] and summary["head"] == TEXTS[:1]
+    with pytest.raises(Unreadable, match="give a CSV, TSV, JSON Lines or JSON file"):
+        records(path)
+    with pytest.raises(Unreadable, match="give a CSV, TSV, JSON Lines or JSON file"):
+        read_rows(str(path), "text", "label")
+

@@ -266,25 +266,6 @@ def test_a_data_files_summary_gives_its_columns_and_first_rows(client):
     assert summary["rows"] == 50 and len(summary["head"]) == 20
 
 
-def test_training_reads_a_file_with_the_columns_its_summary_shows(client):
-    """The text classifier's examples are the summary's rows: a spreadsheet's ";" file and a TSV split alike."""
-    from jobs.train.text_classifier import read_rows
-
-    files = {"semicolons.csv": "text;label\ngreat;pos\nawful;neg\nfine, thanks;pos\n",
-             "tabs.tsv": "text\tlabel\ngreat\tpos\nawful\tneg\nfine, thanks\tpos\n",
-             "lines.jsonl": "".join(json.dumps({"text": t, "label": l}) + "\n"
-                                    for t, l in (("great", "pos"), ("awful", "neg"), ("fine, thanks", "pos")))}
-    files["lines.json"] = files["lines.jsonl"]  # JSON Lines under .json, as the summary reads it too
-    for name, text in files.items():
-        assert client.post("/jobs/data", files={"file": (name, text.encode())}).status_code == 201
-        summary = client.get(f"/jobs/data/{name}/summary").json()
-        assert [c["name"] for c in summary["columns"]] == ["text", "label"], name
-        pairs = read_rows(str(Config.JOB_DATA_DIR / name), "text", "label")
-        assert pairs == [(row["text"], row["label"]) for row in summary["head"]], name
-    with pytest.raises(ValueError, match="CSV, TSV, JSON Lines or JSON"):
-        read_rows(str(Config.JOB_DATA_DIR / "summary.parquet"), "text", "label")
-
-
 def test_a_summary_reads_only_tables_inside_the_datasets_folder(client):
     (Config.JOB_DATA_DIR / "broken.parquet").write_bytes(b"not a parquet file")
     assert client.post("/jobs/data", files={"file": ("photo.png", b"png")}).status_code == 201
@@ -601,28 +582,6 @@ def test_a_job_whose_model_an_entry_serves_is_not_deleted(client):
         r = client.delete(f"/jobs/{id}")
         assert r.status_code == 409 and "served as intent" in r.json()["detail"]
     assert client.delete(f"/jobs/{id}").status_code == 200
-
-
-def test_tables_are_read_with_their_own_delimiter_and_decimal_mark(tmp_path):
-    from core.datafiles import dialect
-
-    (tmp_path / "semi.csv").write_text("a;b;c\n1;2,5;x\n3;4,25;y\n")
-    (tmp_path / "semi_dots.csv").write_text("age;income;city\n70;41.2;oslo\n57;42.9;rome\n")
-    (tmp_path / "numbers.csv").write_text("a;b\n" + "1,5;2,5\n" * 30)
-    (tmp_path / "comma.csv").write_text('a,b\n"1;2",3\n4,5\n')
-    (tmp_path / "one.csv").write_text("a\n1\n2\n")
-    # What the sniffer may misread: a header split only by ";", a column whose lines hold ";", a TSV's commas.
-    (tmp_path / "said.csv").write_text("id;text\n" + "".join(f"{i};she said, 'hi', then left\n" for i in range(20)))
-    (tmp_path / "notes.csv").write_text("note\n" + "He said no; she said yes\n" * 20)
-    (tmp_path / "table.tsv").write_text("a\tb\n" + "1,234\tx, y\n" * 20)
-    assert dialect(str(tmp_path / "said.csv")) == (";", ".")
-    assert dialect(str(tmp_path / "notes.csv")) == (",", ".")
-    assert dialect(str(tmp_path / "table.tsv")) == ("\t", ".")
-    assert dialect(str(tmp_path / "semi.csv")) == (";", ",")
-    assert dialect(str(tmp_path / "semi_dots.csv")) == (";", ".")
-    assert dialect(str(tmp_path / "numbers.csv")) == (";", ",")
-    assert dialect(str(tmp_path / "comma.csv")) == (",", ".")
-    assert dialect(str(tmp_path / "one.csv")) == (",", ".")
 
 
 def test_trained_models_are_listed_under_their_task_with_their_name(client, predictor, trained, monkeypatch, request):

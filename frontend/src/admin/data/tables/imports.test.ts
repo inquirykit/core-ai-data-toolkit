@@ -7,7 +7,9 @@ describe("a table's imports", () => {
     expect(importFormat("a.b.tsv")).toBe("tsv");
     expect(importFormat("events.ndjson")).toBe("jsonl");
     expect(importFormat("rows.json")).toBe("json");
-    expect(importFormat("notes.txt")).toBeNull();
+    expect(importFormat("notes.txt")).toBe("csv");
+    expect(importFormat("sheet.tab")).toBe("tsv");
+    expect(importFormat("rows.parquet")).toBeNull();
     expect(importFormat("README")).toBeNull();
   });
 

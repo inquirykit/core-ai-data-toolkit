@@ -10,7 +10,7 @@ import { fmtAgo, fmtBytes } from "../../../shared/format";
 import { poll } from "../../../shared/query";
 import { isActive, pollInterval, taskStatus } from "../../../shared/tasks";
 import type { Task } from "../../../shared/types";
-import { importFormat, importResult, importSummary } from "./imports";
+import { IMPORT_FILES, importFormat, importResult, importSummary } from "./imports";
 
 // The newest imports of the table shown.
 const SHOWN = 3;
@@ -41,7 +41,7 @@ export function ImportButton(props: { workspace: string; table: string }) {
   };
   return (
     <>
-      <input ref={picker} type="file" accept=".csv,.tsv,.tab,.jsonl,.ndjson,.json" className="hidden" aria-label="File of rows to import" onChange={pick} />
+      <input ref={picker} type="file" accept={IMPORT_FILES} className="hidden" aria-label="File of rows to import" onChange={pick} />
       <SubmitButton
         type="button"
         variant="outline"

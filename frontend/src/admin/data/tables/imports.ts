@@ -6,7 +6,11 @@ import type { Task } from "../../../shared/types";
 /** The formats an import reads, as the route takes them. */
 export type ImportFormat = NonNullable<NonNullable<paths["/db/{workspace}/{table}/_import"]["post"]["parameters"]["query"]>["_format"]>;
 
-const EXTENSIONS: Record<string, ImportFormat> = { csv: "csv", tsv: "tsv", tab: "tsv", jsonl: "jsonl", ndjson: "jsonl", json: "json" };
+/** The endings of the files an import reads, and the format each is: core/datafiles.py's FORMATS but Parquet (tests/test_vocabularies.py). */
+export const EXTENSIONS: Record<string, ImportFormat> = { csv: "csv", txt: "csv", tsv: "tsv", tab: "tsv", jsonl: "jsonl", ndjson: "jsonl", json: "json" };
+
+/** The files an import reads, as a file picker's accept list. */
+export const IMPORT_FILES = Object.keys(EXTENSIONS).map((e) => `.${e}`).join(",");
 
 /** The format of a file by its name's extension, or null for one an import does not read. */
 export function importFormat(name: string): ImportFormat | null {

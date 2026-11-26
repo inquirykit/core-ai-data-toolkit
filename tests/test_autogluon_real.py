@@ -180,3 +180,33 @@ def test_the_predictor_process_answers_one_series_and_refuses_what_does_not_fit(
                                                    "probabilities": True}, {"rows": [{"nope": 1}]})
     assert predicted["result"]["predictions"] == ["yes"] and set(predicted["result"]["probabilities"][0]) == {"no", "yes"}
     assert wrong["client"] is True
+
+
+def test_pandas_reads_each_data_file_as_the_other_readers_do(tmp_path):
+    """tests/test_datafiles.py's samples, read by AutoGluon's read_table (pandas, as core/datafiles.py tells it):
+    the columns and rows the import, the trainers and the summary find, or the same refusal."""
+    from .test_datafiles import SAMPLES
+
+    paths = []
+    for sample in SAMPLES:
+        (tmp_path / sample.name).write_bytes(sample.body)
+        paths.append(str(tmp_path / sample.name))
+    script = ("import json, sys\n"
+              "from jobs.autogluon._common import read_table\n"
+              "out = {}\n"
+              "for path in sys.argv[1:]:\n"
+              "    try:\n"
+              "        table = read_table(path)\n"
+              "        out[path] = {'columns': list(table.columns), 'rows': json.loads(table.to_json(orient='records'))}\n"
+              "    except Exception as e:\n"
+              "        out[path] = {'error': str(e)}\n"
+              "print(json.dumps(out))\n")
+    done = subprocess.run([PYTHON, "-c", script, *paths], cwd=PROJECT_ROOT, capture_output=True, text=True,
+                          env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}, timeout=300)
+    assert done.returncode == 0, done.stderr[-3000:]
+    read = json.loads(done.stdout.strip().splitlines()[-1])
+    for sample, path in zip(SAMPLES, paths):
+        if sample.refused:
+            assert sample.refused in read[path].get("error", ""), (sample.name, read[path])
+        else:
+            assert read[path] == {"columns": sample.columns, "rows": sample.typed or sample.rows}, sample.name

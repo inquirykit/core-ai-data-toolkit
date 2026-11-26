@@ -1,9 +1,10 @@
 """
 How a data file (GLOSSARY.md) is read, decided here once for everything that reads one: an import into a /db table
 (ingest/imports.py) and the jobs that read one without pandas (``records``: the classifiers' training) read its rows
-with ``Rows``; a data file's summary (jobs/data.py, read by DuckDB) and the AutoGluon jobs (jobs/autogluon/_common.py,
-read by pandas, in another environment) split a CSV by ``dialect``. So the columns the page shows are the columns
-training finds, and an import reads a file as they do.
+with ``Rows``; a data file's summary (jobs/data.py) reads it with DuckDB as ``duckdb_source`` says, and the AutoGluon
+jobs (jobs/autogluon/_common.py, in another environment) with pandas as ``pandas_read`` says. So the columns the page
+shows are the columns training finds, and an import reads a file as they do. Its format is its name's ending's
+(FORMATS); Parquet is read by DuckDB and pandas only.
 
 A data file is UTF-8 text, a byte order mark before it (Excel's "CSV UTF-8" writes one) left out; one in another
 encoding is refused. A CSV's first line names its columns. Its delimiter and decimal mark are guessed from its first
@@ -28,8 +29,14 @@ HEAD_CHARS = 64 * 1024
 DELIMITERS = ",;\t|"
 _COMMA_DECIMAL = re.compile(r"-?\d+,\d+")
 _DOT_DECIMAL = re.compile(r"-?\d+\.\d+")
-# A data file's format by its name's ending.
-FORMATS = {".csv": "csv", ".txt": "csv", ".tsv": "tsv", ".jsonl": "jsonl", ".ndjson": "jsonl", ".json": "json"}
+# A data file's format by its name's ending (the pages keep the same: tests/test_vocabularies.py).
+FORMATS = {".csv": "csv", ".txt": "csv", ".tsv": "tsv", ".tab": "tsv", ".jsonl": "jsonl", ".ndjson": "jsonl",
+           ".json": "json", ".parquet": "parquet", ".pq": "parquet"}
+# The formats Rows reads: those of text.
+TEXT = ("csv", "tsv", "jsonl", "json")
+# The types DuckDB gives a summary's columns: numbers, dates and text only, since it would type a yes/no column BOOLEAN
+# where pandas, and so AutoGluon, reads it as text.
+DUCKDB_TYPES = "['BIGINT', 'DOUBLE', 'DATE', 'TIMESTAMP', 'VARCHAR']"
 # The rows ``records`` reads at a time.
 BATCH = 1000
 NOT_UTF8 = "The file is not UTF-8 text"
@@ -46,7 +53,33 @@ def format_of(path: str | Path) -> str | None:
     return FORMATS.get(os.path.splitext(str(path))[1].lower())
 
 
-def dialect(path: str) -> tuple[str, str]:
+def duckdb_source(path: str | Path) -> tuple[str, dict[str, Any]]:
+    """How DuckDB reads the data file at ``path`` as the other readers do: the table function to select from (its
+    path the parameter ``$p``) and the parameters it takes. Unreadable for a file of no format FORMATS names."""
+    format, source = _format(path), {"p": str(path)}
+    if format in ("csv", "tsv"):
+        source["delim"], source["decimal"] = _split(path, format)
+        return ("read_csv($p, delim = $delim, decimal_separator = $decimal, "
+                f"auto_type_candidates = {DUCKDB_TYPES})"), source
+    if format == "parquet":
+        return "read_parquet($p)", source
+    return f"read_json($p, format = '{'array' if format == 'json' else 'newline_delimited'}')", source
+
+
+def pandas_read(path: str | Path) -> tuple[str, dict[str, Any]]:
+    """How pandas reads the data file at ``path`` as the other readers do: the name of its function (``read_csv``,
+    ``read_json``, ``read_parquet``) and the arguments it takes besides the path. Unreadable for a file of no format
+    FORMATS names."""
+    format = _format(path)
+    if format in ("csv", "tsv"):
+        delimiter, decimal = _split(path, format)
+        return "read_csv", {"sep": delimiter, "decimal": decimal, "encoding": "utf-8-sig"}
+    if format == "parquet":
+        return "read_parquet", {}
+    return "read_json", {"lines": format == "jsonl", "encoding": "utf-8-sig"}
+
+
+def _dialect(path: str) -> tuple[str, str]:
     """(delimiter, decimal mark) of the CSV file at ``path``. A .tsv is split by tabs. Another is split by the
     sniffer's guess when that splits its header, else by the first of DELIMITERS that does, else by ","; so a file of
     one column is split by nothing its lines hold. A decimal comma only in a file split by ";", the delimiter of the
@@ -58,7 +91,7 @@ def dialect(path: str) -> tuple[str, str]:
     except UnicodeDecodeError:
         raise Unreadable(NOT_UTF8) from None
     head = head[:head.rfind("\n")] or head  # whole lines only
-    if path.lower().endswith(".tsv"):
+    if format_of(path) == "tsv":
         delimiter = "\t"
     else:
         header = head.splitlines()[0] if head else ""
@@ -91,7 +124,7 @@ class Rows:
     def __init__(self, path: str | Path, format: str | None = None):
         path = Path(path)
         self.format = format or format_of(path)
-        if self.format not in ("csv", "tsv", "jsonl", "json"):
+        if self.format not in TEXT:
             raise Unreadable(f"{path.name}: give a CSV, TSV, JSON Lines or JSON file")
         self.names: list[str] = []
         self.raw: BinaryIO = open(path, "rb")
@@ -101,7 +134,7 @@ class Rows:
                 self.format = "jsonl"
             self.text: TextIO = io.TextIOWrapper(self.raw, encoding="utf-8-sig", newline="")
             if self.format in ("csv", "tsv"):
-                delimiter = "\t" if self.format == "tsv" else dialect(str(path))[0]
+                delimiter, _ = _split(path, self.format)
                 # A cell may be as long as the file (a page's text exported as CSV); Python's csv stops at 128 KiB.
                 csv.field_size_limit(max(csv.field_size_limit(), self.size))
                 self._csv_reader = csv.reader(self.text, delimiter=delimiter)
@@ -222,6 +255,23 @@ def records(path: str | Path) -> list[Row]:
         while batch := rows.batch(BATCH):
             out += [row for _, row in batch if isinstance(row, dict)]
     return out
+
+
+def _format(path: str | Path) -> str:
+    """The format of the data file at ``path``: its name's ending's, a .json file of an object a line JSON Lines.
+    Unreadable for none."""
+    format = format_of(path)
+    if format is None:
+        raise Unreadable(f"{Path(path).name}: give a CSV, TSV, JSON Lines, JSON or Parquet file")
+    if format == "json":
+        with open(path, "rb") as raw:
+            return "json" if _starts_array(raw) else "jsonl"
+    return format
+
+
+def _split(path: str | Path, format: str) -> tuple[str, str]:
+    """(delimiter, decimal mark) of a CSV or TSV file: a TSV's are a tab and a dot, whatever its name."""
+    return ("\t", ".") if format == "tsv" else _dialect(str(path))
 
 
 def _starts_array(raw: BinaryIO) -> bool:

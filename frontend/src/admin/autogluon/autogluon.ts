@@ -172,8 +172,8 @@ export function scoreText(value: number | null | undefined, lowerIsBetter: boole
 }
 
 // ------------------------------------------------------------------ files
-/** The formats the jobs read. */
-export const DATA_FILES = ".csv,.tsv,.parquet,.pq,.jsonl,.ndjson,.json";
+/** The files the jobs read: core/datafiles.py's FORMATS (tests/test_vocabularies.py). */
+export const DATA_FILES = ".csv,.txt,.tsv,.tab,.jsonl,.ndjson,.json,.parquet,.pq";
 
 /**
  * A file's name as POST /jobs/data takes it (letters, digits, ".", "_" and "-", not leading with a dot):

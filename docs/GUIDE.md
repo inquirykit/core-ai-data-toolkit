@@ -202,7 +202,7 @@ In `/admin`, the ML section (under Models) does it in a few clicks:
    the CUDA one. Fast, Good and Best run well on a CPU; the job's
    `extreme_quality` preset (`POST /jobs`) wants a GPU.
 2. **New predictor**: choose *Predict a column* or *Forecast a series*, and
-   drop in a CSV (any delimiter), TSV, Parquet or JSON Lines file. Its summary
+   drop in a CSV (any delimiter), TSV, JSON Lines, JSON or Parquet file. Its summary
    shows each column's type, missing share and distinct values.
 3. Pick the column to predict. Columns with a value per row (IDs) start ticked
    to be ignored. For a series, pick the timestamp, the value, the series ID

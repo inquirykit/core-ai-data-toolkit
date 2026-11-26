@@ -17,7 +17,6 @@ import json
 import math
 import threading
 import time
-from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import Field
@@ -58,21 +57,14 @@ class TrainResult(JobResult):
 
 
 def read_table(path: str):
-    """A CSV, TSV, Parquet or JSON Lines file as a DataFrame."""
+    """A data file as a DataFrame, read as core/datafiles.py says pandas should: as the page's summary of it reads it
+    (jobs/data.py)."""
     import pandas as pd
 
-    suffix = Path(path).suffix.lower()
-    if suffix in (".parquet", ".pq"):
-        return pd.read_parquet(path)
-    if suffix in (".jsonl", ".ndjson"):
-        return pd.read_json(path, lines=True)
-    if suffix == ".json":
-        return pd.read_json(path)
-    # Its delimiter and decimal mark as the page's summary of the file reads them (jobs/data.py).
-    from core.datafiles import dialect
+    from core.datafiles import pandas_read
 
-    delimiter, decimal = dialect(path)
-    return pd.read_csv(path, sep=delimiter, decimal=decimal)
+    function, options = pandas_read(path)
+    return getattr(pd, function)(path, **options)
 
 
 def require_columns(df, columns: list[str], what: str) -> None:

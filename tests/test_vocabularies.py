@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 from typing import get_args
 
+from core import datafiles
 from db import schema
 from enrichers import runner as enrichers
 from evals import scoring
@@ -20,6 +21,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_TS = ROOT / "frontend/src/admin/data/data.ts"
 EVALS_TS = ROOT / "frontend/src/admin/evals/evals.ts"
 ACTIVITY_TS = ROOT / "frontend/src/admin/activity/activity.ts"
+IMPORTS_TS = ROOT / "frontend/src/admin/data/tables/imports.ts"
+AUTOGLUON_TS = ROOT / "frontend/src/admin/autogluon/autogluon.ts"
 
 
 def test_the_enrich_node_groups_every_enricher_status_once():
@@ -55,3 +58,9 @@ def test_the_pages_name_a_workspace_table_or_view_as_db_does():
     pattern = json.loads(_constant("NAME_PATTERN"))  # a TS string in JSON's own quoting
     assert "^" + pattern.replace("(", "(?:") + "$" == schema.NAME.pattern
     assert int(_constant("MAX_NAME")) == schema.MAX_NAME
+
+
+def test_the_pages_read_the_data_files_the_service_reads():
+    endings = dict(re.findall(r'(\w+): "(\w+)"', _constant("EXTENSIONS", IMPORTS_TS)))
+    assert {f".{e}": f for e, f in endings.items()} == {e: f for e, f in datafiles.FORMATS.items() if f != "parquet"}
+    assert set(json.loads(_constant("DATA_FILES", AUTOGLUON_TS)).split(",")) == set(datafiles.FORMATS)

@@ -90,7 +90,7 @@ export function DataPicker(props: { label: string; value: string; onChange(path:
           </Button>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">CSV (any delimiter), TSV, Parquet or JSON Lines. A file's name keeps to letters, digits, ".", "_" and "-".</p>
+      <p className="text-xs text-muted-foreground">CSV (any delimiter), TSV, JSON Lines, JSON or Parquet. A file's name keeps to letters, digits, ".", "_" and "-".</p>
       {files.error && <Notice notice={{ text: errorText(files.error), kind: "error" }} />}
     </div>
   );

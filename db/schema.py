@@ -594,22 +594,57 @@ def merge_patch(target: Any, patch: Any) -> Any:
     return result
 
 
+BAD_CURSOR = "Bad cursor: pass the 'next' value of the previous page"
+
+
 def encode_cursor(position: int, key: str = "o") -> str:
     """A page's next: the offset of the next page's first row, or under another ``key`` another place in the order
     (the seq after which evidence search's newest-first pages go on: "s")."""
-    return base64.urlsafe_b64encode(json.dumps({key: position}).encode()).decode().rstrip("=")
+    return _encoded({key: position})
 
 
 def decode_cursor(cursor: str, key: str = "o") -> int:
     """The place a page's ``next`` names (``encode_cursor``); TableError (400) for anything else, a number the
     database's integers cannot hold among it."""
-    try:
-        position = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))[key]
-    except (binascii.Error, ValueError, KeyError, TypeError):
-        raise TableError("Bad cursor: pass the 'next' value of the previous page") from None
+    position = _decoded(cursor).get(key)
     if not isinstance(position, int) or not 0 <= position < 2 ** 63:
-        raise TableError("Bad cursor: pass the 'next' value of the previous page")
+        raise TableError(BAD_CURSOR)
     return position
+
+
+def encode_place(*values: float | str) -> str:
+    """A page's next as the last row's place in an order of several columns: its values of them, which the next page
+    goes on after (``Where.after``), whatever was deleted or added before it."""
+    return _encoded({"p": list(values)})
+
+
+def decode_place(cursor: str, *types: type) -> tuple:
+    """The place a page's ``next`` names (``encode_place``), a value of each of ``types`` (a float may be written
+    as an integer); TableError (400) for anything else."""
+    place = _decoded(cursor).get("p")
+    if not isinstance(place, list) or len(place) != len(types) or not all(map(_is_a, place, types)):
+        raise TableError(BAD_CURSOR)
+    return tuple(place)
+
+
+def _is_a(value: Any, kind: type) -> bool:
+    if kind is float:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, kind)
+
+
+def _encoded(value: dict[str, Any]) -> str:
+    return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+
+
+def _decoded(cursor: str) -> dict[str, Any]:
+    try:
+        value = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+    except (binascii.Error, ValueError, TypeError):
+        raise TableError(BAD_CURSOR) from None
+    if not isinstance(value, dict):
+        raise TableError(BAD_CURSOR)
+    return value
 
 
 def sort_keys(spec: str | None) -> list[tuple[str, bool]]:

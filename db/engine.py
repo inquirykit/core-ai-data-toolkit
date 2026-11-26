@@ -413,6 +413,14 @@ class Where:
             self.terms.append(f"{column} = ANY({self._param(list(values))})")
         return self
 
+    def after(self, columns: Sequence[str], place: Sequence[Any] | None) -> "Where":
+        """The row comes after ``place`` in the order of ``columns``, each ascending: a page that goes on from the
+        last row of the one before (its values of them), not from an offset, so a row deleted or added before it
+        does not make the page skip or repeat one. Unless there is no place."""
+        if place is not None:
+            self.terms.append(f"({', '.join(columns)}) > ({', '.join(self._param(v) for v in place)})")
+        return self
+
     def contains(self, column: str, value: Any) -> "Where":
         """The list ``column`` holds ``value``, unless it is None or ""."""
         if value is not None and value != "":

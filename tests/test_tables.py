@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from db.tables import decode_cursor, encode_cursor, merge_patch
+from db.tables import TableError, decode_cursor, decode_place, encode_cursor, encode_place, merge_patch
 
 
 from api import app as app_module  # noqa: E402
@@ -489,6 +489,11 @@ def test_merge_patch_and_cursor_helpers():
     assert merge_patch({"a": 1, "b": {"c": 2, "d": 3}}, {"a": None, "b": {"c": None, "e": 4}}) == {"b": {"d": 3, "e": 4}}
     assert merge_patch({"a": [1]}, {"a": [2]}) == {"a": [2]}
     assert decode_cursor(encode_cursor(200)) == 200
+    # A place keeps a float as it was, so a page goes on exactly after its last row.
+    assert decode_place(encode_place(1764160000.1234567, "e9"), float, str) == (1764160000.1234567, "e9")
+    for wrong in (encode_cursor(2), encode_place("e9", 1.5), encode_place(1.5), "not a cursor"):
+        with pytest.raises(TableError):
+            decode_place(wrong, float, str)
 
 
 def test_concurrent_writes_to_one_row_are_retried(client, app_ns):

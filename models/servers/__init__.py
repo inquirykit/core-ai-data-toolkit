@@ -9,10 +9,11 @@ process (``hub``), the last resort. A task the OpenAI API lacks (a classifier,
 token classification) takes hub backends only: its entry is a stable name for
 a model run here, a classifier a job trained (``trained:<job id>``) too.
 
-The backend is chosen when the model loads, not per request: the cache asks for
+The backend is chosen when the model loads, not per request: the cache needs
 the model's size before loading it, and that depends on the backend, and a
-reply cannot switch servers halfway. Every backend is probed, and the first
-that can serve the model wins until the model is unloaded:
+reply cannot switch servers halfway. Resolving the entry (``ServerModel.resolve``)
+probes every backend, and the first that can serve the model wins until the
+model is unloaded:
 
 - a url backend must answer its ``health_path`` and, when that is a model list
   (``/v1/models``), list the model. One that answers without listing it is used
@@ -22,11 +23,13 @@ that can serve the model wins until the model is unloaded:
 
 A cmd server that fails to start, or a hub model that fails to load, is skipped
 for ``FAILED_COOLDOWN`` seconds, and the load moves on to the next backend
-(``TryNextBackend``; the manager retries with a fresh instance). A url server
-that stops answering marks the model dead: the cache drops it, and the request
-is retried once, on whichever backend is chosen next.
+(``TryNextBackend``; the manager resolves the entry again). A url server that
+stops answering marks the model dead: the cache drops it, and the request is
+retried once, on whichever backend is chosen next.
 
-To the cache a model server is like any other model: loaded on demand, counted
+The cache holds what runs the chosen backend, under the entry's ID: a
+ServerModel, which talks to a server, or a hub backend's model itself. To the
+cache it is like any other model: loaded on demand, counted
 against MAX_MEMORY_GB by its backend's ``memory_gb`` (estimated from the
 weights for cmd and hub backends; none for a server elsewhere), evicted when
 idle. Stopping a started server returns all of its memory, and a crash in it (a
@@ -34,7 +37,7 @@ Metal abort, an out-of-memory kill) takes down only that model.
 
 Where the parts are:
 
-- ServerModel, the probes and the fallback: model.py;
+- resolving an entry (the probes, the choice, the fallback) and ServerModel: model.py;
 - what MODEL_SERVERS_FILE and /admin say: entries.py;
 - the entries in effect: registry.py;
 - the servers this service starts: processes.py;

@@ -510,6 +510,12 @@ class BaseModel(ABC):
         clients may use it whatever ALLOWED_MODELS says. Most classes serve IDs anyone can name: no."""
         return False
 
+    @classmethod
+    async def resolve(cls, model_id: str, task: str, device: str, options: dict[str, Any]) -> "Resolved":
+        """What the cache loads for ``model_id`` and ``task``, and the memory it will need: an instance of this class.
+        A model server entry's chooses its backend here and hands over what runs it (models/servers/model.py)."""
+        return await Resolved.of(cls(model_id, task, device, options))
+
     async def estimate_bytes(self) -> int | None:
         """Memory this model will need once loaded, asked before loading so the cache can make room.
 
@@ -641,3 +647,23 @@ class BaseModel(ABC):
         if self.device != "mps" or inspect.iscoroutinefunction(fn):
             return fn
         return functools.partial(_one_at_a_time, fn)
+
+
+@dataclass
+class Resolved:
+    """What the cache loads for a model ID (``BaseModel.resolve``), before it makes room: the model that runs it, the
+    ID clients ask for it by, which a model server entry's in-process backend runs under another, and the memory it
+    will need (None: unknown, so the cache counts what loading took)."""
+
+    model: BaseModel
+    model_id: str
+    estimate: int | None
+
+    @classmethod
+    async def of(cls, model: BaseModel) -> "Resolved":
+        """``model`` under its own ID, sized by its estimate."""
+        return cls(model, model.model_id, await model.estimate_bytes())
+
+    async def start(self) -> None:
+        """Load the model (``BaseModel.start``)."""
+        await self.model.start()

@@ -8,7 +8,6 @@ import httpx
 import pytest
 
 from models import memory, registry, servers
-from models.contracts import EmbeddingInput
 from models.manager import ModelManager
 from models.servers import ServerModel, parse_specs
 from models.servers.entries import Provider, parse_entry
@@ -54,6 +53,15 @@ def start_fake(*args):
 
 def provider(name, port, **kw):
     servers.register_specs({}, {name: Provider(url=f"http://127.0.0.1:{port}", **kw)})
+
+
+def urls_answer(monkeypatch):
+    """Fake probes: every url backend answers and lists its model, so nothing need run there to resolve an entry."""
+    async def answers(backend, name, probe):
+        probe.state, probe.detail = "ok", f"answers and lists {name}"
+        return probe
+
+    monkeypatch.setattr(servers.model, "_probe_url", answers)
 
 
 STARTED = {"cmd": list(CMD), "startup_timeout": 20}
@@ -282,8 +290,7 @@ def test_configured_servers_are_allowed_and_listed(monkeypatch):
 def test_estimate_falls_back_to_the_weights(monkeypatch):
     monkeypatch.setattr(memory, "estimate_bytes", lambda model_id, *a: 123 if model_id == "org/weights" else None)
     serve(**{"local/chat": {"upstream_model": "org/weights"}})
-    model = ServerModel("local/chat", "text-generation", "cpu", {})
-    assert asyncio.run(model.estimate_bytes()) == 123
+    assert asyncio.run(ServerModel.resolve("local/chat", "text-generation", "cpu", {})).estimate == 123
 
 
 def test_streamed_image_chat_through_the_api():
@@ -603,10 +610,36 @@ def test_hub_backend_runs_the_model_in_process():
             assert out["result"].text == "echo: hi" and out["backend"] == "in-process: org/small"
             details = mgr.get_cache_status()["model_details"]["local/chat:text-generation"]
             assert details["kind"] == "in-process" and details["upstream"] is None
-            inner = mgr.cache.get_model("local/chat:text-generation").choice.inner
-            assert inner.model_id == "org/small" and inner.is_loaded
+            model = mgr.cache.get_model("local/chat:text-generation")
+            assert model.model_id == "org/small" and model.is_loaded
             await mgr.unload_model("local/chat", "text-generation")
-            assert not inner.is_loaded and inner.unload_calls == 1
+            assert not model.is_loaded and model.unload_calls == 1
+
+        run(scenario)
+
+
+class OwnProcess(FakeModel):
+    """A model that runs in a process of its own and in RAM, as a trained predictor does."""
+
+    kind = "server"
+    on_device = False
+
+
+def test_the_cache_holds_the_model_a_hub_backend_runs_under_the_entrys_id():
+    with registered(OwnProcess, task="text-classification", ids=["org/predictor"]):
+        servers.register_specs({"intent": parse_entry("intent", {"task": "text-classification",
+                                                                 "hub": "org/predictor"})})
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            await mgr.run_inference("intent", "text-classification", {"text": "hi"})
+            model = mgr.cache.get_model("intent:text-classification")
+            assert type(model) is OwnProcess and model.model_id == "org/predictor"
+            # Shown as it runs, in a process of its own, under the ID clients ask for it by.
+            details = mgr.get_cache_status()["model_details"]["intent:text-classification"]
+            assert (details["model_id"], details["kind"], details["backend"]) == ("intent", "server",
+                                                                                  "in-process: org/predictor")
+            assert mgr.is_loaded("intent") and not mgr.is_loaded("org/predictor")
 
         run(scenario)
 
@@ -646,11 +679,7 @@ def test_hub_backend_gets_its_load_settings_batches_and_has_its_models_prompts()
                                           for i in range(4)])
             assert all(o["result"].embeddings == [[1.0, 0.0]] for o in outs)
             assert sum(BatchingEmbedder.sizes) == 4 and len(BatchingEmbedder.sizes) < 4
-            inner = mgr.cache.get_model("my-emb:embedding").choice.inner
-            assert inner.options["revision"] == "v2"
-            # A batch counts the in-process model's items, the texts, as it would alone.
-            entry = mgr.cache.get_model("my-emb:embedding")
-            assert entry.items_in(EmbeddingInput(texts=["a", "b", "c"])) == 3
+            assert mgr.cache.get_model("my-emb:embedding").options["revision"] == "v2"
 
         run(scenario)
         assert registry.prompts("my-emb") == {"query": "org/emb@v2: "}
@@ -660,7 +689,6 @@ def test_an_entry_says_the_revision_of_the_backend_that_answers(monkeypatch):
     """The commit of the weights loaded: the hub backend's at the entry's revision, none for a server elsewhere (not
     its hub fallback's)."""
     from models import hub
-    from models.servers.model import Choice
 
     monkeypatch.setattr(hub, "commit_of", lambda repo_id, revision=None: f"{repo_id}@{revision or 'main'}")
     with registered(BatchingEmbedder, task="embedding", ids=["org/emb"]):
@@ -674,9 +702,68 @@ def test_an_entry_says_the_revision_of_the_backend_that_answers(monkeypatch):
         run(scenario)
         servers.register_specs({"two": parse_entry("two", {"task": "embedding", "backends": [
             {"url": "http://127.0.0.1:9"}, {"hub": "org/emb"}]})})
-        model = ServerModel("two", "embedding")
-        model.choice = Choice(0, model.spec.backends[0])
-        assert model.find_revision() is None
+        urls_answer(monkeypatch)
+        chosen = asyncio.run(ServerModel.resolve("two", "embedding", "cpu", {}))
+        assert chosen.model.find_revision() is None
+
+
+def test_an_entry_resolves_to_what_runs_its_first_backend_that_can_serve_it(monkeypatch):
+    """A server's backend hands the cache a ServerModel bound to it, a hub backend the in-process model itself; both
+    under the entry's ID, labelled, and sized by the backend's memory_gb when it gives one."""
+    monkeypatch.setattr(BatchingEmbedder, "size_bytes", 5)
+    with registered(BatchingEmbedder, task="embedding", ids=["org/emb"]):
+        servers.register_specs({
+            "remote": parse_entry("remote", {"task": "embedding", "backends": [
+                {"url": "http://gpu-box:8000", "upstream_model": "bge"}, {"hub": "org/emb"}]}),
+            "local": parse_entry("local", {"task": "embedding", "backends": [
+                {"url": f"http://127.0.0.1:{servers._free_port()}"}, {"hub": "org/emb", "revision": "v2"}]}),
+            "sized": parse_entry("sized", {"task": "embedding", "hub": "org/emb", "memory_gb": 2}),
+        })
+
+        async def resolved(model_id):
+            chosen = await ServerModel.resolve(model_id, "embedding", "cpu", {"torch_dtype": "float16"})
+            return chosen, chosen.model
+
+        async def scenario():
+            # Nothing answers at the second entry's URL: its hub backend is chosen.
+            chosen, model = await resolved("local")
+            assert type(model) is BatchingEmbedder and (chosen.model_id, model.model_id) == ("local", "org/emb")
+            assert model.options == {"torch_dtype": "float16", "revision": "v2"}
+            assert (model.backend, model.upstream, chosen.estimate) == ("in-process: org/emb", None, 5)
+            chosen, model = await resolved("sized")
+            assert type(model) is BatchingEmbedder and chosen.estimate == 2 * memory.GB
+
+            urls_answer(monkeypatch)
+            chosen, model = await resolved("remote")
+            assert type(model) is ServerModel and (chosen.model_id, model.model_id) == ("remote", "remote")
+            assert (model.backend, model.upstream, chosen.estimate) == ("http://gpu-box:8000: bge", "gpu-box:8000", 0)
+            assert not model.batches and model.items_in({"texts": ["a", "b"]}) == 1
+
+        asyncio.run(scenario())
+
+
+class Broken(FakeModel):
+    def load(self):
+        raise RuntimeError("no weights")
+
+
+def test_a_hub_backend_that_fails_to_load_moves_the_entry_on_to_the_next():
+    with registered(Broken, task="text-generation", ids=["org/broken"]), \
+            registered(FakeModel, task="text-generation", ids=["org/small"]):
+        serve(**{"local/chat": {"backends": [{"hub": "org/broken"}, {"hub": "org/small"}]},
+                 "alone": {"backends": [{"hub": "org/broken"}]}})
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
+            assert out["backend"] == "in-process: org/small"
+            probes, chosen = await servers.probe(servers.specs()["local/chat"])
+            assert chosen == 1 and "failed to start" in probes[0].detail and "no weights" in probes[0].detail
+            # With no other backend, the load's own error.
+            with pytest.raises(RuntimeError, match="no weights"):
+                await mgr.run_inference("alone", "text-generation", chat("hi"))
+
+        run(scenario)
 
 
 def test_hub_backend_with_a_setting_its_model_does_not_read_is_refused():

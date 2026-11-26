@@ -12,7 +12,7 @@ from core.config import Config
 from core.errors import Forbidden, NotFound
 from core.priorities import HIGH
 from . import memory, registry, contracts
-from .base import BaseModel, NullMonitor, TryNextBackend, resolve_device
+from .base import BaseModel, NullMonitor, Resolved, TryNextBackend, resolve_device
 from .cache import CapacityError, Entry, ModelCache
 from .events import Call, ClientLeft, ModelState, RequestContext, RequestEvent, Sink, request_context
 
@@ -92,23 +92,29 @@ class ModelManager:
         """Create unique key for model caching"""
         return f"{model_id}:{task}"
 
+    async def _resolve(self, model_id: str, task: str, options: dict[str, Any]) -> Resolved:
+        """What runs ``model_id`` for ``task`` and the memory it will need (``BaseModel.resolve``): UnsupportedModel (a
+        ValueError) if no class serves the pair, NoBackend (503) for a model server entry none of whose backends can
+        serve it now."""
+        model_class = registry.resolve(model_id, task)
+        return await model_class.resolve(model_id, task, self.device, options)
+
     async def _checkout(self, model_id: str, task: str, priority: int = HIGH, **options) -> tuple[Entry, bool]:
         """(entry, whether it was loaded now); the caller checks it back in. ``priority``: models/events.py."""
         model_key = self._create_model_key(model_id, task)
 
-        def create() -> BaseModel:
-            # Raises UnsupportedModel (a ValueError) before anything is evicted or loaded.
-            model_class = registry.resolve(model_id, task)
-            logger.info("Loading %s for %s with %s", model_id, task, model_class.__name__)
-            return model_class(model_id, task, self.device, options)
+        async def create() -> Resolved:
+            resolved = await self._resolve(model_id, task, options)
+            logger.info("Loading %s for %s with %s", model_id, task, type(resolved.model).__name__)
+            return resolved
 
         def loaded(model: BaseModel, seconds: float) -> None:
             self.monitor.record_event(
                 kind="load", model_key=model_key, duration_ms=seconds * 1000, detail=type(model).__name__
             )
 
-        # A model server's backend that fails to start is skipped by the next instance, so
-        # each try uses another backend; the last one's error is raised.
+        # A model server entry's backend that fails to start is skipped when it is resolved again, so each try uses
+        # another backend; the last one's error is raised.
         tries = 0
         while True:
             started = time.perf_counter()
@@ -462,10 +468,9 @@ class ModelManager:
         headers from the Hub. UnsupportedModel if no class serves the pair.
         """
         self.check_allowed(model_id)
-        model = registry.resolve(model_id, task)(model_id, task, self.device, options)
-        # A model server probes its backends here, to size the one a load would use.
-        need = await model.estimate_bytes()
-        device = model.memory_device
+        # A model server entry probes its backends here, to size the one a load would use.
+        resolved = await self._resolve(model_id, task, options)
+        need, device = resolved.estimate, resolved.model.memory_device
         plan = self.cache.plan(self._create_model_key(model_id, task), need or 0, device)
         free, pool = memory.free_bytes(device), memory.pool(device)
         return {

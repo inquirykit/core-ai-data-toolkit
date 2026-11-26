@@ -44,14 +44,14 @@ from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 
 from core.background import to_its_end
 from core.errors import Unavailable
 from core.priorities import HIGH
 
 from . import memory
-from .base import BaseModel, ModelInfo, NullMonitor
+from .base import BaseModel, ModelInfo, NullMonitor, Resolved
 from .batching import Line
 from .events import ModelState
 
@@ -216,16 +216,18 @@ class ModelCache:
 
     # ----------------------------------------------------------- check out
     async def checkout(
-        self, key: str, create: Callable[[], BaseModel], on_load: Callable[..., Any] | None = None,
+        self, key: str, create: Callable[[], Awaitable[Resolved]], on_load: Callable[..., Any] | None = None,
         priority: int = HIGH,
     ) -> tuple[Entry, bool]:
         """The entry for ``key``, loading it first if needed; (entry, whether it loaded now).
 
-        ``create`` builds the unloaded model; it may raise (an unsupported
-        model) before anything is evicted. The caller must ``checkin`` the
-        entry when done. ``on_load(model, seconds)`` is told about each load.
-        ``priority`` (models/events.py) is how urgent the request is when it
-        has to wait for room.
+        ``create`` resolves the unloaded model: what runs it and the memory it
+        will need (``BaseModel.resolve``). It may raise (an unsupported model,
+        a model server entry no backend can serve now) before anything is
+        evicted. The caller must ``checkin`` the entry when done.
+        ``on_load(model, seconds)`` is told about each load. ``priority``
+        (models/events.py) is how urgent the request is when it has to wait
+        for room.
         """
         since = time.monotonic()
         async with self._one_at_a_time(key):
@@ -236,19 +238,18 @@ class ModelCache:
                 entry.inflight += 1
                 return entry, False
 
-            model = create()
             self.loads_pending += 1
             try:
-                # None: unknown, so count what loading takes instead.
-                estimate = await model.estimate_bytes()
-                device = model.memory_device  # a model server's is known once it chose a backend, in the estimate
+                resolved = await create()
+                model, estimate, device = resolved.model, resolved.estimate, resolved.model.memory_device
                 async with self._room(estimate or 0, device, priority, since):
                     before = memory.device_bytes(device)
                     started = time.perf_counter()
-                    await model.start()
+                    await resolved.start()
                     took = time.perf_counter() - started
                     size = estimate if estimate is not None else max(0, memory.device_bytes(device) - before)
                     info = model.get_model_info()
+                    info.model_id = resolved.model_id
                     info.loaded_at = info.last_used = time.time()
                     info.memory_usage = size / memory.GB
                     entry = Entry(model, info, size, Line(model, self.batch_wait_s, self.wait_timeout), inflight=1,

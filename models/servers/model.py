@@ -1,7 +1,9 @@
 """
-ServerModel: a model served by an OpenAI-compatible server, its backends
-probed and the first that can serve it chosen when it loads (see the
-package's docstring); probe() for the /admin page.
+Resolving a model server entry when it loads: its backends probed and the
+first that can serve it chosen (see the package's docstring), and the model
+that runs there handed to the cache: a ServerModel, which talks to an
+OpenAI-compatible server, or for a hub backend the in-process model itself.
+probe() for the /admin page.
 """
 
 import asyncio
@@ -15,7 +17,7 @@ from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from .. import memory
-from ..base import BaseModel, TryNextBackend
+from ..base import BaseModel, Resolved, TryNextBackend
 from ..cache import CapacityError
 from . import processes
 from .entries import Backend, ServerSpec, provider_key, with_provider, without_credentials
@@ -182,19 +184,34 @@ async def probe(spec: ServerSpec) -> tuple[list[Probe], int | None]:
     return probes, None
 
 
-# -------------------------------------------------------------------- model
-@dataclass
-class Choice:
-    """The backend a model instance uses: its index in the entry, its settings (the provider's filled in),
-    and for a hub backend the in-process model that runs it."""
+# ------------------------------------------------------------------ resolve
+@dataclass(kw_only=True)
+class Chosen(Resolved):
+    """A model server entry resolved to its backend at ``index`` (``ServerModel.resolve``): the model is the one that
+    runs there, the in-process model itself for a hub backend."""
 
+    spec: ServerSpec
     index: int
-    backend: Backend
-    inner: BaseModel | None = None
+
+    async def start(self) -> None:
+        """Load the model. A backend that fails to start, while another may still serve the entry, is skipped for
+        FAILED_COOLDOWN seconds and the load moves on (``TryNextBackend``: the manager resolves the entry again)."""
+        try:
+            await self.model.start()
+        except Exception as e:
+            others = [i for i in range(len(self.spec.backends))
+                      if i != self.index and _cooling(self.model_id, i) is None]
+            if not others:
+                raise
+            _failed[(self.model_id, self.index)] = (time.monotonic(), str(e)[:300])
+            label = self.spec.backends[self.index].label()
+            raise TryNextBackend(f"{self.model_id}: {label} failed ({e}); trying the next backend") from e
+        logger.info("%s is served by %s", self.model_id, self.model.backend)
 
 
+# -------------------------------------------------------------------- model
 class ServerModel(BaseModel):
-    """A model answered by one of its backends (see the module docstring)."""
+    """A model answered by an OpenAI-compatible server, the backend of its entry that ``resolve`` chose."""
 
     kind = "server"
 
@@ -202,44 +219,45 @@ class ServerModel(BaseModel):
     def operator_chose(cls, model_id: str) -> bool:
         return model_id in _specs
 
-    def __init__(self, model_id: str, task: str | None = None, device: str = "cpu",
-                 options: dict[str, Any] | None = None):
+    @classmethod
+    async def resolve(cls, model_id: str, task: str, device: str, options: dict[str, Any]) -> Resolved:
+        """The first of the entry's backends that can serve it now (see the package's docstring), what runs it there
+        and its size: a ServerModel for a server, the in-process model itself for a hub backend. NoBackend when
+        none can."""
+        spec = _specs[model_id]
+        probes, index = await probe(spec)
+        if index is None:
+            reasons = "; ".join(f"{p.label}: {p.detail}" for p in probes)
+            raise NoBackend(f"{model_id}: no backend can serve it now ({reasons})", FAILED_COOLDOWN / 2)
+        for p in probes[:index]:
+            logger.info("%s: skipping %s (%s)", model_id, p.label, p.detail)
+        backend = with_provider(spec.backends[index], _providers)
+        label = f"{backend.label()}: {backend.hub or backend.upstream_model or model_id}"
+        model: BaseModel
+        if backend.hub:
+            from .. import registry
+
+            options = {**options, **backend.load_settings()}
+            model = registry.resolve(backend.hub, task)(backend.hub, task, device, options)
+            model.backend = label
+        else:
+            if probes[index].state == "unlisted":
+                logger.warning("%s: %s %s; using it, as no other backend can serve it",
+                               model_id, probes[index].label, probes[index].detail)
+            model = cls(model_id, task, device, options, backend=backend, label=label, peer=probes[index].peer)
+        estimate = int(backend.memory_gb * memory.GB) if backend.memory_gb else await model.estimate_bytes()
+        return Chosen(model, model_id, estimate, spec=spec, index=index)
+
+    def __init__(self, model_id: str, task: str, device: str, options: dict[str, Any], *, backend: Backend,
+                 label: str, peer: bool):
         super().__init__(model_id, task, device, options)
-        # The entry as it was when this instance was made: an edit in /admin reloads the model.
-        self.spec: ServerSpec = _specs[model_id]
-        self.choice: Choice | None = None
+        # The backend's settings, the provider's filled in.
+        self.server = backend
+        self.max_concurrency = backend.max_concurrency
+        self.backend = self._first_hop = label
+        self.peer = peer
+        self.upstream = None if backend.cmd else backend.provider or urlsplit(backend.url).netloc.rpartition("@")[2]
         self._gone = False
-
-    @property
-    def max_concurrency(self) -> int:
-        if self.choice is None:
-            return 1
-        return self.choice.inner.max_concurrency if self.choice.inner else self.choice.backend.max_concurrency
-
-    @property
-    def memory_device(self) -> str:
-        """An in-process backend's model's; a server this service starts is taken to use the service's device."""
-        return self.choice.inner.memory_device if self.choice and self.choice.inner else self.device
-
-    @property
-    def batches(self) -> bool:
-        """An in-process backend's model batches as it would alone; a server batches for itself."""
-        return self.choice is not None and self.choice.inner is not None and self.choice.inner.batches
-
-    @property
-    def batch_size(self) -> int:
-        """The items the Batcher gathers into one call: the in-process model's own number."""
-        return getattr(self.choice.inner, "batch_size", 32) if self.choice and self.choice.inner else 1
-
-    def items_in(self, request: Any) -> int:
-        """The items a request holds, as the in-process model counts them (an embedding's texts); one for a server."""
-        return self.choice.inner.items_in(request) if self.choice and self.choice.inner else 1
-
-    async def predict_batch(self, requests: list[Any]) -> list[Any]:
-        """The in-process model's batch; a server's requests one by one, as before batching (POST /inference/batch)."""
-        if self.choice.inner is not None:
-            return await self.choice.inner.run_batch(requests)
-        return [await self.predict(request) for request in requests]
 
     @classmethod
     def prompts(cls, model_id: str, revision: str | None = None) -> dict[str, str]:
@@ -264,8 +282,6 @@ class ServerModel(BaseModel):
     def alive(self) -> bool:
         if self._gone:
             return False
-        if self.choice is not None and self.choice.inner is not None:
-            return self.choice.inner.alive
         process = getattr(self, "process", None)
         return process is None or process.returncode is None
 
@@ -281,82 +297,28 @@ class ServerModel(BaseModel):
                 return backend.upstream_model or model_id
             if backend.hub:
                 try:
-                    inner = registry.resolve(backend.hub, spec.task)
+                    runs_it = registry.resolve(backend.hub, spec.task)
                 except registry.UnsupportedModel:
                     return backend.hub
-                return backend.hub if inner is ServerModel else inner.weights_source(backend.hub)
+                return backend.hub if runs_it is ServerModel else runs_it.weights_source(backend.hub)
         return None
 
     def find_revision(self) -> str | None:
-        """The weights of the backend chosen, not of the entry's first local one: the in-process model's own commit
-        (at the entry's revision), a command's model's in the Hub cache, none for a server elsewhere."""
-        choice = self.choice
-        if choice is None or not (choice.inner or choice.backend.cmd):
+        """The weights of the server this service starts, in the Hub cache; none for a server elsewhere."""
+        if not self.server.cmd:
             return None
-        if choice.inner is not None:
-            return choice.inner.revision
         from ..hub import commit_of
 
-        return commit_of(choice.backend.upstream_model or self.model_id)
-
-    async def _chosen(self) -> Choice:
-        """The backend this instance uses, chosen on first need: estimate_bytes(), which the cache calls
-        before loading, so the room it makes is for this backend."""
-        if self.choice is not None:
-            return self.choice
-        probes, index = await probe(self.spec)
-        if index is None:
-            reasons = "; ".join(f"{p.label}: {p.detail}" for p in probes)
-            raise NoBackend(f"{self.model_id}: no backend can serve it now ({reasons})", FAILED_COOLDOWN / 2)
-        for p in probes[:index]:
-            logger.info("%s: skipping %s (%s)", self.model_id, p.label, p.detail)
-        backend = with_provider(self.spec.backends[index], _providers)
-        inner = None
-        if backend.hub:
-            from .. import registry
-
-            options = {**self.options, **backend.load_settings()}
-            inner = registry.resolve(backend.hub, self.task)(backend.hub, self.task, self.device, options)
-            self.kind = "in-process"
-        elif probes[index].state == "unlisted":
-            logger.warning("%s: %s %s; using it, as no other backend can serve it",
-                           self.model_id, probes[index].label, probes[index].detail)
-        self.choice = Choice(index, backend, inner)
-        self.backend = self._first_hop = f"{backend.label()}: {backend.hub or backend.upstream_model or self.model_id}"
-        self.peer = probes[index].peer
-        self.upstream = None if backend.cmd or backend.hub else backend.provider or urlsplit(backend.url).netloc.rpartition("@")[2]
-        return self.choice
+        return commit_of(self._upstream)
 
     async def estimate_bytes(self) -> int | None:
-        choice = await self._chosen()
-        backend = choice.backend
-        if backend.memory_gb:
-            return int(backend.memory_gb * memory.GB)
-        if choice.inner is not None:
-            return await choice.inner.estimate_bytes()
-        if not backend.cmd:
+        if not self.server.cmd:
             return 0  # runs elsewhere; uses none of this machine's memory
-        return await asyncio.to_thread(memory.estimate_bytes, backend.upstream_model or self.model_id)
+        return await asyncio.to_thread(memory.estimate_bytes, self._upstream)
 
     # ------------------------------------------------------------ lifecycle
     async def load(self) -> None:
-        choice = await self._chosen()
-        try:
-            if choice.inner is not None:
-                await choice.inner.start()
-            else:
-                await self._connect(choice.backend)
-        except Exception as e:
-            others = [i for i in range(len(self.spec.backends))
-                      if i != choice.index and _cooling(self.model_id, i) is None]
-            if not others:
-                raise
-            _failed[(self.model_id, choice.index)] = (time.monotonic(), str(e)[:300])
-            raise TryNextBackend(f"{self.model_id}: {choice.backend.label()} failed ({e}); trying the next backend") from e
-        logger.info("%s is served by %s", self.model_id, self.backend)
-
-    async def _connect(self, backend: Backend) -> None:
-        process = None
+        backend, process = self.server, None
         if backend.cmd:
             process, base_url = (
                 await processes.wake(self.model_id, backend) or await processes.spawn(self.model_id, backend)
@@ -372,21 +334,17 @@ class ServerModel(BaseModel):
             await processes.wait_ready(self.model_id, self.client.http, backend, process)
 
     async def unload(self) -> None:
-        choice = self.choice
-        if choice is not None and choice.inner is not None:
-            await choice.inner.stop()
-            return
         client = getattr(self, "client", None)
         if client is not None:
-            if choice is not None and choice.backend.on_evict == "unload" and self.is_loaded and not self._gone:
-                await processes.unload_upstream(client.http, choice.backend.label(), self._upstream)
+            if self.server.on_evict == "unload" and self.is_loaded and not self._gone:
+                await processes.unload_upstream(client.http, self.server.label(), self._upstream)
             await client.aclose()
         process = getattr(self, "process", None)
         if process is None:
             return
         # Only a server that started properly sleeps; one that failed to start is stopped.
         asleep = (
-            choice is not None and choice.backend.on_evict == "sleep" and self.is_loaded
+            self.server.on_evict == "sleep" and self.is_loaded
             and process.returncode is None and await processes.sleep(self.model_id, process, client.base_url)
         )
         if not asleep:
@@ -394,8 +352,6 @@ class ServerModel(BaseModel):
 
     # -------------------------------------------------------------- predict
     async def predict(self, request: Any, on_text: Callable[[str], Any] | None = None) -> Any:
-        if self.choice.inner is not None:
-            return await self.choice.inner.run(request, on_text)
         import httpx
 
         try:
@@ -411,7 +367,7 @@ class ServerModel(BaseModel):
             # Nothing reached the server: it went away (Ollama quit, say). The cache drops this
             # instance and the manager retries the request once, on the backend chosen next.
             self._gone = True
-            raise TryNextBackend(f"{self.model_id}: {self.choice.backend.label()} stopped answering ({e})") from e
+            raise TryNextBackend(f"{self.model_id}: {self.server.label()} stopped answering ({e})") from e
         except (httpx.RemoteProtocolError, httpx.ReadError):
             await self._seen_ending()
             raise
@@ -424,4 +380,4 @@ class ServerModel(BaseModel):
 
     @property
     def _upstream(self) -> str:
-        return self.choice.backend.upstream_model or self.model_id
+        return self.server.upstream_model or self.model_id

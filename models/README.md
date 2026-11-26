@@ -184,14 +184,16 @@ Unit tests can swap a registered class for a fake with `tests.fakes.swapped(Real
 
 A model can also be served by a separate OpenAI-compatible server (mlx-vlm,
 mlx-lm, vLLM, llama-server) instead of a model file: list it in
-`MODEL_SERVERS_FILE` (see `model_servers.example.toml`). `ServerModel` in
-`models/servers/model.py` starts the server on the first request and stops it
-on eviction, so stopping it frees all of its memory and a crash in it affects
-only that model. Those entries are registered after every model file, so they
-win over a file that claims the same ID. An entry is also a name for a model
-run here, for any task: a `hub` backend naming a classifier, or one a job
-trained (`trained:<job id>`), makes the entry's ID an alias. A task the OpenAI
-API lacks (classification, token classification) takes `hub` backends only.
+`MODEL_SERVERS_FILE` (see `model_servers.example.toml`). When an entry loads,
+`models/servers/model.py` chooses its backend and hands the cache what runs
+there: for a `hub` backend the model itself, else a `ServerModel`, which starts
+the server on the first request and stops it on eviction, so stopping it frees
+all of its memory and a crash in it affects only that model. Those entries are
+registered after every model file, so they win over a file that claims the
+same ID. An entry is also a name for a model run here, for any task: a `hub`
+backend naming a classifier, or one a job trained (`trained:<job id>`), makes
+the entry's ID an alias. A task the OpenAI API lacks (classification, token
+classification) takes `hub` backends only.
 
 The generic `ImageTextToTextModel` (`generic/vision_model.py`) serves any
 Hub ID for `vision-language` that no file claims, with Transformers'

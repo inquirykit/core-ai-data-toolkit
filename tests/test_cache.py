@@ -4,6 +4,7 @@ import time
 import pytest
 
 from models import memory
+from models.base import Resolved
 from models.cache import CapacityError, ModelCache
 from tests.fakes import FakeModel
 from tests.waits import until_async
@@ -22,10 +23,10 @@ def run(coro):
 
 
 def maker(model_id, size_gb=1.0, cls=FakeModel, device="cpu"):
-    def create():
+    async def create():
         m = cls(model_id, "t", device)
         m.size_bytes = int(size_gb * GB)
-        return m
+        return await Resolved.of(m)
     return create
 
 
@@ -441,7 +442,7 @@ def test_a_cancelled_load_is_undone():
 def test_a_cancelled_load_in_a_thread_is_undone_once_the_thread_ends():
     async def scenario():
         cache = ModelCache()
-        loading = asyncio.create_task(cache.checkout("a", lambda: ThreadLoaded("a", "t")))
+        loading = asyncio.create_task(cache.checkout("a", lambda: Resolved.of(ThreadLoaded("a", "t"))))
         await until_async(lambda: FakeModel.instances and FakeModel.instances[0].load_calls, what="the load to start")
         loading.cancel()
         with pytest.raises(asyncio.CancelledError):

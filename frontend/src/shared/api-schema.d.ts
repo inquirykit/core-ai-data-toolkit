@@ -418,7 +418,7 @@ export interface paths {
         /**
          * Schedule Runs
          * @description Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
-         *     threshold when it ends, and the newest ``keep_last`` kept. 422 for a cadence that is neither, both, or
+         *     threshold when it ends, and the newest ``keep_last`` that ended kept. 422 for a cadence that is neither, both, or
          *     one it cannot run on; 400 for a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no
          *     such dataset.
          */
@@ -8249,7 +8249,7 @@ export interface components {
             job: string;
             /**
              * Keep Last
-             * @description A job schedule's: the latest of the jobs it made that ended are kept, the older deleted with their files (but one that trained a model); null keeps every one
+             * @description The latest of the tasks it made that ended are kept, the older deleted as one ends (a job with its files, but one that trained a model); null keeps every one
              * @default 100
              */
             keep_last: number | null;
@@ -8337,7 +8337,7 @@ export interface components {
             interval_s?: number | null;
             /**
              * Keep Last
-             * @description The newest of the runs it made that are kept, the older deleted; null keeps every one
+             * @description The newest of the runs it made that ended are kept, the older deleted as one ends; null keeps every one
              * @default 100
              */
             keep_last?: number | null;
@@ -8404,7 +8404,7 @@ export interface components {
             job: string;
             /**
              * Keep Last
-             * @description A job schedule's: the latest of the jobs it made that ended are kept, the older deleted with their files (but one that trained a model); null keeps every one
+             * @description The latest of the tasks it made that ended are kept, the older deleted as one ends (a job with its files, but one that trained a model); null keeps every one
              * @default 100
              */
             keep_last?: number | null;

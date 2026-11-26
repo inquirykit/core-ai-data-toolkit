@@ -186,8 +186,9 @@ class Backups:
         return found[0] if found else None
 
     async def set_schedule(self, cron: str | None, interval_s: float | None) -> dict[str, Any] | None:
-        """Take backups on ``cron`` or every ``interval_s`` seconds, or on neither (both None: the schedule goes)."""
-        spec = ScheduleSpec(job=KIND, name="Backup", cron=cron, interval_s=interval_s, priority="low",
-                            keep_last=None) if cron or interval_s else None
+        """Take backups on ``cron`` or every ``interval_s`` seconds, or on neither (both None: the schedule goes). The
+        archives go by BACKUP_KEEP, not by a keep_last."""
+        spec = ScheduleSpec(job=KIND, name="Backup", cron=cron, interval_s=interval_s, priority="low") \
+            if cron or interval_s else None
         return await self.scheduler.keep(KIND, KIND, spec)
 

@@ -210,8 +210,9 @@ class CreateRun(RunTemplate):
 
 
 class ScheduleRuns(CreateRun, Cadence):
-    keep_last: int | None = Field(KEEP_LAST, ge=1, le=100_000, description="The newest of the runs it made that are "
-                                                                         "kept, the older deleted; null keeps every one")
+    keep_last: int | None = Field(KEEP_LAST, ge=1, le=100_000, description="The newest of the runs it made that ended "
+                                                                         "are kept, the older deleted as one ends; "
+                                                                         "null keeps every one")
 
 
 class ScoreRequest(NoExtra):
@@ -271,7 +272,7 @@ async def list_run_schedules(runs: deps.Runs, dataset_id: str | None = None):
 @router.post("/evals/schedules", **responses.answering(responses.Schedule), status_code=201)
 async def schedule_runs(body: ScheduleRuns, runs: deps.Runs, hooks: deps.Webhooks):
     """Make a new run of the dataset on a cron expression or every ``interval_s`` seconds, each checked against its
-    threshold when it ends, and the newest ``keep_last`` kept. 422 for a cadence that is neither, both, or
+    threshold when it ends, and the newest ``keep_last`` that ended kept. 422 for a cadence that is neither, both, or
     one it cannot run on; 400 for a webhook_url that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), 404 for no
     such dataset."""
     deps.check_model_allowed(body.model_id)

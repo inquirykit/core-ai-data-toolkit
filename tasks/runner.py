@@ -172,6 +172,9 @@ class TaskRunner:
         # Where a kind's event goes when one of its tasks ends: the webhooks' send(event, data, extra_urls), which
         # tasks/webhooks.py sets; None sends nothing.
         self.announce: Callable[[str, Any, list[str | None]], Awaitable[Any]] | None = None
+        # Hears of each task a schedule submitted that ended, after its kind: the scheduler, which sets it and keeps
+        # the schedule's newest keep_last (tasks/schedule.py); None for none.
+        self.schedule_ended: Callable[[dict[str, Any]], Awaitable[None]] | None = None
         # Task id -> what runs it.
         self._running: dict[str, Running] = {}
         # Held while a task of a one_per_ref kind is looked for and queued, so two submits at once queue one.
@@ -232,10 +235,6 @@ class TaskRunner:
     async def latest_of(self, kind: str, refs: list[str]) -> dict[str, dict[str, Any]]:
         """The newest task of ``kind`` working on each of ``refs`` that has one: ref -> task."""
         return await self.store.latest_of(kind, refs)
-
-    async def ended_for_schedule(self, schedule_id: str, keep: int) -> list[dict[str, Any]]:
-        """The tasks a schedule submitted that ended, but its ``keep`` latest: what its ``keep_last`` lets go."""
-        return await self.store.ended_for_schedule(schedule_id, keep)
 
     async def list(self, limit: int = 50, *, kind: str | None = None, status: str | None = None,
                    statuses: Sequence[str] = (), ref: str | None = None) -> list[dict[str, Any]]:
@@ -546,6 +545,11 @@ class TaskRunner:
                 await kind.finished(row)
             except Exception:
                 logger.exception("Telling %s that task %s ended failed", kind.name, id)
+        if row.get("schedule_id") and self.schedule_ended is not None:
+            try:
+                await self.schedule_ended(row)
+            except Exception:
+                logger.exception("Keeping the newest tasks of schedule %s failed", row["schedule_id"])
         if kind.event is not None and self.announce is not None:
             try:
                 about = await kind.about(row) if kind.about is not None else public(row)

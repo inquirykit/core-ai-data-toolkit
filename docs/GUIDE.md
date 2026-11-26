@@ -2087,7 +2087,7 @@ curl -X POST localhost:8000/admin/runs -H "X-API-Key: $ADMIN_API_KEY" -H 'Conten
 # when it ends: {"passed": false, "measured": 0.87, ...}
 ```
 
-To watch a model over time, schedule its runs (**Repeat** in the run form): a new run of the dataset on a cron expression or every so many minutes, hours or days, each checked against the threshold and told to the webhook. A schedule keeps the newest `keep_last` of its runs (100 unless it says; `null` keeps every one), and the dataset's Schedules list shows whether its last run passed. Deleting the dataset deletes its schedules. A schedule whose model has left `ALLOWED_MODELS` makes no run, and says so in the log.
+To watch a model over time, schedule its runs (**Repeat** in the run form): a new run of the dataset on a cron expression or every so many minutes, hours or days, each checked against the threshold and told to the webhook. A schedule keeps the newest `keep_last` of its runs that ended (100 unless it says; `null` keeps every one), the older deleted as one ends, and the dataset's Schedules list shows whether its last run passed. Deleting the dataset deletes its schedules. A schedule whose model has left `ALLOWED_MODELS` makes no run, and says so in the log.
 
 ```bash
 curl -X POST localhost:8000/admin/evals/schedules -H "X-API-Key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \

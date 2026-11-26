@@ -159,10 +159,9 @@ class WorkflowRunner:
         if spec.trigger is None:
             await self.scheduler.keep(KIND, id, None)
             return
-        # Its runs go by WORKFLOW_RUN_DAYS (keep_s), not by keep_last, which is a job schedule's.
+        # Its runs go by WORKFLOW_RUN_DAYS (keep_s): the kind deletes none of them for a keep_last (no delete).
         await self.scheduler.keep(KIND, id, ScheduleSpec(job=id, name=f"Workflow: {spec.name}", cron=spec.trigger.cron,
-                                                         interval_s=spec.trigger.interval_s, priority="low",
-                                                         keep_last=None))
+                                                         interval_s=spec.trigger.interval_s, priority="low"))
         try:
             await self.store.get(id)
         except NotFound:

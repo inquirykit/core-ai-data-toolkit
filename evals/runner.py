@@ -102,7 +102,7 @@ class RunExecutor:
         self.tasks = tasks
         self.scheduler = scheduler
         scheduler.add(Schedulable("run", check=lambda name, params: (name, RunTemplate(**params).model_dump()),
-                                  submit=self._scheduled))
+                                  submit=self._scheduled, delete=self._let_go))
         # A cancel stops a page's requests, or the scoring, under way (their work goes through TaskRunner.stoppable).
         # The webhooks hear of a run that ended as it ended (run.finished), at its own webhook_url too.
         tasks.add(Kind("run", run=self._run, event="run.finished", about=self._as_ended, on_interrupt="resume"))
@@ -159,19 +159,20 @@ class RunExecutor:
 
     async def _scheduled(self, name: str, params: dict[str, Any], **fields: Any) -> dict[str, Any]:
         """A schedule's run (tasks/schedule.py): a new run of the dataset ``name`` from the template ``params``,
-        queued, and the schedule's runs past its newest ``keep_last`` deleted; the new run's task. A dataset gone, or
-        a model no longer allowed, raises before any run is made, and the scheduler logs it and skips this time."""
+        queued; the new run's task. A dataset gone, or a model no longer allowed, raises before any run is made, and
+        the scheduler logs it and skips this time."""
         template = RunTemplate(**params)
         self.manager.check_allowed(template.model_id)
         schedule_id = fields["schedule_id"]
         threshold = template.threshold.model_dump() if template.threshold else None
         run = await self.store.create_run(name, template.model_id, template.task, template.params, template.name,
                                           fields.get("webhook_url"), threshold, schedule_id)
-        task = await self.submit(run["id"], fields.get("priority") or "normal", schedule_id)
-        keep = (await self.scheduler.get(schedule_id))["keep_last"]
-        for old in (await self.store.schedule_runs(schedule_id))[keep:] if keep else []:
-            await self.delete(old)
-        return task
+        return await self.submit(run["id"], fields.get("priority") or "normal", schedule_id)
+
+    async def _let_go(self, task: dict[str, Any]) -> None:
+        """A run its schedule keeps no longer (its ``keep_last``, counted by the runs' tasks that ended): deleted with
+        its items, scores and tasks."""
+        await self.delete(task["ref"])
 
     async def detail(self, run_id: str) -> dict[str, Any]:
         """The run, what it is doing now, a summary per metric, and for a run whose outputs are labels the

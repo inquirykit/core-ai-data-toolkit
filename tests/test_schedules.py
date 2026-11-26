@@ -14,8 +14,9 @@ from pydantic import ValidationError
 import tests.fake_jobs  # noqa: F401  registers the test-* jobs
 from api import app as app_module
 from tasks import schedule
+from tasks.runner import TaskRunner
 from tests.test_jobs import wait
-from tests.waits import until
+from tests.waits import until, until_async
 
 
 # ---------------------------------------------------------------------- cron
@@ -214,7 +215,7 @@ def test_any_kind_that_declares_itself_is_scheduled_and_one_undeclared_is_left_a
     job = schedule.Schedulable("job", check=lambda name, params: (name, params), submit=submit)
 
     async def go():
-        both = schedule.Scheduler(store)
+        both = schedule.Scheduler(TaskRunner(store))
         both.add(echo)
         both.add(job)
         said = await both.create(schedule.ScheduleSpec(job="hello", params={"n": 1}, interval_s=60), "echo")
@@ -227,7 +228,7 @@ def test_any_kind_that_declares_itself_is_scheduled_and_one_undeclared_is_left_a
         assert jobs["kind"] == "job"
 
         # A service that declares only echo: the job's schedule is neither submitted nor moved on.
-        only_echo = schedule.Scheduler(store)
+        only_echo = schedule.Scheduler(TaskRunner(store))
         only_echo.add(echo)
         later = time.time() + 120
         submitted = await only_echo.tick(now=later)
@@ -252,7 +253,7 @@ def test_a_schedule_whose_submit_fails_does_not_hold_up_the_others(own_db):
         return await store.insert(f"t{time.time_ns()}", name, params, schedule_id=fields["schedule_id"], kind="echo")
 
     async def go():
-        scheduler = schedule.Scheduler(store)
+        scheduler = schedule.Scheduler(TaskRunner(store))
         scheduler.add(schedule.Schedulable("echo", check=lambda name, params: (name, params), submit=submit))
         broken = await scheduler.create(schedule.ScheduleSpec(job="gone", interval_s=60), "echo")
         healthy = await scheduler.create(schedule.ScheduleSpec(job="fine", interval_s=60), "echo")
@@ -265,20 +266,75 @@ def test_a_schedule_whose_submit_fails_does_not_hold_up_the_others(own_db):
     asyncio.run(go())
 
 
-def test_a_schedule_keeps_its_last_jobs_and_deletes_the_older_with_their_files(client):
+def test_a_schedule_keeps_its_newest_ended_tasks_and_its_kind_deletes_the_older_as_one_ends(own_db):
+    from db.tables import TableStore
+    from tasks.runner import Kind
+    from tasks.store import TaskStore
+
+    tasks = TaskRunner(TaskStore(own_db, TableStore(own_db)))
+    scheduler = schedule.Scheduler(tasks)
+    made, deleted = [], []
+
+    async def run(task):
+        return None
+
+    async def submit(name, params, **fields):
+        made.append(f"{name}{len(made)}")
+        return await tasks.submit(name, ref=made[-1], schedule_id=fields["schedule_id"])
+
+    async def delete(task):
+        deleted.append(task["ref"])
+        await tasks.delete(task["id"])
+
+    async def ended(n):
+        """Until ``n`` tasks have ended, those deleted among them."""
+        async def check():
+            return len(await tasks.list(100, statuses=("succeeded",))) + len(deleted) >= n
+        await until_async(check, what=f"{n} tasks to end")
+
+    async def go():
+        for kind in ("echo", "plain"):
+            tasks.add(Kind(kind, run=run))
+        scheduler.add(schedule.Schedulable("echo", check=lambda name, params: (name, params), submit=submit,
+                                           delete=delete))
+        scheduler.add(schedule.Schedulable("plain", check=lambda name, params: (name, params), submit=submit))
+        echo = await scheduler.create(schedule.ScheduleSpec(job="echo", interval_s=600, keep_last=2), "echo")
+        # A kind that cannot delete what its schedules made keeps every one: its schedules keep no count.
+        plain = await scheduler.create(schedule.ScheduleSpec(job="plain", interval_s=600, keep_last=1), "plain")
+        assert (echo["keep_last"], plain["keep_last"]) == (2, None)
+        await tasks.start()
+        try:
+            for n in range(1, 5):
+                await scheduler.run(echo["id"])
+                await ended(n)
+            for n in range(5, 7):
+                await scheduler.run(plain["id"])
+                await ended(n)
+            # The oldest of echo's went as its third and fourth ended; plain's both stay.
+            await until_async(lambda: len(deleted) >= 2, what=lambda: f"deleted: {deleted}")
+            assert deleted == ["echo0", "echo1"]
+            # A task of a schedule that is gone: what it made stays.
+            await scheduler.delete(echo["id"])
+            await tasks.submit("echo", ref="late", schedule_id=echo["id"])
+            await ended(7)
+            assert deleted == ["echo0", "echo1"]
+        finally:
+            await tasks.stop()
+
+    asyncio.run(go())
+
+
+def test_a_job_schedule_deletes_its_older_jobs_with_their_files(client):
     runner = client.app.state.jobs
     sched = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "kept", "steps": 1},
-                                                 "interval_s": 600, "keep_last": 2}).json()
-    assert sched["keep_last"] == 2
+                                                 "interval_s": 600, "keep_last": 1}).json()
     made = []
-    for _ in range(4):
-        client.portal.call(runner.tasks.store.mark_schedule_run, sched["id"], 0, None, time.time() - 1)
-        [job] = client.portal.call(runner.scheduler.tick)
+    for _ in range(2):
+        job = client.portal.call(runner.scheduler.run, sched["id"])
         wait(client, job["id"])
         made.append(job["id"])
-    until(lambda: client.get(f"/jobs/{made[1]}").status_code == 404, what="the older jobs to go")
-    assert [j for j in made if client.get(f"/jobs/{j}").status_code == 200] == made[2:]
-    assert not runner.workdir(made[0]).exists() and runner.workdir(made[3]).exists()
+    until(lambda: client.get(f"/jobs/{made[0]}").status_code == 404, what="the older job to go")
+    assert not runner.workdir(made[0]).exists() and runner.workdir(made[1]).exists()
     # Unless it says, a schedule keeps its last hundred.
     plain = client.post("/jobs/schedules", json={"job": "test-echo", "params": {"text": "x"}, "interval_s": 600}).json()
     assert plain["keep_last"] == schedule.KEEP_LAST == 100

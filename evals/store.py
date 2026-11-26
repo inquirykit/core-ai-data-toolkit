@@ -399,12 +399,6 @@ class EvalStore(DocumentStore):
         after = encode_cursor(rows[limit - 1]["_seq"], "s") if len(rows) > limit else None
         return self._counted([decoded(r) for r in rows[:limit]]), after
 
-    @on_pool
-    def schedule_runs(self, schedule_id: str) -> list[str]:
-        """The ids of the runs a schedule made, newest first."""
-        rows = self._select(f"SELECT id FROM {RUN} WHERE schedule_id = $s ORDER BY _seq DESC", {"s": schedule_id})
-        return [r["id"] for r in rows]
-
     def _run_row(self, run_id: str) -> dict[str, Any]:
         """The run's row, without its counts; NotFound for none. Blocking."""
         run = self._one(f"SELECT * FROM {RUN} WHERE id = $id", {"id": run_id})

@@ -8,7 +8,9 @@ name, for "job"). Each kind that can be scheduled declares itself once
 (``Scheduler.add``): how a schedule's name and params are checked, and how its
 task is submitted. The schedules live with the tasks (store.py), so any kind
 can be scheduled without importing the others. A schedule's cadence is a
-``Cadence``, which every body that takes one builds on.
+``Cadence``, which every body that takes one builds on, and the scheduler keeps
+the newest ``keep_last`` of the tasks a schedule made that ended, the older
+deleted by their kind as one ends.
 
 Cron is the classic five fields, minute hour day-of-month month day-of-week,
 each ``*``, a number, a range ``a-b``, a list ``a,b`` or a step ``*/n`` /
@@ -19,6 +21,7 @@ that comes due while the previous task from the schedule is still queued or
 running is skipped.
 """
 
+import contextlib
 import logging
 import math
 import time
@@ -33,8 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from core.errors import NotFound, Refused, ServiceError
 
 from core.priorities import Priority
-from .runner import Retries
-from .store import TaskStore
+from .runner import Retries, TaskRunner
 import builtins
 
 logger = logging.getLogger(__name__)
@@ -190,8 +192,8 @@ class ScheduleSpec(Retries, Cadence):
                                                                        "unless WEBHOOK_ALLOW_PRIVATE")
     priority: Priority = Field("normal", description="The priority of what it submits")
     keep_last: int | None = Field(KEEP_LAST, ge=1, le=100_000,
-                                     description="A job schedule's: the latest of the jobs it made that ended are "
-                                                 "kept, the older deleted with their files (but one that trained a "
+                                     description="The latest of the tasks it made that ended are kept, the older "
+                                                 "deleted as one ends (a job with its files, but one that trained a "
                                                  "model); null keeps every one")
 
 
@@ -202,18 +204,24 @@ class Schedulable:
     ``check(name, params)`` gives back the name and params a schedule keeps, checked (a ValueError, or a Refused,
     for what is wrong). ``submit(name, params, **fields)`` queues the task and returns its row; ``fields`` are the
     schedule's ``schedule_id``, ``webhook_url``, ``priority``, ``retries``, ``retry_delay_s`` and ``timeout_s``.
+    ``delete(task)`` deletes an ended task a schedule made, with what it made, once the schedule's ``keep_last`` keeps
+    it no longer (NotFound when it is gone already). A kind without one keeps every one, and its schedules no
+    ``keep_last``.
     """
 
     kind: str
     check: Callable[[str, dict[str, Any]], tuple[str, dict[str, Any]]]
     submit: Callable[..., Awaitable[dict[str, Any]]]
+    delete: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
 
 
 class Scheduler:
-    """The schedules in ``store``; a due one is submitted by its kind's ``Schedulable``."""
+    """The schedules in the task store. A due one is submitted by its kind's ``Schedulable``; when a task one
+    submitted ends, the schedule's ended tasks past its newest ``keep_last`` are deleted by the kind."""
 
-    def __init__(self, store: TaskStore):
-        self.store = store
+    def __init__(self, tasks: TaskRunner):
+        self.store = tasks.store
+        tasks.schedule_ended = self._ended
         self.kinds: dict[str, Schedulable] = {}
 
     def add(self, schedulable: Schedulable) -> None:
@@ -224,12 +232,14 @@ class Scheduler:
         the params (by the kind). Refused for any of it that is wrong."""
         if kind not in self.kinds:
             raise Refused(f"Tasks of kind {kind!r} cannot be scheduled here")
+        schedulable = self.kinds[kind]
         try:
-            name, params = self.kinds[kind].check(spec.job, spec.params)
+            name, params = schedulable.check(spec.job, spec.params)
         except ValueError as e:  # the params' ValidationError
             raise Refused(str(e)) from e
         # The tasks it submits wait among the others of their kind by its priority (runner.py).
         return {**spec.model_dump(), "name": spec.name.strip() or name, "kind": kind, "job": name, "params": params,
+                "keep_last": spec.keep_last if schedulable.delete is not None else None,
                 "webhook_url": (spec.webhook_url or "").strip() or None}
 
     async def _with_status(self, row: dict[str, Any]) -> dict[str, Any]:
@@ -298,6 +308,18 @@ class Scheduler:
         task = await self._submit(row)
         await self.store.mark_schedule_run(id, time.time(), task["id"], row["next_run"])
         return task
+
+    async def _ended(self, task: dict[str, Any]) -> None:
+        """A task a schedule submitted ended (the task runner says): the schedule's ended tasks but its newest
+        ``keep_last`` go, each as its kind deletes it. Those of a schedule that is gone, keeps every one, or is of a
+        kind that cannot delete them stay."""
+        schedule = await self.store.schedule(task["schedule_id"])
+        schedulable = self.kinds.get(schedule["kind"]) if schedule is not None else None
+        if schedulable is None or schedulable.delete is None or not schedule.get("keep_last"):
+            return
+        for old in await self.store.ended_for_schedule(schedule["id"], schedule["keep_last"]):
+            with contextlib.suppress(NotFound):  # another of its tasks, ending at the same time, deleted it
+                await schedulable.delete(old)
 
     def _submit(self, row: dict[str, Any]) -> Awaitable[dict[str, Any]]:
         """Submit the schedule's task, with its priority, webhook and retries."""

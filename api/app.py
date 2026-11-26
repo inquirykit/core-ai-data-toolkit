@@ -327,7 +327,7 @@ def create_app() -> FastAPI:
     # copies of buckets' files, imports of rows, workflow runs, fills of vectors, backups (tasks/runner.py).
     tasks = TaskRunner(TaskStore(database, tables), loaded=model_manager.is_loaded)
     # Schedules submit tasks of the kinds that declare themselves to it (tasks/schedule.py): jobs, workflows, backups.
-    scheduler = Scheduler(tasks.store)
+    scheduler = Scheduler(tasks)
     # Places outside the service that the buckets' files are copied to (S3, R2, B2, a folder...: buckets/remotes.py),
     # their specs in the database, and the copying, a kind of task (buckets/copies.py).
     namings = Namings(database, tables)

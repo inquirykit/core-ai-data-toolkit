@@ -24,8 +24,9 @@ from collections.abc import Callable
 from . import PROJECT_ROOT, envfile
 
 # Settings file, read before anything else here. A non-empty environment
-# variable wins over it. The setup wizard (/admin/setup) writes to it.
-ENV_FILE = Path(os.getenv("ENV_FILE") or PROJECT_ROOT / ".env")
+# variable wins over it. The setup wizard (/admin/setup) writes to it. Like every
+# path in the settings, a relative one is read from the project folder.
+ENV_FILE = PROJECT_ROOT / (os.getenv("ENV_FILE") or ".env")
 # The real environment, as the process was started with it, before the file is read into it.
 _LAUNCHED = dict(os.environ)
 # Settings that came from the file, as opposed to the real environment.
@@ -50,10 +51,11 @@ def optional(text: str) -> str | None:
 
 
 def folder(text: str) -> Path:
-    """A folder that must be given, made absolute against the working directory with its links followed."""
+    """A folder that must be given, made absolute with its links followed. A relative one is read from the project
+    folder, as the .env file beside it means it, wherever the service was started from."""
     if not text.strip():
         raise ValueError("give a folder")
-    return Path(text).resolve()
+    return (PROJECT_ROOT / text).resolve()
 
 
 # Where DATA_DIR keeps each thing: Config.<name> is DATA_DIR/<place>. These are not settings of their own: the folder
@@ -208,7 +210,7 @@ class Config:
     # Models served by OpenAI-compatible servers (Ollama, LM Studio, mlx-vlm,
     # vLLM, llama-server, ...), each with backends tried in order; see
     # model_servers.example.toml. Missing: none.
-    MODEL_SERVERS_FILE = setting(lambda text: Path(text or PROJECT_ROOT / "model_servers.toml"), PROJECT_ROOT / "model_servers.toml")
+    MODEL_SERVERS_FILE = setting(lambda text: PROJECT_ROOT / (text or "model_servers.toml"), PROJECT_ROOT / "model_servers.toml")
     # Let /admin save model server commands (cmd, env), which run on this host
     # as this service's user. Off: /admin keeps only the ones the file gives.
     MODEL_SERVERS_ALLOW_COMMANDS = setting(flag, False)

@@ -1,10 +1,14 @@
 """core/config.py: one table of settings, read from the environment."""
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from core import PROJECT_ROOT, SOURCE_ROOT
 from core.config import SETTINGS, Config, Setting, flag, items, memory
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -112,11 +116,31 @@ def test_data_dir_holds_everything_the_service_keeps():
 
 
 def test_an_empty_folder_setting_is_refused(monkeypatch):
-    """Empty is no folder: refused at startup, rather than the working directory."""
+    """Empty is no folder: refused at startup, rather than the project folder."""
     for name in ("DATA_DIR", "IMAGE_DIR"):
         monkeypatch.setenv(name, " ")
         with pytest.raises(ValueError, match=f"{name}=' ' is not a valid value: give a folder"):
             SETTINGS[name].read()
+
+
+def test_a_relative_path_is_read_from_the_project_folder(tmp_path, monkeypatch):
+    """Wherever the service is started, DATA_DIR=data is the project's data/, as the .env file beside it means it; an
+    absolute path is itself."""
+    monkeypatch.chdir(tmp_path)
+    for name in ("DATA_DIR", "IMAGE_DIR", "BACKUP_DIR", "JOB_ENVS_DIR"):
+        monkeypatch.setenv(name, "here")
+        assert SETTINGS[name].read() == (PROJECT_ROOT / "here").resolve(), name
+    monkeypatch.setenv("MODEL_SERVERS_FILE", "servers.toml")
+    assert SETTINGS["MODEL_SERVERS_FILE"].read() == PROJECT_ROOT / "servers.toml"
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    assert SETTINGS["DATA_DIR"].read() == (tmp_path / "data").resolve()
+    # The settings file is found before the settings are read, as the process starts.
+    found = subprocess.run(
+        [sys.executable, "-c", "from core.config import ENV_FILE; print(ENV_FILE)"], cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(SOURCE_ROOT), "ENV_FILE": "mine.env"}, capture_output=True, text=True,
+        check=True, timeout=60,
+    )
+    assert found.stdout.strip() == str(PROJECT_ROOT / "mine.env")
 
 
 def test_the_images_folder_in_data_dir_is_followed_where_it_links(tmp_path, monkeypatch):

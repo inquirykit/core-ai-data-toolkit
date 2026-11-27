@@ -37,6 +37,33 @@ def test_auto_is_told_without_importing_torch_where_the_install_or_host_says_it(
     assert devices.resolve("auto") == "cpu"
 
 
+
+def test_a_mac_is_virtual_when_sysctl_says_so_or_cannot_tell(monkeypatch):
+    """kern.hv_vmm_present is 0 on a Mac's own hardware and 1 in a virtual machine, whose guest Metal may reach no GPU;
+    a Mac that cannot be asked (no sysctl, a timeout, no such key) is taken for a virtual one, so torch is asked."""
+    import subprocess
+    from types import SimpleNamespace
+
+    def answering(stdout):
+        return lambda *args, **kwargs: SimpleNamespace(stdout=stdout)
+
+    monkeypatch.setattr(subprocess, "run", answering("0\n"))
+    assert devices._virtual_mac() is False
+    monkeypatch.setattr(subprocess, "run", answering("1\n"))
+    assert devices._virtual_mac() is True
+    monkeypatch.setattr(subprocess, "run", answering(""))  # the key is not there
+    assert devices._virtual_mac() is True
+
+    def failing(error):
+        def run(*args, **kwargs):
+            raise error
+        return run
+
+    monkeypatch.setattr(subprocess, "run", failing(FileNotFoundError("sysctl")))
+    assert devices._virtual_mac() is True
+    monkeypatch.setattr(subprocess, "run", failing(subprocess.TimeoutExpired("sysctl", 5)))
+    assert devices._virtual_mac() is True
+
 def test_a_gpu_holds_nothing_before_torch_is_imported(monkeypatch):
     """DEFAULT_DEVICE=cuda or mps names the device without importing torch: a model loaded with no estimate is
     measured from 0 on the device, not from this process's RAM."""

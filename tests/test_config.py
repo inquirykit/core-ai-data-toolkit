@@ -68,6 +68,20 @@ def test_a_bad_value_names_its_variable(monkeypatch, raw, parse, minimum, wrong)
         Setting(parse, 3, minimum=minimum, name="TK_TEST_SETTING").read()
 
 
+@pytest.mark.parametrize("raw", ["gpu", "cuda:1", "metal"])
+def test_a_device_the_service_does_not_measure_is_refused(monkeypatch, raw):
+    """Only the first CUDA GPU's memory is measured (models/device.py), and a name torch has no device for would be
+    found out at the first load: startup stops, naming the setting."""
+    monkeypatch.setenv("DEFAULT_DEVICE", raw)
+    with pytest.raises(ValueError, match=f"DEFAULT_DEVICE='{raw}' is not a valid value: give one of auto, cpu, cuda, mps"):
+        SETTINGS["DEFAULT_DEVICE"].read()
+
+
+def test_a_device_is_read_whatever_its_case(monkeypatch):
+    monkeypatch.setenv("DEFAULT_DEVICE", " CUDA ")
+    assert SETTINGS["DEFAULT_DEVICE"].read() == "cuda"
+
+
 def test_a_bad_secret_is_not_shown(monkeypatch):
     monkeypatch.setenv("TK_TEST_SETTING", "shh")
     with pytest.raises(ValueError, match=r"TK_TEST_SETTING=\(hidden\)"):

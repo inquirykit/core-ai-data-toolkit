@@ -94,6 +94,17 @@ def memory(text: str) -> str:
 LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
 
+# The devices DEFAULT_DEVICE may name: cuda is the first GPU, the one whose memory is measured (models/device.py).
+DEVICES = ("auto", "cpu", "cuda", "mps")
+
+
+def device(text: str) -> str:
+    """A device models run on, as models/device.py resolves it."""
+    if text.strip().lower() not in DEVICES:
+        raise ValueError(f"give one of {', '.join(DEVICES)}")
+    return text.strip().lower()
+
+
 def level(text: str) -> str:
     """A logging level, as both Python's logging and uvicorn know it."""
     if text.strip().upper() not in LEVELS:
@@ -246,7 +257,7 @@ class Config:
     SECRETS_MASTER_KEY = setting(optional, None, secret=True)
 
     # Model settings
-    DEFAULT_DEVICE = setting(str, "auto", admin="restart")  # auto, cpu, cuda, mps
+    DEFAULT_DEVICE = setting(device, "auto", admin="restart")
     # Hub repos allowed to run their own Python code (FastVLM needs this, as do some embedding and rerank models).
     # TRUST_REMOTE_CODE=false disables it for all of them.
     TRUST_REMOTE_CODE = setting(flag, True)

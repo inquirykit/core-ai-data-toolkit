@@ -24,6 +24,7 @@ written as they are: one that looks like a spreadsheet's formula (=SUM(A1))
 is that text, which a spreadsheet opening the file may run.
 """
 
+import asyncio
 import csv
 import io
 import json
@@ -43,6 +44,14 @@ def _csv(lines: list[list[str]]) -> str:
     out = io.StringIO()
     csv.writer(out).writerows(lines)
     return out.getvalue()
+
+
+def _text(page: list[dict], columns: list[str], fields: dict[str, dict]) -> str:
+    """A page of rows as the file's text: a CSV line of ``columns`` a row (cells.py writes each cell), or a JSON line a
+    row when there are no columns. Blocking: a page of large cells takes seconds, so it runs on a thread."""
+    if columns:
+        return _csv([[cells.written(row.get(c), fields.get(c)) for c in columns] for row in page])
+    return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in page)
 
 
 async def exported(tables: TableStore, workspace: str, table: str, format: Literal["csv", "jsonl"],
@@ -68,8 +77,7 @@ async def exported(tables: TableStore, workspace: str, table: str, format: Liter
         if columns:
             yield _csv([columns])
         while page:
-            yield (_csv([[cells.written(row.get(c), fields.get(c)) for c in columns] for row in page]) if columns else
-                   "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in page))
+            yield await asyncio.to_thread(_text, page, columns, fields)
             if len(page) < PAGE:
                 break
             page = await tables.page_after(workspace, table, filters, search, page[-1]["id"], PAGE)

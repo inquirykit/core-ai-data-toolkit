@@ -5,25 +5,16 @@ A /db table's rows as a file to save, a page at a time: CSV, which imports.py re
 import csv
 import io
 import json
-from typing import Any, Literal
+from typing import Literal
 from collections.abc import AsyncIterator
 
 from core.errors import NotFound
 from db.tables import Filters, TableStore
 
+from . import cells
+
 # Rows read for each part of the file sent.
 PAGE = 1000
-
-
-def _cell(value: Any) -> str:
-    """A value as a CSV cell: text as it is, a list or an object as its JSON, nothing (null) empty."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (list, dict)):
-        return json.dumps(value, ensure_ascii=False)
-    return str(value)
 
 
 def _csv(lines: list[list[str]]) -> str:
@@ -52,7 +43,7 @@ async def exported(tables: TableStore, workspace: str, table: str, format: Liter
         if columns:
             yield _csv([columns])
         while page:
-            yield (_csv([[_cell(row.get(c)) for c in columns] for row in page]) if columns else
+            yield (_csv([[cells.written(row.get(c)) for c in columns] for row in page]) if columns else
                    "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in page))
             if len(page) < PAGE:
                 break

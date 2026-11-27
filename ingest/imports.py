@@ -14,14 +14,13 @@ table not there yet is made by its first rows, as any write makes it.
 A CSV's first line names its columns. Each name is made a field's name: what is
 not a letter, a digit or _ becomes _, and one starting with a digit gets f_
 before it ("First Name" is First_Name). A column named id is the row's id. A
-cell is text: a declared field's is read as its type (an integer, a number, a
-boolean as true/false/1/0/yes/no; a list, an object or a vector as JSON); an
-undeclared field's as a filter reads it (a number, true, false as such, else the
-text), so ?n=3 finds the row whose CSV gave n 3. In a file whose numbers are
-written with a decimal comma (core/datafiles.py guesses it, for a ";" file), a
-cell written so ("-12,5") is a number, for a number field or an undeclared one,
-as a data file's summary and AutoGluon read it. An empty cell is no value. A
-JSON Lines or JSON row is an object, taken as written.
+cell is text, read by the field it fills as cells.py says: a declared field's as
+its type, an undeclared field's as a filter reads it, so ?n=3 finds the row
+whose CSV gave n 3. In a file whose numbers are written with a decimal comma
+(core/datafiles.py guesses it, for a ";" file), a cell written so ("-12,5") is
+a number, for a number field or an undeclared one, as a data file's summary and
+AutoGluon read it. An empty cell is no value. A JSON Lines or JSON row is an
+object, taken as written.
 
 A row without an id gets one made from the task's start and the row's place in
 the file: a UUIDv7, as the routes make, so the rows sort after those made
@@ -49,7 +48,6 @@ ended or were deleted while the service was down, and uploads cut short.
 import asyncio
 import contextlib
 import hashlib
-import json
 import logging
 import os
 import re
@@ -57,13 +55,15 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 
 from core.datafiles import Rows, Unreadable
 from core.errors import Forbidden, NotFound, Refused, TooLarge
 from core.uploads import receive
-from db.tables import TableStore, check_name, filter_value
+from db.tables import TableStore, check_name
 from tasks.runner import FINISHED, Kind, TaskFailed, TaskRunner
+
+from . import cells
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,6 @@ CONCURRENCY = 2
 KEEP_DAYS = 30
 # Seconds after which an upload's partial file, left by a service that stopped during it, is deleted.
 PARTIAL_S = 86400.0
-BOOLEANS = {"true": True, "1": True, "yes": True, "false": False, "0": False, "no": False}
 NOT_NAME = re.compile(r"[^A-Za-z0-9_]+")
 
 Row = dict[str, Any]
@@ -108,35 +107,6 @@ def row_id(started_ms: int, salt: int, n: int) -> str:
     return f"{value:032x}"
 
 
-def _cell(text: str, field: dict[str, Any] | None, number: Callable[[str], float | None]) -> Any:
-    """A CSV cell as its field's type (ValueError when it is not one), or as a filter reads it on an undeclared field;
-    a number written with the file's decimal comma (``number``: Rows.number) is a number, for a number field or any."""
-    written = number(text)
-    if field is None:
-        if written is not None:
-            return written
-        try:
-            return filter_value(text)
-        except RecursionError:
-            raise ValueError(f"{text[:100]!r} is nested too deeply") from None
-    kind = field["type"]
-    if written is not None and kind in ("number", "any") and not field.get("list"):
-        return written
-    try:
-        if field.get("list") or kind in ("object", "vector"):
-            return json.loads(text)
-        if kind == "integer":
-            return int(text)
-        if kind == "number":
-            return float(text)
-        if kind == "boolean":
-            return BOOLEANS[text.strip().lower()]
-    except (ValueError, KeyError, RecursionError):
-        what = f"a list of {kind}" if field.get("list") else kind
-        raise ValueError(f"{field['name']}: {text[:100]!r} is not {what}") from None
-    return filter_value(text) if kind == "any" else text
-
-
 def _columns(rows: Rows) -> dict[str, str] | None:
     """A CSV's columns, each with the field it fills (``field_name``); None for JSON, whose keys are the fields.
     Unreadable when two columns would fill one field."""
@@ -158,7 +128,7 @@ def _batch(rows: Rows, columns: dict[str, str] | None, fields: dict[str, dict[st
     for where, row in rows.batch(size):
         if columns is not None and isinstance(row, dict):
             try:
-                row = {columns[c]: (cell if columns[c] == "id" else _cell(cell, fields.get(columns[c]), rows.number))
+                row = {columns[c]: (cell if columns[c] == "id" else cells.read(cell, fields.get(columns[c]), rows.number))
                        for c, cell in row.items() if cell != ""}
             except ValueError as e:
                 row = str(e)

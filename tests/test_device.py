@@ -106,3 +106,23 @@ def test_a_cuda_device_is_cuda_to_every_check():
         assert devices.is_cuda(device) and devices.pool(device) == "gpu" and dtype_name(None, device) == "float16"
     for device in ("cpu", "mps"):
         assert not devices.is_cuda(device) and devices.pool(device) == "ram" and dtype_name(None, device) == "float32"
+
+
+def test_releasing_memory_always_trims_the_heap_and_asks_no_torch_being_imported(monkeypatch):
+    """A model unloaded leaves freed heap behind whether or not torch was ever imported (a rules model, an AutoGluon
+    predictor's client); and torch half made in another thread (a model loading beside it) is not looked at."""
+    import importlib.machinery
+    import sys
+    import types
+
+    trimmed = []
+    monkeypatch.setattr(devices, "trim_heap", lambda: trimmed.append(True))
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    devices.release()
+    assert trimmed == [True] and "torch" not in sys.modules
+    half = types.ModuleType("torch")
+    half.__spec__ = importlib.machinery.ModuleSpec("torch", None)
+    half.__spec__._initializing = True
+    monkeypatch.setitem(sys.modules, "torch", half)
+    devices.release()  # it has no cuda yet: asking would fail
+    assert trimmed == [True, True]

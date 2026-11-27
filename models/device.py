@@ -181,17 +181,18 @@ def trim_heap() -> None:
 
 
 def release() -> None:
-    """Run the GC, drop cached device allocations and hand freed heap back to the OS."""
+    """Run the GC, drop cached device allocations and hand freed heap back to the OS, which it does whether or not a
+    model imported torch: one that never did (rules, a predictor's client) leaves freed heap behind too."""
     import gc
 
     gc.collect()
-    # Not imported yet, torch holds no memory to give back; importing it here would hold up the next load a second.
-    if "torch" not in sys.modules:
-        return
-    import torch
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-    mps = getattr(torch.backends, "mps", None)
-    if mps is not None and mps.is_available() and hasattr(torch, "mps"):
-        torch.mps.empty_cache()
+    # Not imported yet, torch holds no memory to give back; importing it here would hold up the next load a second, and
+    # torch half made by a model loading beside this one has no cuda yet.
+    torch = imported_torch()
+    if torch is not None:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        mps = getattr(torch.backends, "mps", None)
+        if mps is not None and mps.is_available() and hasattr(torch, "mps"):
+            torch.mps.empty_cache()
     trim_heap()

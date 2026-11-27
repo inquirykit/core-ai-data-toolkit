@@ -314,7 +314,7 @@ class TaskRunner:
         async with self._submitting:
             # The newest of its ref: one that waits in the queue (for a retry too) is the newest.
             latest = await self.store.latest(kind, ref)
-            if latest is not None and latest["status"] == QUEUED and not latest["cancel"]:
+            if latest is not None and latest["status"] == QUEUED:
                 return latest
             return await self._insert(id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id, policy)
 
@@ -335,13 +335,12 @@ class TaskRunner:
 
     async def cancel(self, id: str) -> dict[str, Any]:
         """Cancel a queued task, or stop a running one and wait for it to end. A finished one is left as is."""
-        row = await self.get(id)
-        if row["status"] in FINISHED:
-            return row
-        await self.store.request_cancel(id)
-        if await self.store.finish(id, CANCELLED, only_if=(QUEUED,)):
-            await self._finished(id)
+        row = await self.store.cancel(id)
+        if row is None:  # it had ended (NotFound: it is not there)
             return await self.get(id)
+        if row["status"] == CANCELLED:  # it was queued: ended as it was flagged
+            await self._finished(id)
+            return row
         running = self._running.get(id)
         if running is not None:
             await self._stop(self.kinds[row["kind"]], row, running)
@@ -448,7 +447,9 @@ class TaskRunner:
         watchdog = None
         try:
             row = await self.get(id)
-            if row["cancel"]:  # cancelled between the claim and now
+            # Cancelled between the claim and now, or left queued and flagged by an older service, whose cancel was two
+            # writes: it ends cancelled without running.
+            if row["cancel"]:
                 raise TaskCancelled()
             if kind.source is not None and self.tag is not None:
                 # A priority the queue does not know counts as normal, as it does when the queue picks (tasks/store.py).
@@ -531,7 +532,7 @@ class TaskRunner:
         """Settle a running task the service stopped under, or (``died``) left running when it died. One being
         cancelled ends cancelled. One whose kind resumes goes back in the queue, up to MAX_RESUMES times after a death
         (deaths are counted). Any other fails (interrupted), and its kind hears of it (``finished``)."""
-        if row["cancel"]:  # queued again, it would never start: claim skips a task being cancelled
+        if row["cancel"]:  # a cancel ends it, rather than queue it again
             if await self.store.finish(row["id"], CANCELLED, only_if=(RUNNING,)):
                 await self._finished(row["id"])
             return

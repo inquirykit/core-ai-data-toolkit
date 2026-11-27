@@ -5,7 +5,8 @@ of some kind (tasks/runner.py): a job (a script in its own process), an eval
 run, a webhook delivery. They are /db tables in the ``tasks`` workspace (db/tables.py),
 which the admin's Data section shows read-only; the store writes them with
 its own SQL, since a task is claimed with a conditional UPDATE so only one
-runner runs it.
+runner runs it, and cancelled with one: flagged, and ended there and then
+when it is queued.
 
 Every method is async: it runs on the database's thread pool
 (db/engine.py), never on the event loop. A write that clashes with a
@@ -218,11 +219,12 @@ class TaskStore(DocumentStore):
     @on_pool
     def due(self, kind: str, now: float, limit: int, busy: Sequence[str] = ()
             ) -> tuple[builtins.list[dict[str, Any]], float | None]:
-        """The first ``limit`` of the kind's queued tasks that may start by ``now`` (not those being cancelled, nor
-        those of a ``busy`` ref), the most urgent first, then the oldest, with only what picking one reads; and when
-        the first one waiting for its retry comes due. Their params can be large, and a queue long: the dispatcher
-        reads this on each task's start and end."""
-        queued = f"FROM {TASK} WHERE status = $queued AND kind = $kind AND cancel = false"
+        """The first ``limit`` of the kind's queued tasks that may start by ``now`` (not those of a ``busy`` ref), the
+        most urgent first, then the oldest, with only what picking one reads; and when the first one waiting for its
+        retry comes due. Their params can be large, and a queue long: the dispatcher reads this on each task's start
+        and end. A cancel ends a queued task as it flags it (``cancel``), so none of them is being cancelled; one an
+        older service left flagged starts, sees its flag and ends cancelled (tasks/runner.py)."""
+        queued = f"FROM {TASK} WHERE status = $queued AND kind = $kind"
         params: dict[str, Any] = {"queued": QUEUED, "kind": kind, "now": now}
         later = self._select(f"SELECT min(not_before) AS at {queued} AND not_before > $now", params)[0]["at"]
         params.update(busy=list(busy), limit=limit, names=list(PRIORITIES), ranks=list(PRIORITIES.values()),
@@ -260,7 +262,7 @@ class TaskStore(DocumentStore):
         """Mark a queued task running; False if it is no longer queued (cancelled, or claimed)."""
         return self._command(
             f"UPDATE {TASK} SET status = $running, started = $now, progress = null, message = 'starting' "
-            f"WHERE id = $id AND status = $queued AND cancel = false",
+            f"WHERE id = $id AND status = $queued",
             {"running": RUNNING, "now": time.time(), "id": id, "queued": QUEUED},
         ) == 1
 
@@ -301,8 +303,25 @@ class TaskStore(DocumentStore):
         self._command(f"UPDATE {TASK} SET state = $state::JSON WHERE id = $id", {"state": json.dumps(state), "id": id})
 
     @on_pool
-    def request_cancel(self, id: str) -> None:
-        self._command(f"UPDATE {TASK} SET cancel = true WHERE id = $id", {"id": id})
+    def cancel(self, id: str) -> dict[str, Any] | None:
+        """Ask a task to stop, in one statement: flag it, and end it cancelled there and then when it is queued (a
+        running one ends as its run does, ``finish``). The task as it now is; None when it had ended already, or is
+        not there. One write, so nothing cut between two leaves a queued task flagged, which nothing would start or
+        end."""
+        db = self._db()
+
+        def flag() -> dict[str, Any] | None:
+            ends = "CASE WHEN status = $queued THEN {} ELSE {} END"
+            changed = db.execute(
+                f"UPDATE {TASK} SET cancel = true, status = {ends.format('$cancelled', 'status')}, "
+                f"finished = {ends.format('$now', 'finished')}, result = {ends.format('NULL', 'result')}, "
+                f"error = {ends.format('NULL', 'error')} WHERE id = $id AND status = ANY($active)",
+                {"queued": QUEUED, "cancelled": CANCELLED, "now": time.time(), "id": id,
+                 "active": [QUEUED, RUNNING]})
+            return self._get(id) if changed else None
+
+        with self._writes:
+            return self._commit(db, flag)
 
     @on_pool
     def finish(self, id: str, status: str, result: Any = None, error: str | None = None,

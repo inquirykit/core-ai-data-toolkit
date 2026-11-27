@@ -654,7 +654,7 @@ def test_a_job_cancelled_as_its_process_starts_ends_cancelled(client, monkeypatc
     async def get_after_a_cancel(id):
         if process_started and process_started[-1] is not None:  # the first look once its process is there
             process_started.append(None)
-            await runner.tasks.store.request_cancel(id)
+            await runner.tasks.store.cancel(id)
         return await get(id)
 
     monkeypatch.setattr(procs, "track", tracked)

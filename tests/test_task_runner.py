@@ -290,16 +290,61 @@ def test_cancelling_a_running_task_asks_its_kind_to_stop_and_waits(store):
 
 
 def test_a_cancel_written_as_the_task_is_claimed_is_kept(store):
-    # The claim and the cancel at once, on two threads: the claim's update of the status must not put cancel back.
+    # The claim and the cancel at once, on two threads: the claim's update of the status must not put cancel back,
+    # and a task the cancel ended first is not claimed.
     async def scenario():
         kept = []
         for n in range(40):
             await store.insert(f"race-{n}", None, {}, kind="thing")
-            await asyncio.gather(store.claim(f"race-{n}"), store.request_cancel(f"race-{n}"))
-            kept.append((await store.get(f"race-{n}"))["cancel"])
+            claimed, _ = await asyncio.gather(store.claim(f"race-{n}"), store.cancel(f"race-{n}"))
+            row = await store.get(f"race-{n}")
+            kept.append(row["cancel"] and row["status"] == ("running" if claimed else CANCELLED))
         return kept
 
     assert all(asyncio.run(scenario()))
+
+
+def test_a_queued_task_left_flagged_is_started_and_ends_cancelled(store):
+    """A cancel was two writes, the flag and then the status, so one cut between them (the service died, or its
+    request was cut at shutdown) left a queued task flagged, which nothing started and nothing ended. A cancel is one
+    statement now; a row an older service left so is claimed, sees its flag before its run, and ends cancelled, its
+    kind told."""
+    from tasks.store import TASK
+
+    async def scenario():
+        ran, ended = [], []
+
+        async def run(task):
+            ran.append(task["ref"])
+
+        async def finished(task):
+            ended.append(task["status"])
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run, finished=finished))
+        task = await tasks.submit("thing", ref="a")
+        await store._run(store._command, f"UPDATE {TASK} SET cancel = true WHERE id = $id", {"id": task["id"]})
+        await tasks.start()
+        await until_async(lambda: _status(store, task["id"], CANCELLED), 5)
+        await tasks.stop()
+        return ran, ended
+
+    assert asyncio.run(scenario()) == ([], ["cancelled"])
+
+
+def test_a_cancel_flags_a_task_and_ends_a_queued_one_in_one_write(store):
+    async def scenario():
+        for id in ("queued", "running", "ended"):
+            await store.insert(id, None, {}, kind="thing")
+        await store.claim("running")
+        await store.cancel("ended")  # queued: it ends cancelled
+        return [await store.cancel(id) for id in ("queued", "running", "ended", "absent")]
+
+    queued, running, ended, absent = asyncio.run(scenario())
+    assert (queued["status"], queued["cancel"]) == (CANCELLED, True) and queued["finished"] is not None
+    # A running one ends as its run does; one that ended, or is not there, is left as it is.
+    assert (running["status"], running["cancel"]) == ("running", True) and running["finished"] is None
+    assert ended is None and absent is None
 
 
 async def _status(store, id, status):
@@ -389,7 +434,7 @@ def test_a_task_being_cancelled_as_the_service_stops_ends_cancelled(store):
         await tasks.start()
         task = await tasks.submit("thing", ref="a")
         await until_async(lambda: asyncio.sleep(0, recorder.order == ["a"]))
-        await store.request_cancel(task["id"])  # as cancel() does before it waits for the run
+        await store.cancel(task["id"])  # as cancel() does before it waits for the run
         await tasks.stop()
         return await tasks.get(task["id"])
 

@@ -444,10 +444,9 @@ def test_a_delete_that_waited_for_its_table_s_drop_deletes_nothing(store, monkey
     assert out == ["ok"]
 
 
-@pytest.mark.parametrize("how", ["put_edges", "transaction"])
-def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, monkeypatch, own_db, how):
+def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, monkeypatch, own_db):
     # The edge's write holds no gate of that table, so a drop of it would not wait: the edge is refused, as one to a
-    # table that is not there.
+    # table that is not there. PUT /_edges is a transaction of its edges alone, so this is every edge write.
     from db.tables import TableError
 
     store._upsert("w", "s", {"id": "1"})
@@ -462,10 +461,7 @@ def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, m
     monkeypatch.setattr(store, "_writing", late)
     e = edge("knows", "s/1", "t/a")
     with pytest.raises(TableError, match="No table 't'"):
-        if how == "put_edges":
-            store.put_edges.__wrapped__(store, "w", [e])
-        else:
-            store._transaction("w", edges=[e])
+        store._transaction("w", edges=[e])
     assert own_db.open().rows("SELECT * FROM w._edges") == []
 
 

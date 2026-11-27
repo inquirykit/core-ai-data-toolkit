@@ -815,7 +815,7 @@ def test_a_drop_and_the_writes_to_its_table_wait_for_each_other(own_db, monkeypa
     store._upsert("w", "t", {"id": "a"})
     with monkeypatch.context() as m:
         m.setattr(store, "_put_edge", paused(store._put_edge))
-        waits_for(lambda: store.put_edges.__wrapped__(store, "w", [{"type": "knows", "from": "t/a", "to": "t/a"}]),
+        waits_for(lambda: store._transaction("w", edges=[{"type": "knows", "from": "t/a", "to": "t/a"}]),
                   lambda: store._drop_table("w", "t"))
         # A transaction's edge to a table it neither puts to nor deletes from.
         store._upsert("w", "t", {"id": "a"})

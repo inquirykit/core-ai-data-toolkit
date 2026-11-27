@@ -37,12 +37,12 @@ import duckdb
 
 from core.errors import Unavailable
 
-from .engine import SEQUENCE, Conn, db_message, on_long_pool, on_pool, quote, retried
-from .schema import (EMPTY, edges_of, ordered, check_direction, check_edge, check_edge_ref, check_filter, check_id,
+from .engine import SEQUENCE, Conn, db_message, on_long_pool, on_pool, quote
+from .schema import (EMPTY, edges_of, ordered, check_direction, check_filter, check_id,
     check_name, Conflict, EdgeRef, encode_cursor, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, NotFound, QueryText,
     TableError)
 from .ddl import SCAN_BATCH
-from .rows import Filters, Sort, _ends
+from .rows import Filters, Sort
 from .tables import TableStore
 
 # An edge's ends, as its filters and sorts name them: the columns of its table and of its row's id.
@@ -68,16 +68,15 @@ class GraphStore(TableStore):
 
     _IS = "type = $type AND from_table = $ft AND from_id = $fi AND to_table = $tt AND to_id = $ti"
 
-    def _put_edge(self, db: Conn, workspace: str, ref: EdgeRef, props: dict[str, Any], gated: set[str]) -> bool:
-        """Store the edge, replacing the properties of the one already joining the pair. True when new."""
+    def _put_edge(self, db: Conn, workspace: str, ref: EdgeRef, props: dict[str, Any], gated: set[str]) -> None:
+        """Store the edge, replacing the properties of the one already joining the pair."""
         self._vertex(workspace, ref.from_table, ref.from_id, db, "the edge's from", gated)
         self._vertex(workspace, ref.to_table, ref.to_id, db, "the edge's to", gated)
         params = {**self._ref_params(ref), "props": json.dumps(props)}
         if db.execute(f"UPDATE {edges_of(workspace)} SET props = $props::JSON WHERE {self._IS}", params):
-            return False
+            return
         db.execute(f"INSERT INTO {edges_of(workspace)} (type, from_table, from_id, to_table, to_id, props, _seq) "
                    f"VALUES ($type, $ft, $fi, $tt, $ti, $props::JSON, nextval('{SEQUENCE}'))", params)
-        return True
 
     def _apply_edges(self, db: Conn, workspace: str, puts: list[tuple[EdgeRef, dict[str, Any]]],
                      deletes: list[EdgeRef], gated: set[str]) -> None:
@@ -89,32 +88,15 @@ class GraphStore(TableStore):
     def _delete_edge(self, db: Conn, workspace: str, ref: EdgeRef) -> None:
         db.execute(f"DELETE FROM {edges_of(workspace)} WHERE {self._IS}", self._ref_params(ref))
 
-    @on_pool
-    @retried
-    def put_edges(self, workspace: str, edges: list[dict[str, Any]], *, owner: str | None = None) -> list[bool]:
-        """Store the edges (``{type, from: 'table/id', to: 'table/id', ...properties}``), all or none; for each,
-        whether it was new. 400 unless both ends are rows of graph tables."""
-        checked = [check_edge(e) for e in edges]
-        self._tables(workspace)
-        self._check_owner(workspace, _ends(ref for ref, _ in checked), owner)
-        # The gates of the tables its ends are in, so a drop of one waits for it, and it for the drop; one that is not
-        # there gets none (the edge is refused), so names made up leave no gate behind.
-        ends = {t for ref, _ in checked for t in (ref.from_table, ref.to_table)}
-        with self._making(workspace, [], [ref.type for ref, _ in checked], owner):
-            gated = {t for t in ends if t in self._tables(workspace)}
-            with self._writing(workspace, list(gated)) as db:
-                return [self._put_edge(db, workspace, ref, props, gated) for ref, props in checked]
+    async def put_edges(self, workspace: str, edges: list[dict[str, Any]], *, owner: str | None = None) -> None:
+        """Store the edges (``{type, from: 'table/id', to: 'table/id', ...properties}``), all or none: a transaction
+        of them alone (rows.py). 400 unless both ends are rows of graph tables."""
+        await self.transaction(workspace, edges=edges, owner=owner)
 
-    @on_pool
-    @retried
-    def delete_edges(self, workspace: str, edges: list[dict[str, Any]], *, owner: str | None = None) -> None:
-        """Delete these edges (by type, from and to); ones that are not there are ignored."""
-        refs = [check_edge_ref(e) for e in edges]
-        self._tables(workspace)
-        self._check_owner(workspace, _ends(refs), owner)
-        with self._writing() as db:
-            for ref in refs:
-                self._delete_edge(db, workspace, ref)
+    async def delete_edges(self, workspace: str, edges: list[dict[str, Any]], *, owner: str | None = None) -> None:
+        """Delete these edges (by type, from and to), all or none: a transaction of them alone (rows.py). Ones that
+        are not there are ignored."""
+        await self.transaction(workspace, delete_edges=edges, owner=owner)
 
     @on_pool
     def create_edge_type(self, workspace: str, edge_type: str, *, owner: str | None = None) -> dict[str, Any]:

@@ -88,7 +88,7 @@ export function DataSection() {
       ),
     query: (w) =>
       w.tables.length ? (
-        <QueryPanel key={`${w.name}/sql`} workspace={w} kind="sql" startTable={loc.queryTable} />
+        <QueryPanel key={`${w.name}/sql`} workspace={w} kind="sql" startTable={loc.queryTable} startEdge={loc.queryEdge} />
       ) : (
         <EmptyCard icon={SquareTerminal} title={`No tables in ${w.name} yet`} body="SQL query reads the workspace's tables. Create one on the left, or let a client's first write make it." />
       ),

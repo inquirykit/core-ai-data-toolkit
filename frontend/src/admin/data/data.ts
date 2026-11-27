@@ -144,6 +144,8 @@ export interface DataLocation {
   query?: boolean;
   /** The table the SQL query starts with a query of, run at once (``?t=``) */
   queryTable?: string;
+  /** The edge type the SQL query starts with a query of, run at once (``?e=``): an edge type page's link */
+  queryEdge?: string;
   /** The workspace's Graph query, SQL whose edge rows are drawn ("#/data/app/_graph"; no table is called _graph) */
   graph?: boolean;
   /** The workspace's diagram: its tables, their table refs and its relationships ("#/data/app/_diagram") */
@@ -223,7 +225,9 @@ export function locationFromHash(hash: string): DataLocation {
   } else if (workspace && table === "_query") {
     loc.query = true;
     const t = params.get("t");
+    const e = params.get("e");
     if (t) loc.queryTable = t;
+    if (e) loc.queryEdge = e;
   } else if (workspace && (table === "_views" || table === "_dashboards") && view) {
     if (table === "_views") loc.viewName = view;
     else loc.dashboard = view;
@@ -265,7 +269,8 @@ export function dataHash(loc: DataLocation): string {
     if (loc.diagram) return [...parts, "_diagram"].join("/");
     if (loc.query) {
       parts.push("_query");
-      return parts.join("/") + (loc.queryTable ? `?t=${encodeURIComponent(loc.queryTable)}` : "");
+      const query = [["t", loc.queryTable], ["e", loc.queryEdge]].filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`);
+      return parts.join("/") + (query.length ? `?${query.join("&")}` : "");
     }
     if (loc.graph) {
       parts.push("_graph");
@@ -516,8 +521,7 @@ export function parseRow(text: string): { row: Record<string, unknown> } | { err
 
 // ---------------------------------------------------------------------- sql
 // What the pages that send SQL to POST /db/{ws}/_query share: the query page
-// (query/), a graph table's and an edge type's pages (graph/edges.ts) and the
-// views (views/views.ts).
+// (query/) and the views (views/views.ts).
 
 /** A row of a query's result: any JSON object. */
 export type QueryRow = Record<string, unknown>;

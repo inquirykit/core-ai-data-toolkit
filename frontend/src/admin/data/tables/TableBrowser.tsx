@@ -10,12 +10,11 @@
 // files (DataBucket.tsx) instead, with no row editor, schema or search.
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, ListFilter, LoaderCircle, Network, Plus, RotateCw, Search, SquareTerminal, X } from "lucide-react";
+import { Download, LoaderCircle, Network, Plus, RotateCw, Search, SquareTerminal, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAction } from "../../../shared/action";
 import { useApi, queryString } from "../../../shared/api";
 import { downloadResponse } from "../../../shared/browser";
@@ -26,10 +25,6 @@ import {
   columnsOf,
   countQuery,
   dataHash,
-  FILTER_OPERATORS,
-  filterKey,
-  filterLabel,
-  type FilterOperator,
   keeperOf,
   listQuery,
   nextSort,
@@ -48,6 +43,7 @@ import { ImportButton, TableImports } from "./TableImport";
 import { BucketFiles } from "../buckets/DataBucket";
 import { NearestRows, NearestSearch } from "./DataNearest";
 import { PinToggle, type Pins } from "../DataPins";
+import { FilterChips, FilterForm } from "../DataFilters";
 import { useRefCells } from "../DataRefs";
 import { RowEditor } from "../DataRowEditor";
 import { RowsGrid } from "../DataRows";
@@ -336,38 +332,13 @@ function TableRows(props: {
           </Button>
         )}
       </div>
-      {filters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {filters.map(([field, value], i) => (
-            <Badge key={i} variant="secondary" className="gap-1 pr-1 font-mono">
-              {filterLabel(field)} {value}
-              <button
-                type="button"
-                aria-label={`Remove filter ${field}`}
-                className="grid size-4 place-items-center rounded-sm hover:bg-background"
-                onClick={() => {
-                  setFilters((f) => f.filter((_, j) => j !== i));
-                  firstPage();
-                }}
-              >
-                <X className="size-3" />
-              </button>
-            </Badge>
-          ))}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-6 px-2 text-xs"
-            onClick={() => {
-              setFilters([]);
-              firstPage();
-            }}
-          >
-            Clear
-          </Button>
-        </div>
-      )}
+      <FilterChips
+        filters={filters}
+        onChange={(f) => {
+          setFilters(f);
+          firstPage();
+        }}
+      />
       {!props.readOnly && <TableImports workspace={workspace} table={table} onEnded={imported} />}
       {error && <Notice notice={{ text: error, kind: "error" }} />}
 
@@ -456,67 +427,6 @@ function SearchForm(props: { fields: string[]; search: string; onSearch(search: 
           Clear
         </Button>
       )}
-    </form>
-  );
-}
-
-/** A filter to add: a field, what it compares (= by default) and a value; ``onAdd`` gets its key (``price:gte``). */
-function FilterForm({ columns, onAdd }: { columns: string[]; onAdd(key: string, value: string): void }) {
-  const [field, setField] = useState("");
-  const [op, setOp] = useState<FilterOperator>("");
-  const [value, setValue] = useState("");
-  const listId = "data-columns";
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    onAdd(filterKey(field.trim(), op), value);
-    setField("");
-    setOp("");
-    setValue("");
-  };
-  return (
-    <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
-      <ListFilter className="size-4 text-muted-foreground" aria-hidden="true" />
-      <Input
-        aria-label="Field"
-        placeholder="field"
-        list={listId}
-        required
-        pattern="[A-Za-z_][A-Za-z0-9_]*"
-        autoComplete="off"
-        className="h-8 w-36 font-mono text-xs"
-        value={field}
-        onChange={(e) => setField(e.target.value)}
-      />
-      {/* "" is equality: a Select item cannot have an empty value, so it is "=" there. */}
-      <Select value={op || "="} onValueChange={(v) => setOp(v === "=" ? "" : (v as FilterOperator))}>
-        <SelectTrigger size="sm" className="w-16 font-mono" aria-label="Compare" title="≠ keeps the rows without the field too; > ≥ < ≤ compare numbers, or texts (2026-01-01 before 2026-02-01)">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {FILTER_OPERATORS.map(([o, sign]) => (
-            <SelectItem key={sign} value={o || "="}>
-              {sign}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Input
-        aria-label="Value"
-        placeholder='value, 30, true, null, "30"'
-        title='Numbers, true, false and null match as such; quote to match text: "30". A list field matches when it holds the value.'
-        autoComplete="off"
-        className="h-8 w-52 font-mono text-xs"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-      />
-      <Button type="submit" variant="secondary" size="sm">
-        Filter
-      </Button>
-      <datalist id={listId}>
-        {columns.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
     </form>
   );
 }

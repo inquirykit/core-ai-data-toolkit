@@ -89,11 +89,13 @@ describe("the data location in the hash", () => {
     expect(locationFromHash("#/data/app/_diagram")).toEqual({ workspace: "app", table: undefined, diagram: true });
   });
 
-  it("points at the query panel, with the table to start from", () => {
+  it("points at the query panel, with the table or edge type to start from", () => {
     expect(dataHash({ workspace: "app", query: true })).toBe("#/data/app/_query");
     expect(dataHash({ workspace: "app", query: true, queryTable: "to do" })).toBe("#/data/app/_query?t=to%20do");
     expect(locationFromHash("#/data/app/_query")).toEqual({ workspace: "app", table: undefined, query: true });
     expect(locationFromHash("#/data/app/_query?t=todo")).toEqual({ workspace: "app", table: undefined, query: true, queryTable: "todo" });
+    expect(dataHash({ workspace: "app", query: true, queryEdge: "knows" })).toBe("#/data/app/_query?e=knows");
+    expect(locationFromHash("#/data/app/_query?e=knows")).toEqual({ workspace: "app", table: undefined, query: true, queryEdge: "knows" });
     // The query flag wins over a table in the location.
     expect(dataHash({ workspace: "app", table: "todo", query: true })).toBe("#/data/app/_query");
   });

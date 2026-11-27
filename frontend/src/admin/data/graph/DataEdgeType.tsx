@@ -1,5 +1,5 @@
 // A relationship (an edge type) of the Data section (#/data/<ws>/_edges/<type>): the tables it
-// joins (GET /db/{ws}/_edges) and its edges, filtered by an SQL condition
+// joins (GET /db/{ws}/_edges) and its edges, filtered and sorted as a table's rows are
 // (DataGraphRows.tsx). Its drawing is the Graph query's, started with its
 // edges; an admin can drop it. An empty one shows how its first edge is written.
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";

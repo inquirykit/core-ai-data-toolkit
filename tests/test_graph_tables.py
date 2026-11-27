@@ -475,13 +475,19 @@ def test_a_drop_that_meets_a_delete_of_an_edge_at_its_rows_runs_again_once_it_co
     store._transaction("w", puts={"t": [{"id": "a"}], "u": [{"id": "1"}]}, edges=[edge("knows", "t/a", "u/1")])
     paused_at = "_delete_edge" if deleting == "an edge" else "_delete_ids"
     real, inside, go, out = getattr(store, paused_at), threading.Event(), threading.Event(), {}
+    real_check, attempts = store._check_unreferenced, []
 
     def paused(*args, **kwargs):
         real(*args, **kwargs)
         inside.set()
         go.wait(5)
 
+    def counted(*args, **kwargs):  # once a drop's attempt
+        attempts.append(True)
+        return real_check(*args, **kwargs)
+
     monkeypatch.setattr(store, paused_at, paused)
+    monkeypatch.setattr(store, "_check_unreferenced", counted)
 
     def delete():
         if deleting == "an edge":
@@ -506,7 +512,36 @@ def test_a_drop_that_meets_a_delete_of_an_edge_at_its_rows_runs_again_once_it_co
     go.set()
     writer.join(5)
     dropping.join(5)
-    assert out == {"delete": "ok", "drop": "ok"} and not store._has("w", "u")
+    # Two attempts at least: it met the delete, then dropped once that committed.
+    assert out == {"delete": "ok", "drop": "ok"} and not store._has("w", "u") and len(attempts) >= 2
+
+
+def test_a_drop_that_meets_a_delete_of_an_edge_every_time_is_a_conflict(store, monkeypatch):
+    """A delete that stays uncommitted past the drop's tries: the drop gives up as a Conflict (409) that says to try
+    again, not with the database's error, and the table stays."""
+    import threading
+
+    from db.engine import Clash
+
+    store._transaction("w", puts={"t": [{"id": "a"}], "u": [{"id": "1"}]}, edges=[edge("knows", "t/a", "u/1")])
+    real, inside, go = store._delete_edge, threading.Event(), threading.Event()
+
+    def paused(*args, **kwargs):
+        real(*args, **kwargs)
+        inside.set()
+        go.wait(10)
+
+    monkeypatch.setattr(store, "_delete_edge", paused)
+    writer = threading.Thread(target=store._transaction, args=("w",), kwargs={"delete_edges": [edge("knows", "t/a", "u/1")]})
+    writer.start()
+    try:
+        assert inside.wait(5)
+        with pytest.raises(Clash, match="drop it again"):
+            store._drop_table("w", "u")
+    finally:
+        go.set()
+        writer.join(5)
+    assert store._has("w", "u")
 
 
 def test_a_drop_of_an_edge_type_that_meets_a_delete_of_its_edges_runs_again_once_it_commits(store, monkeypatch):

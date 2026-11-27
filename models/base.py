@@ -561,8 +561,9 @@ class BaseModel(ABC):
         await _call(self._on_device(devices.release))
 
     def _on_device(self, fn: Callable) -> Callable:
-        """``fn``, made to wait for other models' work when the device is MPS."""
-        if self.device != "mps" or inspect.iscoroutinefunction(fn):
+        """``fn``, made to wait for other models' work when the model is on MPS: its memory is there (``memory_device``;
+        a model that runs on the CPU whatever the device uses no GPU)."""
+        if self.memory_device != "mps" or inspect.iscoroutinefunction(fn):
             return fn
         return functools.partial(devices.one_at_a_time, fn)
 

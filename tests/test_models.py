@@ -62,6 +62,26 @@ def test_models_take_turns_only_on_mps(device, peak):
     asyncio.run(scenario())
     assert Busy.peak == peak
 
+
+def test_a_model_that_runs_on_the_cpu_never_waits_for_the_mps_turn():
+    """A model whose weights stay on the CPU whatever the device (rules, a custom model: on_device False) uses no
+    Apple GPU, so it does not wait behind models that do."""
+
+    class Rules(Busy):
+        on_device = False
+
+    Busy.guard, Busy.running, Busy.peak = threading.Lock(), 0, 0
+
+    async def scenario():
+        models = [Rules(name, "t", device="mps") for name in ("a", "b")]
+        for model in models:
+            await model.start()
+        await asyncio.gather(*(model.run("hi") for model in models))
+
+    asyncio.run(scenario())
+    assert Busy.peak == 2
+
+
 def test_unload_drops_everything_load_created():
     async def scenario():
         model = Tiny("tiny", "t")

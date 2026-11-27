@@ -4,7 +4,8 @@
 // another table naming the rows is a column of how many of its rows name each,
 // a link to them; a row's editor (DataRowEditor.tsx) lists both under its
 // JSON, its own refs each changed by picking rows of its table, which rewrites
-// the JSON. refs.ts writes their SQL.
+// the JSON. The names, the counts and the picker's rows are the server's
+// (POST .../_names, POST .../_referrers, GET .../_names); refs.ts holds the rest.
 import { useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -15,9 +16,9 @@ import { useDebounced } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
 import { errorText } from "../../shared/query";
 import { dataHash, describeField, type FieldInfo, type Row, type TableInfo } from "./data";
-import { backColumn, backLabel, countsSql, idsOf, namedIds, namesSql, pickSql, referrers, tableRefs, withRef, type Referrer } from "./refs";
+import { backColumn, backLabel, idsOf, namedIds, referrers, tableRefs, withRef, type Referrer } from "./refs";
 
-/** The most names one query reads (POST /db/{ws}/_query's limit): past it, a row is shown by its id. */
+/** The most ids one read of names or counts takes (POST .../_names, .../_referrers): past it, a row is shown by its id. */
 const NAMES_LIMIT = 1000;
 /** The rows a picker offers at once: typing narrows them, once it pauses this long (ms). */
 const PICK_LIMIT = 20;
@@ -33,10 +34,13 @@ const NO_COUNTS: Counts = new Map();
 /** A link's click (or Enter) is not one on the grid's row, which opens that row. */
 const own = (e: SyntheticEvent) => e.stopPropagation();
 
-/** The names, by table ref and id, of the rows the rows' table refs name: a query a ref field, keyed under ``key``. */
-function useRefNames(workspace: string, tables: TableInfo[], refs: FieldInfo[], rows: Row[] | null, key: unknown[]): Names {
+/** The names, by table ref and id, of the rows the rows' table refs name (the first NAMES_LIMIT): a read a ref field, keyed under ``key``. */
+function useRefNames(workspace: string, refs: FieldInfo[], rows: Row[] | null, key: unknown[]): Names {
   const client = useApi();
-  const wanted = useMemo(() => refs.map((f) => ({ f, ids: rows ? namedIds(rows, f.name) : [] })).filter((w) => w.ids.length), [refs, rows]);
+  const wanted = useMemo(
+    () => refs.map((f) => ({ f, ids: rows ? namedIds(rows, f.name).slice(0, NAMES_LIMIT) : [] })).filter((w) => w.ids.length),
+    [refs, rows],
+  );
   const names = useQuery({
     queryKey: [...key, "names", wanted.map(({ f, ids }) => [f.name, f.to, ids])],
     enabled: wanted.length > 0,
@@ -44,32 +48,26 @@ function useRefNames(workspace: string, tables: TableInfo[], refs: FieldInfo[], 
     queryFn: ({ signal }): Promise<Names> =>
       Promise.all(
         wanted.map(async ({ f, ids }) => {
-          const to = f.to!;
-          const body = { ...namesSql(to, tables.find((t) => t.name === to)?.fields ?? [], ids), limit: NAMES_LIMIT };
-          const found = await client.post("/db/{workspace}/_query", { params: { path: { workspace } }, body, signal });
-          return [f.name, new Map(found.rows.map((r) => [String(r.id), r.name == null ? null : String(r.name)]))] as const;
+          const found = await client.post("/db/{workspace}/{table}/_names", { params: { path: { workspace, table: f.to! } }, body: { ids }, signal });
+          return [f.name, new Map(found.names.map((r) => [r.id, r.name]))] as const;
         }),
       ).then((pairs) => new Map(pairs)),
   });
   return wanted.length ? (names.data ?? NO_NAMES) : NO_NAMES;
 }
 
-/** How many rows of each referrer name each of the rows, by its column: a query a referrer, keyed under ``key``. */
-function useRefCounts(workspace: string, named: Referrer[], rows: Row[] | null, key: unknown[]): Counts {
+/** How many rows of each referrer of ``table`` name each of the rows, by the referrer's column: one read, keyed under ``key``. */
+function useRefCounts(workspace: string, table: string, named: Referrer[], rows: Row[] | null, key: unknown[]): Counts {
   const client = useApi();
-  const ids = useMemo(() => rows?.map((r) => r.id) ?? [], [rows]);
+  const ids = useMemo(() => rows?.slice(0, NAMES_LIMIT).map((r) => r.id) ?? [], [rows]);
   const counts = useQuery({
     queryKey: [...key, "counts", named.map(backColumn), ids],
     enabled: named.length > 0 && ids.length > 0,
     placeholderData: keepPreviousData,
-    queryFn: ({ signal }): Promise<Counts> =>
-      Promise.all(
-        named.map(async (r) => {
-          const body = { ...countsSql(r, ids), limit: NAMES_LIMIT };
-          const found = await client.post("/db/{workspace}/_query", { params: { path: { workspace } }, body, signal });
-          return [backColumn(r), new Map(found.rows.map((x) => [String(x.id), Number(x.n)]))] as const;
-        }),
-      ).then((pairs) => new Map(pairs)),
+    queryFn: async ({ signal }): Promise<Counts> => {
+      const found = await client.post("/db/{workspace}/{table}/_referrers", { params: { path: { workspace, table } }, body: { ids }, signal });
+      return new Map(found.referrers.map((r) => [`${r.table}:${r.field}`, new Map(Object.entries(r.counts))]));
+    },
   });
   return named.length && ids.length ? (counts.data ?? NO_COUNTS) : NO_COUNTS;
 }
@@ -85,8 +83,8 @@ export function useRefCells(workspace: string, table: string, tables: TableInfo[
   const refs = useMemo(() => tableRefs(fields ?? []), [fields]);
   const named = useMemo(() => referrers(tables, table), [tables, table]);
   const key = ["db", "rows", workspace, table];
-  const names = useRefNames(workspace, tables, refs, rows, key);
-  const counts = useRefCounts(workspace, named, rows, key);
+  const names = useRefNames(workspace, refs, rows, key);
+  const counts = useRefCounts(workspace, table, named, rows, key);
   const heads = useMemo(
     () =>
       new Map(
@@ -170,11 +168,11 @@ export function RowRefs(props: {
   const row = parsed.ok ? (parsed.value as Row) : null;
   const rows = useMemo(() => (row ? [row] : null), [row]);
   const key = ["db", "rows", workspace, props.table, "editor"];
-  const names = useRefNames(workspace, tables, refs, rows, key);
+  const names = useRefNames(workspace, refs, rows, key);
   const named = useMemo(() => referrers(tables, props.table), [tables, props.table]);
   // Only a row that is there is named: not a new one, nor one whose id is being typed.
   const saved = useMemo(() => (props.id ? [{ id: props.id }] : null), [props.id]);
-  const counts = useRefCounts(workspace, named, saved, key);
+  const counts = useRefCounts(workspace, props.table, named, saved, key);
   const [picking, setPicking] = useState<string | null>(null);
   const [error, setError] = useState("");
   if (!refs.length && !(props.id && named.length)) return null;
@@ -223,7 +221,6 @@ export function RowRefs(props: {
               <RefPicker
                 workspace={workspace}
                 to={to}
-                fields={tables.find((t) => t.name === to)?.fields ?? []}
                 taken={ids}
                 onPick={(id) => {
                   set(f, f.list ? [...ids, id] : [id]);
@@ -249,7 +246,7 @@ export function RowRefs(props: {
 }
 
 /** The rows of ``to`` to pick from, by name: those whose id or name holds what is typed, PICK_LIMIT at most. */
-function RefPicker(props: { workspace: string; to: string; fields: FieldInfo[]; taken: string[]; onPick(id: string): void }) {
+function RefPicker(props: { workspace: string; to: string; taken: string[]; onPick(id: string): void }) {
   const client = useApi();
   const { workspace, to } = props;
   const [typed, setTyped] = useState("");
@@ -259,9 +256,9 @@ function RefPicker(props: { workspace: string; to: string; fields: FieldInfo[]; 
     queryKey: ["db", "rows", workspace, to, "pick", settled],
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
-      client.post("/db/{workspace}/_query", { params: { path: { workspace } }, body: { ...pickSql(to, props.fields, settled), limit: PICK_LIMIT }, signal }),
+      client.get("/db/{workspace}/{table}/_names", { params: { path: { workspace, table: to }, query: { _q: settled.trim() || undefined, _limit: PICK_LIMIT } }, signal }),
   });
-  const rows = found.data?.rows ?? [];
+  const rows = found.data?.names ?? [];
   const error = errorText(found.error);
   return (
     <div className="grid gap-1 sm:ml-[7.4rem]">
@@ -276,23 +273,19 @@ function RefPicker(props: { workspace: string; to: string; fields: FieldInfo[]; 
         onChange={(e) => setTyped(e.target.value)}
       />
       <ul aria-label={`Rows of ${to}`} className="max-h-48 overflow-auto rounded-md border">
-        {rows.map((r) => {
-          const id = String(r.id);
-          const name = r.name == null ? null : String(r.name);
-          return (
-            <li key={id}>
-              <button
-                type="button"
-                disabled={props.taken.includes(id)}
-                className="flex w-full items-center gap-2 px-2 py-1 text-left text-sm hover:bg-muted disabled:opacity-50"
-                onClick={() => props.onPick(id)}
-              >
-                <span className="truncate">{name ?? id}</span>
-                {name !== null && <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">{id}</span>}
-              </button>
-            </li>
-          );
-        })}
+        {rows.map(({ id, name }) => (
+          <li key={id}>
+            <button
+              type="button"
+              disabled={props.taken.includes(id)}
+              className="flex w-full items-center gap-2 px-2 py-1 text-left text-sm hover:bg-muted disabled:opacity-50"
+              onClick={() => props.onPick(id)}
+            >
+              <span className="truncate">{name ?? id}</span>
+              {name !== null && <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">{id}</span>}
+            </button>
+          </li>
+        ))}
         {found.data && !rows.length && (
           <li className="px-2 py-1 text-xs text-muted-foreground">{typed.trim() ? `No row of ${to} holds "${typed.trim()}"` : `${to} has no rows yet`}</li>
         )}

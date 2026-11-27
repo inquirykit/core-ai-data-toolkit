@@ -89,7 +89,7 @@ make lock                            # after editing pyproject.toml: refresh uv.
 ### Frontend
 
 The pages are a React + TypeScript app in `frontend/`, built with Vite into
-`api/static` (not committed). The UI is Tailwind CSS v4 with
+`src/api/static` (not committed). The UI is Tailwind CSS v4 with
 [shadcn/ui](https://ui.shadcn.com) components (Radix primitives, copied into
 `src/components/ui/`), lucide icons and `motion` for animations. The theme
 (light, dark, or the system's) is chosen in the sidebar and kept per browser.
@@ -182,12 +182,12 @@ line.
 `GET /models/catalog` lists each task's models with their description, tags,
 status and whether they are on disk, as the Models section of `/admin` and the
 *Browse* buttons of its playground show them. Describe your own models with a
-`ModelCard` (see [models/README.md](../models/README.md)), or with
+`ModelCard` (see [models/README.md](../src/models/README.md)), or with
 `description` and `tags` in `MODEL_SERVERS_FILE`.
 
 ### Jobs
 
-Jobs need the admin key. See [jobs/README.md](../jobs/README.md) to add a job. A
+Jobs need the admin key. See [jobs/README.md](../src/jobs/README.md) to add a job. A
 job whose environment is not installed yet is refused; the Set up button in
 `/admin` installs it, locally and in a container alike, by queueing
 `{"job": "setup-env", "params": {"name": "autogluon"}}`.
@@ -721,7 +721,7 @@ the Hub works, with BIO, BIOES or plain tags (a personal-data model, one in anot
 overlapping windows of up to 256 tokens, so any length works. Offsets count Unicode code points (JavaScript strings
 count UTF-16 units: use `Array.from(text)`). `patterns:pii` is rules, not a model: email addresses, phone numbers
 (international with `+`, or North American), IBANs and card numbers (their check digits verified) and IP addresses,
-from `models/families/patterns/pii.json`; a set of your own is another JSON file there, named by
+from `src/models/families/patterns/pii.json`; a set of your own is another JSON file there, named by
 `patterns:<file name>`. A model finds names and places and the rules find numbers, so for personal data ask both.
 
 ### Question Answering
@@ -2132,7 +2132,7 @@ curl -X PATCH localhost:8000/admin/datasets/$DATASET/examples/$EXAMPLE -H "X-API
   -H 'Content-Type: application/json' -d '{"reference": "positive"}'
 ```
 
-To train a classifier on the labeled examples, press the dataset's Train button: it writes them as the training file of the `text-classifier` job and submits it with the params you pick (the base model, epochs, learning rate). The job fine-tunes the encoder, scores each epoch on a held-out share of each label, keeps the best, and its result names the model, `trained:<job id>`, served for `text-classification` like any classifier ([jobs/README.md](../jobs/README.md)). Then measure it: a run of `trained:<job id>` over another dataset (or the same, knowing it learned from it) shows the classification report, and a run of the classifier you had before over the same dataset compares with it.
+To train a classifier on the labeled examples, press the dataset's Train button: it writes them as the training file of the `text-classifier` job and submits it with the params you pick (the base model, epochs, learning rate). The job fine-tunes the encoder, scores each epoch on a held-out share of each label, keeps the best, and its result names the model, `trained:<job id>`, served for `text-classification` like any classifier ([jobs/README.md](../src/jobs/README.md)). Then measure it: a run of `trained:<job id>` over another dataset (or the same, knowing it learned from it) shows the classification report, and a run of the classifier you had before over the same dataset compares with it.
 
 ```bash
 curl -X POST localhost:8000/admin/datasets/$DATASET/training-file -H "X-API-Key: $ADMIN_API_KEY"

@@ -1,9 +1,10 @@
+import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
+from core import PROJECT_ROOT, SOURCE_ROOT
 from models import BaseModel, UnsupportedModel, registry
 from models.families.custom.custom_model import CustomModel
 from models.families.decision.strands import StrandsDecisionModel
@@ -13,7 +14,6 @@ from models.families.generic.vision_model import ImageTextToTextModel
 from models.families.vision.fastvlm import FastVLMModel
 from tests.fakes import registered
 
-ROOT = Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.parametrize("model_id, task, cls", [
@@ -131,7 +131,8 @@ def test_restored_puts_back_what_a_test_registered_swapped_or_dropped():
 def test_model_files_are_found_without_being_imported():
     # A fresh interpreter, so nothing has imported the model files yet.
     code = "from models import registry; print(sorted({e['class'].rsplit('.', 1)[1] for e in registry.describe()}))"
-    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
+    out = subprocess.run([sys.executable, "-c", code], cwd=PROJECT_ROOT, capture_output=True, text=True, check=True,
+                         env={**os.environ, "PYTHONPATH": str(SOURCE_ROOT)})
     assert out.stdout.strip() == str(sorted({
         "AutoGluonPredictor", "CustomModel", "FastVLMModel", "EmbeddingModel", "ImageTextToTextModel",
         "PatternModel", "RerankModel", "SpeechToTextModel", "StrandsDecisionModel", "TokenModel", "TrainedClassifier",

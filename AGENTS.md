@@ -2,8 +2,11 @@
 
 How to work in this repo, for people and coding agents. Read it before changing anything.
 [STRUCTURE.md](STRUCTURE.md) is how the code is built, with a map of every folder; [docs/GUIDE.md](docs/GUIDE.md)
-is for running and calling the service; [models/README.md](models/README.md) and [jobs/README.md](jobs/README.md)
-are the guides for adding models and jobs.
+is for running and calling the service; [models/README.md](src/models/README.md) and [jobs/README.md](src/jobs/README.md)
+are the guides for adding models and jobs. [docs/adr/](docs/adr/) holds the decisions that are costly to undo.
+
+The Python packages are in `src/`, each imported by its own name, and the paths this file gives for them start there:
+`api/app.py` is `src/api/app.py`. `main.py`, `tests/`, `scripts/` and `frontend/` are at the top.
 
 ## What this is
 
@@ -233,7 +236,7 @@ These tests guard the structure. When one fails, fix the code, not the test:
 
 | Test | Fails when |
 |---|---|
-| `tests/test_layers.py` | a package imports one in its own layer or above, or a module of `db/`, `tasks/` or `models/` that is not public, FastAPI is imported outside `api/`, `core.config` is read outside `api/`, `core/` and `models/`, or a model file is imported outside `models/` |
+| `tests/test_layers.py` | a package imports one in its own layer or above, or a module of `db/`, `tasks/` or `models/` that is not public, FastAPI is imported outside `api/`, `core.config` is read outside `api/`, `core/` and `models/`, a model file is imported outside `models/`, or a package in `src/` and the test's `LAYERS` differ |
 | `tests/test_access.py` | a route has no key check, takes both keys, is opened by a client key without a line in `access/grants.py`'s `ROUTES`, or is taken by a route included before it |
 | `tests/test_trained_models.py` | a training job and the model family that serves what it trained disagree on the model ID, task or folder |
 | `tests/test_vocabularies.py` | a list of values kept twice because one side cannot import the other (the Enrich node's statuses, the pages' limits of db/) differs |

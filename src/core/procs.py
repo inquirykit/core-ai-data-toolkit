@@ -14,7 +14,7 @@ import os
 import signal
 from pathlib import Path
 
-from . import PROJECT_ROOT
+from . import SOURCE_ROOT
 
 
 _tracked: set[asyncio.subprocess.Process] = set()
@@ -94,7 +94,7 @@ def child_env(**extra: str) -> dict[str, str]:
 def python_env(cpu_only: bool, **extra: str) -> dict[str, str]:
     """The environment for a Python child that imports this project: unbuffered output, no GPU when ``cpu_only``."""
     env = child_env(
-        PYTHONPATH=os.pathsep.join(filter(None, [str(PROJECT_ROOT), os.environ.get("PYTHONPATH")])),
+        PYTHONPATH=os.pathsep.join(filter(None, [str(SOURCE_ROOT), os.environ.get("PYTHONPATH")])),
         PYTHONUNBUFFERED="1",
         **extra,
     )

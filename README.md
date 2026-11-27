@@ -173,9 +173,9 @@ models may take), and `PRELOAD_MODELS`.
   model servers, model memory, troubleshooting).
 - [STRUCTURE.md](STRUCTURE.md): how the code is organised and how a request is
   served.
-- [models/README.md](models/README.md): adding a model, one decorated class per
+- [models/README.md](src/models/README.md): adding a model, one decorated class per
   file.
-- [jobs/README.md](jobs/README.md): writing a job and its environment.
+- [jobs/README.md](src/jobs/README.md): writing a job and its environment.
 
 ## Development
 

@@ -11,6 +11,8 @@ Nothing is imported here, so importing one of them loads only what it needs
 
 from pathlib import Path
 
-# The folder the service runs from: where the .env file and the default data folders are, and the child processes'
-# working directory and PYTHONPATH.
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# The project folder: where the .env file and the default data folders are, what a relative folder in the settings is
+# read from, and the child processes' working directory.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Where the packages are (src/ in the project folder): the child processes' PYTHONPATH.
+SOURCE_ROOT = PROJECT_ROOT / "src"

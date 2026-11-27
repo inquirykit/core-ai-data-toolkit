@@ -19,16 +19,17 @@ import shutil
 import socket
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
-from core import PROJECT_ROOT, procs
+from core import procs
 from core.background import to_its_end
 
 from .entries import Backend
 
 logger = logging.getLogger(__name__)
 # What runs a server's command, watched (core/watchdog.py): as a script, so the command gets no PYTHONPATH of ours.
-WATCHDOG = PROJECT_ROOT / "core" / "watchdog.py"
+WATCHDOG = Path(procs.__file__).with_name("watchdog.py")
 
 # Every server process started, so shutdown can stop them all; and the
 # sleeping ones (on_evict = "sleep"), by model ID, with their base URL.

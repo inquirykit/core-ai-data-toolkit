@@ -1,4 +1,4 @@
-# The browser pages (frontend/), built into /api/static
+# The browser pages (frontend/), built into /src/api/static
 FROM node:24-slim AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
@@ -39,7 +39,7 @@ ENV JOB_ENVS_DIR=/opt/envs \
 
 # Copy application code and the built pages
 COPY . .
-COPY --from=frontend /api/static ./api/static
+COPY --from=frontend /src/api/static ./src/api/static
 
 # Non-root user; Hugging Face weights are cached under HF_HOME so a volume
 # can persist them across container restarts. Everything the service keeps is

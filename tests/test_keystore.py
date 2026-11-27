@@ -2,7 +2,6 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import keyring
 import pytest
@@ -10,6 +9,7 @@ from cryptography.fernet import Fernet
 from keyring.backend import KeyringBackend
 from keyring.backends import fail, null
 
+from core import PROJECT_ROOT, SOURCE_ROOT
 from core.errors import Unavailable
 from core.keystore import ENTRY, SERVICE, KeyStore
 
@@ -149,9 +149,9 @@ names = {names!r}
 print(json.dumps({{"values": {{n: os.environ.get(n) for n in names}}, "children": sorted(set(names) & set(procs.child_env()))}}))
 """
     done = subprocess.run(
-        [sys.executable, "-c", script], cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True, timeout=120,
-        env={**os.environ, "ENV_FILE": str(env_file), "DATA_DIR": str(store.path.parent), "SECRETS_MASTER_KEY": master,
-             "PROVIDER_REAL_API_KEY": "from-the-environment"},
+        [sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=120,
+        env={**os.environ, "PYTHONPATH": str(SOURCE_ROOT), "ENV_FILE": str(env_file), "DATA_DIR": str(store.path.parent),
+             "SECRETS_MASTER_KEY": master, "PROVIDER_REAL_API_KEY": "from-the-environment"},
     )
     assert done.returncode == 0, done.stderr[-2000:]
     answer = json.loads(done.stdout.strip().splitlines()[-1])

@@ -1,18 +1,18 @@
 import json
 import re
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from api import app as app_module
+from core import SOURCE_ROOT
 from models import contracts
 from models.families.generic.token_model import TokenModel, Word, entities, positional, split_tag, words_of
 from models.families.patterns.patterns_model import PatternModel, find, iban, luhn, phone, rules_of
 
-PII = json.loads((Path(__file__).parent.parent / "models/families/patterns/pii.json").read_text())
+PII = json.loads((SOURCE_ROOT / "models/families/patterns/pii.json").read_text())
 
 
 @pytest.mark.parametrize("tag, split", [

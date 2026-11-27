@@ -3,8 +3,8 @@ import os
 import sys
 import tempfile
 
-# Make the project root importable and keep tests independent of local env.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Make the packages (src/) importable and keep tests independent of local env.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 os.environ.setdefault("DEBUG", "false")
 os.environ["API_KEY"] = ""
 os.environ["ALLOWED_MODELS"] = ""

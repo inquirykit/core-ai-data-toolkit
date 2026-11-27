@@ -9,6 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The packages are in src/: the service is run from its folder, not installed.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
 import uvicorn
 from core import procs
 from core.config import Config, launch_environment

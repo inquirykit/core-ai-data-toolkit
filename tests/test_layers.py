@@ -10,7 +10,8 @@ from collections.abc import Iterator
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
+# The packages: src/ in the project folder.
+SOURCE = Path(__file__).resolve().parent.parent / "src"
 
 # Lowest first. A package may import those in lower layers; the domain packages, sharing a layer, never each other.
 LAYERS = [
@@ -49,7 +50,7 @@ def _imports(path: Path) -> Iterator[tuple[str, int]]:
 
 
 def _is_module(dotted: str) -> bool:
-    path = ROOT.joinpath(*dotted.split("."))
+    path = SOURCE.joinpath(*dotted.split("."))
     return path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()
 
 
@@ -79,18 +80,20 @@ def _breaks(package: str, module: str) -> bool:
 
 def _files() -> Iterator[tuple[str, Path]]:
     for package in LAYER:
-        for path in sorted((ROOT / package).rglob("*.py")):
+        for path in sorted((SOURCE / package).rglob("*.py")):
             yield package, path
 
 
 def _where(path: Path, line: int) -> str:
-    return f"{path.relative_to(ROOT)}:{line}"
+    return f"{path.relative_to(SOURCE)}:{line}"
 
 
 def test_every_package_has_a_layer():
     """A new package gets its place in LAYERS (and in AGENTS.md's table) before it can be checked."""
-    packages = {p.name for p in ROOT.iterdir() if (p / "__init__.py").exists() and p.name not in ("tests", "scripts")}
+    packages = {p.name for p in SOURCE.iterdir() if (p / "__init__.py").exists()}
     assert packages - set(LAYER) == set(), "add the new package to LAYERS here and to AGENTS.md's layers"
+    # And each one named is there, so no check below passes by reading no files.
+    assert set(LAYER) - packages == set(), "a package in LAYERS is not in src/"
 
 
 def test_packages_import_only_lower_layers():

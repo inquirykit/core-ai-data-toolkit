@@ -37,7 +37,8 @@ def test_every_route_says_what_it_does():
 
 def test_every_router_has_its_row_in_the_api_table():
     table = _section("API")
-    routers = sorted(p.name for p in (ROOT / "api").glob("*_routes.py"))
+    routers = sorted(p.name for p in (ROOT / "src" / "api").glob("*_routes.py"))
+    assert routers, "no routers in src/api/"
     assert [name for name in routers if f"`{name}`" not in table] == [], "add the router to STRUCTURE.md's API table"
 
 

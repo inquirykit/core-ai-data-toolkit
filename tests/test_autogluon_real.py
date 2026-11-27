@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from core import PROJECT_ROOT
+from core import PROJECT_ROOT, SOURCE_ROOT
 
 PYTHON = os.environ.get("AUTOGLUON_PYTHON")
 pytestmark = pytest.mark.skipif(not PYTHON, reason="AUTOGLUON_PYTHON is not set: no AutoGluon environment to run in")
@@ -59,7 +59,7 @@ def run(place: Path, id: str, job: str, params: dict) -> dict:
         os.environ["JOB_DATA_DIR"] = was or ""
     (workdir / "params.json").write_text(checked.model_dump_json())
     env = {**os.environ, "JOB_DATA_DIR": str(place / "datasets"), "JOB_NUM_CPUS": "2", "JOB_DEVICE": "cpu",
-           "PYTHONPATH": str(PROJECT_ROOT)}
+           "PYTHONPATH": str(SOURCE_ROOT)}
     done = subprocess.run([PYTHON, "-m", "jobs.worker", module, cls, str(workdir)], cwd=PROJECT_ROOT, env=env,
                           capture_output=True, text=True, timeout=600)
     message = json.loads(done.stdout.strip().splitlines()[-1])
@@ -162,7 +162,7 @@ def test_the_predictor_process_answers_one_series_and_refuses_what_does_not_fit(
     def ask(job: str, *requests: dict) -> list:
         done = subprocess.run(
             [PYTHON, "-m", "jobs.autogluon._serve", str(place / "jobs" / job)], cwd=PROJECT_ROOT,
-            env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}, capture_output=True, text=True, timeout=300,
+            env={**os.environ, "PYTHONPATH": str(SOURCE_ROOT)}, capture_output=True, text=True, timeout=300,
             input="".join(json.dumps(r) + "\n" for r in requests))
         return [json.loads(line) for line in done.stdout.splitlines()]
 
@@ -202,7 +202,7 @@ def test_pandas_reads_each_data_file_as_the_other_readers_do(tmp_path):
               "        out[path] = {'error': str(e)}\n"
               "print(json.dumps(out))\n")
     done = subprocess.run([PYTHON, "-c", script, *paths], cwd=PROJECT_ROOT, capture_output=True, text=True,
-                          env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}, timeout=300)
+                          env={**os.environ, "PYTHONPATH": str(SOURCE_ROOT)}, timeout=300)
     assert done.returncode == 0, done.stderr[-3000:]
     read = json.loads(done.stdout.strip().splitlines()[-1])
     for sample, path in zip(SAMPLES, paths):

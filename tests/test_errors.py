@@ -1,11 +1,11 @@
 import re
-from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.app import service_error_response
+from core import SOURCE_ROOT
 from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError, TooLarge, Unauthorized, Unavailable
 from models.cache import CapacityError
 from db.tables import TableError
@@ -60,7 +60,7 @@ def test_a_401_names_the_scheme():
 def test_the_routers_raise_only_these_errors():
     """One vocabulary of refusals: a router never turns an error into a status by hand with FastAPI's HTTPException."""
     offenders = sorted(
-        f.name for f in (Path(__file__).parent.parent / "api").glob("*.py")
+        f.name for f in (SOURCE_ROOT / "api").glob("*.py")
         if f.name != "app.py" and re.search(r"from fastapi import[^\n]*HTTPException", f.read_text())
     )
     assert offenders == [], f"raise the core/errors.py class instead of HTTPException in {offenders}"

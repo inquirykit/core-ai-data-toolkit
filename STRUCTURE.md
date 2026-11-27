@@ -8,36 +8,38 @@ What a module does, and why, is its docstring; this file is the map, the routers
 ## Directory Structure
 
 One line per folder; each module's docstring says what the module is. A new folder gets its line here
-(`tests/test_docs.py` fails without it).
+(`tests/test_docs.py` fails without it). The Python packages are in `src/`, and the paths this file and the other docs give
+for them start there: `api/app.py` is `src/api/app.py`.
 
 ```
 ai_toolkit/
-├── main.py                   # Entry point (uvicorn)
-├── core/                     # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, how a data file is read, the words of a page, where an admin's URL may go, an upload to disk; PROJECT_ROOT
-├── db/                       # Embedded DuckDB: the Database and the store bases (engine.py, specs.py), and the /db workspaces of tables, edges and vectors (tables.py, graph.py)
-├── tasks/                    # The one queue of background work (runner.py), its schedules and webhooks
-├── models/                   # Model management (see models/README.md): the task contracts, the registry, the cache budgeted by model size, the manager and its batching
-│   ├── families/             # The model files, a subfolder per family: generic/ (any Hub ID), vision/, decision/, autogluon/ and trained/ (what jobs trained), patterns/ (rules as JSON, no weights), custom/ (the smallest example); a new model is a new file
-│   └── servers/              # Models served by OpenAI-compatible servers, each with backends tried in order
-├── jobs/                     # Long-running scripts in their own process and environment (see jobs/README.md): the job files, their kind of task, their files
-│   ├── autogluon/            # The AutoGluon jobs and the process that serves their predictors
-│   ├── envs/                 # The setup-env job, which installs a job environment
-│   └── train/                # Fine-tuning small Hugging Face models: the text-classifier and token-classifier jobs
-├── evals/                    # Datasets, runs and scores, with the LLM judge
-├── evidence/                 # Signed, hash-chained records of captured web pages, per workspace
-├── enrichers/                # Looking values up in outside services, each enricher a JSON spec of one HTTP call
-│   └── builtin/              # The shipped enrichers, one JSON file each
-├── monitoring/               # The request log with its traces, model events, the audit log, host and GPU figures
-├── playground/               # The playground's saved conversations and prompt presets
-├── buckets/                  # The files of the /db buckets, and their copies at remotes outside the service
-├── ingest/                   # Rows brought into /db tables and what they lack, each a kind of task: files of rows imported (imports.py), the vectors of rows written before their vector field (vectors.py)
-├── workflows/                # A table's rows through a graph of nodes, a kind of task (nodes.py: the node types)
-├── access/                   # The client keys an admin makes, one per server or machine, what each may reach (grants.py), how much each may send (limits.py) and sends (usage.py)
-├── views/                    # Views and dashboards: saved reads over a workspace, run within limits
-├── backup/                   # Backups taken while the service runs (a kind of task: a database snapshot and DATA_DIR's files in one archive), and the offline restore
-├── alerts/                   # Alert rules over the request log, the queue and the disk (measures.py: what a rule may watch), sent as webhook events when one fires or resolves
-├── api/                      # FastAPI: the app and its wiring (app.py: create_app), what routes depend on (deps.py), one *_routes.py per router (see API below); static/ is built by frontend/ and not committed
-│   └── responses/            # The response models, one module per area
+├── main.py                   # Entry point (uvicorn), which puts src/ on the path
+├── src/                      # The Python packages, each imported by its own name (docs/adr/0001)
+│   ├── core/                 # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, how a data file is read, the words of a page, where an admin's URL may go, an upload to disk; PROJECT_ROOT (the project folder) and SOURCE_ROOT (src/)
+│   ├── db/                   # Embedded DuckDB: the Database and the store bases (engine.py, specs.py), and the /db workspaces of tables, edges and vectors (tables.py, graph.py)
+│   ├── tasks/                # The one queue of background work (runner.py), its schedules and webhooks
+│   ├── models/               # Model management (see models/README.md): the task contracts, the registry, the cache budgeted by model size, the manager and its batching
+│   │   ├── families/         # The model files, a subfolder per family: generic/ (any Hub ID), vision/, decision/, autogluon/ and trained/ (what jobs trained), patterns/ (rules as JSON, no weights), custom/ (the smallest example); a new model is a new file
+│   │   └── servers/          # Models served by OpenAI-compatible servers, each with backends tried in order
+│   ├── jobs/                 # Long-running scripts in their own process and environment (see jobs/README.md): the job files, their kind of task, their files
+│   │   ├── autogluon/        # The AutoGluon jobs and the process that serves their predictors
+│   │   ├── envs/             # The setup-env job, which installs a job environment
+│   │   └── train/            # Fine-tuning small Hugging Face models: the text-classifier and token-classifier jobs
+│   ├── evals/                # Datasets, runs and scores, with the LLM judge
+│   ├── evidence/             # Signed, hash-chained records of captured web pages, per workspace
+│   ├── enrichers/            # Looking values up in outside services, each enricher a JSON spec of one HTTP call
+│   │   └── builtin/          # The shipped enrichers, one JSON file each
+│   ├── monitoring/           # The request log with its traces, model events, the audit log, host and GPU figures
+│   ├── playground/           # The playground's saved conversations and prompt presets
+│   ├── buckets/              # The files of the /db buckets, and their copies at remotes outside the service
+│   ├── ingest/               # Rows brought into /db tables and what they lack, each a kind of task: files of rows imported (imports.py), the vectors of rows written before their vector field (vectors.py)
+│   ├── workflows/            # A table's rows through a graph of nodes, a kind of task (nodes.py: the node types)
+│   ├── access/               # The client keys an admin makes, one per server or machine, what each may reach (grants.py), how much each may send (limits.py) and sends (usage.py)
+│   ├── views/                # Views and dashboards: saved reads over a workspace, run within limits
+│   ├── backup/               # Backups taken while the service runs (a kind of task: a database snapshot and DATA_DIR's files in one archive), and the offline restore
+│   ├── alerts/               # Alert rules over the request log, the queue and the disk (measures.py: what a rule may watch), sent as webhook events when one fires or resolves
+│   └── api/                  # FastAPI: the app and its wiring (app.py: create_app), what routes depend on (deps.py), one *_routes.py per router (see API below); static/ is built by frontend/ and not committed
+│       └── responses/        # The response models, one module per area
 ├── frontend/                 # The browser pages: React + TypeScript, built with Vite into api/static (see Browser Pages); openapi.json is the schema the types come from
 │   ├── e2e/                  # The smoke test (npm run test:e2e), against a service of its own (serve.sh)
 │   └── src/
@@ -80,7 +82,7 @@ A task exists as soon as a model file registers for it.
 
 ## Task Contracts
 
-Each task has one contract in `models/contracts.py`: a Pydantic model for what `predict()` receives and one for what it returns, so the models of a task are interchangeable and a client sees one shape whichever model answers. A request that does not fit is a 400 (422 when FastAPI catches it first); a result that does not fit is a `ContractViolation` (500), since it is a bug in the model. `POST /inference` and `GET /tasks` are built from the contracts, so `/docs` lists each task's exact fields, and the routes that follow an outside API (`/v1/chat/completions`, `/v1/decisions`) translate into and out of the same contracts. A model file adds a task with `define_task()`, naming its `category` (its tab in the playground and the model browser, drawn as `frontend/src/shared/categories.ts` says) and `label`, or `variant_of` for a task that does another's job with another kind of model. Zero-shot versions of a task are such variants, never an optional field of the task, since a model that needs the labels cannot stand in for one that takes none. [models/README.md](models/README.md) has the details.
+Each task has one contract in `models/contracts.py`: a Pydantic model for what `predict()` receives and one for what it returns, so the models of a task are interchangeable and a client sees one shape whichever model answers. A request that does not fit is a 400 (422 when FastAPI catches it first); a result that does not fit is a `ContractViolation` (500), since it is a bug in the model. `POST /inference` and `GET /tasks` are built from the contracts, so `/docs` lists each task's exact fields, and the routes that follow an outside API (`/v1/chat/completions`, `/v1/decisions`) translate into and out of the same contracts. A model file adds a task with `define_task()`, naming its `category` (its tab in the playground and the model browser, drawn as `frontend/src/shared/categories.ts` says) and `label`, or `variant_of` for a task that does another's job with another kind of model. Zero-shot versions of a task are such variants, never an optional field of the task, since a model that needs the labels cannot stand in for one that takes none. [models/README.md](src/models/README.md) has the details.
 
 ## How a Request Is Served
 
@@ -93,7 +95,7 @@ Each task has one contract in `models/contracts.py`: a Pydantic model for what `
 
 ## Adding New Models
 
-A model is one file in a subfolder of `models/families/`: a `BaseModel` subclass with `load()` and `predict()`, registered with `@register`. Nothing else needs editing; [models/README.md](models/README.md) is the guide, with a worked example.
+A model is one file in a subfolder of `models/families/`: a `BaseModel` subclass with `load()` and `predict()`, registered with `@register`. Nothing else needs editing; [models/README.md](src/models/README.md) is the guide, with a worked example.
 
 ## Configuration
 
@@ -203,7 +205,7 @@ A *workflow* takes the rows of one table through a graph of nodes, models, bucke
 
 ## Jobs (`/jobs`)
 
-A job is a long-running script, submitted and then followed (`api/job_routes.py`). It runs as its own process in its own Python environment (`jobs/runner.py`, `jobs/worker.py`), so it can use libraries the service cannot install, and a crash or an out-of-memory kill ends only the job. A job file is one file in a subfolder of `jobs/` ([jobs/README.md](jobs/README.md)); schedules are the Scheduler's (`tasks/schedule.py`), which jobs declare themselves to, and a finished job, eval run or workflow run is POSTed to the webhooks (`tasks/webhooks.py`): WEBHOOK_URLS, and the endpoints saved in `/admin`, each told of the events it names. The AutoGluon jobs train predictors that are served as `autogluon:<job id>`, each from a process in the `autogluon` environment (`jobs/autogluon/_serve.py`) that the model cache loads, budgets and evicts like any other model. The text-classifier and token-classifier jobs fine-tune a small encoder on the labeled examples (labels, or entities) an eval dataset writes as their training file, and their models are served as `trained:<job id>` by the generic classifier or token classifier, in this process (`models/families/trained/`). The Jobs section is `frontend/src/admin/jobs/`.
+A job is a long-running script, submitted and then followed (`api/job_routes.py`). It runs as its own process in its own Python environment (`jobs/runner.py`, `jobs/worker.py`), so it can use libraries the service cannot install, and a crash or an out-of-memory kill ends only the job. A job file is one file in a subfolder of `jobs/` ([jobs/README.md](src/jobs/README.md)); schedules are the Scheduler's (`tasks/schedule.py`), which jobs declare themselves to, and a finished job, eval run or workflow run is POSTed to the webhooks (`tasks/webhooks.py`): WEBHOOK_URLS, and the endpoints saved in `/admin`, each told of the events it names. The AutoGluon jobs train predictors that are served as `autogluon:<job id>`, each from a process in the `autogluon` environment (`jobs/autogluon/_serve.py`) that the model cache loads, budgets and evicts like any other model. The text-classifier and token-classifier jobs fine-tune a small encoder on the labeled examples (labels, or entities) an eval dataset writes as their training file, and their models are served as `trained:<job id>` by the generic classifier or token classifier, in this process (`models/families/trained/`). The Jobs section is `frontend/src/admin/jobs/`.
 
 ## Model servers
 

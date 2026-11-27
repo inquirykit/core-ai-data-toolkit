@@ -4,9 +4,9 @@ __pycache__/
 *.pyc
 
 # Frontend: dependencies (and the caches tools put in node_modules/ wherever
-# they run), the pages it builds into api/static, and tsc's incremental state
+# they run), the pages it builds into src/api/static, and tsc's incremental state
 node_modules/
-api/static/
+src/api/static/
 *.tsbuildinfo
 
 # Model servers a user lists (docs/GUIDE.md): may hold tokens and internal hosts

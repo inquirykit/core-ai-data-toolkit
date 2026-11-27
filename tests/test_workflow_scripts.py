@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import app as app_module
-from core import PROJECT_ROOT, procs
+from core import PROJECT_ROOT, SOURCE_ROOT, procs
 from tests.waits import until
 from workflows import ScriptHost
 from core.errors import Unavailable
@@ -212,7 +212,7 @@ def attempt(work):
 def run(rows):
     return [{{
         "read a file outside": attempt(lambda: open({str(secret)!r}).read()),
-        "read the service's code": attempt(lambda: open({str(PROJECT_ROOT / "workflows" / "scripts.py")!r}).read()),
+        "read the service's code": attempt(lambda: open({str(SOURCE_ROOT / "workflows" / "scripts.py")!r}).read()),
         "list the home folder": attempt(lambda: os.listdir({os.path.expanduser("~")!r})),
         "write outside": attempt(lambda: open({str(tmp_path / "written")!r}, "w").write("x")),
         "connect to this host": attempt(lambda: socket.create_connection(("127.0.0.1", {port}), timeout=2)),

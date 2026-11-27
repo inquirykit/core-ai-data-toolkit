@@ -75,9 +75,9 @@ def test_leftover_groups_are_killed_at_exit_with_their_children():
     assert _gone(child)
 
 
-def test_python_env_puts_the_project_on_the_path():
+def test_python_env_puts_the_packages_on_the_path():
     env = procs.python_env(True, JOB_ID="j1")
-    assert env["PYTHONPATH"].split(os.pathsep)[0] == str(procs.PROJECT_ROOT)
+    assert env["PYTHONPATH"].split(os.pathsep)[0] == str(procs.SOURCE_ROOT)
     assert env["CUDA_VISIBLE_DEVICES"] == "" and env["PYTHONUNBUFFERED"] == "1" and env["JOB_ID"] == "j1"
     assert procs.python_env(False).get("CUDA_VISIBLE_DEVICES") == os.environ.get("CUDA_VISIBLE_DEVICES")
 

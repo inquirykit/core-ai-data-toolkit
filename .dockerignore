@@ -28,7 +28,7 @@ model_servers.toml
 # The images build the frontend themselves
 **/node_modules/
 **/*.tsbuildinfo
-api/static/
+src/api/static/
 
 # Job environments are installed from /admin into their own volume, not built in the image; job files and inputs stay out
 envs/

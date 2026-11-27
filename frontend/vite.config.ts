@@ -33,7 +33,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), pagePaths()],
   resolve: { alias: { "@": here("src") } },
   build: {
-    outDir: here("../api/static"),
+    outDir: here("../src/api/static"),
     emptyOutDir: true,
     rollupOptions: {
       input: Object.fromEntries(

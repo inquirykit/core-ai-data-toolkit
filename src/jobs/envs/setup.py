@@ -18,7 +18,8 @@ from pydantic import Field, field_validator
 
 from jobs import Job, JobContext, JobParams, JobResult, register_job
 
-ROOT = Path(__file__).resolve().parents[2]
+# The project folder (above src/jobs/envs/), where the requirements files and scripts/ are.
+ROOT = Path(__file__).resolve().parents[3]
 # Where torch's build is a choice: PyPI's Linux torch is the CUDA one.
 LINUX = sys.platform.startswith("linux")
 

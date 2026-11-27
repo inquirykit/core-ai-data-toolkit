@@ -1201,6 +1201,11 @@ def test_a_kept_table_is_written_by_its_keeper_alone(own_db):
     }
     for write in writes.values():
         refused(write)
+    # Another case of the prefix is the keeper's too, as DuckDB takes LEDGER_rows for ledger_rows: before the keeper
+    # has made its table, no one else makes it under another case.
+    refused(lambda: store.upsert(DEFAULT, "LEDGER_rows", {"id": "x"}))
+    refused(lambda: store.bulk_put("w", "Ledger_later", [{"id": "x"}]))
+    assert not store._has(DEFAULT, "LEDGER_rows") and not store._has("w", "Ledger_later")
     # Nothing changed, nothing was made.
     assert [r["id"] for r in asyncio.run(store.list("w", "ledger_rows"))[0]] == ["a", "b"]
     assert len(asyncio.run(store.edges("w", "ledger_rows", "a"))[0]) == 2

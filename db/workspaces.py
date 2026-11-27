@@ -84,8 +84,11 @@ class Workspaces:
         self.kept[prefix] = owner
 
     def keeper(self, table: str) -> str | None:
-        """What keeps the table (``keep``), else None."""
-        return next((owner for prefix, owner in self.kept.items() if table.startswith(prefix)), None)
+        """What keeps the table (``keep``), else None. Its name is matched ignoring case, as DuckDB matches names: a
+        client's Evidence_captures, made before the keeper made evidence_captures, would take the kept table's
+        name from it."""
+        name = table.lower()
+        return next((owner for prefix, owner in self.kept.items() if name.startswith(prefix.lower())), None)
 
     def _check_owner(self, workspace: str, names: Iterable[str], owner: str | None, *, rows: bool = True) -> None:
         """Forbidden, naming the keeper, unless ``owner`` may write these tables (or edge types) of the workspace:

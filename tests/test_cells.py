@@ -1,5 +1,7 @@
 """ingest/cells.py: what an export writes in a CSV cell, the import reads back as it was."""
 
+import json
+
 import pytest
 
 from ingest import cells
@@ -57,3 +59,19 @@ def test_a_cell_nested_too_deeply_is_refused_not_raised():
     for where in (None, field("any")):
         with pytest.raises(ValueError, match="nested too deeply"):
             cells.read("[" * 100_000 + "]" * 100_000, where)
+
+
+@pytest.mark.parametrize("text", ["[NaN]", '{"a": Infinity}', "[1e400]", "[" * 260 + "]" * 260])
+@pytest.mark.parametrize("where", [None, field("any")], ids=["undeclared", "any"])
+def test_a_cell_whose_json_a_row_could_not_hold_stays_text(where, text):
+    # A non-finite number, or a list nested past MAX_NESTING, is no row's value (db/schema.py's json_problem): the
+    # cell is its text, as a cell that is not JSON is, and is written back as it is.
+    assert cells.read(text, where) == text
+    assert cells.written(text, where) == text
+
+
+def test_a_cell_nested_up_to_the_limit_is_a_list():
+    from db.schema import MAX_NESTING
+
+    text = "[" * MAX_NESTING + "]" * MAX_NESTING
+    assert cells.read(text, None) == json.loads(text)

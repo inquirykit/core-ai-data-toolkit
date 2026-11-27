@@ -446,13 +446,54 @@ def check_id(value: Any) -> str:
     return value
 
 
+# How deep a row's lists and objects may be nested in one another: well below the depth past which the API cannot
+# write its answers (its serializer refuses about 250 deep), so a row the store keeps is one it can give back.
+MAX_NESTING = 100
+
+
+def json_problem(value: Any) -> str | None:
+    """What keeps ``value`` (a field's) from being stored: a number that is not finite (NaN, Infinity) anywhere in
+    it, which JSON cannot write, or lists and objects nested in one another more than MAX_NESTING deep; None when
+    there is nothing. Read without recursion, so no nesting is too deep to read."""
+    if isinstance(value, float):
+        return None if math.isfinite(value) else f"{value!r} is not a finite number"
+    if not isinstance(value, (list, dict)):
+        return None
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if depth > MAX_NESTING:
+            return f"its lists and objects are nested more than {MAX_NESTING} deep"
+        for child in item.values() if isinstance(item, dict) else item:
+            if isinstance(child, float):
+                if not math.isfinite(child):
+                    return f"{child!r} is not a finite number"
+            elif isinstance(child, (list, dict)):
+                stack.append((child, depth + 1))
+    return None
+
+
+def _check_values(values: dict[str, Any], skip: str | None = None) -> None:
+    """TableError for a field (but ``skip``, the vector field its own check reads) whose value has a json_problem."""
+    for name, value in values.items():
+        if name == skip or value is None or isinstance(value, (str, int)):  # a bool is an int
+            continue
+        problem = json_problem(value)
+        if problem is not None:
+            raise TableError(f"{name}: {problem}")
+
+
 def check_row(row: Any, schema: TableSchema = EMPTY) -> dict[str, Any]:
+    """``row`` when the table may store it as a row: an object with an id, its field names not reserved, its values
+    each one the API can answer with (``json_problem``), and fitting ``schema``; else TableError."""
     if not isinstance(row, dict):
         raise TableError("A row is a JSON object")
     bad = [k for k in row if k.startswith("@")]
     if bad:
         raise TableError(f"Field names starting with @ are reserved: {', '.join(bad)}")
     check_id(row.get("id"))
+    vector = schema.vector
+    _check_values(row, vector.name if vector is not None else None)
     schema.check(row)
     return row
 
@@ -492,6 +533,7 @@ def check_edge(edge: Any) -> tuple[EdgeRef, dict[str, Any]]:
     bad = [k for k in props if k.startswith("@")]
     if bad:
         raise TableError(f"Field names starting with @ are reserved: {', '.join(bad)}")
+    _check_values(props)
     return ref, props
 
 

@@ -245,3 +245,12 @@ def test_a_line_nested_too_deeply_is_skipped_not_the_import(client):
     task = imported(client, "deep", body, query="?_format=jsonl", content_type="application/jsonl")
     assert (task["result"]["written"], task["result"]["skipped"]) == (1, 1)
     assert "nested too deeply" in task["result"]["errors"][0]
+
+
+def test_a_number_that_is_not_finite_is_a_rows_error(client):
+    # float() reads NaN and inf, which no row holds (db/schema.py's json_problem): the row is skipped, not the import.
+    schema = {"fields": [{"name": "price", "type": "number"}]}
+    assert client.put("/db/inn/finite/_schema", json=schema).status_code == 200
+    task = imported(client, "finite", b"id,price,u\na,NaN,1\nb,inf,2\nc,1.5,[NaN]\n")
+    assert (task["result"]["written"], task["result"]["skipped"]) == (1, 2)
+    assert rows(client, "finite") == [{"id": "c", "price": 1.5, "u": "[NaN]"}]

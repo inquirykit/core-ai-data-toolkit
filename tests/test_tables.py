@@ -1347,3 +1347,29 @@ def test_deleting_from_tables_that_are_not_there_leaves_nothing_behind(client, a
         edge = {"type": "knows", "from": f"nosuch{i}/a", "to": f"nosuch{i}/b"}
         assert client.put("/db/app/_edges", json={"edges": [edge]}).status_code == 400
     assert len(gates) == before
+
+
+def test_a_row_or_edge_the_api_could_not_answer_with_is_refused(client, app_ns):
+    """A number that is not finite (NaN, Infinity: JSON cannot write it), or lists and objects nested past
+    MAX_NESTING, anywhere in a row or an edge's properties, are refused by every write: a row is stored only when its
+    list and GET can give it back."""
+    from db.schema import MAX_NESTING
+
+    json_body = {"Content-Type": "application/json"}
+
+    def put(value: str):
+        return client.put("/db/app/odd/_bulk", content=f'{{"rows": [{{"id": "a", "u": {value}}}]}}', headers=json_body)
+
+    for value in ("NaN", "[1, Infinity]", '{"a": [-Infinity]}', "1e400"):
+        r = put(value)
+        assert r.status_code == 400 and "not a finite number" in r.text, (value, r.text)
+    nested = lambda n: "[" * n + "]" * n
+    assert put(nested(MAX_NESTING)).status_code == 204
+    assert client.get("/db/app/odd/a").status_code == 200 and client.get("/db/app/odd?_limit=5").status_code == 200
+    r = put(nested(MAX_NESTING + 1))
+    assert r.status_code == 400 and f"nested more than {MAX_NESTING} deep" in r.text
+    r = client.patch("/db/app/odd/a", content='{"v": NaN}', headers=json_body)
+    assert r.status_code == 400 and "not a finite number" in r.text
+    edge = '{"edges": [{"type": "odd_link", "from": "odd/a", "to": "odd/a", "w": NaN}]}'
+    r = client.put("/db/app/_edges", content=edge, headers=json_body)
+    assert r.status_code == 400 and "not a finite number" in r.text

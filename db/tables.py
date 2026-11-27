@@ -87,7 +87,7 @@ from .workspaces import (DEFAULT, FILES, KEPT_PREFIX, UNDECLARED, FileKeeper, Ma
 # Also importable from here: what the packages above use of schema.py, which they do not import (tests/test_layers.py,
 # PUBLIC: db/ is theirs as db, db.tables, db.graph and db.specs).
 from .schema import (EMPTY, Conflict, Field, QueryText, TableError, check_id, check_name, decode_cursor, decode_place,  # noqa: F401
-                     encode_cursor, encode_place, filter_value, make_schema, merge_patch, schema_of, search_query,
+                     encode_cursor, encode_place, filter_value, json_problem, make_schema, merge_patch, schema_of, search_query,
                      sort_keys, table_type)
 from .schema import (DIRECTIONS, FIELD, FILTER, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS, MAX_FILE_NAME,  # noqa: F401
                      MAX_K, MAX_NAME, MAX_PROMPT, MAX_SEARCH, NAME, ON_DELETE, SIMILARITIES, TYPES)

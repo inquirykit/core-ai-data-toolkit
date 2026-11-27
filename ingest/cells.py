@@ -8,7 +8,7 @@ imports back (exports.py says what does not).
 A declared field's cell is read as its type: an integer, a number, a boolean
 as true/false/1/0/yes/no, a list, an object or a vector as JSON, a text as it
 is. An undeclared field's (or an ``any`` field's) is a JSON list or object as
-one, else read as a filter on it is (db/schema.py's ``filter_value``): a
+one, when a row may hold it, else read as a filter on it is (``filter_value``): a
 number, true, false and null as such, a JSON-quoted text ("30") as that text,
 anything else as the text. So the export writes such a field's text as it is
 only when it reads back as itself, and as its JSON ("30" quoted) when it would
@@ -25,7 +25,7 @@ import json
 from typing import Any
 from collections.abc import Callable
 
-from db.tables import filter_value
+from db.tables import filter_value, json_problem
 
 BOOLEANS = {"true": True, "1": True, "yes": True, "false": False, "0": False, "no": False}
 
@@ -36,12 +36,13 @@ def _no_comma(text: str) -> float | None:
 
 
 def _loose(text: str) -> Any:
-    """An undeclared (or ``any``) field's cell: a JSON list or object as one, else as a filter reads it."""
+    """An undeclared (or ``any``) field's cell: a JSON list or object as one, when a row may hold it (no number that
+    is not finite, no nesting past MAX_NESTING: db/schema.py's json_problem), else as a filter reads it."""
     try:
         if text.lstrip()[:1] in ("[", "{"):
             with contextlib.suppress(ValueError):
                 value = json.loads(text)
-                if isinstance(value, (list, dict)):
+                if isinstance(value, (list, dict)) and json_problem(value) is None:
                     return value
         return filter_value(text)
     except RecursionError:

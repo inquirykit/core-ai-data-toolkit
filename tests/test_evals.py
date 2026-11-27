@@ -1255,6 +1255,11 @@ def task(status, progress=None, error=None):
     (task("succeeded"), task("succeeded", progress=1.0), "succeeded", None, None),
     (task("succeeded"), task("cancelled"), "succeeded", None, None),
     (task("succeeded"), task("failed", error="no judge"), "succeeded", None, "no judge"),
+    # A run queued or running says so, whatever its judge task (the run's own activity wins).
+    (task("queued"), task("running", progress=0.5), "queued", {"kind": "queued", "done": 4, "total": 10}, None),
+    (task("running"), task("queued"), "running", {"kind": "running", "done": 4, "total": 10}, None),
+    # A run that failed, with a judging that failed: nothing more will happen; both say why.
+    (task("failed", error="down"), task("failed", error="no judge"), "failed", None, "no judge"),
 ])
 def test_what_a_run_is_comes_from_its_row_and_its_two_tasks(run_task, judge, status, activity, judge_error):
     from evals.runner import state
@@ -1290,24 +1295,39 @@ def test_a_resume_while_a_run_is_made_waits_and_queues_nothing(own_db):
 
     store, tasks, runner = answering_executor(own_db)
 
+    class Watched(asyncio.Lock):
+        """The runner's lock, saying when someone waits for it."""
+
+        def __init__(self):
+            super().__init__()
+            self.waited = asyncio.Event()
+
+        async def acquire(self):
+            if self.locked():
+                self.waited.set()
+            return await super().acquire()
+
     async def scenario():
         dataset = (await a_run(store))["dataset_id"]
+        runner._queueing = Watched()
         held, at_gap = asyncio.Event(), asyncio.Event()
-        submit, first = runner.submit, [True]
+        create_run = store.create_run
 
-        async def held_submit(run_id, *args, **kwargs):
-            if first[0]:  # create's own: held between the run's row and its task
-                first[0] = False
-                at_gap.set()
-                await held.wait()
-            return await submit(run_id, *args, **kwargs)
+        async def held_create_run(*args, **kwargs):  # the run's row is made; its task is not yet
+            run = await create_run(*args, **kwargs)
+            at_gap.set()
+            await held.wait()
+            return run
 
-        runner.submit = held_submit
+        store.create_run = held_create_run
         creating = asyncio.create_task(runner.create(dataset, RunTemplate(model_id="m", task="t")))
         await at_gap.wait()
         new = (await store.runs(dataset))[0]["id"]
         resuming = asyncio.create_task(runner.resume(new))
-        await asyncio.sleep(0.05)
+        # Until the resume has either queued its task (as nothing held it back) or waits for the run to be made.
+        waiting = asyncio.create_task(runner._queueing.waited.wait())
+        await asyncio.wait({resuming, waiting}, return_when=asyncio.FIRST_COMPLETED)
+        waiting.cancel()
         held.set()
         await creating
         resumed = await asyncio.gather(resuming, return_exceptions=True)

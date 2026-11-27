@@ -122,12 +122,13 @@ class Ddl:
     def _making(self, workspace: str, tables: Sequence[str], edge_types: Sequence[str],
                 owner: str | None = None) -> Iterator[None]:
         """Make the missing tables and edge types a write needs, before its transaction; if the write fails, drop
-        the ones made here again, unless another writer has filled them since. ``owner`` is the write's, which has
-        been checked."""
+        the ones made here again, unless another writer has filled them since, or an admin declared a table's schema
+        since (they were told it is there). ``owner`` is the write's, which has been checked."""
         # What is there already needs no lock (see _schemas).
         tables = [t for t in dict.fromkeys(tables) if check_name("table", t) not in self._tables(workspace)]
         edge_types = [t for t in dict.fromkeys(edge_types) if check_name("edge type", t) not in self._edges_of(workspace)]
-        made_tables: list[str] = []
+        # Each table made here, with the schema it was made with: a schema put replaces it (``_set_schema``).
+        made_tables: list[tuple[str, TableSchema]] = []
         made_types: list[str] = []
         try:
             if tables or edge_types:
@@ -135,7 +136,7 @@ class Ddl:
                     for table in tables:
                         if table not in self._tables(workspace):
                             self._ensure(workspace, [table])
-                            made_tables.append(table)
+                            made_tables.append((table, self._schema(workspace, table)))
                     for edge_type in edge_types:
                         if edge_type not in self._edges_of(workspace):
                             self._ensure_edge_type(workspace, edge_type)
@@ -147,8 +148,8 @@ class Ddl:
                     for edge_type in made_types:
                         if edge_type in self._edges_of(workspace) and not self._edge_info(workspace, edge_type)["count"]:
                             self._drop_edge_type(workspace, edge_type, owner=owner)
-                    for table in made_tables:
-                        if self._has(workspace, table):
+                    for table, made in made_tables:
+                        if self._has(workspace, table) and self._schema(workspace, table) is made:
                             self._drop_table(workspace, table, owner=owner, if_empty=True)
             except Exception:
                 logger.exception("Could not drop what a failed write made in %s", workspace)

@@ -921,6 +921,31 @@ def test_a_first_write_that_fails_in_the_database_leaves_no_table(own_db, write)
     assert not store._has("w", "t")
 
 
+@pytest.mark.parametrize("write", ["insert", "upsert", "transaction"])
+def test_a_failed_first_write_keeps_a_table_whose_schema_was_declared_meanwhile(own_db, monkeypatch, write):
+    """A write that made its table and then fails drops it again, but not one whose schema an admin declared
+    between the two (PUT /_schema answered 200): that table is the admin's now, though it holds no rows."""
+    from db.tables import Field, TableStore, make_schema
+
+    store = TableStore(own_db)
+    store._create_workspace("w")
+    real, declared = store._writing, make_schema([Field("name", "string", required=True)])
+
+    def writing(workspace="", tables=()):
+        if "t" in tables and store._schema("w", "t") != declared:
+            store._set_schema("w", "t", declared)  # after the write made t, before it takes its gate
+        return real(workspace, tables)
+
+    monkeypatch.setattr(store, "_writing", writing)
+    row = {"id": "a"}  # it fits the table the write made, not the schema declared meanwhile
+    with pytest.raises(TableError, match="name"):
+        if write == "transaction":
+            store._transaction("w", puts={"t": [row]})
+        else:
+            getattr(store, f"_{write}")("w", "t", row)
+    assert store._has("w", "t") and list(store._schema("w", "t").fields) == ["name"]
+
+
 # ---------------------------------------------------------------- full text
 def test_search_text_becomes_words_phrases_and_starts():
     from db.schema import TableError, search_query

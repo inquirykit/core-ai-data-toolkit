@@ -8,7 +8,7 @@ so the old and new models never sit in memory together, and only one model
 loads at a time, so two loads cannot both decide they fit.
 
 Beside a CUDA GPU, the models on it and the models in RAM are counted apart
-(``memory.pool``): each memory up to ``max_memory_gb`` and within what it has
+(``device.pool``, models/device.py): each memory up to ``max_memory_gb`` and within what it has
 free, and a load evicts only models in its own and waits only behind loads for
 its own. On a Mac there is one memory.
 
@@ -50,7 +50,7 @@ from core.background import to_its_end
 from core.errors import Unavailable
 from core.priorities import HIGH
 
-from . import memory
+from . import device as devices, memory
 from .base import BaseModel, ModelInfo, NullMonitor, Resolved
 from .batching import Line
 from .events import ModelState
@@ -86,7 +86,7 @@ class Entry:
 
     @property
     def pool(self) -> str:
-        return memory.pool(self.model.memory_device)
+        return devices.pool(self.model.memory_device)
 
     @property
     def queued(self) -> int:
@@ -135,7 +135,7 @@ class ModelCache:
 
     def used(self, pool: str | None = None) -> int:
         """The budgeted sizes of the loaded models in ``pool``, by default the device's."""
-        pool = pool or memory.pool(self.device)
+        pool = pool or devices.pool(self.device)
         return sum(e.size for e in self.entries.values() if e.pool == pool)
 
     def _pools(self) -> list[str]:
@@ -243,11 +243,11 @@ class ModelCache:
                 resolved = await create()
                 model, estimate, device = resolved.model, resolved.estimate, resolved.model.memory_device
                 async with self._room(estimate or 0, device, priority, since):
-                    before = memory.device_bytes(device)
+                    before = devices.device_bytes(device)
                     started = time.perf_counter()
                     await resolved.start()
                     took = time.perf_counter() - started
-                    size = estimate if estimate is not None else max(0, memory.device_bytes(device) - before)
+                    size = estimate if estimate is not None else max(0, devices.device_bytes(device) - before)
                     info = model.get_model_info()
                     info.model_id = resolved.model_id
                     info.loaded_at = info.last_used = time.time()
@@ -298,7 +298,7 @@ class ModelCache:
         The loads waiting for the same memory take turns by rank (priority, then age): only the first evicts and
         drains, and none holds the slot while it waits, so a more urgent load that comes later goes ahead of them.
         """
-        me, pool = object(), memory.pool(device)
+        me, pool = object(), devices.pool(device)
         self._waiting[me] = (pool, -priority, since)
         deadline = since + self.wait_timeout
         drained: tuple[str, Entry] | None = None
@@ -345,9 +345,9 @@ class ModelCache:
         ``since``): one at a time for this load, the next once ``drained`` is
         gone. Another waiting load may have drained one of its own.
         """
-        pool = memory.pool(device)
+        pool = devices.pool(device)
         while True:
-            free = memory.free_bytes(device)
+            free = devices.free_bytes(device)
             reason = self._shortfall(need, self.used(pool), free)
             if reason is None:
                 return None, drained
@@ -355,7 +355,7 @@ class ModelCache:
             if idle is not None:
                 await self._unload(idle, "evict", reason)
                 if reason == "free_memory":
-                    after = memory.free_bytes(device)
+                    after = devices.free_bytes(device)
                     if after is not None and after <= free:
                         logger.warning(
                             "Evicting %s freed no memory; loading a model of %.2f GB with %.2f GB free",
@@ -448,9 +448,9 @@ class ModelCache:
         if key in self.entries:
             return {"outcome": "loaded", "evicts": [], "reason": None}
         device = device or self.device
-        pool = memory.pool(device)
+        pool = devices.pool(device)
         count = sum(e.pool == pool for e in self.entries.values())
-        used, free = self.used(pool), memory.free_bytes(device)
+        used, free = self.used(pool), devices.free_bytes(device)
         evicts: list[str] = []
         while True:
             reason = self._shortfall(need, used, free)
@@ -510,7 +510,7 @@ class ModelCache:
             "max_memory_gb": self.max_memory_gb,
             # Loads under way or waiting for room; a 503 means they could not get it.
             "loads_pending": self.loads_pending,
-            **memory.describe(self.device),
+            **devices.describe(self.device),
             "model_details": {
                 key: {
                     "model_id": e.info.model_id,
@@ -539,9 +539,9 @@ class ModelCache:
                 for key, e in self.entries.items()
             },
         }
-        if memory.pool(self.device) != "ram":
+        if devices.pool(self.device) != "ram":
             # Beside a CUDA GPU, the models in RAM (each memory has the budget).
-            free = memory.free_bytes("cpu")
+            free = devices.free_bytes("cpu")
             stats["ram_used_gb"] = self.used("ram") / memory.GB
             stats["free_ram_gb"] = None if free is None else free / memory.GB
         return stats

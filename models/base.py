@@ -4,7 +4,8 @@ BaseModel and the torch helpers model files share.
 A model file subclasses BaseModel, writes ``load()`` and ``predict()`` as
 plain blocking methods, and registers the class with ``@register`` (see
 models/registry.py and models/README.md). Everything else (worker threads,
-unloading, parameter filtering) is handled here.
+unloading, parameter filtering) is handled here. Which device a model runs
+on, its memory and the turns work on an Apple GPU takes are models/device.py's.
 """
 
 import asyncio
@@ -12,18 +13,14 @@ import contextlib
 import functools
 import inspect
 import logging
-import threading
 from abc import ABC, abstractmethod
-import os
-import platform
-import sys
-from importlib import metadata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from collections.abc import Callable, Iterable
 
 from core.background import to_its_end
 
+from . import device as devices
 from .contracts import ContractViolation, GeneratedText, get as task_contract
 
 if TYPE_CHECKING:
@@ -33,70 +30,11 @@ logger = logging.getLogger(__name__)
 
 _MISSING = object()
 
-# PyTorch's MPS backend is not thread-safe: two models using an Apple GPU at
-# once (generating, or one loading while another generates) crash the process
-# with a failed Metal assertion. Work on MPS therefore takes turns; CPU and
-# CUDA models still run in parallel.
-_MPS_LOCK = threading.Lock()
-
 
 class TryNextBackend(RuntimeError):
     """The model's backend cannot serve it, but another may: a model server that failed to start, or one that
     went away before a request reached it. The manager drops the instance and tries again with a fresh one,
     which picks the next backend (see models/servers/model.py)."""
-
-
-def _one_at_a_time(fn: Callable, *args, **kwargs) -> Any:
-    with _MPS_LOCK:
-        return fn(*args, **kwargs)
-
-
-# There on a Linux host with NVIDIA's kernel driver, in a container given its GPUs, and in WSL2 (its GPU, /dev/dxg).
-GPU_DEVICES = ("/proc/driver/nvidia/version", "/dev/dxg")
-
-
-def _virtual_mac() -> bool:
-    """Whether this Mac is a virtual machine, whose guest Metal may not reach a GPU: torch is asked then (and when
-    it cannot be told)."""
-    import subprocess
-
-    from core import procs
-
-    try:
-        found = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True, timeout=5,
-                               env=procs.child_env())
-    except (OSError, subprocess.SubprocessError):
-        return True
-    return found.stdout.strip() != "0"
-
-
-def resolve_device(requested: str = "auto") -> str:
-    """Resolve 'auto' to the best available torch device, else honor the request. Told without importing torch
-    (about a second and 175 MB at startup, for a service that may only ever forward to model servers) where the install
-    or the host says it: torch's CPU build (Linux's default install), Apple silicon (MPS) but in a virtual machine, a
-    Linux host without a GPU of NVIDIA's (unless torch is a ROCm build, which finds AMD's GPUs as CUDA)."""
-    if requested and requested != "auto":
-        return requested
-    try:
-        version = metadata.version("torch")
-    except metadata.PackageNotFoundError:
-        return "cpu"
-    if version.endswith("+cpu"):
-        return "cpu"
-    if sys.platform == "darwin" and platform.machine() == "arm64" and not _virtual_mac():
-        return "mps"
-    if sys.platform == "linux" and "+rocm" not in version and not any(map(os.path.exists, GPU_DEVICES)):
-        return "cpu"
-    try:
-        import torch
-    except ImportError:
-        return "cpu"
-    if torch.cuda.is_available():
-        return "cuda"
-    mps = getattr(torch.backends, "mps", None)
-    if mps is not None and mps.is_available():
-        return "mps"
-    return "cpu"
 
 
 def resolve_torch_dtype(requested: Any, device: str, half_on_mps: bool = False) -> Any:
@@ -260,26 +198,6 @@ def generated_text(decoder: Any, sequence: Any, prompt_length: int) -> Generated
     )
 
 
-def release_torch_memory() -> None:
-    """Run the GC, drop cached device allocations and hand freed heap back to the OS."""
-    import gc
-    import sys
-
-    from .memory import trim_heap
-
-    gc.collect()
-    # Not imported yet, torch holds no memory to give back; importing it here would hold up the next load a second.
-    if "torch" not in sys.modules:
-        return
-    import torch
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-    mps = getattr(torch.backends, "mps", None)
-    if mps is not None and mps.is_available() and hasattr(torch, "mps"):
-        torch.mps.empty_cache()
-    trim_heap()
-
-
 @dataclass
 class ModelInfo:
     """Information about a cached model"""
@@ -437,7 +355,7 @@ class BaseModel(ABC):
         On CUDA accelerate places the weights (within the load's ``max_memory``).
         Elsewhere they load on the CPU and then move: not device_map on MPS,
         because Transformers loads weights from several threads and concurrent
-        MPS use crashes the process (see _MPS_LOCK).
+        MPS use crashes the process (see models/device.py).
         """
         kwargs: dict[str, Any] = {"dtype": self.dtype, "trust_remote_code": trust_remote_code}
         if self.device == "cuda":
@@ -640,13 +558,13 @@ class BaseModel(ABC):
         for name, value in before.items():
             if current.get(name, _MISSING) is not value:
                 setattr(self, name, value)
-        await _call(self._on_device(release_torch_memory))
+        await _call(self._on_device(devices.release))
 
     def _on_device(self, fn: Callable) -> Callable:
         """``fn``, made to wait for other models' work when the device is MPS."""
         if self.device != "mps" or inspect.iscoroutinefunction(fn):
             return fn
-        return functools.partial(_one_at_a_time, fn)
+        return functools.partial(devices.one_at_a_time, fn)
 
 
 @dataclass

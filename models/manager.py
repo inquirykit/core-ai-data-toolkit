@@ -11,8 +11,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from core.config import Config
 from core.errors import Forbidden, NotFound
 from core.priorities import HIGH
-from . import memory, registry, contracts
-from .base import BaseModel, NullMonitor, Resolved, TryNextBackend, resolve_device
+from . import device as devices, memory, registry, contracts
+from .base import BaseModel, NullMonitor, Resolved, TryNextBackend
 from .cache import CapacityError, Entry, ModelCache
 from .events import Call, ClientLeft, ModelState, RequestContext, RequestEvent, Sink, request_context
 
@@ -82,7 +82,7 @@ class ModelManager:
         self.sinks = list(sinks)
         # Whether clients may use a model ID (the allow-list, api/deps.py); None allows any.
         self.allowed = allowed
-        self.device = resolve_device(device)
+        self.device = devices.resolve(device)
         self.cache = ModelCache(max_memory_gb, monitor=self.monitor, device=self.device,
                                 wait_timeout=wait_timeout, batch_wait_s=batch_wait_s, keep_s=keep_s, turn_s=turn_s)
         logger.info("Using device: %s", self.device)
@@ -473,7 +473,7 @@ class ModelManager:
         resolved = await self._resolve(model_id, task, options)
         need, device = resolved.estimate, resolved.model.memory_device
         plan = self.cache.plan(self._create_model_key(model_id, task), need or 0, device)
-        free, pool = memory.free_bytes(device), memory.pool(device)
+        free, pool = devices.free_bytes(device), devices.pool(device)
         return {
             "model_id": model_id,
             "task": task,

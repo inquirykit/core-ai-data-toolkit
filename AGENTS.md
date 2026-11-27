@@ -42,7 +42,7 @@ frontend    React pages, typed from the API's schema                          th
   `CapacityError(Unavailable)`), so it carries its status.
 - The packages above import `db/`, `tasks/` and `models/` through their public modules only (`PUBLIC` in
   `tests/test_layers.py`: `db`, `db.tables`, `db.graph`, `db.specs`; `tasks.runner`, `tasks.schedule`,
-  `tasks.webhooks`; `models` and its contracts, events, capture, chat, registry, servers and toolcalls), so each can
+  `tasks.webhooks`; `models` and its contracts, device, events, capture, chat, registry, servers and toolcalls), so each can
   rearrange its insides. A name they need from another module there is re-exported by a public one (`db/tables.py`
   re-exports `db/schema.py`'s, `tasks/runner.py` `tasks/store.py`'s).
 - Domain packages don't import each other. When one needs another, the caller passes it in as an argument: the

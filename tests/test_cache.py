@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from models import memory
+from models import device as devices, memory
 from models.base import Resolved
 from models.cache import CapacityError, ModelCache
 from tests.fakes import FakeModel
@@ -15,7 +15,7 @@ GB = memory.GB
 @pytest.fixture(autouse=True)
 def free_memory_never_limits(monkeypatch):
     # Free memory never limits, unless a test says so.
-    monkeypatch.setattr(memory, "free_bytes", lambda device: None)
+    monkeypatch.setattr(devices, "free_bytes", lambda device: None)
 
 
 def run(coro):
@@ -95,7 +95,7 @@ def test_model_larger_than_the_budget_still_loads_alone():
 
 
 def test_low_free_memory_evicts_too(monkeypatch):
-    monkeypatch.setattr(memory, "free_bytes", lambda device: 3 * GB)
+    monkeypatch.setattr(devices, "free_bytes", lambda device: 3 * GB)
 
     async def scenario():
         cache = ModelCache(max_memory_gb=0)
@@ -224,7 +224,7 @@ def test_plan_says_what_a_load_would_do_without_doing_it(monkeypatch):
         assert cache.plan("d", 7 * GB) == {"outcome": "waits", "evicts": ["a", "c"], "reason": "max_memory_gb"}
         await cache.checkin(busy)
         assert cache.plan("d", 11 * GB) == {"outcome": "too_big", "evicts": ["a", "b", "c"], "reason": "max_memory_gb"}
-        monkeypatch.setattr(memory, "free_bytes", lambda device: 2 * GB)
+        monkeypatch.setattr(devices, "free_bytes", lambda device: 2 * GB)
         assert cache.plan("d", 3 * GB)["evicts"] == ["a"], "evicting a frees its memory too"
         assert list(cache.entries) == ["a", "b", "c"], "planning unloads nothing"
 
@@ -248,7 +248,7 @@ def test_beside_a_cuda_gpu_its_memory_and_the_ram_are_counted_apart():
 
 
 def test_beside_a_cuda_gpu_each_memory_is_checked_against_its_own_free(monkeypatch):
-    monkeypatch.setattr(memory, "free_bytes", lambda device: {"cuda": 1 * GB, "cpu": 10 * GB}[device])
+    monkeypatch.setattr(devices, "free_bytes", lambda device: {"cuda": 1 * GB, "cpu": 10 * GB}[device])
 
     async def scenario():
         cache = ModelCache(max_memory_gb=0, device="cuda")
@@ -279,7 +279,7 @@ def test_beside_a_cuda_gpu_a_load_waits_only_behind_loads_for_its_own_memory():
 def test_free_memory_eviction_stops_once_it_frees_nothing(monkeypatch):
     # Free memory is system-wide: when evicting a model does not raise it,
     # evicting the rest would not either, so the load goes ahead.
-    monkeypatch.setattr(memory, "free_bytes", lambda device: 3 * GB)
+    monkeypatch.setattr(devices, "free_bytes", lambda device: 3 * GB)
 
     async def scenario():
         cache = ModelCache(max_memory_gb=0)
@@ -294,7 +294,7 @@ def test_free_memory_eviction_stops_once_it_frees_nothing(monkeypatch):
 def test_free_memory_eviction_continues_while_it_helps(monkeypatch):
     async def scenario():
         cache = ModelCache(max_memory_gb=0)
-        monkeypatch.setattr(memory, "free_bytes", lambda device: 6 * GB - cache.used())
+        monkeypatch.setattr(devices, "free_bytes", lambda device: 6 * GB - cache.used())
         await use(cache, "a", 1)
         await use(cache, "b", 1)
         await use(cache, "c", 6)  # needs both evicted; each eviction frees its size

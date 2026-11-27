@@ -1,25 +1,17 @@
 """
-How much memory a model needs, and how much the device has.
+How much memory a model needs.
 
 The cache budgets loaded models by their size: an estimate made before
 loading (from safetensors headers, so nothing is downloaded or allocated) or,
-when there is no estimate, what loading actually took. Free memory is the
-safety net for what the budget cannot see, such as other processes.
-
-A CUDA GPU has memory of its own, so beside one, the models on it and the
-models in RAM are counted apart (``pool``). On a Mac the GPU shares the RAM:
-one memory, as on a machine without a GPU.
+when there is no estimate, what loading actually took. What a device holds and
+has free, and which memory a device's models take, are models/device.py's.
 """
 
-import contextlib
-import ctypes
 import json
 import logging
 import os
 import struct
-import sys
 from pathlib import Path
-from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -36,13 +28,6 @@ _DTYPE_BYTES = {
     "F16": 2, "BF16": 2, "I16": 2, "U16": 2,
     "F8_E4M3": 1, "F8_E5M2": 1, "I8": 1, "U8": 1, "BOOL": 1,
 }
-
-
-def _torch():
-    """torch if a model already imported it; never import it just to measure. Not while a thread is still importing it
-    (a model loading beside this one): the module half made has no ``cuda`` or ``mps`` yet."""
-    torch = sys.modules.get("torch")
-    return None if torch is None or getattr(torch.__spec__, "_initializing", False) else torch
 
 
 # ---------------------------------------------------------------- estimates
@@ -151,67 +136,3 @@ def local_weights(model_id: str) -> int:
     if not path.is_dir():
         return 0
     return sum(f.stat().st_size for f in path.iterdir() if f.is_file() and f.name.endswith(_WEIGHT_SUFFIXES))
-
-
-# -------------------------------------------------------------- measurement
-def pool(device: str) -> str:
-    """The memory a model on ``device`` takes: "gpu" for a CUDA GPU's own, else "ram" (an MPS GPU shares it)."""
-    return "gpu" if device.startswith("cuda") else "ram"
-
-
-def device_bytes(device: str) -> int:
-    """Memory this process holds on ``device``: what the allocator reserved, not just what tensors use."""
-    torch = _torch()
-    if torch is None and (device.startswith("cuda") or device == "mps"):
-        return 0  # nothing imported torch (DEFAULT_DEVICE names the device without it), so nothing is on the GPU
-    if device.startswith("cuda") and torch is not None and torch.cuda.is_available():
-        return torch.cuda.memory_reserved()
-    if device == "mps" and torch is not None and torch.backends.mps.is_available():
-        return torch.mps.driver_allocated_memory()
-    return rss_bytes()
-
-
-def rss_bytes() -> int:
-    try:
-        import psutil
-
-        return psutil.Process(os.getpid()).memory_info().rss
-    except ImportError:
-        return 0
-
-
-def free_bytes(device: str) -> int | None:
-    """Memory still free for a new model on ``device``, across every process, or None if unknown.
-
-    On a Mac the GPU shares system memory, so free system memory is the
-    figure that also accounts for model servers running beside this process.
-    """
-    torch = _torch()
-    if device.startswith("cuda"):
-        if torch is None or not torch.cuda.is_available():
-            return None  # the RAM free says nothing of the GPU's
-        free, _total = torch.cuda.mem_get_info()
-        return free
-    try:
-        import psutil
-
-        return psutil.virtual_memory().available
-    except ImportError:
-        return None
-
-
-def trim_heap() -> None:
-    """Hand freed heap memory back to the OS (glibc keeps it otherwise, so RSS only grows)."""
-    if not sys.platform.startswith("linux"):
-        return
-    with contextlib.suppress(OSError, AttributeError):
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
-
-
-def describe(device: str) -> dict[str, Any]:
-    """The device figures /models/status and /admin show."""
-    free = free_bytes(device)
-    return {
-        "device_memory_gb": device_bytes(device) / GB,
-        "free_memory_gb": None if free is None else free / GB,
-    }

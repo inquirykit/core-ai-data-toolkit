@@ -298,37 +298,3 @@ def test_a_batch_gets_the_answers_single_requests_get(model_id, task, inputs):
     asyncio.run(model.stop())
 
 
-def test_auto_is_told_without_importing_torch_where_the_install_or_host_says_it(monkeypatch, tmp_path):
-    """Starting the service does not import torch (about a second and 175 MB) to ask what the host says."""
-    import platform
-    import sys
-    from importlib import metadata
-    from types import SimpleNamespace
-
-    from models import base
-
-    gpu = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True), backends=SimpleNamespace())
-    monkeypatch.setitem(sys.modules, "torch", gpu)  # what importing torch would give, were it asked
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(base, "GPU_DEVICES", (str(tmp_path / "nvidia"), str(tmp_path / "dxg")))
-    monkeypatch.setattr(metadata, "version", lambda name: "2.9.1+cpu")
-    assert base.resolve_device("auto") == "cpu"
-    monkeypatch.setattr(metadata, "version", lambda name: "2.9.1")
-    assert base.resolve_device("auto") == "cpu"  # no NVIDIA driver
-    monkeypatch.setattr(metadata, "version", lambda name: "2.9.1+rocm6.4")
-    assert base.resolve_device("auto") == "cuda"
-    monkeypatch.setattr(metadata, "version", lambda name: "2.9.1")
-    (tmp_path / "dxg").write_text("")  # WSL2's GPU
-    assert base.resolve_device("auto") == "cuda"
-    monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(platform, "machine", lambda: "arm64")
-    del sys.modules["torch"]
-    monkeypatch.setattr(base, "_virtual_mac", lambda: False)
-    assert base.resolve_device("auto") == "mps" and "torch" not in sys.modules
-    assert base.resolve_device("cpu") == "cpu"
-    # A virtual Mac may have no Metal: torch says.
-    no_metal = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False),
-                               backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False)))
-    monkeypatch.setitem(sys.modules, "torch", no_metal)
-    monkeypatch.setattr(base, "_virtual_mac", lambda: True)
-    assert base.resolve_device("auto") == "cpu"

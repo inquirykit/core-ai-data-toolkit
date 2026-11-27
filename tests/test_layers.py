@@ -33,8 +33,8 @@ READ_CONFIG = {"api", "core", "models"}
 PUBLIC = {
     "db": {"db", "db.tables", "db.graph", "db.specs"},
     "tasks": {"tasks.runner", "tasks.schedule", "tasks.webhooks"},
-    "models": {"models", "models.contracts", "models.events", "models.capture", "models.chat", "models.registry",
-               "models.servers", "models.toolcalls"},
+    "models": {"models", "models.contracts", "models.device", "models.events", "models.capture", "models.chat",
+               "models.registry", "models.servers", "models.toolcalls"},
 }
 
 

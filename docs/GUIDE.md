@@ -1126,29 +1126,34 @@ curl 'localhost:8000/queue?kind=import&ref=shop/products&limit=1'
 curl -o cheap.csv 'localhost:8000/db/shop/products/_export?price:lt=5'
 curl -o all.jsonl 'localhost:8000/db/shop/products/_export?_format=jsonl'
 
-# An export imports back: the rows again, here into a table of the same schema
+# An export imports back as its rows into a table of the same schema: give the copy products' fields first
+# (here name and price), then import the export into it
+curl -X PUT localhost:8000/db/shop/products_copy/_schema -H 'Content-Type: application/json' \
+  -d '{"fields": [{"name": "name", "type": "string"}, {"name": "price", "type": "number"}]}'
 curl -o all.csv 'localhost:8000/db/shop/products/_export'
 curl -X POST localhost:8000/db/shop/products_copy/_import -H 'Content-Type: text/csv' --data-binary @all.csv
 ```
 
 A CSV export's header is `id`, the declared fields, then the others the rows
 hold; a list or an object is its JSON, a field with no value an empty cell.
-Imported again, an export is the same rows. A text in an undeclared field that
-the import would read as something else is written as its JSON (`"30"`,
-`"true"`, `"[1, 2]"`), which the import reads as that text, as a filter does; a
-declared text field's cells are written as they are. What a CSV does not bring
-back: an empty text, which comes back as no value, as a null does; a field
-whose name the import changes; and the vectors, which neither format holds (a
-vector field with a model embeds the rows again as they are written). A name
-comes back as it is only when it is ASCII letters, digits and `_`, starts with
-a letter, does not end with `_` and is at most 120 characters; any other is
-renamed as the import names columns (`First Name` is `First_Name`, `x_` is
-`x`, `2024` is `f_2024`, `é` is `f_`), and an export with two names that become
-one (`x` and `x_`, `a b` and `a_b`) is refused whole by the import. JSON Lines
-brings every row back as it was, whatever its names.
-An export is data: a cell that looks like a spreadsheet's formula
-(`=SUM(A1)`) is written as it is, and a spreadsheet that opens the file may
-run it.
+Imported into a table of the same schema, an export is the same rows. Into one
+without that schema, a declared field's cells are read as an undeclared field's:
+a declared text `30`, written as it is, comes back as the number 30. A text in
+an undeclared field that the import would read as something else is written as
+its JSON (`"30"`, `"true"`, `"[1, 2]"`), which the import reads as that text, as
+a filter does; a declared text field's cells are written as they are. What a CSV
+does not bring back: an empty text, which comes back as no value, as a null
+does; a field whose name the import changes; and the vectors, which neither
+format holds (a vector field with a model embeds the rows again as they are
+written). A name comes back as it is only when it is ASCII letters, digits and
+`_`, starts with a letter, does not end with `_` and is at most 120 characters;
+any other is renamed as the import names columns (`First Name` is `First_Name`,
+`x_` is `x`, `2024` is `f_2024`, `é` is `f_`), and an export with two names that
+become one (`x` and `x_`, `a b` and `a_b`) is refused whole by the import. JSON
+Lines brings every row back as it was, whatever its names.
+
+An export is data: a cell that looks like a spreadsheet's formula (`=SUM(A1)`)
+is written as it is, and a spreadsheet that opens the file may run it.
 
 ### Refs: tables joined by their rows' ids
 

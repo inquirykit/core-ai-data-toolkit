@@ -345,7 +345,7 @@ class TaskStore(DocumentStore):
     @on_pool
     def cancel(self, id: str) -> dict[str, Any] | None:
         """Ask a task to stop, in one statement: flag it, and end it cancelled there and then when it is queued (a
-        running one ends as its run does, ``finish``). The task as it now is; None when it had ended already, or is
+        running one ends as its run does, ``settle``). The task as it now is; None when it had ended already, or is
         not there. One write, so nothing cut between two leaves a queued task flagged, which nothing would start or
         end."""
         db = self._db()
@@ -374,11 +374,19 @@ class TaskStore(DocumentStore):
             row = self._get(id)
             if row is None or row["status"] != RUNNING:
                 return None
-            changes = after(row, ended, time.time())
+            now = time.time()
+            changes = after(row, ended, now)
+            try:
+                result = None if changes.get("result") is None else json.dumps(changes["result"], allow_nan=False)
+            except (TypeError, ValueError) as e:
+                # Not storable as JSON (an object, NaN): the run fails, rather than stay running for ever.
+                changes = after(row, Ended("failed", error=f"Its result could not be stored as JSON: {e}",
+                                           retry=False), now)
+                result = None
             columns = ", ".join(f"{c} = ${c}::JSON" if c == "result" else f"{c} = ${c}" for c in changes)
             params = {**changes, "id": id, "running": RUNNING}
             if "result" in changes:
-                params["result"] = None if changes["result"] is None else json.dumps(changes["result"])
+                params["result"] = result
             db.execute(f"UPDATE {TASK} SET {columns} WHERE id = $id AND status = $running", params)
             return self._get(id)
 

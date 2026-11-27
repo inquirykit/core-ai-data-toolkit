@@ -316,7 +316,8 @@ class TaskRunner:
         async with self._submitting:
             # The newest of its ref: one that waits in the queue (for a retry too) is the newest.
             latest = await self.store.latest(kind, ref)
-            if latest is not None and latest["status"] == QUEUED:
+            # Not one an older service left queued and flagged, whose cancel was two writes: it ends cancelled.
+            if latest is not None and latest["status"] == QUEUED and not latest["cancel"]:
                 return latest
             return await self._insert(id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id, policy)
 
@@ -469,7 +470,12 @@ class TaskRunner:
             ended = await self._settle(kind, id, Ended("failed", error=self._timeout_error(row)))
         except Exception as e:
             self._ending.add(this)
-            ended = await self._settle(kind, id, self._outcome(kind, id, row, running, e))
+            ended = await self._settle(kind, id, self._outcome(row, running, e))
+            # A failure of its own (not one it said, nor a timeout) is logged with its traceback, once the store has
+            # said it is no cancel: work stopped for one may fail as it goes.
+            if ((ended is None or ended["status"] != CANCELLED) and not running.timed_out
+                    and not isinstance(e, (TaskFailed, TaskCancelled))):
+                logger.error("Task %s (%s) failed", id, kind.name, exc_info=e)
         else:
             self._ending.add(this)
             ended = await self._settle(kind, id, Ended("succeeded", result=result))
@@ -485,7 +491,7 @@ class TaskRunner:
         if ended is not None and ended["status"] in FINISHED:
             await self._finished(ended)
 
-    def _outcome(self, kind: Kind, id: str, row: dict[str, Any], running: Running, e: Exception) -> Ended:
+    def _outcome(self, row: dict[str, Any], running: Running, e: Exception) -> Ended:
         """How a run that raised ``e`` ended: stopped for a cancel, or failed (by a timeout, or as it says)."""
         if isinstance(e, TaskCancelled) and not running.timed_out:
             return Ended("cancelled")
@@ -493,7 +499,6 @@ class TaskRunner:
             return Ended("failed", error=self._timeout_error(row))
         if isinstance(e, TaskFailed):
             return Ended("failed", error=str(e), retry=e.retry)
-        logger.exception("Task %s (%s) failed", id, kind.name)
         return Ended("failed", error=f"{type(e).__name__}: {e}")
 
     async def _settle(self, kind: Kind, id: str, ended: Ended) -> dict[str, Any] | None:

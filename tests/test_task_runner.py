@@ -611,6 +611,88 @@ def test_retries_run_out_and_the_delay_never_passes_an_hour(store, monkeypatch):
     assert store_module.retry_delay({"retry_delay_s": 30, "retried": 9}) == store_module.MAX_RETRY_DELAY_S
 
 
+def test_a_retry_is_queued_without_a_word_to_the_kind_which_hears_only_the_last_outcome(store, monkeypatch):
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.3)  # long enough to see it queued
+
+    async def scenario():
+        flaky, events = Flaky(failures=1), []
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=flaky.run, stop=flaky.stop, finished=flaky.finished, event="thing.finished"))
+
+        async def announce(event, about, urls):
+            events.append((event, about["status"]))
+
+        tasks.announce = announce
+        await tasks.start()
+        task = await tasks.submit("thing", ref="x", retries=1)
+        await until_async(lambda: _status(store, task["id"], QUEUED) if flaky.starts else asyncio.sleep(0, False))
+        waiting = (await tasks.get(task["id"]), list(flaky.ended), list(events))
+        await until_async(lambda: _status(store, task["id"], SUCCEEDED))
+        await tasks.stop()
+        return waiting, flaky.ended, events
+
+    (row, heard, sent), ended, events = asyncio.run(scenario())
+    assert row["retried"] == 1 and row["error"] == "failure 1" and heard == [] and sent == []
+    assert ended == ["succeeded"] and events == [("thing.finished", "succeeded")]
+
+
+def test_a_run_whose_result_is_not_json_fails_and_its_kind_hears_it(store):
+    async def scenario():
+        heard = []
+
+        async def run(task):
+            return {"made": object()} if task["ref"] == "object" else float("nan")
+
+        async def finished(task):
+            heard.append((task["ref"], task["status"]))
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run, finished=finished, concurrency=2))
+        await tasks.start()
+        ended = [await tasks.submit("thing", ref=ref, retries=2) for ref in ("object", "nan")]
+        for task in ended:
+            await until_async(lambda: _status(store, task["id"], FAILED))
+        await tasks.stop()
+        return [await tasks.get(task["id"]) for task in ended], heard
+
+    rows, heard = asyncio.run(scenario())
+    # Not retried: the same run would give the same result.
+    assert all("could not be stored as JSON" in row["error"] and row["retried"] == 0 for row in rows)
+    assert sorted(heard) == [("nan", FAILED), ("object", FAILED)]
+
+
+def test_a_run_that_fails_as_a_cancel_stops_it_logs_no_failure(store, caplog):
+    """Work stopped for a cancel may fail as it goes (a closed connection, a killed process): that is the cancel, and
+    no error is logged. A failure of its own is, with its traceback."""
+    async def scenario():
+        stopping = asyncio.Event()
+
+        async def run(task):
+            if task["ref"] == "broken":
+                raise RuntimeError("broken")
+            await stopping.wait()
+            raise RuntimeError("the connection closed under it")
+
+        async def stop(task):
+            stopping.set()
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run, stop=stop, concurrency=2))
+        await tasks.start()
+        stopped, broken = await tasks.submit("thing", ref="stopped"), await tasks.submit("thing", ref="broken")
+        await until_async(lambda: _status(store, broken["id"], FAILED))
+        await until_async(lambda: _status(store, stopped["id"], RUNNING))
+        cancelled = await tasks.cancel(stopped["id"])
+        await tasks.stop()
+        return cancelled, broken["id"]
+
+    with caplog.at_level("INFO", logger="tasks.runner"):
+        cancelled, broken = asyncio.run(scenario())
+    assert cancelled["status"] == CANCELLED
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert [r.getMessage() for r in errors] == [f"Task {broken} (thing) failed"] and errors[0].exc_info
+
+
 @pytest.mark.parametrize("policy", [{"retries": 11}, {"retries": -1}, {"retry_delay_s": 0.5},
                                     {"retry_delay_s": 7200}, {"timeout_s": 0}, {"timeout_s": float("inf")}])
 def test_retries_and_timeouts_out_of_range_are_refused(store, policy):

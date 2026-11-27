@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { errorText, poll, useReloadOn } from "../../shared/query";
-import { isActive, POLL_ACTIVE_MS, taskStatus } from "../../shared/tasks";
+import { POLL_ACTIVE_MS, taskStatus } from "../../shared/tasks";
 import { ConfirmButton, EmptyCard, Field, Pane, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtInt, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
@@ -54,10 +54,11 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
   const query = useQuery({
     queryKey: [...RUN, runId],
     queryFn: ({ signal }) => client.get("/admin/runs/{run_id}", { params: { path: { run_id: runId } }, signal }),
-    ...poll((run?: RunSummary) => (run && (isActive(run) || (run.activity && !run.activity.error)) ? POLL_ACTIVE_MS : 0)),
+    ...poll((run?: RunSummary) => (run?.activity ? POLL_ACTIVE_MS : 0)),
   });
   const run = query.data ?? null;
-  const live = !!run && (isActive(run) || (!!run.activity && !run.activity.error));
+  // Queued, running or being judged: more will happen to it (its activity says what).
+  const live = !!run?.activity;
   // A page of its items, polled with it (outputs arrive, scores replace each other), and read once more as it ends.
   const pages = useCursorPages(runId);
   const itemsQuery = useQuery({
@@ -125,7 +126,7 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
           </span>
         </CardDescription>
         <CardAction className="flex flex-wrap gap-2">
-          {(run.status === "queued" || run.status === "running") && (
+          {live && (
             <SubmitButton type="button" variant="outline" size="sm" busy={cancel.busy} icon={<CircleStop aria-hidden="true" />} onClick={cancel.run}>
               Cancel
             </SubmitButton>
@@ -160,10 +161,13 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
 
       {run.activity && (run.activity.kind === "judging" || run.activity.kind === "running") && (
         <div className="flex items-center gap-3 border-b px-6 py-2 text-sm">
-          {!run.activity.error && <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-hidden="true" />}
-          <span className={cn(run.activity.error && "text-critical-text")}>{runProgress(run)}</span>
+          <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-hidden="true" />
+          <span>{runProgress(run)}</span>
           {run.activity.total ? <Progress value={((run.activity.done ?? 0) / run.activity.total) * 100} className="h-1.5 max-w-xs flex-1" /> : null}
         </div>
+      )}
+      {!run.activity && run.judge_error && (
+        <div className="border-b px-6 py-2 text-sm text-critical-text [overflow-wrap:anywhere]">{runProgress(run)}</div>
       )}
 
       {metricNames.length > 0 && (

@@ -20,7 +20,7 @@ import { useTaskLabels } from "../../shared/categories";
 import { downloadResponse } from "../../shared/browser";
 import { CodeEditor } from "../../shared/code-editor";
 import { errorText, poll } from "../../shared/query";
-import { cadenceBody, cadenceForm, describeCadence, isActive, POLL_ACTIVE_MS, taskStatus, type CadenceForm } from "../../shared/tasks";
+import { cadenceBody, cadenceForm, describeCadence, POLL_ACTIVE_MS, taskStatus, type CadenceForm } from "../../shared/tasks";
 import { Pager, useCursorPages } from "../layout";
 import { CadenceFields, ConfirmButton, Field, Notice, Pane, SelectField, StatusBadge, StatusLabel, SubmitButton } from "../../shared/components";
 import type { Status } from "../../shared/types";
@@ -65,8 +65,8 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo }) {
   const query = useQuery({
     queryKey: [...DATASET, dataset.id],
     queryFn: ({ signal }) => client.get("/admin/datasets/{dataset_id}", { params: { path: { dataset_id: dataset.id } }, signal }),
-    // (A judging that failed stays in the activity with its error; nothing more will happen to it.)
-    ...poll((d?: { run_list: Run[] }) => (d?.run_list.some((r) => isActive(r) || (r.activity && !r.activity.error)) ? POLL_ACTIVE_MS : 0)),
+    // A run has an activity exactly while more will happen to it: queued, running or being judged.
+    ...poll((d?: { run_list: Run[] }) => (d?.run_list.some((r) => !!r.activity) ? POLL_ACTIVE_MS : 0)),
   });
   // The examples change only by what is done here (or by traces saved to the dataset): a page loaded once, not with
   // each poll.
@@ -569,7 +569,7 @@ function Schedules({ dataset, runs }: { dataset: Dataset; runs: Run[] }) {
 function RunStatus({ run }: { run: Run }) {
   const a = run.activity;
   const busy = a?.kind === "running" || a?.kind === "judging";
-  const status: Status = { label: runProgress(run), color: a?.error ? "var(--critical)" : taskStatus(run.status).color };
+  const status: Status = { label: runProgress(run), color: !a && run.judge_error ? "var(--critical)" : taskStatus(run.status).color };
   return (
     <div className="min-w-32">
       {busy ? (

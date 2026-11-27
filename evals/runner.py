@@ -33,9 +33,12 @@ model, its task and params, and the threshold each run is checked against.
 Judging a run is a task too, of the "judge" kind (two at a time); judge.py
 does the work, imported only then. The judge is a model ID, asked through this service's own /v1.
 
-``activity()`` says what is happening to runs, for the dashboard: queued,
-running or being judged, and how far, or why the judging failed. It reads the
-runs' tasks and their judges', so it holds across a restart.
+What a run is now is one thing, computed from its row, its newest run task
+and its newest judge task (``state``): its status (its run task's, so a run
+being judged has succeeded), what is happening to it while more will
+(``activity``: queued, running or being judged, and how far), and why its last
+judging failed (``judge_error``). It reads the tasks, so it holds across a
+restart.
 """
 
 import asyncio
@@ -70,12 +73,23 @@ def _by_item(scores: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
-def _as_of(run: dict[str, Any], task: dict[str, Any] | None) -> dict[str, Any]:
-    """The run with ``task``'s status, times and error. One with no task (the service stopped between making it and
-    queueing it) is cancelled: it can be resumed."""
-    state = {k: task[k] for k in ("status", "started", "finished", "error")} if task else \
+def state(run: dict[str, Any], task: dict[str, Any] | None, judge: dict[str, Any] | None) -> dict[str, Any]:
+    """The run as it is now, from its row, its newest run task and its newest judge task:
+
+    - ``status``, ``started``, ``finished`` and ``error`` are its run task's. One with no task (the service stopped
+      between making it and queueing it) is cancelled, so it can be resumed;
+    - ``activity`` is what is happening to it while more will, and only then: queued or running, with how far it got;
+      else being judged, with how far (every item it answered is judged);
+    - ``judge_error`` is why its last judging failed, until it is judged again."""
+    times = {k: task[k] for k in ("status", "started", "finished", "error")} if task else \
         {"status": "cancelled", "started": None, "finished": None, "error": None}
-    return {**run, **state}
+    activity = None
+    if times["status"] in (QUEUED, RUNNING):
+        activity = {"kind": times["status"], "done": run["done"], "total": run["total"]}
+    elif judge is not None and judge["status"] not in FINISHED:
+        activity = {"kind": "judging", "done": round((judge["progress"] or 0) * run["done"]), "total": run["done"]}
+    judge_error = judge["error"] if judge is not None and judge["status"] == FAILED else None
+    return {**run, **times, "activity": activity, "judge_error": judge_error}
 
 # Examples a run sends in one go, at most: a full batch for a model that answers several in one pass (batch_size 32).
 RUN_PAGE = 32
@@ -118,16 +132,15 @@ class RunExecutor:
 
     # ------------------------------------------------------------- the runs
     async def run(self, run_id: str) -> dict[str, Any]:
-        """The run, with its newest task's status, times and error."""
+        """The run as it is now (``state``)."""
         return (await self.with_status([await self.store.run(run_id)]))[0]
 
-    async def create(self, dataset_id: str, model_id: str, task: str | None, params: dict[str, Any], name: str,
-                     webhook_url: str | None, priority: str = "normal",
-                     threshold: dict[str, Any] | None = None) -> dict[str, Any]:
-        """A new run of the dataset by the model, queued: it starts when the runs before it have finished. With a
-        ``threshold``, it is scored by its metric when it ends, and says whether it passed."""
+    async def create(self, dataset_id: str, template: RunTemplate, webhook_url: str | None = None,
+                     priority: str = "normal") -> dict[str, Any]:
+        """A new run of the dataset from ``template``, queued: it starts when the runs before it have finished. With a
+        threshold, it is scored by its metric when it ends, and says whether it passed."""
         async with self._queueing:
-            run = await self.store.create_run(dataset_id, model_id, task, params, name, webhook_url, threshold)
+            run = await self.store.create_run(dataset_id, template.model_dump(), webhook_url)
             await self.submit(run["id"], priority)
         return await self.run(run["id"])
 
@@ -168,10 +181,8 @@ class RunExecutor:
         template = RunTemplate(**params)
         self.manager.check_allowed(template.model_id)
         schedule_id = fields["schedule_id"]
-        threshold = template.threshold.model_dump() if template.threshold else None
         async with self._queueing:
-            run = await self.store.create_run(name, template.model_id, template.task, template.params, template.name,
-                                              fields.get("webhook_url"), threshold, schedule_id)
+            run = await self.store.create_run(name, template.model_dump(), fields.get("webhook_url"), schedule_id)
             return await self.submit(run["id"], fields.get("priority") or "normal", schedule_id)
 
     async def _let_go(self, task: dict[str, Any]) -> None:
@@ -180,11 +191,10 @@ class RunExecutor:
         await self.delete(task["ref"])
 
     async def detail(self, run_id: str) -> dict[str, Any]:
-        """The run, what it is doing now, a summary per metric, and for a run whose outputs are labels the
-        classification report, for one whose outputs are entities the entity report: each counted by the database,
-        so no item is read into Python however many there are. Its items come a page at a time (``items``)."""
-        run = await self.run(run_id)
-        return {**run, "activity": (await self.activity([run])).get(run_id), **await self._report(run_id)}
+        """The run as it is now, a summary per metric, and for a run whose outputs are labels the classification
+        report, for one whose outputs are entities the entity report: each counted by the database, so no item is read
+        into Python however many there are. Its items come a page at a time (``items``)."""
+        return {**await self.run(run_id), **await self._report(run_id)}
 
     async def _report(self, run_id: str) -> dict[str, Any]:
         return {"summary": scoring.summarize(await self.store.score_counts(run_id)),
@@ -233,19 +243,20 @@ class RunExecutor:
         return scoring.summarize(await self.store.score_counts(run_id))
 
     async def runs(self, dataset_id: str | None = None) -> list[dict[str, Any]]:
-        """Every run (of one dataset), newest first, each with its newest task's status, times and error."""
+        """Every run (of one dataset), newest first, each as it is now (``state``)."""
         return await self.with_status(await self.store.runs(dataset_id))
 
     async def page(self, dataset_id: str | None, limit: int, cursor: str | None
                    ) -> tuple[list[dict[str, Any]], str | None]:
-        """A page of the runs (EvalStore.run_page), each with its newest task's status, times and error."""
+        """A page of the runs (EvalStore.run_page), each as it is now (``state``)."""
         rows, after = await self.store.run_page(dataset_id, limit, cursor)
         return await self.with_status(rows), after
 
     async def with_status(self, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Each run with its newest task's ``status``, ``started``, ``finished`` and ``error``: what the run is now."""
-        tasks = await self.tasks.latest_of("run", [run["id"] for run in runs])
-        return [_as_of(run, tasks.get(run["id"])) for run in runs]
+        """Each run as it is now (``state``), from its newest run task and its newest judge task."""
+        ids = [run["id"] for run in runs]
+        tasks, judges = await self.tasks.latest_of("run", ids), await self.tasks.latest_of("judge", ids)
+        return [state(run, tasks.get(run["id"]), judges.get(run["id"])) for run in runs]
 
     async def submit(self, run_id: str, priority: str = "normal", schedule_id: str | None = None) -> dict[str, Any]:
         """Queue a run: a new task of it, which goes on from what it answered; the task's row."""
@@ -262,23 +273,6 @@ class RunExecutor:
                 raise Refused(f"Only a failed or cancelled run resumes; this one is {run['status']}")
             await self.submit(run_id, await self.priority(run_id))
         return await self.run(run_id)
-
-    async def activity(self, runs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-        """What is happening to each of ``runs`` (``with_status``), for the dashboard: queued or running, with how far it got; else
-        being judged, with how far, or why its last judging failed. Runs with none of these are left out."""
-        judges = await self.tasks.latest_of("judge", [run["id"] for run in runs])
-        out = {}
-        for run in runs:
-            judge = judges.get(run["id"])
-            if run["status"] in ("queued", "running"):
-                out[run["id"]] = {"kind": run["status"], "done": run["done"], "total": run["total"]}
-            elif judge is not None and judge["status"] not in FINISHED:
-                # Every item of the run is judged; the judge's task says what share it has done.
-                total = run["done"]
-                out[run["id"]] = {"kind": "judging", "done": round((judge["progress"] or 0) * total), "total": total}
-            elif judge is not None and judge["status"] == FAILED:
-                out[run["id"]] = {"kind": "judging", "done": 0, "total": 0, "error": judge["error"]}
-        return out
 
     async def priority(self, run_id: str) -> str:
         """The priority the run was last queued with ("normal" if never)."""
@@ -325,7 +319,7 @@ class RunExecutor:
 
     async def _as_ended(self, task: dict[str, Any]) -> dict[str, Any]:
         """The run a task of it ended as: what its run.finished tells (NotFound: deleted)."""
-        return _as_of(await self.store.run(task["ref"]), task)
+        return state(await self.store.run(task["ref"]), task, None)
 
     async def _execute(self, task: dict[str, Any]) -> None:
         """Run the task's run over its dataset; TaskCancelled when a cancel stopped it."""

@@ -81,9 +81,7 @@ async def get_dataset(
 ):
     """A dataset with its runs and what each run is doing now."""
     dataset = await store.dataset(dataset_id)
-    run_list = await runs.runs(dataset_id)
-    activity = await runs.activity(run_list)
-    return {**dataset, "run_list": [{**r, "activity": activity.get(r["id"])} for r in run_list]}
+    return {**dataset, "run_list": await runs.runs(dataset_id)}
 
 
 @router.patch("/datasets/{dataset_id}", **responses.answering(responses.Dataset))
@@ -244,8 +242,7 @@ async def list_runs(runs: deps.Runs, dataset_id: str | None = None, limit: int =
     """The runs (of one dataset with ``dataset_id``), newest first, a page at a time, each with what it is doing
     now."""
     run_list, after = await runs.page(dataset_id, limit, cursor)
-    activity = await runs.activity(run_list)
-    return responses.page("runs", [{**r, "activity": activity.get(r["id"])} for r in run_list], after)
+    return responses.page("runs", run_list, after)
 
 
 def _allowed_run(body: CreateRun) -> CreateRun:
@@ -258,8 +255,8 @@ def _allowed_run(body: CreateRun) -> CreateRun:
 async def create_run(body: Annotated[CreateRun, Depends(_allowed_run)], runs: deps.Runs, hooks: deps.Webhooks):
     """Queue a run; it starts when the runs before it have finished (by priority, then loaded model, then age). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400)."""
     await hooks.check_url(body.webhook_url)
-    return await runs.create(body.dataset_id, body.model_id, body.task, body.params, body.name, body.webhook_url,
-                             body.priority, body.threshold.model_dump() if body.threshold else None)
+    template = RunTemplate(**body.model_dump(include=set(RunTemplate.model_fields)))
+    return await runs.create(body.dataset_id, template, body.webhook_url, body.priority)
 
 
 @router.get("/evals/schedules", **responses.answering(responses.Schedules))
@@ -290,9 +287,9 @@ async def delete_run_schedule(runs: deps.Runs, schedule_id: str):
 
 @router.get("/runs/{run_id}", **responses.answering(responses.RunSummary))
 async def get_run(runs: deps.Runs, run_id: str):
-    """The run, what it is doing now, a summary per metric of its scores, and for a run whose outputs are labels the
-    classification report (accuracy, per-label precision, recall and F1, the confusion matrix) over the items with a
-    reference. Its items are GET /admin/runs/{id}/items."""
+    """The run, what it is doing now and why its last judging failed, a summary per metric of its scores, and for a
+    run whose outputs are labels the classification report (accuracy, per-label precision, recall and F1, the
+    confusion matrix) over the items with a reference. Its items are GET /admin/runs/{id}/items."""
     return await runs.detail(run_id)
 
 
@@ -313,7 +310,7 @@ async def delete_run(runs: deps.Runs, run_id: str):
 
 @router.post("/runs/{run_id}/cancel", **responses.answering(responses.Run))
 async def cancel_run(runs: deps.Runs, run_id: str):
-    """Cancel the run if it is queued or under way."""
+    """Cancel the run if it is queued or under way, and its judging if it is being judged."""
     await runs.cancel(run_id)
     return await runs.run(run_id)
 

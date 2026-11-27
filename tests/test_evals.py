@@ -130,7 +130,7 @@ def _run_with(store, examples, items):
     dataset = asyncio.run(store.create_dataset("d"))
     asyncio.run(store.add_examples(dataset["id"], [{"input": {"text": t}, "reference": r} for t, r in examples]))
     stored = asyncio.run(store.example_page(dataset["id"], 100, None))[0]
-    run = asyncio.run(store.create_run(dataset["id"], "m", None, {}))
+    run = asyncio.run(store.create_run(dataset["id"], {"model_id": "m"}))
     asyncio.run(store.add_items(run["id"], [{"example_id": stored[i]["id"], "output": output, "status": status,
                                              "duration_ms": 1.0, "cold": False} for i, output, status in items]))
     return run["id"], [i["id"] for i in asyncio.run(store.items(run["id"]))]
@@ -815,7 +815,7 @@ async def a_run(store, n=3):
     /admin/runs creates it before it is queued."""
     dataset = await store.create_dataset("d")
     await store.add_examples(dataset["id"], [{"input": {"text": f"q{i}"}} for i in range(n)])
-    return await store.create_run(dataset["id"], "m", "t", {})
+    return await store.create_run(dataset["id"], {"model_id": "m", "task": "t"})
 
 
 async def answers(store, run_id):
@@ -929,7 +929,7 @@ async def finished_run(self, run_id):
 def test_a_judge_queued_before_a_restart_runs_after_it(own_db, monkeypatch):
     """A judge is a model ID, asked through this service's own /v1: its task holds all it needs and nothing is kept in
     memory, so one queued when the service stopped runs when it is back; one that fails says why in the run's
-    activity."""
+    judge_error, and leaves it no activity: nothing more will happen to it."""
     from evals.runner import RunExecutor
     from evals.scoring import Judge
 
@@ -956,11 +956,11 @@ def test_a_judge_queued_before_a_restart_runs_after_it(own_db, monkeypatch):
         await again.start()
         await until_status(again, queued["id"], "failed")
         await again.stop()
-        return await runner.activity([{"id": "r1", "status": "succeeded", "done": 3, "total": 3}])
+        return (await runner.with_status([{"id": "r1", "done": 3, "total": 3}]))[0]
 
-    activity = asyncio.run(scenario())
+    run = asyncio.run(scenario())
     assert seen == [("r1", "judge:v1", "judge:v1")]
-    assert activity["r1"]["kind"] == "judging" and "server is down" in activity["r1"]["error"]
+    assert run["activity"] is None and "server is down" in run["judge_error"]
 
 
 def test_cancelling_a_judge_stops_its_scoring(own_db, monkeypatch):
@@ -981,18 +981,18 @@ def test_cancelling_a_judge_stops_its_scoring(own_db, monkeypatch):
         await runner.judge("r1", Judge(model="local/judge"), priority="low")
         task = await tasks.find("judge", "r1")
         await until_status(tasks, task["id"], "running")
-        run = {"id": "r1", "status": "succeeded", "done": 3, "total": 3}
-        judging = await runner.activity([run])
+        run = {"id": "r1", "done": 3, "total": 3}
+        judging = (await runner.with_status([run]))[0]
         started = time.monotonic()
         await runner.cancel("r1")
         took = time.monotonic() - started
         await tasks.stop()
-        return await tasks.get(task["id"]), took, judging, await runner.activity([run])
+        return await tasks.get(task["id"]), took, judging, (await runner.with_status([run]))[0]
 
-    task, took, judging, activity = asyncio.run(scenario())
+    task, took, judging, after = asyncio.run(scenario())
     assert task["status"] == "cancelled" and task["priority"] == "low" and task["model_id"] == "local/judge"
-    assert judging == {"r1": {"kind": "judging", "done": 0, "total": 3}}
-    assert took < 5 and "r1" not in activity
+    assert judging["activity"] == {"kind": "judging", "done": 0, "total": 3}
+    assert took < 5 and after["activity"] is None and after["judge_error"] is None
 
 
 async def until_status(tasks, id, status, timeout=10.0):
@@ -1214,7 +1214,7 @@ def test_resumes_at_once_queue_one_task_and_a_run_never_queued_resumes(own_db):
     async def scenario():
         store = eval_store(own_db)
         first = await a_run(store)
-        r1, r2 = first["id"], (await store.create_run(first["dataset_id"], "m", "t", {}))["id"]
+        r1, r2 = first["id"], (await store.create_run(first["dataset_id"], {"model_id": "m", "task": "t"}))["id"]
         tasks = task_runner(own_db)
         runner = RunExecutor(store, manager=None, tasks=tasks, scheduler=Scheduler(tasks))
         never = (await runner.run(r2))["status"]
@@ -1230,6 +1230,38 @@ def test_resumes_at_once_queue_one_task_and_a_run_never_queued_resumes(own_db):
     assert sum(1 for r in resumed if isinstance(r, dict)) == 1 and len(waiting) == 1
     assert all("resumes" in str(r) for r in resumed if not isinstance(r, dict))
     assert after_cancel == "cancelled"
+
+
+RUN = {"id": "r1", "done": 4, "total": 10}
+
+
+def task(status, progress=None, error=None):
+    return {"status": status, "started": 1.0, "finished": 2.0 if status in ("succeeded", "failed", "cancelled")
+            else None, "error": error, "progress": progress}
+
+
+@pytest.mark.parametrize("run_task, judge, status, activity, judge_error", [
+    # Never queued (the service stopped between its row and its task): cancelled, so it resumes.
+    (None, None, "cancelled", None, None),
+    (task("queued"), None, "queued", {"kind": "queued", "done": 4, "total": 10}, None),
+    (task("running"), None, "running", {"kind": "running", "done": 4, "total": 10}, None),
+    (task("succeeded"), None, "succeeded", None, None),
+    (task("failed", error="down"), None, "failed", None, None),
+    (task("cancelled"), None, "cancelled", None, None),
+    # Being judged, it has succeeded: every item it answered is judged, the judge's share done of them.
+    (task("succeeded"), task("queued"), "succeeded", {"kind": "judging", "done": 0, "total": 4}, None),
+    (task("succeeded"), task("running", progress=0.5), "succeeded", {"kind": "judging", "done": 2, "total": 4}, None),
+    # Judged, or its judging stopped: nothing more will happen; a judging that failed says why.
+    (task("succeeded"), task("succeeded", progress=1.0), "succeeded", None, None),
+    (task("succeeded"), task("cancelled"), "succeeded", None, None),
+    (task("succeeded"), task("failed", error="no judge"), "succeeded", None, "no judge"),
+])
+def test_what_a_run_is_comes_from_its_row_and_its_two_tasks(run_task, judge, status, activity, judge_error):
+    from evals.runner import state
+
+    run = state(RUN, run_task, judge)
+    assert (run["status"], run["activity"], run["judge_error"]) == (status, activity, judge_error)
+    assert run["error"] == (run_task or {}).get("error") and run["done"] == 4
 
 
 def answering_executor(own_db):
@@ -1254,6 +1286,8 @@ def answering_executor(own_db):
 def test_a_resume_while_a_run_is_made_waits_and_queues_nothing(own_db):
     """A new run is its row, then its task: in between it reads as cancelled. A resume then waits for the run to be
     made, and finds it queued, so the new run has one task, not two."""
+    from evals.runner import RunTemplate
+
     store, tasks, runner = answering_executor(own_db)
 
     async def scenario():
@@ -1269,7 +1303,7 @@ def test_a_resume_while_a_run_is_made_waits_and_queues_nothing(own_db):
             return await submit(run_id, *args, **kwargs)
 
         runner.submit = held_submit
-        creating = asyncio.create_task(runner.create(dataset, "m", "t", {}, "", None))
+        creating = asyncio.create_task(runner.create(dataset, RunTemplate(model_id="m", task="t")))
         await at_gap.wait()
         new = (await store.runs(dataset))[0]["id"]
         resuming = asyncio.create_task(runner.resume(new))
@@ -1311,7 +1345,7 @@ def test_a_resume_racing_a_delete_leaves_no_task_of_the_run(own_db):
         dataset = (await a_run(store))["dataset_id"]
         left = 0
         for _ in range(40):
-            run = await store.create_run(dataset, "m", "t", {})
+            run = await store.create_run(dataset, {"model_id": "m", "task": "t"})
             await asyncio.gather(runner.resume(run["id"]), runner.delete(run["id"]), return_exceptions=True)
             left += len(await tasks.list(10, kind="run", ref=run["id"]))
         return left

@@ -59,10 +59,10 @@ class DatasetExamples(Out):
 
 
 class RunActivity(Out):
+    """What is happening to a run while more will: queued, running, or being judged, and how far."""
     kind: Literal["queued", "running", "judging"]
     done: int | None = None
     total: int | None = None
-    error: str | None = None
 
 
 class Run(Out):
@@ -81,7 +81,10 @@ class Run(Out):
     done: int
     failed: int
     error: str | None
+    # Present exactly while more will happen to it: null once it has ended and nothing judges it
     activity: RunActivity | None = None
+    # Why its last judging failed, until it is judged again
+    judge_error: str | None = None
     threshold: Threshold | None = None
     # Whether it reached its threshold, and the metric's value it measured; null until a run with one has succeeded
     passed: bool | None = None

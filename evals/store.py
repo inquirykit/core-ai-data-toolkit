@@ -367,17 +367,19 @@ class EvalStore(DocumentStore):
 
     # ------------------------------------------------------------------ runs
     @on_pool
-    def create_run(self, dataset_id: str, model_id: str, task: str | None, params: dict[str, Any], name: str = "",
-                   webhook_url: str | None = None, threshold: dict[str, Any] | None = None,
+    def create_run(self, dataset_id: str, template: dict[str, Any], webhook_url: str | None = None,
                    schedule_id: str | None = None) -> dict[str, Any]:
-        """A run, to be queued (RunExecutor.submit); ``webhook_url`` is POSTed to when it finishes, besides
-        WEBHOOK_URLS."""
+        """A run of the dataset made from ``template`` (evals/runner.py's RunTemplate, as a dict: ``model_id``, and
+        ``task``, ``params``, ``name`` and ``threshold`` if set), to be queued (RunExecutor.submit); ``webhook_url`` is
+        POSTed to when it finishes, besides WEBHOOK_URLS."""
         db = self._db()
         self._dataset(dataset_id)
+        model_id = template["model_id"]
         doc = {
-            "id": new_id(), "dataset_id": dataset_id, "name": name or model_id, "model_id": model_id, "task": task,
-            "params": params or {}, "created": time.time(), "total": 0, "webhook_url": webhook_url,
-            "threshold": threshold, "passed": None, "measured": None, "schedule_id": schedule_id,
+            "id": new_id(), "dataset_id": dataset_id, "name": template.get("name") or model_id, "model_id": model_id,
+            "task": template.get("task"), "params": template.get("params") or {}, "created": time.time(), "total": 0,
+            "webhook_url": webhook_url, "threshold": template.get("threshold"), "passed": None, "measured": None,
+            "schedule_id": schedule_id,
         }
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "runs", doc))
         return {**doc, "done": 0, "failed": 0}

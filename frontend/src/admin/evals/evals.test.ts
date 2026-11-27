@@ -83,7 +83,9 @@ describe("scores", () => {
     expect(runProgress(run)).toBe("Succeeded");
     expect(runProgress({ ...run, status: "running", activity: { kind: "running", done: 3, total: 10 } })).toBe("Running 3/10");
     expect(runProgress({ ...run, activity: { kind: "judging", done: 2, total: 10 } })).toBe("Judging 2/10");
-    expect(runProgress({ ...run, activity: { kind: "judging", error: "boom" } })).toBe("Judging failed: boom");
+    expect(runProgress({ ...run, judge_error: "boom" })).toBe("Judging failed: boom");
+    // Judged again, it says how far, not why the last one failed.
+    expect(runProgress({ ...run, judge_error: null, activity: { kind: "judging", done: 1, total: 10 } })).toBe("Judging 1/10");
     expect(runProgress({ ...run, status: "queued", activity: { kind: "queued" } })).toBe("Queued");
   });
 });

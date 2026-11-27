@@ -799,9 +799,9 @@ export interface paths {
         };
         /**
          * Get Run
-         * @description The run, what it is doing now, a summary per metric of its scores, and for a run whose outputs are labels the
-         *     classification report (accuracy, per-label precision, recall and F1, the confusion matrix) over the items with a
-         *     reference. Its items are GET /admin/runs/{id}/items.
+         * @description The run, what it is doing now and why its last judging failed, a summary per metric of its scores, and for a
+         *     run whose outputs are labels the classification report (accuracy, per-label precision, recall and F1, the
+         *     confusion matrix) over the items with a reference. Its items are GET /admin/runs/{id}/items.
          */
         get: operations["get_run_admin_runs__run_id__get"];
         put?: never;
@@ -827,7 +827,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description Cancel the run if it is queued or under way.
+         * @description Cancel the run if it is queued or under way, and its judging if it is being judged.
          */
         post: operations["cancel_run_admin_runs__run_id__cancel_post"];
         delete?: never;
@@ -8087,6 +8087,8 @@ export interface components {
             finished: number | null;
             /** Id */
             id: string;
+            /** Judge Error */
+            judge_error?: string | null;
             /** Measured */
             measured?: number | null;
             /** Model Id */
@@ -8114,12 +8116,13 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** RunActivity */
+        /**
+         * RunActivity
+         * @description What is happening to a run while more will: queued, running, or being judged, and how far.
+         */
         RunActivity: {
             /** Done */
             done?: number | null;
-            /** Error */
-            error?: string | null;
             /**
              * Kind
              * @enum {string}
@@ -8193,6 +8196,8 @@ export interface components {
             finished: number | null;
             /** Id */
             id: string;
+            /** Judge Error */
+            judge_error?: string | null;
             /** Measured */
             measured?: number | null;
             /** Model Id */

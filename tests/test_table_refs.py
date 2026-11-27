@@ -242,3 +242,77 @@ def test_a_workspace_with_refs_is_dropped_whole(client):
     assert client.post("/db/refs_drop", json={"name": "a"}).status_code == 201
     assert client.post("/db/refs_drop", json={"name": "b", "fields": [ref("a", "a")]}).status_code == 201
     assert client.delete("/db/refs_drop").status_code == 204
+
+
+# ---------------------------------------------------------------- names and counts
+NAMED = "refs_named"
+
+
+@pytest.fixture(scope="module")
+def named(client):
+    """people, named by name, title or label, else email; notes declare nothing; orders and posts name people."""
+    assert client.post("/db", json={"name": NAMED}).status_code == 201
+
+    def made(table, fields, rows):
+        assert client.post(f"/db/{NAMED}", json={"name": table, "fields": fields}).status_code == 201
+        assert client.put(f"/db/{NAMED}/{table}/_bulk", json={"rows": rows}).status_code == 204
+
+    made("people", [{"name": "email", "type": "string"}, {"name": "title", "type": "string"},
+                    {"name": "tags", "type": "string", "list": True}], [
+        {"id": "p1", "title": "Dr Ann", "email": "ann@x"},
+        # A name that is no text, and a blank title: the email names it.
+        {"id": "p2", "name": 5, "title": "   ", "email": "bo@x"},
+        # name comes before title, though it is not declared.
+        {"id": "p3", "name": "Cy", "title": "Prof"},
+        {"id": "p4", "title": "x" * 1000},
+        {"id": "p5", "tags": ["a"]},
+    ])
+    made("notes", [], [{"id": "n1", "label": "50%_off"}, {"id": "n2", "name": ["x"], "label": ""}, {"id": "n3"}])
+    made("orders", [ref("customer", "people")],
+         [{"id": "o1", "customer": "p1"}, {"id": "o2", "customer": "p1"}, {"id": "o3", "customer": "p2"}])
+    made("posts", [ref("readers", "people", list=True)],
+         [{"id": "r1", "readers": ["p1", "p1", "p2"]}, {"id": "r2", "readers": ["p1"]}, {"id": "r3", "readers": []}])
+    return NAMED
+
+
+def names(r):
+    assert r.status_code == 200, r.text
+    return [(n["id"], n["name"]) for n in r.json()["names"]]
+
+
+def test_a_row_is_named_by_its_first_text_of_name_title_label_else_its_first_text_field(client, named):
+    asked = ["p5", "p1", "p2", "p3", "p4", "nope", "p1"]
+    assert names(client.post(f"/db/{NAMED}/people/_names", json={"ids": asked})) == [
+        ("p1", "Dr Ann"), ("p2", "bo@x"), ("p3", "Cy"), ("p4", "x" * 200), ("p5", None)]
+    # A table that declares nothing is named by what its rows hold as text, and only that.
+    assert names(client.post(f"/db/{NAMED}/notes/_names", json={"ids": ["n1", "n2", "n3"]})) == [
+        ("n1", "50%_off"), ("n2", None), ("n3", None)]
+    # A table not there yet has no rows to name.
+    assert names(client.post(f"/db/{NAMED}/ghosts/_names", json={"ids": ["g1"]})) == []
+
+
+def test_a_picker_offers_the_rows_whose_id_or_name_holds_what_was_typed(client, named):
+    url = f"/db/{NAMED}/people/_names"
+    # By name, then those without one, by id.
+    assert names(client.get(url)) == [("p2", "bo@x"), ("p3", "Cy"), ("p1", "Dr Ann"), ("p4", "x" * 200),
+                                      ("p5", None)]
+    assert names(client.get(url, params={"_q": "DR"})) == [("p1", "Dr Ann")]
+    assert [i for i, _ in names(client.get(url, params={"_q": "p"}))] == ["p2", "p3", "p1", "p4", "p5"]
+    assert names(client.get(url, params={"_q": "p", "_limit": 2})) == [("p2", "bo@x"), ("p3", "Cy")]
+    # What was typed is matched as written, its % and _ among it.
+    assert names(client.get(f"/db/{NAMED}/notes/_names", params={"_q": "%_"})) == [("n1", "50%_off")]
+    assert names(client.get(f"/db/{NAMED}/notes/_names", params={"_q": "0_"})) == []
+    assert client.get(url, params={"_limit": 101}).status_code == 422
+
+
+def test_the_rows_naming_each_row_are_counted_by_every_ref_to_its_table(client, named):
+    r = client.post(f"/db/{NAMED}/people/_referrers", json={"ids": ["p1", "p2", "p5"]})
+    assert r.status_code == 200, r.text
+    # A list naming a row twice counts once; a row none name is left out.
+    assert r.json()["referrers"] == [
+        {"table": "orders", "field": "customer", "counts": {"p1": 2, "p2": 1}},
+        {"table": "posts", "field": "readers", "counts": {"p1": 2, "p2": 1}},
+    ]
+    assert client.post(f"/db/{NAMED}/orders/_referrers", json={"ids": ["o1"]}).json() == {"referrers": []}
+    assert client.post(f"/db/{NAMED}/people/_referrers", json={"ids": ["x"] * 1001}).status_code == 422
+

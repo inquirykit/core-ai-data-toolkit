@@ -40,7 +40,8 @@ def test_every_admin_change_and_every_delete_is_kept_but_reads_are_not():
     for route in ("POST /inference", "PUT /db/{workspace}/{table}/{row_id}", "POST /evidence/captures",
                   "GET /admin/config", "POST /db/{workspace}/_query", "POST /admin/model-servers/probe",
                   "POST /enrichers/{name}/test", "POST /queue/webhooks/test", "POST /db/{workspace}/_views/{name}",
-                  "POST /db/{workspace}/_views/_try"):
+                  "POST /db/{workspace}/_views/_try", "POST /db/{workspace}/{table}/_names",
+                  "POST /db/{workspace}/{table}/_referrers"):
         assert route not in kept, route
 
 

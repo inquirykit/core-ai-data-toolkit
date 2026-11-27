@@ -34,6 +34,14 @@ goes on from there (``order_items:order.product``), EXPAND_DEPTH steps at most.
 What was found goes under the row's ``_expand``, by the step's name, so the ref
 field keeps its id. Each step is one query for the rows of every row before it,
 never one per row.
+
+Names. What the Data pages show a row a ref names by, rather than whole rows:
+its *name*, the text of its first field of NAMING that it holds as a text,
+declared or not, else of the table's first declared text field; cut to
+NAME_CHARS, so a long text is never sent whole, and none (null) when the row has
+no such text, or only spaces. ``row_names`` gives them by id, ``pick_rows`` the
+rows whose id or name holds a text (a picker's), and ``referrer_counts`` how
+many rows of each ref field naming a table name each of its rows.
 """
 
 import re
@@ -43,7 +51,7 @@ from collections.abc import Sequence
 
 from core.errors import TooLarge
 
-from .engine import SEQUENCE, Conn, quote
+from .engine import SEQUENCE, Conn, Where, on_long_pool, on_pool, quote
 from .schema import EMPTY, NAME, REF, Conflict, Field, TableError, TableSchema, ordered, row_type
 
 # How many steps an expanded path takes at most (author.team.lead), and how many rows of one table a step back
@@ -52,6 +60,11 @@ EXPAND_DEPTH = 3
 BACK_LIMIT = 100
 # The rows one read expands to at most, every step's together: past it the read is refused, not cut.
 EXPAND_MAX = 10000
+# The fields a row is named by, first to last, before the table's first declared text field (the module's docstring);
+# the pages label a graph's nodes by the same ones (frontend/src/admin/data/refs.ts, tests/test_vocabularies.py).
+NAMING = ("name", "title", "label")
+# The longest name given: a name is a label, and a table named by a long text would send each whole.
+NAME_CHARS = 200
 # A step of an expanded path: a ref field of the table it starts from, or table:field, a ref field of that table
 # naming the one it starts from.
 STEP = re.compile(r"^(?:(" + NAME.pattern.strip("^$") + r"):)?([A-Za-z][A-Za-z0-9_]{0,127})$")
@@ -278,3 +291,64 @@ class Refs:
                 row.setdefault("_expand_more", []).append(step)
             row["_expand"][step] = [given.setdefault(r["id"], ordered(r)) for r in held[:BACK_LIMIT]]
         return list(given.values())
+
+    # ------------------------------------------------------------------ names
+    @staticmethod
+    def _name_sql(schema: TableSchema) -> str:
+        """SQL for a row's name (the module's docstring), NULL when it has none: the first of NAMING it holds as a
+        non-blank text (a declared text field, or one in ``_rest``), else the first declared text field's."""
+        text = [n for n, f in schema.fields.items() if f.type == "string" and not f.list]
+        held = []
+        for name in NAMING:
+            if name in text:
+                held.append(quote(name))
+            elif name not in schema.fields:
+                value = f"(_rest -> '$.\"{name}\"')"
+                held.append(f"(CASE WHEN json_type({value}) = 'VARCHAR' THEN {value} ->> '$' END)")
+        held += [quote(n) for n in text[:1] if n not in NAMING]
+        if not held:
+            return "NULL"
+        texts = ", ".join(f"nullif(trim({h}), '')" for h in held)
+        return f"left(coalesce({texts}), {NAME_CHARS})"
+
+    @on_pool
+    def row_names(self, workspace: str, table: str, ids: Sequence[str]) -> list[dict[str, Any]]:
+        """The name of each of these rows that is there, as ``{id, name}`` (name null for one with none), by id: one
+        read by the id index, however long the table's texts."""
+        if not self._has(workspace, table) or not ids:
+            return []
+        name = self._name_sql(self._schema(workspace, table))
+        return self._query(f"SELECT id, {name} AS name FROM {row_type(workspace, table)} WHERE id = ANY($ids) "
+                           "ORDER BY id", {"ids": list(dict.fromkeys(ids))})
+
+    @on_long_pool
+    def pick_rows(self, workspace: str, table: str, text: str | None, limit: int) -> list[dict[str, Any]]:
+        """Up to ``limit`` rows whose id or name holds ``text`` (ignoring case; every row for none), as ``{id, name}``,
+        by name, case aside (those without one last), then id: what a picker offers. A scan of the table, so a long
+        call."""
+        if not self._has(workspace, table):
+            return []
+        name = self._name_sql(self._schema(workspace, table))
+        where = Where().like([f"concat_ws(' ', id, {name})"], (text or "").strip())
+        return self._query(f"SELECT id, {name} AS name FROM {row_type(workspace, table)}{where} "
+                           "ORDER BY lower(name) NULLS LAST, id LIMIT $_limit", {**where.params, "_limit": limit})
+
+    @on_long_pool
+    def referrer_counts(self, workspace: str, table: str, ids: Sequence[str]) -> list[dict[str, Any]]:
+        """For each ref field of the workspace naming ``table`` (by its table, then its name): ``{table, field,
+        counts}``, how many of its rows name each of these ids (an id none name is left out). A row whose list names
+        an id twice counts once. A scan of each referring table, so a long call."""
+        ids = list(dict.fromkeys(ids))
+        found = []
+        for other, f in sorted(self._referrers(workspace, table), key=lambda r: (r[0], r[1].name)):
+            counts: dict[str, int] = {}
+            if ids:
+                col, t = quote(f.name), row_type(workspace, other)
+                # A list's ids unnested first, then kept: a filter on the list before (list_has_any) costs more with
+                # every id asked for.
+                named = (f"(SELECT unnest(list_distinct({col})) AS named FROM {t})" if f.list
+                         else f"(SELECT {col} AS named FROM {t} WHERE {col} = ANY($ids))")
+                counts = {r["named"]: r["n"] for r in self._query(
+                    f"SELECT named, count(*) AS n FROM {named} WHERE named = ANY($ids) GROUP BY named", {"ids": ids})}
+            found.append({"table": other, "field": f.name, "counts": counts})
+        return found

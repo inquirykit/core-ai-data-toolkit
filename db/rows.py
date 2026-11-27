@@ -257,19 +257,23 @@ class Rows:
 
     # ---------------------------------------------------------------- filters
     @staticmethod
-    def _where(filters: Filters, schema: TableSchema) -> tuple[list[str], dict[str, Any]]:
+    def _where(filters: Filters, schema: TableSchema, rest: str = "_rest",
+               ids: bool = True) -> tuple[list[str], dict[str, Any]]:
         """The filters as conditions and their parameters, each value as ``filter_by`` reads it: on a declared field
         (``id`` among them), equality as its type (a list holding the value); on another, its JSON value equal to the
         value's, or a list of them holding it. ``field:ne`` is the opposite of equality, a row without the field among
         those it keeps; ``field:gt`` (gte, lt, lte) compares a number or a text, as the field's type on a declared one,
-        else with the values of the same kind (a number with numbers, a text with texts)."""
+        else with the values of the same kind (a number with numbers, a text with texts).
+
+        ``rest`` is the JSON column the fields not declared are in: a row's ``_rest``, or an edge's ``props``, whose
+        properties have no ``id`` column (``ids`` False: an ``id`` there is a property like any other)."""
         terms, params = [], {}
         for i, (key, given) in enumerate(filters):
             name, op = check_filter(key)
-            declared = ID if name == "id" else schema.fields.get(name)
+            declared = ID if name == "id" and ids else schema.fields.get(name)
             value = filter_by(name, declared, given)
             if op not in (None, "ne"):
-                terms.append(Rows._compared(name, declared, op, value, f"v{i}"))
+                terms.append(Rows._compared(name, declared, op, value, f"v{i}", rest))
                 params[f"v{i}"] = value
                 continue
             if declared and column_type(declared) != "JSON":
@@ -283,7 +287,7 @@ class Rows:
                     params[f"v{i}"] = value
                     term = f"{col} = $v{i}"
             else:
-                json_value = Rows._json_value(name, declared)
+                json_value = Rows._json_value(name, declared, rest)
                 if value is None:
                     term = f"({json_value} IS NULL OR json_type({json_value}) = 'NULL')"
                 else:
@@ -295,14 +299,14 @@ class Rows:
         return terms, params
 
     @staticmethod
-    def _json_value(name: str, declared: Field | None) -> str:
-        """SQL for a field's value as JSON: a declared JSON column's, or the field's in ``_rest``. Read back through
-        ->, which writes the JSON as to_json does: a letter beyond ASCII as itself, where json.dumps wrote an
-        escape."""
-        return f"({quote(name)} -> '$')" if declared else f"(_rest -> '$.\"{name}\"')"
+    def _json_value(name: str, declared: Field | None, rest: str = "_rest") -> str:
+        """SQL for a field's value as JSON: a declared JSON column's, or the field's in ``rest`` (``_rest``, or an
+        edge's ``props``). Read back through ->, which writes the JSON as to_json does: a letter beyond ASCII as
+        itself, where json.dumps wrote an escape."""
+        return f"({quote(name)} -> '$')" if declared else f"({rest} -> '$.\"{name}\"')"
 
     @staticmethod
-    def _compared(name: str, declared: Field | None, op: str, value: Any, param: str) -> str:
+    def _compared(name: str, declared: Field | None, op: str, value: Any, param: str, rest: str = "_rest") -> str:
         """The condition that the field's value is greater (or less...) than ``$param``, ``value``."""
         if value is None or isinstance(value, bool) or not isinstance(value, (int, float, str)):
             raise TableError(f"Filter {name}:{op}: compare a number or a text")
@@ -311,21 +315,21 @@ class Rows:
         sign = OPERATORS[op]
         if declared and column_type(declared) != "JSON":
             return f"{quote(name)} {sign} ${param}"
-        json_value = Rows._json_value(name, declared)
+        json_value = Rows._json_value(name, declared, rest)
         if isinstance(value, str):
             return f"(CASE WHEN json_type({json_value}) = 'VARCHAR' THEN {json_value} ->> '$' END) {sign} ${param}"
         return (f"(CASE WHEN json_type({json_value}) IN ('UBIGINT', 'BIGINT', 'DOUBLE') THEN ({json_value} ->> '$')"
                 f"::DOUBLE END) {sign} ${param}")
 
     @staticmethod
-    def _sort_keys(schema: TableSchema, name: str, desc: bool) -> list[str]:
-        """A field to sort by, as ORDER BY keys: its column; an undeclared one's numbers by their value, then its other
-        values by their text."""
+    def _sort_keys(schema: TableSchema, name: str, desc: bool, rest: str = "_rest") -> list[str]:
+        """A field to sort by, as ORDER BY keys: its column; an undeclared one's (in ``rest``: ``_rest``, or an edge's
+        ``props``) numbers by their value, then its other values by their text."""
         check_field(name)
         way = " DESC" if desc else ""
         if name in schema.fields:
             return [f"{quote(name)}{way}"]
-        value = f"(_rest -> '$.\"{name}\"')"
+        value = f"({rest} -> '$.\"{name}\"')"
         number = f"(CASE WHEN json_type({value}) IN ('UBIGINT', 'BIGINT', 'DOUBLE') THEN ({value} ->> '$')::DOUBLE END)"
         return [f"{number}{way}", f"({value} ->> '$'){way}"]
 

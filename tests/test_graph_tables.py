@@ -467,3 +467,83 @@ def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, m
         else:
             store._transaction("w", edges=[e])
     assert own_db.open().rows("SELECT * FROM w._edges") == []
+
+
+# ------------------------------------------------------------ an edge type's list
+LINKS = "edge_lists"
+
+
+@pytest.fixture(scope="module")
+def links(client):
+    """knows joins people; works_at people to companies. One knows edge has a property named id."""
+    assert client.post("/db", json={"name": LINKS}).status_code == 201
+    assert client.post(f"/db/{LINKS}/_transaction", json={"puts": {
+        "people": [{"id": "ann"}, {"id": "bob"}, {"id": "cy"}],
+        "companies": [{"id": "acme"}, {"id": "globex"}],
+    }}).status_code == 204
+    assert client.put(f"/db/{LINKS}/_edges", json={"edges": [
+        edge("knows", "people/bob", "people/cy", since=2019, id="e1"),
+        edge("knows", "people/ann", "people/bob", since=2020),
+        edge("knows", "people/cy", "people/ann", since="long ago"),
+        edge("works_at", "people/ann", "companies/acme", role="CTO"),
+        edge("works_at", "people/cy", "companies/globex", role="dev"),
+        edge("works_at", "people/bob", "people/ann", role="assistant"),
+    ]}).status_code == 204
+    return LINKS
+
+
+def listed(client, type_, **params):
+    r = client.get(f"/db/{LINKS}/_edges/{type_}", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def ends(page):
+    return [(e["from"], e["to"]) for e in page["edges"]]
+
+
+def test_an_edge_type_lists_its_edges_as_first_written(client, links):
+    page = listed(client, "knows")
+    assert page["edges"][0] == {"type": "knows", "from": "people/bob", "to": "people/cy", "since": 2019, "id": "e1"}
+    assert ends(page) == [("people/bob", "people/cy"), ("people/ann", "people/bob"), ("people/cy", "people/ann")]
+    assert "next" not in page
+    first = listed(client, "knows", _limit=2)
+    assert len(first["edges"]) == 2 and first["next"]
+    assert ends(listed(client, "knows", _limit=2, _cursor=first["next"])) == [("people/cy", "people/ann")]
+    assert client.get(f"/db/{LINKS}/_edges/likes").status_code == 404
+
+
+def test_an_edge_s_ends_are_filtered_by_a_table_or_a_row(client, links):
+    assert ends(listed(client, "works_at", to="companies")) == [("people/ann", "companies/acme"),
+                                                               ("people/cy", "companies/globex")]
+    assert ends(listed(client, "works_at", **{"to:ne": "companies"})) == [("people/bob", "people/ann")]
+    assert ends(listed(client, "works_at", **{"from": "people/cy"})) == [("people/cy", "companies/globex")]
+    assert ends(listed(client, "knows", **{"from:ne": "people/bob", "to": "people/bob"})) == [
+        ("people/ann", "people/bob")]
+    count = client.get(f"/db/{LINKS}/_edges/works_at/_count", params={"to": "companies"})
+    assert count.status_code == 200 and count.json() == {"count": 2}
+    assert client.get(f"/db/{LINKS}/_edges/works_at/_count").json() == {"count": 3}
+    for bad in ({"from:gt": "people"}, {"to": "people/"}, {"to": "no such/x"}, {"type": "knows"},
+                {"_sort": "type"}, {"_expand": "x"}):
+        r = client.get(f"/db/{LINKS}/_edges/works_at", params=bad)
+        assert r.status_code == 400, (bad, r.text)
+
+
+def test_an_edge_s_properties_are_filtered_and_sorted_as_a_row_s_undeclared_fields(client, links):
+    assert ends(listed(client, "works_at", role="CTO")) == [("people/ann", "companies/acme")]
+    assert ends(listed(client, "knows", **{"since:gte": "2020"})) == [("people/ann", "people/bob")]
+    assert ends(listed(client, "knows", since='"long ago"')) == [("people/cy", "people/ann")]
+    # A property named id is one like any other: edges have no id of their own.
+    assert ends(listed(client, "knows", id="e1")) == [("people/bob", "people/cy")]
+    assert ends(listed(client, "knows", **{"id:ne": "e1"})) == [("people/ann", "people/bob"),
+                                                                ("people/cy", "people/ann")]
+    # Numbers by their value, then texts; an end by its table, then its id.
+    assert ends(listed(client, "knows", _sort="-since")) == [("people/ann", "people/bob"), ("people/bob", "people/cy"),
+                                                             ("people/cy", "people/ann")]
+    assert ends(listed(client, "works_at", _sort="to")) == [("people/ann", "companies/acme"),
+                                                            ("people/cy", "companies/globex"),
+                                                            ("people/bob", "people/ann")]
+    assert ends(listed(client, "works_at", _sort="-from,role")) == [("people/cy", "companies/globex"),
+                                                                    ("people/bob", "people/ann"),
+                                                                    ("people/ann", "companies/acme")]
+

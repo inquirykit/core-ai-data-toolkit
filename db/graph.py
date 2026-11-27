@@ -8,6 +8,12 @@ with the rows they join: deleting a row deletes its edges, and so does dropping
 a table. Neighbors, traversals and the view a graph is drawn from read the
 graph, giving rows without their vector, as lists do.
 
+An edge type's edges are listed as a table's rows are (rows.py), a page at a
+time, first written first unless sorted otherwise, with the list's filters and
+operators on their properties. Their ends are filtered by a table (``from=
+people``) or a row (``to=companies/acme``), equal or not (``:ne``), and sorted
+by their table, then id.
+
 A read-only SQL query (``sql_query``, and ``timed_read``, what a view's SQL
 runs as) is one SELECT in DuckDB's SQL, over the workspace's tables by their
 names (the workspace is the schema it reads first); ``check_sql`` says,
@@ -32,11 +38,15 @@ import duckdb
 from core.errors import Unavailable
 
 from .engine import SEQUENCE, Conn, db_message, on_long_pool, on_pool, quote, retried
-from .schema import (edges_of, ordered, check_direction, check_edge, check_edge_ref, check_name, Conflict, EdgeRef,
-    encode_cursor, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, NotFound, TableError)
+from .schema import (EMPTY, edges_of, ordered, check_direction, check_edge, check_edge_ref, check_filter, check_id,
+    check_name, Conflict, EdgeRef, encode_cursor, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, NotFound, QueryText,
+    TableError)
 from .ddl import SCAN_BATCH
-from .rows import _ends
+from .rows import Filters, Sort, _ends
 from .tables import TableStore
+
+# An edge's ends, as its filters and sorts name them: the columns of its table and of its row's id.
+ENDS = {"from": ("from_table", "from_id"), "to": ("to_table", "to_id")}
 
 
 class GraphStore(TableStore):
@@ -167,6 +177,62 @@ class GraphStore(TableStore):
         return [self._as_edge(r) for r in rows[:limit]], (encode_cursor(offset + limit) if more else None)
 
     edges = on_pool(_edges)
+
+    def _edge_where(self, workspace: str, edge_type: str, filters: Filters) -> tuple[str, dict[str, Any]]:
+        """The WHERE that keeps the edges of the type the filters select, and its parameters (the module's
+        docstring); NotFound for a type the workspace lacks, TableError for a filter an edge cannot take."""
+        self._types(workspace, [edge_type])
+        terms, params, props = ["type = $_type"], {"_type": edge_type}, []
+        for i, (key, given) in enumerate(filters):
+            name, op = check_filter(key)
+            if name == "type":
+                raise TableError("Filter type: the edges listed are all of the path's type")
+            if name not in ENDS:
+                props.append((key, given))
+                continue
+            if op not in (None, "ne"):
+                raise TableError(f"Filter {key}: an edge's {name} is a table or a row (people/ann), filtered by = "
+                                 "and :ne")
+            text = given.text if isinstance(given, QueryText) else given
+            if not isinstance(text, str):
+                raise TableError(f"Filter {name}: a table (people) or a row of one (people/ann)")
+            table, row, row_id = text.partition("/")
+            column, id_column = ENDS[name]
+            term, params[f"_e{i}"] = f"{column} = $_e{i}", check_name("table", table)
+            if row:
+                term, params[f"_r{i}"] = f"{term} AND {id_column} = $_r{i}", check_id(row_id)
+            terms.append(f"({term}) IS NOT TRUE" if op == "ne" else f"({term})")
+        more, more_params = self._where(props, EMPTY, rest="props", ids=False)
+        return " WHERE " + " AND ".join(terms + more), {**params, **more_params}
+
+    def _edge_order(self, sort: Sort) -> str:
+        """The ORDER BY of an edge type's edges: by the sort's ends (their table, then id) and properties, then as
+        they were first written (``_seq``), so pages never overlap or skip one."""
+        keys = []
+        for name, desc in sort:
+            if name == "type":
+                raise TableError("The edges listed are all of one type: sort by from, to or a property")
+            way = " DESC" if desc else ""
+            keys += [c + way for c in ENDS[name]] if name in ENDS else self._sort_keys(EMPTY, name, desc, rest="props")
+        return ", ".join([*keys, "_seq"])
+
+    @on_long_pool
+    def edge_page(self, workspace: str, edge_type: str, filters: Filters = (), sort: Sort = (), limit: int = 100,
+                  offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
+        """A page of the edge type's edges the filters select, in the sort's order (as they were first written
+        when none), each ``{type, from, to, ...properties}``, and the next page's cursor (None on the last). A scan
+        of the type's edges when a filter or the sort reads their properties, so a long call."""
+        where, params = self._edge_where(workspace, edge_type, filters)
+        rows = self._query(f"SELECT * FROM {edges_of(workspace)}{where} ORDER BY {self._edge_order(sort)} "
+                           "LIMIT $_limit OFFSET $_skip", {**params, "_limit": limit + 1, "_skip": offset})
+        more = len(rows) > limit
+        return [self._as_edge(r) for r in rows[:limit]], (encode_cursor(offset + limit) if more else None)
+
+    @on_long_pool
+    def edge_count(self, workspace: str, edge_type: str, filters: Filters = ()) -> int:
+        """How many of the edge type's edges the filters select, as ``edge_page`` reads them."""
+        where, params = self._edge_where(workspace, edge_type, filters)
+        return self._query(f"SELECT count(*) AS n FROM {edges_of(workspace)}{where}", params)[0]["n"]
 
     def _rows_by_ref(self, workspace: str, refs: Sequence[str]) -> dict[str, dict[str, Any]]:
         """The rows ``table/id`` references name, by reference."""

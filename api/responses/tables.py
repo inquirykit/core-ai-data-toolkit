@@ -147,6 +147,29 @@ class RowCount(Out):
     count: int
 
 
+class RowName(Out):
+    id: str
+    # The text the row is shown by (db/refs.py), cut to 200 characters; null when it holds none
+    name: str | None
+
+
+class RowNames(Out):
+    names: list[RowName]
+
+
+class ReferrerCounts(Out):
+    """A ref field naming the table's rows (``field`` of ``table``): how many of its rows name each id asked for, by
+    id; an id none name is left out."""
+    table: str
+    field: str
+    counts: dict[str, int]
+
+
+class Referrers(Out):
+    # By table, then field
+    referrers: list[ReferrerCounts]
+
+
 class GraphEdge(BaseModel):
     """An edge: its type, both ends as ``table/id``, and its properties (as further fields)."""
     type: str

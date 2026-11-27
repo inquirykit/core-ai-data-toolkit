@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import get_args
 
 from core import datafiles
-from db import schema
+from db import refs, schema
 from enrichers import runner as enrichers
 from evals import scoring
 from models.capture import GOOD_FEEDBACK
@@ -22,6 +22,7 @@ DATA_TS = ROOT / "frontend/src/admin/data/data.ts"
 EVALS_TS = ROOT / "frontend/src/admin/evals/evals.ts"
 ACTIVITY_TS = ROOT / "frontend/src/admin/activity/activity.ts"
 IMPORTS_TS = ROOT / "frontend/src/admin/data/tables/imports.ts"
+REFS_TS = ROOT / "frontend/src/admin/data/refs.ts"
 AUTOGLUON_TS = ROOT / "frontend/src/admin/autogluon/autogluon.ts"
 
 
@@ -58,6 +59,12 @@ def test_the_pages_name_a_workspace_table_or_view_as_db_does():
     pattern = json.loads(_constant("NAME_PATTERN"))  # a TS string in JSON's own quoting
     assert "^" + pattern.replace("(", "(?:") + "$" == schema.NAME.pattern
     assert int(_constant("MAX_NAME")) == schema.MAX_NAME
+
+
+def test_the_graph_labels_a_row_by_the_fields_db_names_it_by():
+    # Only the fields: db/refs.py names one row by the first it holds, the graph labels a table's nodes by the one
+    # most of them hold.
+    assert re.findall(r'"(\w+)"', _constant("NAMING", REFS_TS)) == list(refs.NAMING)
 
 
 def test_the_pages_read_the_data_files_the_service_reads():

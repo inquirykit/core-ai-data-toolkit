@@ -1221,7 +1221,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Edges
+         * @description A page of the edge type's edges, each ``{type, from, to, ...properties}``, filtered by ``field=value``
+         *     query parameters (all must hold). ``from`` and ``to`` take a table (``from=people``) or a row of one
+         *     (``to=companies/acme``), equal or not (``:ne``). A property is filtered as a table's undeclared field is in its
+         *     list (``role=CTO``, ``since:gte=2020``, ``code="30"`` for the text). Sorted by an end, its table then its id.
+         *     ``next`` is the next page's cursor, absent on the last page. 404 for an edge type the workspace lacks.
+         */
+        get: operations["list_edges_db__workspace___edges__edge_type__get"];
         put?: never;
         post?: never;
         /**
@@ -1229,6 +1237,26 @@ export interface paths {
          * @description Delete the edge type with every edge of it.
          */
         delete: operations["drop_edge_type_db__workspace___edges__edge_type__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db/{workspace}/_edges/{edge_type}/_count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Edges
+         * @description How many of the edge type's edges the filters (``from=people``, ``role=CTO``...), as in its list, select.
+         */
+        get: operations["count_edges_db__workspace___edges__edge_type___count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1652,6 +1680,56 @@ export interface paths {
          *     there; 403 for a kept table or the service's own; 400 for a bucket, a bad name, or no format.
          */
         post: operations["import_rows_db__workspace___table___import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db/{workspace}/{table}/_names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pick Rows
+         * @description The rows whose id or name (as ``POST .../_names`` gives it) holds ``_q``, as ``{id, name}``, by name, case
+         *     aside (those without one last), then id: what a picker of a ref's rows offers. Every row is scanned.
+         */
+        get: operations["pick_rows_db__workspace___table___names_get"];
+        put?: never;
+        /**
+         * Row Names
+         * @description The name of each of these rows that is there, as ``{id, name}``, by id: what a ref naming it is shown by, in
+         *     place of the whole row. A row's name is the text of the first of its name, title and label fields that it holds as
+         *     a text, declared or not, else of the table's first declared text field, cut to 200 characters; null when it has
+         *     none of them, or only spaces.
+         */
+        post: operations["row_names_db__workspace___table___names_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db/{workspace}/{table}/_referrers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Referrer Counts
+         * @description For each ref field of the workspace naming this table's rows (``field`` of ``table``, by table, then field),
+         *     how many of its rows name each of these ids, by id; an id none name is left out, and a list that names an id
+         *     twice counts once. Each referring table is scanned.
+         */
+        post: operations["referrer_counts_db__workspace___table___referrers_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7406,6 +7484,26 @@ export interface components {
             tasks: components["schemas"]["Task"][];
         };
         /**
+         * ReferrerCounts
+         * @description A ref field naming the table's rows (``field`` of ``table``): how many of its rows name each id asked for, by
+         *     id; an id none name is left out.
+         */
+        ReferrerCounts: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Field */
+            field: string;
+            /** Table */
+            table: string;
+        };
+        /** Referrers */
+        Referrers: {
+            /** Referrers */
+            referrers: components["schemas"]["ReferrerCounts"][];
+        };
+        /**
          * RemoteInfo
          * @description A remote: its spec, as PUT /remotes/{name} takes it, the buckets that name it, and the environment variables
          *     its secrets name that the service's environment does not set now. No secret's value is ever in it.
@@ -7842,6 +7940,18 @@ export interface components {
             rows: {
                 [key: string]: unknown;
             }[];
+        };
+        /** RowName */
+        RowName: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string | null;
+        };
+        /** RowNames */
+        RowNames: {
+            /** Names */
+            names: components["schemas"]["RowName"][];
         };
         /** Rows */
         Rows: {
@@ -14221,6 +14331,54 @@ export interface operations {
             };
         };
     };
+    list_edges_db__workspace___edges__edge_type__get: {
+        parameters: {
+            query?: {
+                /** @description Edges per page */
+                _limit?: number;
+                /** @description The previous page's 'next' */
+                _cursor?: string | null;
+                /** @description from, to or properties, comma-separated; -field sorts descending. Default: as the edges were first written */
+                _sort?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace: string;
+                edge_type: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgesPage"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     drop_edge_type_db__workspace___edges__edge_type__delete: {
         parameters: {
             query?: never;
@@ -14239,6 +14397,47 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    count_edges_db__workspace___edges__edge_type___count_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                edge_type: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RowCount"];
+                };
             };
             /** @description The body or a parameter does not fit */
             422: {
@@ -15265,6 +15464,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    pick_rows_db__workspace___table___names_get: {
+        parameters: {
+            query?: {
+                /** @description What the row's id or name holds, ignoring case; every row when left out */
+                _q?: string | null;
+                /** @description Rows at most */
+                _limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RowNames"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    row_names_db__workspace___table___names_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ids"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RowNames"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    referrer_counts_db__workspace___table___referrers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ids"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Referrers"];
                 };
             };
             /** @description The body or a parameter does not fit */

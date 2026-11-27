@@ -9426,6 +9426,49 @@
         "title": "Queue",
         "type": "object"
       },
+      "ReferrerCounts": {
+        "description": "A ref field naming the table's rows (``field`` of ``table``): how many of its rows name each id asked for, by\nid; an id none name is left out.",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "field",
+          "counts"
+        ],
+        "title": "ReferrerCounts",
+        "type": "object"
+      },
+      "Referrers": {
+        "properties": {
+          "referrers": {
+            "items": {
+              "$ref": "#/components/schemas/ReferrerCounts"
+            },
+            "title": "Referrers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "referrers"
+        ],
+        "title": "Referrers",
+        "type": "object"
+      },
       "RemoteInfo": {
         "description": "A remote: its spec, as PUT /remotes/{name} takes it, the buckets that name it, and the environment variables\nits secrets name that the service's environment does not set now. No secret's value is ever in it.",
         "properties": {
@@ -10399,6 +10442,47 @@
           "rows"
         ],
         "title": "RowList",
+        "type": "object"
+      },
+      "RowName": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RowName",
+        "type": "object"
+      },
+      "RowNames": {
+        "properties": {
+          "names": {
+            "items": {
+              "$ref": "#/components/schemas/RowName"
+            },
+            "title": "Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "title": "RowNames",
         "type": "object"
       },
       "Rows": {
@@ -23799,6 +23883,194 @@
         "tags": [
           "tables"
         ]
+      },
+      "get": {
+        "description": "A page of the edge type's edges, each ``{type, from, to, ...properties}``, filtered by ``field=value``\nquery parameters (all must hold). ``from`` and ``to`` take a table (``from=people``) or a row of one\n(``to=companies/acme``), equal or not (``:ne``). A property is filtered as a table's undeclared field is in its\nlist (``role=CTO``, ``since:gte=2020``, ``code=\"30\"`` for the text). Sorted by an end, its table then its id.\n``next`` is the next page's cursor, absent on the last page. 404 for an edge type the workspace lacks.",
+        "operationId": "list_edges_db__workspace___edges__edge_type__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "edge_type",
+            "required": true,
+            "schema": {
+              "title": "Edge Type",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Edges per page",
+            "in": "query",
+            "name": "_limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "Edges per page",
+              "maximum": 1000,
+              "minimum": 1,
+              "title": " Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The previous page's 'next'",
+            "in": "query",
+            "name": "_cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's 'next'",
+              "title": " Cursor"
+            }
+          },
+          {
+            "description": "from, to or properties, comma-separated; -field sorts descending. Default: as the edges were first written",
+            "in": "query",
+            "name": "_sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "from, to or properties, comma-separated; -field sorts descending. Default: as the edges were first written",
+              "title": " Sort"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgesPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Edges",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/db/{workspace}/_edges/{edge_type}/_count": {
+      "get": {
+        "description": "How many of the edge type's edges the filters (``from=people``, ``role=CTO``...), as in its list, select.",
+        "operationId": "count_edges_db__workspace___edges__edge_type___count_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "edge_type",
+            "required": true,
+            "schema": {
+              "title": "Edge Type",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Count Edges",
+        "tags": [
+          "tables"
+        ]
       }
     },
     "/db/{workspace}/_graph": {
@@ -25718,6 +25990,267 @@
           }
         ],
         "summary": "Import Rows",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/db/{workspace}/{table}/_names": {
+      "get": {
+        "description": "The rows whose id or name (as ``POST .../_names`` gives it) holds ``_q``, as ``{id, name}``, by name, case\naside (those without one last), then id: what a picker of a ref's rows offers. Every row is scanned.",
+        "operationId": "pick_rows_db__workspace___table___names_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the row's id or name holds, ignoring case; every row when left out",
+            "in": "query",
+            "name": "_q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the row's id or name holds, ignoring case; every row when left out",
+              "title": " Q"
+            }
+          },
+          {
+            "description": "Rows at most",
+            "in": "query",
+            "name": "_limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Rows at most",
+              "maximum": 100,
+              "minimum": 1,
+              "title": " Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowNames"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Pick Rows",
+        "tags": [
+          "tables"
+        ]
+      },
+      "post": {
+        "description": "The name of each of these rows that is there, as ``{id, name}``, by id: what a ref naming it is shown by, in\nplace of the whole row. A row's name is the text of the first of its name, title and label fields that it holds as\na text, declared or not, else of the table's first declared text field, cut to 200 characters; null when it has\nnone of them, or only spaces.",
+        "operationId": "row_names_db__workspace___table___names_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ids"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowNames"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Row Names",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/db/{workspace}/{table}/_referrers": {
+      "post": {
+        "description": "For each ref field of the workspace naming this table's rows (``field`` of ``table``, by table, then field),\nhow many of its rows name each of these ids, by id; an id none name is left out, and a list that names an id\ntwice counts once. Each referring table is scanned.",
+        "operationId": "referrer_counts_db__workspace___table___referrers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ids"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Referrers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Referrer Counts",
         "tags": [
           "tables"
         ]

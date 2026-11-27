@@ -20,6 +20,7 @@ SMALL = {
     # Bounded by a limit, a range or a tail.
     "/admin/datasets/{dataset_id}/to-label", "/admin/events", "/admin/logs", "/admin/requests", "/admin/stats",
     "/admin/timeline", "/db/{workspace}/_graph", "/db/{workspace}/{table}/{row_id}/_traverse",
+    "/db/{workspace}/{table}/_names",  # a picker's few rows (100 at most): typing narrows them, never a next page
     "/admin/keys/usage",  # a row per key and route a range saw
     # The browser extension reads these whole (its contract): a case's notes and to-dos are capped as written.
     "/evidence/cases", "/evidence/cases/{case_id}/annotations", "/evidence/cases/{case_id}/todos", "/evidence/verify",

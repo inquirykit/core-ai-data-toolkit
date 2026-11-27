@@ -7,7 +7,9 @@ vectors.py, graph.py).
 Workspaces, tables and their schemas are made and changed with the admin key
 (the /admin dashboard's Data section does it), and so are raw queries
 (``_query``), which are not confined to their workspace. Rows need a client
-key.
+key. What the Data section shows beside a page of rows is read with the admin
+key too: the names of the rows a ref names (``_names``), how many rows of other
+tables name each (``_referrers``), and an edge type's edges, a page at a time.
 
 The service's own workspaces are left out: GET /db lists them only with
 ``?all=true``, which needs the admin key. A kept table, one a part of the
@@ -80,6 +82,9 @@ admin_router = APIRouter(prefix="/db", tags=["tables"], dependencies=deps.ADMIN)
 MAX_BATCH = 1000
 MAX_LIMIT = 1000
 LIST_PARAMS = {"_limit", "_cursor", "_sort", "_search", "_expand"}
+EDGE_LIST_PARAMS = {"_limit", "_cursor", "_sort"}
+# The rows a picker of a ref's rows (GET .../_names) offers at most.
+PICK_MAX = 100
 EDGE_PARAMS = {"_type", "_direction", "_limit", "_cursor"}
 TRAVERSE_PARAMS = {"_type", "_direction", "_depth", "_limit"}
 GRAPH_PARAMS = {"_table", "_type", "_limit", "_edge_limit"}
@@ -410,6 +415,31 @@ async def drop_edge_type(store: deps.Tables, workspace: str, edge_type: str):
     return Response(status_code=204)
 
 
+@admin_router.get("/{workspace}/_edges/{edge_type}", **responses.answering(responses.EdgesPage))
+async def list_edges(
+    store: deps.Tables, request: Request, workspace: str, edge_type: str,
+    limit: int = Query(100, alias="_limit", ge=1, le=MAX_LIMIT, description="Edges per page"),
+    cursor: str | None = Query(None, alias="_cursor", description="The previous page's 'next'"),
+    sort: str | None = Query(None, alias="_sort",
+                             description="from, to or properties, comma-separated; -field sorts descending. Default: "
+                                         "as the edges were first written"),
+):
+    """A page of the edge type's edges, each ``{type, from, to, ...properties}``, filtered by ``field=value``
+    query parameters (all must hold). ``from`` and ``to`` take a table (``from=people``) or a row of one
+    (``to=companies/acme``), equal or not (``:ne``). A property is filtered as a table's undeclared field is in its
+    list (``role=CTO``, ``since:gte=2020``, ``code="30"`` for the text). Sorted by an end, its table then its id.
+    ``next`` is the next page's cursor, absent on the last page. 404 for an edge type the workspace lacks."""
+    filters = _filters(request, EDGE_LIST_PARAMS)
+    edges, after = await store.edge_page(workspace, edge_type, filters, sort_keys(sort), limit, _offset(cursor))
+    return responses.page("edges", edges, after)
+
+
+@admin_router.get("/{workspace}/_edges/{edge_type}/_count", **responses.answering(responses.RowCount))
+async def count_edges(store: deps.Tables, request: Request, workspace: str, edge_type: str):
+    """How many of the edge type's edges the filters (``from=people``, ``role=CTO``...), as in its list, select."""
+    return {"count": await store.edge_count(workspace, edge_type, _filters(request, set()))}
+
+
 # ----------------------------------------------------------------- tables
 SEARCH = Query(None, alias="_search", max_length=MAX_SEARCH,
                description='Words the full-text fields must hold: every word, a "quoted phrase", -word must not, word* '
@@ -464,6 +494,37 @@ async def fill_vectors(fill: deps.VectorFill, workspace: str, table: str):
     is answered instead). Adding a vector field with a model to a table with rows queues one too. A row whose text
     is too long for the model is left without, and counted in the task's result."""
     return await fill.fill(workspace, table)
+
+
+@admin_router.post("/{workspace}/{table}/_names", **responses.answering(responses.RowNames))
+@audit.reads
+async def row_names(store: deps.Tables, workspace: str, table: str, body: Ids):
+    """The name of each of these rows that is there, as ``{id, name}``, by id: what a ref naming it is shown by, in
+    place of the whole row. A row's name is the text of the first of its name, title and label fields that it holds as
+    a text, declared or not, else of the table's first declared text field, cut to 200 characters; null when it has
+    none of them, or only spaces."""
+    return {"names": await store.row_names(workspace, table, body.ids)}
+
+
+@admin_router.get("/{workspace}/{table}/_names", **responses.answering(responses.RowNames))
+async def pick_rows(
+    store: deps.Tables, workspace: str, table: str,
+    text: str | None = Query(None, alias="_q", max_length=MAX_SEARCH,
+                             description="What the row's id or name holds, ignoring case; every row when left out"),
+    limit: int = Query(20, alias="_limit", ge=1, le=PICK_MAX, description="Rows at most"),
+):
+    """The rows whose id or name (as ``POST .../_names`` gives it) holds ``_q``, as ``{id, name}``, by name, case
+    aside (those without one last), then id: what a picker of a ref's rows offers. Every row is scanned."""
+    return {"names": await store.pick_rows(workspace, table, text, limit)}
+
+
+@admin_router.post("/{workspace}/{table}/_referrers", **responses.answering(responses.Referrers))
+@audit.reads
+async def referrer_counts(store: deps.Tables, workspace: str, table: str, body: Ids):
+    """For each ref field of the workspace naming this table's rows (``field`` of ``table``, by table, then field),
+    how many of its rows name each of these ids, by id; an id none name is left out, and a list that names an id
+    twice counts once. Each referring table is scanned."""
+    return {"referrers": await store.referrer_counts(workspace, table, body.ids)}
 
 
 @router.post("/{workspace}/{table}/_bulk-get", **responses.answering(responses.RowList))

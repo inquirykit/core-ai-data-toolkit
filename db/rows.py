@@ -604,12 +604,12 @@ class Rows:
     # ----------------------------------------------------------------- writes
     @retried
     def _insert(self, workspace: str, table: str, row: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
-        """Add a new row; Conflict if its id (or a unique field's value) is taken."""
+        """Add a new row; Conflict if its id (or a unique field's value) is taken. Its table is made if missing, and
+        dropped again if the write fails (``_making``)."""
         self._check_owner(workspace, [table], owner)
         schema = self._schema(workspace, table) if self._has(workspace, table) else EMPTY
         check_row(row, schema)
-        self._ensure(workspace, [table])
-        with self._writing(workspace, [table]) as db:
+        with self._making(workspace, [table], [], owner), self._writing(workspace, [table]) as db:
             self._fits(workspace, {table: [row]}, {table: schema})
             if self._get(workspace, table, row["id"], db) is not None:
                 raise Conflict(f"Row {row['id']!r} already exists in {workspace}/{table}; PUT replaces it")
@@ -625,12 +625,11 @@ class Rows:
 
     @retried
     def _upsert(self, workspace: str, table: str, row: dict[str, Any], *, owner: str | None = None) -> bool:
-        """Store ``row``, replacing any with its id. True when it was new."""
+        """Store ``row``, replacing any with its id. True when it was new. Its table is made as ``_insert``'s is."""
         self._check_owner(workspace, [table], owner)
         schema = self._schema(workspace, table) if self._has(workspace, table) else EMPTY
         check_row(row, schema)
-        self._ensure(workspace, [table])
-        with self._writing(workspace, [table]) as db:
+        with self._making(workspace, [table], [], owner), self._writing(workspace, [table]) as db:
             self._fits(workspace, {table: [row]}, {table: schema})
             created = self._get(workspace, table, row["id"], db) is None
             if created:

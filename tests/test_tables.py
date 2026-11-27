@@ -904,6 +904,23 @@ def test_a_failed_write_keeps_the_table_it_made_when_another_filled_it_meanwhile
     assert [r["id"] for r in store._list("w", "fresh")[0]] == ["theirs"]
 
 
+@pytest.mark.parametrize("write", ["insert", "upsert", "transaction"])
+def test_a_first_write_that_fails_in_the_database_leaves_no_table(own_db, write):
+    """Every first write makes its table as the transaction does: one the database refuses after the table was made
+    (a lone surrogate passes the row's checks, and DuckDB cannot store it) drops it again."""
+    from db.tables import TableStore
+
+    store = TableStore(own_db)
+    store._create_workspace("w")
+    row = {"id": "a", "x": "\ud800"}
+    with pytest.raises(Exception, match="surrogate|Conversion|UTF"):
+        if write == "transaction":
+            store._transaction("w", puts={"t": [row]})
+        else:
+            getattr(store, f"_{write}")("w", "t", row)
+    assert not store._has("w", "t")
+
+
 # ---------------------------------------------------------------- full text
 def test_search_text_becomes_words_phrases_and_starts():
     from db.schema import TableError, search_query

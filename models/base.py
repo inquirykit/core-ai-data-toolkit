@@ -556,12 +556,14 @@ class BaseModel(ABC):
         for name, value in before.items():
             if current.get(name, _MISSING) is not value:
                 setattr(self, name, value)
-        await _call(self._on_device(devices.release))
+        # The release empties torch's MPS cache, whichever device this model's memory was on: done beside another
+        # model's work on the Apple GPU it aborts the process, so it takes the turn by the service's device.
+        await _call(self._on_device(devices.release, self.device))
 
-    def _on_device(self, fn: Callable) -> Callable:
-        """``fn``, made to wait for other models' work when the model is on MPS: its memory is there (``memory_device``;
-        a model that runs on the CPU whatever the device uses no GPU)."""
-        if self.memory_device != "mps" or inspect.iscoroutinefunction(fn):
+    def _on_device(self, fn: Callable, device: str | None = None) -> Callable:
+        """``fn``, made to wait for other models' work when it runs on MPS: by default where the model's memory is
+        (``memory_device``; a model that runs on the CPU whatever the device uses no GPU), else on ``device``."""
+        if (device or self.memory_device) != "mps" or inspect.iscoroutinefunction(fn):
             return fn
         return functools.partial(devices.one_at_a_time, fn)
 

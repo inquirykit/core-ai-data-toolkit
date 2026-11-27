@@ -82,6 +82,27 @@ def test_a_model_that_runs_on_the_cpu_never_waits_for_the_mps_turn():
     assert Busy.peak == 2
 
 
+def test_a_model_that_runs_on_the_cpu_releases_memory_in_the_mps_turn(monkeypatch):
+    """Releasing memory empties torch's MPS cache, whichever device the unloaded model's memory was on: done while
+    another model works on the Apple GPU, it aborts the process. So it takes the turn by the service's device."""
+    from models import device as devices
+
+    class Rules(Busy):
+        on_device = False
+
+    held = []
+    monkeypatch.setattr(devices, "release", lambda: held.append(devices._MPS_LOCK.locked()))
+
+    async def scenario(device):
+        model = Rules("a", "t", device=device)
+        await model.start()
+        await model.stop()
+
+    asyncio.run(scenario("mps"))
+    asyncio.run(scenario("cpu"))
+    assert held == [True, False]
+
+
 def test_a_model_is_sized_without_importing_torch(monkeypatch, tmp_path):
     """GET /models/estimate sizes a model before it loads: the bytes of the dtype it will load in come from the dtype's
     name, as torch's would, so the estimate imports no torch (a second, and then torch stays in the process)."""

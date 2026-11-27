@@ -82,6 +82,26 @@ def test_a_model_that_runs_on_the_cpu_never_waits_for_the_mps_turn():
     assert Busy.peak == 2
 
 
+def test_a_model_is_sized_without_importing_torch(monkeypatch, tmp_path):
+    """GET /models/estimate sizes a model before it loads: the bytes of the dtype it will load in come from the dtype's
+    name, as torch's would, so the estimate imports no torch (a second, and then torch stays in the process)."""
+    import json
+    import struct
+    import sys
+
+    from models import memory
+
+    header = json.dumps({"w": {"dtype": "F32", "shape": [1000], "data_offsets": [0, 4000]}}).encode()
+    (tmp_path / "model.safetensors").write_bytes(struct.pack("<Q", len(header)) + header)
+    monkeypatch.setitem(sys.modules, "torch", None)  # importing torch fails
+    sized = lambda options, device="cpu": asyncio.run(Tiny(str(tmp_path), "t", device, options).estimate_bytes())
+    assert sized({"torch_dtype": "float16"}) == int(1000 * 2 * memory.OVERHEAD)
+    assert sized({"torch_dtype": "bfloat16"}) == int(1000 * 2 * memory.OVERHEAD)
+    assert sized({}) == int(1000 * 4 * memory.OVERHEAD)  # auto: float32 on the CPU
+    assert sized({}, "cuda") == int(1000 * 2 * memory.OVERHEAD)  # auto: float16 on CUDA
+    assert sized({"torch_dtype": "no-such-dtype"}) == int(1000 * 4 * memory.OVERHEAD)  # as stored
+
+
 def test_unload_drops_everything_load_created():
     async def scenario():
         model = Tiny("tiny", "t")

@@ -37,18 +37,20 @@ class TryNextBackend(RuntimeError):
     which picks the next backend (see models/servers/model.py)."""
 
 
-def resolve_torch_dtype(requested: Any, device: str, half_on_mps: bool = False) -> Any:
-    """Map a dtype name to a torch dtype.
+def dtype_name(requested: Any, device: str, half_on_mps: bool = False) -> Any:
+    """The dtype ``requested`` names, without importing torch: ``None``/``"auto"`` picks float16 on CUDA, float16 on
+    MPS when ``half_on_mps`` (MPS has patchy fp16 support, so only models that opt in) and float32 elsewhere; any
+    other request is itself."""
+    if requested is None or requested == "auto":
+        return "float16" if device == "cuda" or (device == "mps" and half_on_mps) else "float32"
+    return requested
 
-    ``None``/``"auto"`` picks float16 on CUDA, float16 on MPS when
-    ``half_on_mps`` (MPS has patchy fp16 support, so only models that opt in)
-    and float32 elsewhere. Explicit names such as ``"bfloat16"`` are looked up
-    on the torch module.
-    """
+
+def resolve_torch_dtype(requested: Any, device: str, half_on_mps: bool = False) -> Any:
+    """Map a dtype name to a torch dtype: ``dtype_name``'s, looked up on the torch module (``"bfloat16"``)."""
     import torch
 
-    if requested is None or requested == "auto":
-        return torch.float16 if device == "cuda" or (device == "mps" and half_on_mps) else torch.float32
+    requested = dtype_name(requested, device, half_on_mps)
     if isinstance(requested, str):
         dtype = getattr(torch, requested, None)
         if not isinstance(dtype, torch.dtype):
@@ -442,16 +444,12 @@ class BaseModel(ABC):
         ``self.dtype``. None means unknown: the cache then counts what
         loading took.
         """
-        from .memory import estimate_bytes
+        from .memory import element_size, estimate_bytes
 
-        def element_size() -> int | None:
-            try:
-                return self.dtype.itemsize
-            except Exception:
-                return None
-
+        # From the dtype's name, as torch's itemsize would be: sizing a model imports no torch.
+        size = element_size(dtype_name(self.options.get("torch_dtype"), self.device, self.half_on_mps))
         source = self.weights_source(self.model_id)
-        return await asyncio.to_thread(lambda: estimate_bytes(source, element_size())) if source else None
+        return await asyncio.to_thread(estimate_bytes, source, size) if source else None
 
     def get_model_info(self) -> ModelInfo:
         return ModelInfo(

@@ -12,6 +12,7 @@ import logging
 import os
 import struct
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,23 @@ _DTYPE_BYTES = {
     "F16": 2, "BF16": 2, "I16": 2, "U16": 2,
     "F8_E4M3": 1, "F8_E5M2": 1, "I8": 1, "U8": 1, "BOOL": 1,
 }
+
+
+# Bytes per element of the dtypes a model is loaded in, by torch's names for them (torch_dtype).
+_TORCH_DTYPE_BYTES = {
+    "float64": 8, "double": 8, "int64": 8, "long": 8,
+    "float32": 4, "float": 4, "int32": 4, "int": 4,
+    "float16": 2, "half": 2, "bfloat16": 2, "int16": 2, "short": 2,
+    "float8_e4m3fn": 1, "float8_e5m2": 1, "int8": 1, "uint8": 1, "bool": 1,
+}
+
+
+def element_size(dtype: Any) -> int | None:
+    """Bytes per parameter of ``dtype``, torch's name for it (or a torch dtype a model gave); None for one unknown,
+    whose model is sized in the dtypes it is stored in."""
+    if isinstance(dtype, str):
+        return _TORCH_DTYPE_BYTES.get(dtype)
+    return getattr(dtype, "itemsize", None)
 
 
 # ---------------------------------------------------------------- estimates

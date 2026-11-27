@@ -86,7 +86,9 @@ class Vectors:
     """TableStore's vector fields: embedding, room, nearest rows (a mixin: tables.py builds the store)."""
 
     def _check_room(self, workspace: str, table: str, schema: TableSchema, ids: Sequence[str], db=None) -> None:
-        """TooLarge if writing rows with these ids would take a table with a vector field past ``vector_max_rows``."""
+        """TooLarge if writing rows with these ids would add rows to a table with a vector field past
+        ``vector_max_rows``. The one rule of every write: rows already there are written again freely, even in a table
+        that holds more than the cap (lowered since), as only new ones make its searches slower."""
         if schema.vector is None or not ids or not self._has(workspace, table):
             return
         t, ids = row_type(workspace, table), list(dict.fromkeys(ids))
@@ -94,7 +96,7 @@ class Vectors:
         if have + len(ids) <= self.vector_max_rows:
             return
         there = self._query(f"SELECT count(*) AS n FROM {t} WHERE id = ANY($ids)", {"ids": ids}, db)[0]["n"]
-        if have + len(ids) - there > self.vector_max_rows:
+        if there < len(ids) and have + len(ids) - there > self.vector_max_rows:
             raise TooLarge(f"{workspace}/{table} would hold {have + len(ids) - there} rows, past VECTOR_MAX_ROWS "
                            f"({self.vector_max_rows}): a search computes every row's distance, so its time grows "
                            "with them")

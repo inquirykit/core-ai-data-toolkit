@@ -482,6 +482,29 @@ def test_a_table_with_vectors_holds_vector_max_rows(client, monkeypatch):
     assert client.get("/db/vectors/many/_schema").json()["fields"] == []
 
 
+def test_a_table_past_a_lowered_vector_max_rows_takes_its_rows_again_but_no_new_one(client, docs, monkeypatch):
+    """Every write keeps one rule: it is refused only when it would add rows past the cap. A table that holds more
+    (VECTOR_MAX_ROWS lowered since) still takes its rows written again, by a single write or many."""
+    import asyncio
+
+    tables = client.app.state.tables
+    fields = [{"name": "v", "type": "vector", "dimensions": 2}]
+    assert client.put("/db/vectors/lowered/_schema", json={"fields": fields}).status_code == 200
+    rows = [{"id": f"r{i}", "v": [1, i]} for i in range(4)]
+    assert client.put("/db/vectors/lowered/_bulk", json={"rows": rows}).status_code == 204
+    monkeypatch.setattr(tables, "vector_max_rows", 2)
+    assert client.put("/db/vectors/lowered/r0", json={"v": [0, 1]}).status_code == 200
+    assert client.patch("/db/vectors/lowered/r1", json={"n": 1}).status_code == 200
+    assert client.put("/db/vectors/lowered/_bulk", json={"rows": rows[:2]}).status_code == 204
+    assert client.post("/db/vectors/_transaction", json={"puts": {"lowered": rows[2:]}}).status_code == 204
+    asyncio.run(tables.bulk_merge("vectors", "lowered", [{"id": "r3", "n": 3}]))
+    for refused in (client.put("/db/vectors/lowered/r9", json={"v": [1, 9]}),
+                    client.post("/db/vectors/lowered", json={"id": "r9"}),
+                    client.put("/db/vectors/lowered/_bulk", json={"rows": [rows[0], {"id": "r9"}]})):
+        assert refused.status_code == 413 and "VECTOR_MAX_ROWS" in refused.json()["detail"]
+    assert client.get("/db/vectors/lowered/_count").json()["count"] == 4
+
+
 def test_a_model_outside_allowed_models_is_refused(client, docs, monkeypatch):
     monkeypatch.setattr(Config, "ALLOWED_MODELS", ["allowed/model"])
     r = client.put("/db/vectors/refused/_schema", json={"fields": [

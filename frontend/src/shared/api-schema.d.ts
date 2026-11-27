@@ -1679,7 +1679,8 @@ export interface paths {
          *     one. A row that does not fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the
          *     first ``errors`` and their lines. An import the service stopped under goes on after its last batch, writing no
          *     row twice. 413 past MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not
-         *     there; 403 for a kept table or the service's own; 400 for a bucket, a bad name, or no format.
+         *     there; 403 for a kept table, the service's own or a bucket, as a write of its rows is; 400 for a bad name, or no
+         *     format.
          */
         post: operations["import_rows_db__workspace___table___import_post"];
         delete?: never;

@@ -131,7 +131,7 @@ def test_what_cannot_be_imported_is_refused_before_the_file_is_kept(client):
     assert client.post("/db/inn/bad__name/_import?_format=csv", content=b"n\n1\n").status_code == 400
     assert client.post("/db/inn/goods/_import?_format=xml", content=b"n\n1\n").status_code == 422
     assert client.post("/db/inn", json={"name": "files", "bucket": True}).status_code == 201
-    assert client.post("/db/inn/files/_import?_format=csv", content=b"n\n1\n").status_code == 400
+    assert client.post("/db/inn/files/_import?_format=csv", content=b"n\n1\n").status_code == 403
     assert client.post("/db/evals/datasets/_import?_format=csv", content=b"n\n1\n").status_code in (403, 404)
     assert (set(folder.iterdir()) if folder.exists() else set()) == before
 

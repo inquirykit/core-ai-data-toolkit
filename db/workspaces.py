@@ -111,6 +111,17 @@ class Workspaces:
             if owner == FILES and not bucket:
                 raise NotFound(f"No bucket {name!r} in {workspace!r}")
 
+    @on_pool
+    def check_writable(self, workspace: str, table: str, *, owner: str | None = None) -> None:
+        """Refuse, before anything is read for it, a write of rows into the table that ``owner`` (None: a client's
+        or the admin's) may not make, as the write itself would (``_check_owner``): NotFound for a workspace that is
+        not there, TableError for a bad name, Forbidden for the service's own workspace, a kept table or a bucket. A
+        table that is not there yet passes: the write makes it. For what checks before it does its work (an import,
+        before it keeps its file)."""
+        check_name("table", table)
+        self._tables(workspace)
+        self._check_owner(workspace, [table], owner)
+
     def _is_bucket(self, workspace: str, table: str) -> bool:
         """Whether the workspace has a bucket of that name (no NotFound for a workspace that is not there)."""
         schema = (self._schemas or {}).get(workspace, {}).get(table)

@@ -60,7 +60,7 @@ from collections.abc import AsyncIterator
 from core.datafiles import Rows, Unreadable
 from core.errors import Forbidden, NotFound, Refused, TooLarge
 from core.uploads import receive
-from db.tables import TableStore, check_name
+from db.tables import TableStore
 from tasks.runner import FINISHED, Kind, TaskFailed, TaskRunner
 
 from . import cells
@@ -152,16 +152,6 @@ class Imports:
     def _path(self, task_id: str) -> Path:
         return self.folder / task_id
 
-    async def check(self, workspace: str, table: str) -> None:
-        """Refuse, before a byte is read, an import into a table it may not write: a workspace that is not there
-        (NotFound), the service's own or a kept table (Forbidden), a bucket, a bad name (TableError)."""
-        check_name("table", table)
-        schema = await self.tables.schema(workspace, table, 0)
-        if await self.tables.owner(workspace) or self.tables.keeper(table):
-            raise Forbidden(f"{workspace}/{table} is kept by the service: it is not written here")
-        if schema["bucket"]:
-            raise Refused(f"{workspace}/{table} is a bucket: its rows are its files, uploaded to .../_files")
-
     async def submit(self, workspace: str, table: str, format: str, body: AsyncIterator[bytes],
                      length: int | None = None) -> dict[str, Any]:
         """Keep the file ``body`` yields and queue its import into ``workspace``/``table``: the task. ``length``, the
@@ -169,7 +159,7 @@ class Imports:
         when it gets there. Nothing is kept of a file whose import is not queued."""
         if format not in FORMATS:
             raise Refused(f"Say the file's format: one of {', '.join(FORMATS)}")
-        await self.check(workspace, table)
+        await self.tables.check_writable(workspace, table)
         if length is not None and length > self.max_bytes:
             raise TooLarge(f"The file is larger than MAX_FILE_BYTES ({self.max_bytes} bytes): {length} bytes")
         task_id = uuid.uuid4().hex[:16]
@@ -204,7 +194,7 @@ class Imports:
         made = bool(counts["written"])
         errors: list[str] = state.get("errors", [])
         try:
-            await self.check(workspace, table)
+            await self.tables.check_writable(workspace, table)
             schema = await self.tables.schema(workspace, table, 0)
         except (Forbidden, NotFound, Refused) as e:
             raise TaskFailed(str(e), retry=False) from None

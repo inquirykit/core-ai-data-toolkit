@@ -636,7 +636,8 @@ class Rows:
         with self._making(workspace, [table], [], owner), self._writing(workspace, [table]) as db:
             self._fits(workspace, {table: [row]}, {table: schema})
             created = self._get(workspace, table, row["id"], db) is None
-            self._check_room(workspace, table, self._schema(workspace, table), [row["id"]], db)
+            if created:  # one already there always has room (``_check_room``): no count of the table for it
+                self._check_room(workspace, table, self._schema(workspace, table), [row["id"]], db)
             self._put(db, workspace, table, [row])
             self._settle_refs(db, workspace, {table: [row["id"]]}, {})
         return created

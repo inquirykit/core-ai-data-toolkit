@@ -1318,6 +1318,36 @@ def test_a_resume_while_a_run_is_made_waits_and_queues_nothing(own_db):
     assert "this one is queued" in str(resumed)
 
 
+def test_a_run_made_as_its_dataset_is_deleted_leaves_no_task(own_db):
+    """A run made after the dataset's delete has listed its runs goes with the dataset, and so does its task: none is
+    left of a run that is gone, to fail later for want of it."""
+    from evals.runner import RunTemplate
+
+    store, tasks, runner = answering_executor(own_db)
+
+    async def scenario():
+        dataset = (await a_run(store))["dataset_id"]
+        listed, made = asyncio.Event(), asyncio.Event()
+        runs = store.runs
+
+        async def held_runs(*args, **kwargs):
+            store.runs = runs  # only the delete's first listing is held
+            out = await runs(*args, **kwargs)
+            listed.set()
+            await made.wait()
+            return out
+
+        store.runs = held_runs
+        deleting = asyncio.create_task(runner.delete_dataset(dataset))
+        await listed.wait()
+        run = await runner.create(dataset, RunTemplate(model_id="m", task="t"))
+        made.set()
+        await deleting
+        return await tasks.list(10, kind="run", ref=run["id"])
+
+    assert asyncio.run(scenario()) == []
+
+
 def test_judges_asked_for_at_once_queue_one(own_db):
     """However many judges of a run are asked for at once, one is queued; the others are told it is being judged."""
     from evals.scoring import Judge

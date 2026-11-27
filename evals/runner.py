@@ -122,9 +122,9 @@ class RunExecutor:
                        source="eval"))
         tasks.add(Kind("judge", run=self._judge_task, concurrency=2))
         # Held by whatever looks at a run's tasks and then queues one (making a run, a schedule's run, a resume, a
-        # judge) and by a delete as it takes the run's row away: so however many come at once, a run has one task of
-        # each kind waiting or running, a new run's row is never seen without its task, and none is queued for a run
-        # being deleted.
+        # judge), and by a delete as it takes a run's row away, or a dataset's with its runs': so however many come at
+        # once, a run has one task of each kind waiting or running, a new run's row is never seen without its task,
+        # and none is queued, or made, for a run, or a dataset, being deleted.
         self._queueing = asyncio.Lock()
         # Makes the HTTP client that reaches this service's own /v1 in-process, which the judge is asked through
         # (api/app.py); given the judge's priority, which its requests carry (X-Priority).
@@ -146,12 +146,19 @@ class RunExecutor:
 
     async def delete_dataset(self, dataset_id: str) -> None:
         """The dataset with its examples, runs, scores and schedules; a run of it under way, or being judged, is
-        stopped first."""
+        stopped first. A run made meanwhile goes with the dataset's rows, which go while nothing can make another,
+        and then its tasks: nothing is left of a run that is gone."""
         for schedule in await self.schedules(dataset_id):
             await self.scheduler.delete(schedule["id"])
         for run in await self.store.runs(dataset_id):
             await self.delete(run["id"])
-        await self.store.delete_dataset(dataset_id)
+        async with self._queueing:
+            made = [run["id"] for run in await self.store.runs(dataset_id)]
+            await self.store.delete_dataset(dataset_id)
+        for run_id in made:
+            await self.cancel(run_id)
+            for kind in ("judge", "run"):
+                await self.tasks.delete_of(kind, run_id)
 
     # ------------------------------------------------------------ schedules
     async def schedules(self, dataset_id: str | None = None) -> list[dict[str, Any]]:

@@ -9,8 +9,15 @@ Imported into a table of the same schema, an export is the same rows again
   made again as the rows are written, those given are gone;
 - in a CSV, an empty text and a null, which are both an empty cell, which is no
   value (so a row whose required field held "" is skipped);
-- in a CSV, a field whose name the import would make another field's name
-  (imports.py's field_name: First Name is First_Name, 2024 is f_2024).
+- in a CSV, a field whose name the import makes another (imports.py's
+  field_name): only a name of ASCII letters, digits and _ that starts with a
+  letter, does not end with _ and is at most 120 characters comes back as it
+  is. Any other is renamed: what is not an ASCII letter, a digit or _ becomes
+  _, an _ at either end goes, one starting with a digit (or left empty) gets
+  f_ before it, and it is cut to 120 characters (First Name is First_Name, x_
+  and _x are x, 2024 is f_2024, é is f_). An export with two names that
+  become one (x and x_, a b and a_b, a and " a") is not imported at all: the
+  import refuses a file two of whose columns are one field.
 
 JSON Lines brings every row back as it was, but for its vector. Cells are
 written as they are: one that looks like a spreadsheet's formula (=SUM(A1))

@@ -131,3 +131,18 @@ def test_a_csv_export_imports_back_as_its_rows(client):
 def test_a_json_lines_export_imports_back_exactly(client):
     before, after = trip(client, "jsonl")
     assert after == before
+
+
+def test_a_csv_export_whose_names_become_one_field_is_not_imported(client):
+    # x and x_ are both the field x once the import names its columns (exports.py): the file is refused whole.
+    assert client.put("/db/out/twins/_bulk", json={"rows": [{"id": "a", "x": 1, "x_": 2}]}).status_code == 204
+    file = client.get("/db/out/twins/_export").content
+    task = client.post("/db/out/twins_back/_import?_format=csv", content=file).json()
+
+    def ended():
+        found = client.get("/queue?kind=import&ref=out/twins_back").json()["tasks"]
+        done = next(t for t in found if t["id"] == task["id"])
+        return done if done["status"] not in ("queued", "running") else None
+
+    done = until(ended, what="the import of the export")
+    assert done["status"] == "failed" and "Two columns are the field x" in done["error"]

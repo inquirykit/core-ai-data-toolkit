@@ -465,6 +465,50 @@ def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, m
     assert own_db.open().rows("SELECT * FROM w._edges") == []
 
 
+@pytest.mark.parametrize("deleting", ["an edge", "a row at its other end"])
+def test_a_drop_that_meets_a_delete_of_an_edge_at_its_rows_runs_again_once_it_commits(store, monkeypatch, deleting):
+    """A write that deletes an edge at a table's rows holds no gate of that table (an edge delete, or a row delete in
+    the table at the edge's other end), so a drop of it does not wait: it meets the uncommitted delete, a conflict in
+    DuckDB, and runs again once that has committed, rather than failing with the database's error (a 500)."""
+    import threading
+
+    store._transaction("w", puts={"t": [{"id": "a"}], "u": [{"id": "1"}]}, edges=[edge("knows", "t/a", "u/1")])
+    paused_at = "_delete_edge" if deleting == "an edge" else "_delete_ids"
+    real, inside, go, out = getattr(store, paused_at), threading.Event(), threading.Event(), {}
+
+    def paused(*args, **kwargs):
+        real(*args, **kwargs)
+        inside.set()
+        go.wait(5)
+
+    monkeypatch.setattr(store, paused_at, paused)
+
+    def delete():
+        if deleting == "an edge":
+            store._transaction("w", delete_edges=[edge("knows", "t/a", "u/1")])
+        else:
+            store._transaction("w", deletes={"t": ["a"]})
+        out["delete"] = "ok"
+
+    def drop():
+        try:
+            store._drop_table("w", "u")
+            out["drop"] = "ok"
+        except Exception as e:
+            out["drop"] = repr(e)
+
+    writer = threading.Thread(target=delete)
+    writer.start()
+    assert inside.wait(5)
+    dropping = threading.Thread(target=drop)
+    dropping.start()
+    dropping.join(0.1)  # it has met the delete, and tries again
+    go.set()
+    writer.join(5)
+    dropping.join(5)
+    assert out == {"delete": "ok", "drop": "ok"} and not store._has("w", "u")
+
+
 # ------------------------------------------------------------ an edge type's list
 LINKS = "edge_lists"
 

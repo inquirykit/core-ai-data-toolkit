@@ -30,7 +30,7 @@ import duckdb
 
 from core.errors import TooLarge, Unavailable
 
-from .engine import Conn, Gate, db_message, on_pool, quote
+from .engine import Clash, Conn, Gate, conflicted, db_message, on_pool, quote, retried
 from .schema import (column_type, edges_of, fts_schema, row_type, row_type_name,
     BUCKET, check_name, Conflict, EMPTY, INDEXABLE, NotFound, observe, TableError, TABLES, TableSchema)
 
@@ -164,13 +164,18 @@ class Ddl:
                                {"n": workspace, "t": edge_type})
             known.add(edge_type)
 
+    @retried
     def _drop_table(self, workspace: str, table: str, *, owner: str | None = None, if_empty: bool = False,
                     whole_workspace: bool = False) -> bool:
         """Delete the table with its rows and their edges; True when it was a bucket, whose files ``drop_table``
         then removes. It holds the table's gate alone, as a schema change does: a write under way would otherwise
         commit into the dropped table, and its row be gone. ``if_empty``: only a table that holds no rows once those
         writes are done (what a failed write made, which another may have filled meanwhile). Conflict while a ref
-        of another table names it, unless the whole workspace goes (``whole_workspace``)."""
+        of another table names it, unless the whole workspace goes (``whole_workspace``).
+
+        A write that deletes an edge at its rows (an edge delete, or a row delete in the table at the edge's other
+        end) holds none of its gate, so the drop may meet that delete before it commits: it runs again then
+        (``retried``), and is a Conflict only when it meets one every time."""
         self._check_owner(workspace, [table], owner, rows=False)
         if not self._has(workspace, table):  # before its gate is made, so a name made up leaves none
             raise NotFound(f"No table {table!r} in {workspace!r}")
@@ -183,11 +188,17 @@ class Ddl:
                 return False
             bucket = self._schema(workspace, table).bucket
             db = self._db()
-            with db.transaction():
-                db.execute(f"DELETE FROM {edges_of(workspace)} WHERE from_table = $t OR to_table = $t", {"t": table})
-                self._drop_fulltext_index(db, workspace, table)
-                db.execute(f"DROP TABLE {row_type(workspace, table)}")
-                db.execute(f"DELETE FROM {TABLES} WHERE workspace = $n AND name = $t", {"n": workspace, "t": table})
+            try:
+                with db.transaction():
+                    db.execute(f"DELETE FROM {edges_of(workspace)} WHERE from_table = $t OR to_table = $t",
+                               {"t": table})
+                    self._drop_fulltext_index(db, workspace, table)
+                    db.execute(f"DROP TABLE {row_type(workspace, table)}")
+                    db.execute(f"DELETE FROM {TABLES} WHERE workspace = $n AND name = $t", {"n": workspace, "t": table})
+            except duckdb.TransactionException as e:
+                if not conflicted(e):
+                    raise
+                raise Clash(f"A write was deleting edges at {workspace}/{table}'s rows; drop it again") from None
             del self._schemas[workspace][table]
             self._fulltext_seq.pop((workspace, table), None)
             return bucket

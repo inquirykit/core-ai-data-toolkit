@@ -509,6 +509,52 @@ def test_a_drop_that_meets_a_delete_of_an_edge_at_its_rows_runs_again_once_it_co
     assert out == {"delete": "ok", "drop": "ok"} and not store._has("w", "u")
 
 
+def test_a_drop_of_an_edge_type_that_meets_a_delete_of_its_edges_runs_again_once_it_commits(store, monkeypatch):
+    """As a table's drop: a write deleting an edge of the type holds no lock of it, so the drop meets the uncommitted
+    delete, and runs again once it has committed."""
+    import threading
+
+    store._transaction("w", puts={"t": [{"id": "a"}], "u": [{"id": "1"}]}, edges=[edge("knows", "t/a", "u/1")])
+    real_delete, real_check = store._delete_edge, store._check_owner
+    inside, go, out, attempts = threading.Event(), threading.Event(), {}, []
+
+    def paused(*args, **kwargs):
+        real_delete(*args, **kwargs)
+        inside.set()
+        go.wait(5)
+
+    def counted(*args, **kwargs):
+        if threading.current_thread().name == "dropping":
+            attempts.append(True)
+        return real_check(*args, **kwargs)
+
+    monkeypatch.setattr(store, "_delete_edge", paused)
+    monkeypatch.setattr(store, "_check_owner", counted)
+
+    def delete():
+        store._transaction("w", delete_edges=[edge("knows", "t/a", "u/1")])
+        out["delete"] = "ok"
+
+    def drop():
+        try:
+            store._drop_edge_type("w", "knows")
+            out["drop"] = "ok"
+        except Exception as e:
+            out["drop"] = repr(e)
+
+    writer = threading.Thread(target=delete)
+    writer.start()
+    assert inside.wait(5)
+    dropping = threading.Thread(target=drop, name="dropping")
+    dropping.start()
+    dropping.join(0.1)
+    go.set()
+    writer.join(5)
+    dropping.join(5)
+    assert out == {"delete": "ok", "drop": "ok"} and len(attempts) >= 2
+    assert "knows" not in store._edges_of("w")
+
+
 # ------------------------------------------------------------ an edge type's list
 LINKS = "edge_lists"
 

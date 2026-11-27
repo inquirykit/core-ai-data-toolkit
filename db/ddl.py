@@ -212,16 +212,24 @@ class Ddl:
         if await self._run(functools.partial(self._drop_table, workspace, table, owner=owner)):
             await self._files_dropped(workspace, [table])
 
+    @retried
     def _drop_edge_type(self, workspace: str, edge_type: str, *, owner: str | None = None) -> None:
-        """Delete the edge type with every edge of it."""
+        """Delete the edge type with every edge of it. A write that deletes one of its edges holds no lock of it, so
+        the drop may meet that delete before it commits: it runs again then, as a table's drop does."""
         self._check_owner(workspace, [edge_type], owner, rows=False)
         with self._schema_lock:
             if check_name("edge type", edge_type) not in self._edges_of(workspace):
                 raise NotFound(f"No edge type {edge_type!r} in {workspace!r}")
             db = self._db()
-            with db.transaction():
-                db.execute(f"DELETE FROM {edges_of(workspace)} WHERE type = $t", {"t": edge_type})
-                db.execute(f"DELETE FROM {TABLES} WHERE workspace = $n AND name = $t", {"n": workspace, "t": edge_type})
+            try:
+                with db.transaction():
+                    db.execute(f"DELETE FROM {edges_of(workspace)} WHERE type = $t", {"t": edge_type})
+                    db.execute(f"DELETE FROM {TABLES} WHERE workspace = $n AND name = $t",
+                               {"n": workspace, "t": edge_type})
+            except duckdb.TransactionException as e:
+                if not conflicted(e):
+                    raise
+                raise Clash(f"A write was deleting edges of {edge_type!r} in {workspace!r}; drop it again") from None
             self._edge_types[workspace].discard(edge_type)
 
     drop_edge_type = on_pool(_drop_edge_type)

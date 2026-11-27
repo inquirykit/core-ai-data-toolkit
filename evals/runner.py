@@ -400,7 +400,7 @@ class RunExecutor:
         started = time.perf_counter()
         try:
             output = await self.manager.run_inference(run["model_id"], task, request)
-        except (asyncio.CancelledError, Unavailable, Forbidden):
+        except (Unavailable, Forbidden):
             raise
         except Exception as e:
             return {"output": None, "status": "error", "ms": (time.perf_counter() - started) * 1000, "cold": False,

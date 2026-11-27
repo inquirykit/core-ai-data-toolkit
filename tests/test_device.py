@@ -1,6 +1,16 @@
 """The host's devices (models/device.py): which one ``auto`` means, and what the figures ask of torch."""
 
+import pytest
+
 from models import device as devices
+
+# The real figure, which tests/conftest.py replaces for every other test.
+FREE_BYTES = devices.free_bytes
+
+
+@pytest.fixture(autouse=True)
+def the_host_is_asked(monkeypatch):
+    monkeypatch.setattr(devices, "free_bytes", FREE_BYTES)
 
 
 def test_auto_is_told_without_importing_torch_where_the_install_or_host_says_it(monkeypatch, tmp_path):

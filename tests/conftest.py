@@ -23,6 +23,8 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 # The app evicts an idle model at once, as the route tests expect; tests/test_scheduling.py sets keep and turn itself.
 os.environ["MODEL_KEEP_S"] = "0"
 os.environ["MODEL_TURN_S"] = "0"
+# The app's models are on the CPU, whatever the host has: on a Mac, auto would be its GPU, whose work takes turns.
+os.environ["DEFAULT_DEVICE"] = "cpu"
 # A throwaway DATA_DIR for everything the service keeps: the database, job and bucket files, model servers saved
 # from /admin, evidence captures and their key, the saved keys.
 os.environ["DATA_DIR"] = os.path.join(_TMP, "data")
@@ -37,6 +39,15 @@ os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
 
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def host_memory_is_unknown(monkeypatch):
+    """The memory free on the host never limits a load: what this machine has free (models/device.py) would make a
+    test pass here and fail on a smaller one. A test of free memory sets its own."""
+    from models import device
+
+    monkeypatch.setattr(device, "free_bytes", lambda device: None)
 
 
 @pytest.fixture(autouse=True)

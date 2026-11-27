@@ -12,12 +12,6 @@ from tests.waits import until_async
 GB = memory.GB
 
 
-@pytest.fixture(autouse=True)
-def free_memory_never_limits(monkeypatch):
-    # Free memory never limits, unless a test says so.
-    monkeypatch.setattr(devices, "free_bytes", lambda device: None)
-
-
 def run(coro):
     return asyncio.run(coro)
 

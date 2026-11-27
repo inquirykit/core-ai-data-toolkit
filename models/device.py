@@ -78,6 +78,11 @@ def resolve(requested: str = "auto") -> str:
     return "cpu"
 
 
+def is_cuda(device: str) -> bool:
+    """Whether ``device`` is a CUDA GPU ("cuda", or one by its index, "cuda:1"): the one question every check asks."""
+    return device == "cuda" or device.startswith("cuda:")
+
+
 def imported_torch():
     """torch if a model already imported it; never import it just to measure. Not while a thread is still importing it
     (a model loading beside this one): the module half made has no ``cuda`` or ``mps`` yet."""
@@ -88,15 +93,15 @@ def imported_torch():
 # ------------------------------------------------------------------ memory
 def pool(device: str) -> str:
     """The memory a model on ``device`` takes: "gpu" for a CUDA GPU's own, else "ram" (an MPS GPU shares it)."""
-    return "gpu" if device.startswith("cuda") else "ram"
+    return "gpu" if is_cuda(device) else "ram"
 
 
 def device_bytes(device: str) -> int:
     """Memory this process holds on ``device``: what the allocator reserved, not just what tensors use."""
     torch = imported_torch()
-    if torch is None and (device.startswith("cuda") or device == "mps"):
+    if torch is None and (is_cuda(device) or device == "mps"):
         return 0  # nothing imported torch (DEFAULT_DEVICE names the device without it), so nothing is on the GPU
-    if device.startswith("cuda") and torch is not None and torch.cuda.is_available():
+    if is_cuda(device) and torch is not None and torch.cuda.is_available():
         return torch.cuda.memory_reserved()
     if device == "mps" and torch is not None and torch.backends.mps.is_available():
         return torch.mps.driver_allocated_memory()
@@ -119,7 +124,7 @@ def free_bytes(device: str) -> int | None:
     figure that also accounts for model servers running beside this process.
     """
     torch = imported_torch()
-    if device.startswith("cuda"):
+    if is_cuda(device):
         if torch is None or not torch.cuda.is_available():
             return None  # the RAM free says nothing of the GPU's
         free, _total = torch.cuda.mem_get_info()

@@ -498,7 +498,7 @@ class ModelCache:
 
     @property
     def memory_backend(self) -> str:
-        return "cuda" if self.device.startswith("cuda") else self.device if self.device == "mps" else "rss"
+        return "cuda" if devices.is_cuda(self.device) else self.device if self.device == "mps" else "rss"
 
     def get_cache_stats(self) -> dict[str, Any]:
         stats = {

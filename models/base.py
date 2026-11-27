@@ -42,7 +42,7 @@ def dtype_name(requested: Any, device: str, half_on_mps: bool = False) -> Any:
     MPS when ``half_on_mps`` (MPS has patchy fp16 support, so only models that opt in) and float32 elsewhere; any
     other request is itself."""
     if requested is None or requested == "auto":
-        return "float16" if device == "cuda" or (device == "mps" and half_on_mps) else "float32"
+        return "float16" if devices.is_cuda(device) or (device == "mps" and half_on_mps) else "float32"
     return requested
 
 
@@ -360,12 +360,12 @@ class BaseModel(ABC):
         MPS use crashes the process (see models/device.py).
         """
         kwargs: dict[str, Any] = {"dtype": self.dtype, "trust_remote_code": trust_remote_code}
-        if self.device == "cuda":
+        if devices.is_cuda(self.device):
             kwargs["device_map"] = "auto"
             if self.options.get("max_memory"):
                 kwargs["max_memory"] = self.options["max_memory"]
         model = auto_class.from_pretrained(self.weights_source(self.model_id), **kwargs)
-        if self.device != "cuda":
+        if not devices.is_cuda(self.device):
             model = model.to(self.device)
         return model.eval()
 
@@ -379,7 +379,7 @@ class BaseModel(ABC):
         rather than a cut."""
         model_kwargs: dict[str, Any] = {"dtype": self.dtype}
         device: str | None = self.device
-        if self.device == "cuda":
+        if devices.is_cuda(self.device):
             model_kwargs["device_map"] = "auto"
             device = None  # accelerate places the weights
             if self.options.get("max_memory"):

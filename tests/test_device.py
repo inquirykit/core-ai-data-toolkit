@@ -95,3 +95,14 @@ def test_torch_still_being_imported_is_not_looked_at(monkeypatch):
     monkeypatch.setitem(sys.modules, "torch", half)
     assert devices.imported_torch() is None
     assert devices.gpus() == []
+
+
+def test_a_cuda_device_is_cuda_to_every_check():
+    """Its pool, the dtype auto loads it in and where its weights are placed ask one question (``is_cuda``), with
+    the GPU's index or without, so no two checks disagree."""
+    from models.base import dtype_name
+
+    for device in ("cuda", "cuda:1"):
+        assert devices.is_cuda(device) and devices.pool(device) == "gpu" and dtype_name(None, device) == "float16"
+    for device in ("cpu", "mps"):
+        assert not devices.is_cuda(device) and devices.pool(device) == "ram" and dtype_name(None, device) == "float32"

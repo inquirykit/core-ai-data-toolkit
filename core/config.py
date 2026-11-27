@@ -99,10 +99,11 @@ DEVICES = ("auto", "cpu", "cuda", "mps")
 
 
 def device(text: str) -> str:
-    """A device models run on, as models/device.py resolves it."""
-    if text.strip().lower() not in DEVICES:
+    """A device models run on, as models/device.py resolves it; none given (``DEFAULT_DEVICE=``) is auto."""
+    name = text.strip().lower() or "auto"
+    if name not in DEVICES:
         raise ValueError(f"give one of {', '.join(DEVICES)}")
-    return text.strip().lower()
+    return name
 
 
 def level(text: str) -> str:

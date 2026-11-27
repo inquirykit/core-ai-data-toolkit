@@ -82,6 +82,13 @@ def test_a_device_is_read_whatever_its_case(monkeypatch):
     assert SETTINGS["DEFAULT_DEVICE"].read() == "cuda"
 
 
+def test_an_empty_device_is_auto(monkeypatch):
+    """A .env edited by hand may leave DEFAULT_DEVICE= with nothing after it: that is the default, as it always was."""
+    for empty in ("", "  "):
+        monkeypatch.setenv("DEFAULT_DEVICE", empty)
+        assert SETTINGS["DEFAULT_DEVICE"].read() == "auto"
+
+
 def test_a_bad_secret_is_not_shown(monkeypatch):
     monkeypatch.setenv("TK_TEST_SETTING", "shh")
     with pytest.raises(ValueError, match=r"TK_TEST_SETTING=\(hidden\)"):

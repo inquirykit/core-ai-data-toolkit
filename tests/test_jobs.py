@@ -14,8 +14,10 @@ import tests.fake_jobs  # noqa: F401  registers the test-* jobs
 from api import app as app_module
 from core.config import Config
 from core.errors import Refused, TooLarge
+from core.priorities import HIGH
 from jobs.data import DataFiles
 from tasks.store import FAILED, SUCCEEDED
+from models.events import RequestContext, request_context
 from models.families.autogluon import predictor as ag
 from tests import waits
 
@@ -493,12 +495,19 @@ def test_a_crashed_predictor_is_dropped_and_restarted(client, predictor):
     assert len(procs._tracked) == tracked
 
 
+def as_a_client() -> None:
+    """For a test that asks the app's model manager itself: its requests are a client's, as the middleware tags one
+    (tests/conftest.py fails a request nobody tagged)."""
+    request_context.set(RequestContext(skip=False, priority=HIGH, source="api"))
+
+
 def test_a_cancelled_predict_leaves_no_answer_for_the_next_caller(client, predictor):
     """The predictor owes the cancelled request an answer; it is stopped, so that answer never reaches the next one."""
     model_id = predictor()
     manager = client.app.state.manager
 
     async def cancel_one_then_ask_again():
+        as_a_client()
         await manager.run_inference(model_id, "tabular-prediction", {"rows": [{"x": 1}]})  # loaded
         slow = asyncio.create_task(
             manager.run_inference(model_id, "tabular-prediction", {"rows": [{"x": 1, "sleep": 2}]}))
@@ -519,6 +528,7 @@ def test_a_request_waiting_behind_a_cancelled_one_is_served_by_a_new_process(cli
     manager = client.app.state.manager
 
     async def cancel_the_first():
+        as_a_client()
         await manager.run_inference(model_id, "tabular-prediction", {"rows": [{"x": 1}]})  # loaded
         slow = asyncio.create_task(
             manager.run_inference(model_id, "tabular-prediction", {"rows": [{"x": 1, "sleep": 2}]}))
@@ -540,6 +550,7 @@ def test_a_cancelled_load_leaves_no_predictor_process(client, predictor):
     manager = client.app.state.manager
 
     async def cancel_while_loading():
+        as_a_client()
         loading = asyncio.create_task(manager.run_inference(model_id, "tabular-prediction", {"rows": [{"x": 1}]}))
         await waits.until_async(pid_file.exists, 20, "the predictor process never started")
         loading.cancel()

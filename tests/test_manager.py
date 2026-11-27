@@ -250,6 +250,22 @@ def test_a_failing_sink_is_logged_and_the_others_still_hear(caplog):
     assert "A request sink failed" in caplog.text
 
 
+def test_a_request_nobody_tagged_is_low_and_untraced():
+    """With no context set (none of the service's own requests: tests/conftest.py), a request gives way to the work
+    someone waits on, leaves no trace and is nobody's in the request log (models/events.py)."""
+    from core.priorities import LOW
+
+    async def scenario():
+        events = []
+        mgr = make_manager(sinks=[events.append])
+        await mgr.run_inference("a", "t", "1")
+        return events
+
+    (event,) = asyncio.run(scenario())
+    context = event.context
+    assert (context.priority, context.skip, context.source, context.trace_id) == (LOW, True, None, None)
+
+
 def test_batch_answers_in_order_with_one_trace_per_input():
     async def scenario():
         events = []

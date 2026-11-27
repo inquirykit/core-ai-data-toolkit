@@ -50,16 +50,35 @@ def fresh_fake_models():
 
 # Where a database cursor was opened on the event loop during the current test (pytest_configure watches).
 ON_THE_LOOP: list = []
+# Where the app's model manager answered a request nobody tagged during the current test (pytest_configure watches).
+UNTAGGED: list = []
 
 
 def pytest_configure(config):
     """DuckDB calls block, so none runs on the event loop (AGENTS.md): a database cursor opened on a thread that is
     running one, which is where every call starts, is refused and noted, and the test fails at its end
-    (``no_database_calls_on_the_loop``), even when the refusal was caught (a 500, a task's log)."""
+    (``no_database_calls_on_the_loop``), even when the refusal was caught (a 500, a task's log).
+
+    Every request the app's model manager answers is tagged (models/events.py): a client's by the middleware, a
+    task's by its run. One with no context set is noted, and the test fails at
+    its end (``model_requests_tagged``): it would run low and untraced, and show as nobody's in the request log. A
+    manager a test builds itself is not watched."""
     import asyncio
     import traceback
 
     from db import engine
+    from models import manager
+    from models.events import request_context
+
+    serve = manager.ModelManager._serve
+
+    async def tagged(self, *args, **kwargs):
+        app_module = sys.modules.get("api.app")
+        if request_context.get() is None and app_module is not None and self is app_module.app.state.manager:
+            UNTAGGED.append("".join(traceback.format_stack(limit=10)[:-1]))
+        return await serve(self, *args, **kwargs)
+
+    manager.ModelManager._serve = tagged
 
     opened = engine.Database.open
 
@@ -82,6 +101,16 @@ def no_database_calls_on_the_loop():
     during = ON_THE_LOOP[before:]
     del ON_THE_LOOP[before:]
     assert not during, f"A database call on the event loop: make it @on_pool (db/engine.py)\n{during[0]}"
+
+
+@pytest.fixture(autouse=True)
+def model_requests_tagged():
+    """The test fails on a request the app's model manager answered with no context set."""
+    before = len(UNTAGGED)
+    yield
+    during = UNTAGGED[before:]
+    del UNTAGGED[before:]
+    assert not during, f"The app's model manager answered a request nobody tagged (models/events.py)\n{during[0]}"
 
 
 def pytest_sessionfinish(session):

@@ -248,14 +248,15 @@ def _traced(request: Request, path: str) -> bool:
 
 def _context(request: Request) -> RequestContext | None:
     """The request's context (models/events.py): its trace's tags and session, its priority, where it came from (an
-    app, or a /db table; the key's guard says when it is the admin's: api/deps.py). None for a bad X-Priority."""
+    app, or a /db table; the key's guard says when it is the admin's: api/deps.py). Traced, unlike work nobody tagged.
+    None for a bad X-Priority."""
     tags = [t.strip()[:64] for t in request.headers.get("x-trace-tag", "").split(",") if t.strip()][:8]
     session = (request.headers.get("x-session-id") or "").strip()[:128] or None
     named = (request.headers.get("x-priority") or "").strip().lower()
     if named and named not in PRIORITIES:
         return None
     source = "data" if request.url.path.startswith("/db") else "api"
-    return RequestContext(tags=tags, session=session, priority=PRIORITIES.get(named, HIGH), source=source)
+    return RequestContext(tags=tags, session=session, skip=False, priority=PRIORITIES.get(named, HIGH), source=source)
 
 
 class _AdminKey(httpx.Auth):

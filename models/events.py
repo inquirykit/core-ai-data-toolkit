@@ -8,10 +8,16 @@ listens, so adding one (a log, an exporter) is one more sink; a sink that
 fails is logged and never fails the request. Model events (loads, evictions)
 go to the manager's monitor instead.
 
-``request_context`` carries how the current request is tagged (api/app.py
-sets it from X-Trace-Tag, X-Session-Id and X-Priority), lets the eval runner
-keep its own requests out of the traces (``skip``), and says how urgent the
-request is for the model cache (``priority``).
+``request_context`` carries how the current request is tagged: where it came
+from (``source``), whether its inputs and outputs stay out of the traces
+(``skip``), and how urgent it is for the model cache (``priority``). api/app.py
+sets it for a client's request, from X-Trace-Tag, X-Session-Id and X-Priority
+(traced, and high unless it says); a task's run that asks the models (an eval
+run, a workflow run, an import, a vector fill) sets its own.
+
+A request made with none set is a ``RequestContext()``: low and not traced, so
+work that forgot its context gives way to the work someone waits on. None of
+the service's own does: tests/conftest.py fails a test whose app answers one.
 """
 
 import asyncio
@@ -20,18 +26,19 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from collections.abc import Callable
 
-from core.priorities import HIGH
+from core.priorities import LOW
 
 
 
 @dataclass
 class RequestContext:
-    """How the current request is tagged; ``skip`` keeps its inputs and outputs out of the traces."""
+    """How the current request is tagged; ``skip`` keeps its inputs and outputs out of the traces. Its defaults are
+    those of a request nobody tagged: low, and not traced (the module's docstring)."""
 
     tags: list[str] = field(default_factory=list)
     session: str | None = None
-    skip: bool = False
-    priority: int = HIGH
+    skip: bool = True
+    priority: int = LOW
     # Where it came from, as the request log keeps it: "api" (an app, by a client key or none), "admin" (the admin's
     # key: the playground, /admin), "data" (a /db table embedding its rows or reranking a search), "workflow" or "eval"
     # (their runs); None for anything else (preloading, a test).

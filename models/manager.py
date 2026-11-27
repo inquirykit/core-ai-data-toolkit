@@ -278,6 +278,7 @@ class ModelManager:
         start_time = time.time()
         started = time.perf_counter()
         trace_ids = [uuid.uuid4().hex for _ in requests]
+        # None set: work nobody tagged, low and not traced (models/events.py).
         context = request_context.get() or RequestContext()
         if trace_ids and context.trace_id is None and not context.skip:
             context.trace_id = trace_ids[0]

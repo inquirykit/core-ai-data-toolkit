@@ -1644,10 +1644,12 @@ export interface paths {
          * Export Rows
          * @description Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as
          *     a file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its JSON,
-         *     a field with no value empty) or JSON Lines (each row as the list gives it). Rows come without their vector field,
-         *     and an import replaces rows whole, so importing an export again drops the vectors that were given rather than made
-         *     by the field's model (those are made again). Read a page at a time as it is sent, so any number of rows takes
-         *     little memory; rows written meanwhile may or may not be in it. 404 for a table that is not there.
+         *     a field with no value empty, an undeclared text that would read back as something else as its JSON) or JSON Lines
+         *     (each row as the list gives it). POST .../_import reads either back as the same rows, but that a CSV brings back
+         *     an empty text as no value, and a field name the import changes (First Name as First_Name). Rows come without their
+         *     vector field, and an import replaces rows whole, so importing an export again drops the vectors that were given
+         *     rather than made by the field's model (those are made again). Read a page at a time as it is sent, so any number
+         *     of rows takes little memory; rows written meanwhile may or may not be in it. 404 for a table that is not there.
          */
         get: operations["export_rows_db__workspace___table___export_get"];
         put?: never;
@@ -1673,7 +1675,7 @@ export interface paths {
          *     there): the task (GET /queue?kind=import&ref=<workspace>/<table> follows it). The file is streamed to disk, then
          *     written a batch of rows at a time as PUT .../_bulk writes them, each row checked against the table's schema. A
          *     CSV's first line names its columns (``id`` the row's id), each cell read as its declared field's type, else as a
-         *     filter reads it; a JSON row is an object. A row with an id replaces the row of that id; one without gets a new
+         *     filter reads it (a JSON list or object as one); a JSON row is an object. A row with an id replaces the row of that id; one without gets a new
          *     one. A row that does not fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the
          *     first ``errors`` and their lines. An import the service stopped under goes on after its last batch, writing no
          *     row twice. 413 past MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not

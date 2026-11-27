@@ -1104,7 +1104,8 @@ batch at a time, each row checked as any write is; the table is made by its
 first rows if it is not there. A CSV's cells are text: a declared field's is
 read as its type (`true`/`false`/`1`/`0`/`yes`/`no` for a boolean, JSON for a
 list or an object), another's as a filter reads it, so `n=3` finds the row
-whose cell said 3, and an empty cell is no value. In a `;` file whose numbers
+whose cell said 3 (a JSON list or object is one, `"30"` quoted is the text), and
+an empty cell is no value. In a `;` file whose numbers
 are written with a decimal comma, as many locales save one, `1,5` is the
 number 1.5 (`1.234,5` stays text). Column names become field
 names (`First Name` is `First_Name`); a column `id` is the row's id. A row with
@@ -1124,11 +1125,25 @@ curl 'localhost:8000/queue?kind=import&ref=shop/products&limit=1'
 # Export (a client key that reads the table may): every row the filters select, by id, a page at a time
 curl -o cheap.csv 'localhost:8000/db/shop/products/_export?price:lt=5'
 curl -o all.jsonl 'localhost:8000/db/shop/products/_export?_format=jsonl'
+
+# An export imports back: the rows again, here into a table of the same schema
+curl -o all.csv 'localhost:8000/db/shop/products/_export'
+curl -X POST localhost:8000/db/shop/products_copy/_import -H 'Content-Type: text/csv' --data-binary @all.csv
 ```
 
 A CSV export's header is `id`, the declared fields, then the others the rows
 hold; a list or an object is its JSON, a field with no value an empty cell.
-Rows come without their vector field.
+Imported again, an export is the same rows. A text in an undeclared field that
+the import would read as something else is written as its JSON (`"30"`,
+`"true"`, `"[1, 2]"`), which the import reads as that text, as a filter does; a
+declared text field's cells are written as they are. What a CSV does not bring
+back: an empty text, which comes back as no value, as a null does; a field
+whose name the import changes (`First Name` comes back as `First_Name`); and the
+vectors, which neither format holds (a vector field with a model embeds the
+rows again as they are written). JSON Lines brings every row back as it was.
+An export is data: a cell that looks like a spreadsheet's formula
+(`=SUM(A1)`) is written as it is, and a spreadsheet that opens the file may
+run it.
 
 ### Refs: tables joined by their rows' ids
 

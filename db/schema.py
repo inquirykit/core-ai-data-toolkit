@@ -228,7 +228,9 @@ class Field:
                 raise TableError(f"{self.name!r} is {what}: {item!r} is not a finite number")
 
     def parse(self, raw: str) -> Any:
-        """A filter's text, as a query string writes it, as this field's type (an item's, for a list)."""
+        """A filter's text, as a query string writes it, as this field's type (an item's, for a list). The rule for a
+        query string's text only: a file's cell is read by ingest/cells.py's, which takes what a spreadsheet writes
+        (yes, 1, TRUE)."""
         if raw == "null":
             return None
         if self.type in ("string", REF):

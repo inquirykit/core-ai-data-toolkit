@@ -1,5 +1,20 @@
 """
-A /db table's rows as a file to save, a page at a time: CSV, which imports.py reads back, or JSON Lines.
+A /db table's rows as a file to save, a page at a time: CSV or JSON Lines,
+either of which imports.py reads back.
+
+Imported into a table of the same schema, an export is the same rows again
+(cells.py writes each CSV cell as the import reads it back), but for:
+
+- its vectors, which neither format holds: those made by a field's model are
+  made again as the rows are written, those given are gone;
+- in a CSV, an empty text and a null, which are both an empty cell, which is no
+  value (so a row whose required field held "" is skipped);
+- in a CSV, a field whose name the import would make another field's name
+  (imports.py's field_name: First Name is First_Name, 2024 is f_2024).
+
+JSON Lines brings every row back as it was, but for its vector. Cells are
+written as they are: one that looks like a spreadsheet's formula (=SUM(A1))
+is that text, which a spreadsheet opening the file may run.
 """
 
 import csv
@@ -32,18 +47,21 @@ async def exported(tables: TableStore, workspace: str, table: str, format: Liter
         raise NotFound(f"No table {workspace}/{table}")
     first = await tables.page_after(workspace, table, filters, search, None, PAGE)
     columns: list[str] = []
+    fields: dict[str, dict] = {}
     if format == "csv":
         schema = await tables.schema(workspace, table, 0)
         vector = next((f["name"] for f in schema["fields"] if f["type"] == "vector"), None)
         declared = [f["name"] for f in schema["fields"] if f["name"] != vector]
         columns = ["id", *declared, *await tables.undeclared(workspace, table, filters, search)]
+        # Each column's field, by which its cells are written; the id is a text the import takes as it is.
+        fields.update({"id": {"name": "id", "type": "string"}, **{f["name"]: f for f in schema["fields"]}})
 
     async def lines() -> AsyncIterator[str]:
         page = first
         if columns:
             yield _csv([columns])
         while page:
-            yield (_csv([[cells.written(row.get(c)) for c in columns] for row in page]) if columns else
+            yield (_csv([[cells.written(row.get(c), fields.get(c)) for c in columns] for row in page]) if columns else
                    "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in page))
             if len(page) < PAGE:
                 break

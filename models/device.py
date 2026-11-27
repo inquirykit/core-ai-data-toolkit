@@ -122,6 +122,8 @@ def free_bytes(device: str) -> int | None:
 
     On a Mac the GPU shares system memory, so free system memory is the
     figure that also accounts for model servers running beside this process.
+    A CUDA GPU's is unknown until a model has imported torch, which sizing a
+    model does not (the first GET /models/estimate shows none).
     """
     torch = imported_torch()
     if is_cuda(device):

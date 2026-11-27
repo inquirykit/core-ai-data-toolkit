@@ -18,9 +18,7 @@ for the same model go first. They leave no traces.
 from typing import Any
 
 from core.errors import Forbidden, NotFound, Refused
-from core.priorities import LOW
 from db.tables import TableStore
-from models.events import RequestContext, request_context
 from tasks.runner import Kind, TaskFailed, TaskRunner, public
 
 # The kind of task a fill is.
@@ -41,8 +39,9 @@ class VectorFill:
     def __init__(self, tables: TableStore, tasks: TaskRunner):
         self.tables = tables
         self.tasks = tasks
+        # Its embeddings are the data's, at the fill's priority (low), not traced (models/events.py).
         tasks.add(Kind(KIND, run=self._run, on_interrupt="resume", one_per_ref=True, keep_s=KEEP_DAYS * 86400,
-                       event="vectors.finished"))
+                       event="vectors.finished", source="data"))
 
     async def fill(self, workspace: str, table: str) -> dict[str, Any]:
         """Queue the table's fill (or find the one queued already), then ``state``. NotFound for a table that is not
@@ -73,7 +72,6 @@ class VectorFill:
         changed, or the model refused."""
         workspace, table = task["params"]["workspace"], task["params"]["table"]
         done = {"after": "", "filled": 0, "too_long": 0, **(task.get("state") or {})}
-        request_context.set(RequestContext(skip=True, priority=LOW, source="data"))
         try:
             left = await self.tables.without_vectors(workspace, table)
             total = done["filled"] + done["too_long"] + left

@@ -144,6 +144,10 @@ class Kind:
     keep_s: float | None = None
     # No two of its tasks on one ref wait in the queue or run at once (the module's docstring).
     one_per_ref: bool = False
+    # Where its tasks' model requests come from, as the request log keeps it ("eval", "workflow", "data"): the runner
+    # tags each task's run so before it starts (TaskRunner's ``tag``), at the task's priority. None for a kind whose
+    # tasks reach no model, or reach one through the API, which tags its own (the judge's).
+    source: str | None = None
 
     def __post_init__(self):
         self.concurrency = max(1, self.concurrency)
@@ -164,10 +168,14 @@ class Running:
 
 
 class TaskRunner:
-    def __init__(self, store: TaskStore, loaded: Callable[[str], bool] | None = None):
+    def __init__(self, store: TaskStore, loaded: Callable[[str], bool] | None = None,
+                 tag: Callable[[str, int], None] | None = None):
         self.store = store
         # Whether a model is loaded now (the model cache); tasks on loaded models go first.
         self.loaded = loaded or (lambda model_id: False)
+        # Tags the model requests of a task's run, in its own asyncio task, as its kind's source at the task's priority
+        # (models/events.py's background, which create_app() hands over); None tags nothing.
+        self.tag = tag
         self.kinds: dict[str, Kind] = {}
         # Where a kind's event goes when one of its tasks ends: the webhooks' send(event, data, extra_urls), which
         # tasks/webhooks.py sets; None sends nothing.
@@ -442,6 +450,9 @@ class TaskRunner:
             row = await self.get(id)
             if row["cancel"]:  # cancelled between the claim and now
                 raise TaskCancelled()
+            if kind.source is not None and self.tag is not None:
+                # A priority the queue does not know counts as normal, as it does when the queue picks (tasks/store.py).
+                self.tag(kind.source, PRIORITIES.get(row["priority"], PRIORITIES["normal"]))
             if row["timeout_s"]:
                 watchdog = asyncio.create_task(self._watch(kind, row, running), name=f"timeout-{id}")
             result = await kind.run(row)

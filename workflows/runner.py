@@ -46,7 +46,7 @@ from core.errors import Conflict, Forbidden, NotFound, Refused, Unavailable
 from db.graph import GraphStore
 from models import ModelManager
 from models.events import RequestContext, request_context
-from core.priorities import HIGH, LOW, PRIORITIES
+from core.priorities import HIGH, PRIORITIES
 from tasks.runner import Kind, TaskFailed, TaskRunner
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
@@ -97,7 +97,8 @@ class WorkflowRunner:
         # A cancel stops the page under way (its work goes through TaskRunner.stoppable). WEBHOOK_URLS hear of a run
         # that ended (workflow.finished).
         tasks.add(Kind(KIND, run=self._run, concurrency=CONCURRENCY, on_interrupt="resume", event="workflow.finished",
-                       about=self._as_ended, one_per_ref=True, keep_s=keep_days * 86400 if keep_days > 0 else None))
+                       about=self._as_ended, one_per_ref=True, keep_s=keep_days * 86400 if keep_days > 0 else None,
+                       source="workflow"))
         scheduler.add(Schedulable(KIND, check=lambda name, params: (name, {}), submit=self._scheduled))
 
     # ------------------------------------------------------------- checks
@@ -230,7 +231,6 @@ class WorkflowRunner:
     async def _run(self, task: dict[str, Any]) -> dict[str, Any]:
         """A run's task: the source read a page at a time, each through the graph, the progress stored after each."""
         run_id, workflow_id = task["id"], task["ref"]
-        request_context.set(RequestContext(skip=True, priority=PRIORITIES.get(task["priority"], LOW), source="workflow"))
         state = task["state"]
         if state is None:  # not a run resumed: it starts, with the workflow as saved now (NotFound: deleted)
             saved = await self.store.get(workflow_id)

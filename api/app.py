@@ -35,7 +35,7 @@ from core.background import every
 from models import ModelManager, servers
 from evals import EvalStore, RunExecutor
 from ingest import VectorFill
-from models.events import ClientLeft, RequestContext, request_context
+from models.events import ClientLeft, RequestContext, background, request_context
 from monitoring import CONSOLE_ONLY, AuditLog, LogBuffer, Metrics, MonitoringStore
 from db import Database
 from db.graph import GraphStore
@@ -326,7 +326,8 @@ def create_app() -> FastAPI:
     evals = EvalStore(database, tables, Config.TRACE_MAX_CHARS)
     # Background work waits in one task table, each kind with its limit: jobs, eval runs, judging, webhook deliveries,
     # copies of buckets' files, imports of rows, workflow runs, fills of vectors, backups (tasks/runner.py).
-    tasks = TaskRunner(TaskStore(database, tables), loaded=model_manager.is_loaded)
+    # Each task's model requests are tagged as its kind's, at its priority (models/events.py).
+    tasks = TaskRunner(TaskStore(database, tables), loaded=model_manager.is_loaded, tag=background)
     # Schedules submit tasks of the kinds that declare themselves to it (tasks/schedule.py): jobs, workflows, backups.
     scheduler = Scheduler(tasks)
     # Places outside the service that the buckets' files are copied to (S3, R2, B2, a folder...: buckets/remotes.py),

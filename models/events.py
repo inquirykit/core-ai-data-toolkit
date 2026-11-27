@@ -10,10 +10,15 @@ go to the manager's monitor instead.
 
 ``request_context`` carries how the current request is tagged: where it came
 from (``source``), whether its inputs and outputs stay out of the traces
-(``skip``), and how urgent it is for the model cache (``priority``). api/app.py
-sets it for a client's request, from X-Trace-Tag, X-Session-Id and X-Priority
-(traced, and high unless it says); a task's run that asks the models (an eval
-run, a workflow run, an import, a vector fill) sets its own.
+(``skip``), and how urgent it is for the model cache (``priority``). It is set
+in one of two places, one for each way work reaches the models:
+
+- a client's request: the ``Requests`` middleware (api/app.py), from
+  X-Trace-Tag, X-Session-Id and X-Priority; traced, and high unless it says;
+- a task's run: the task runner, through ``background`` (create_app() hands it
+  over), as its kind's source and at the task's priority; not traced.
+
+A workflow's dry run and invoke, which run inside a route, set their own.
 
 A request made with none set is a ``RequestContext()``: low and not traced, so
 work that forgot its context gives way to the work someone waits on. None of
@@ -58,6 +63,12 @@ class RequestContext:
 
 
 request_context: contextvars.ContextVar[RequestContext | None] = contextvars.ContextVar("request_context", default=None)
+
+
+def background(source: str, priority: int) -> None:
+    """Tag the current asyncio task's model requests, and those of the work it starts, as ``source``'s (as the
+    request log keeps it) at ``priority``, not traced: what the task runner does before a task's run."""
+    request_context.set(RequestContext(priority=priority, source=source))
 
 
 class ClientLeft(Exception):

@@ -62,9 +62,7 @@ from collections.abc import AsyncIterator, Callable
 from core.datafiles import Rows, Unreadable
 from core.errors import Forbidden, NotFound, Refused, TooLarge
 from core.uploads import receive
-from core.priorities import LOW
 from db.tables import TableStore, check_name, filter_value
-from models.events import RequestContext, request_context
 from tasks.runner import FINISHED, Kind, TaskFailed, TaskRunner
 
 logger = logging.getLogger(__name__)
@@ -177,8 +175,9 @@ class Imports:
         self.tasks = tasks
         self.folder = Path(folder)
         self.max_bytes = max_bytes
+        # A vector field's embeddings are the data's, at the import's priority (low), not traced (models/events.py).
         tasks.add(Kind(KIND, run=self._run, concurrency=CONCURRENCY, finished=self._ended, on_interrupt="resume",
-                       keep_s=KEEP_DAYS * 86400, event="import.finished"))
+                       keep_s=KEEP_DAYS * 86400, event="import.finished", source="data"))
 
     def _path(self, task_id: str) -> Path:
         return self.folder / task_id
@@ -208,7 +207,7 @@ class Imports:
         try:
             return await self.tasks.submit(KIND, id=task_id, ref=f"{workspace}/{table}",
                                            params={"workspace": workspace, "table": table, "format": format,
-                                                   "bytes": size})
+                                                   "bytes": size}, priority="low")
         except BaseException:
             await asyncio.to_thread(self._path(task_id).unlink, missing_ok=True)
             raise
@@ -234,8 +233,6 @@ class Imports:
         # otherwise make it again with the next batch.
         made = bool(counts["written"])
         errors: list[str] = state.get("errors", [])
-        # A vector field's embeddings, as a fill's: low priority, not traced.
-        request_context.set(RequestContext(skip=True, priority=LOW, source="data"))
         try:
             await self.check(workspace, table)
             schema = await self.tables.schema(workspace, table, 0)

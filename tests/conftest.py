@@ -60,7 +60,7 @@ def pytest_configure(config):
     (``no_database_calls_on_the_loop``), even when the refusal was caught (a 500, a task's log).
 
     Every request the app's model manager answers is tagged (models/events.py): a client's by the middleware, a
-    task's by its run. One with no context set is noted, and the test fails at
+    task's by the task runner. One with no context set is noted, and the test fails at
     its end (``model_requests_tagged``): it would run low and untraced, and show as nobody's in the request log. A
     manager a test builds itself is not watched."""
     import asyncio

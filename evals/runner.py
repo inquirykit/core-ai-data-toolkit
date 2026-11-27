@@ -52,8 +52,6 @@ from pydantic import ConfigDict, Field
 from core.bodies import NoExtra
 from core.errors import Forbidden, Refused, Unavailable
 from models import ModelManager
-from models.events import RequestContext, request_context
-from core.priorities import NORMAL, PRIORITIES
 from tasks.runner import FAILED, FINISHED, QUEUED, RUNNING, Kind, TaskCancelled, TaskFailed, TaskRunner
 from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
@@ -105,7 +103,9 @@ class RunExecutor:
                                   submit=self._scheduled, delete=self._let_go))
         # A cancel stops a page's requests, or the scoring, under way (their work goes through TaskRunner.stoppable).
         # The webhooks hear of a run that ended as it ended (run.finished), at its own webhook_url too.
-        tasks.add(Kind("run", run=self._run, event="run.finished", about=self._as_ended, on_interrupt="resume"))
+        # A run's requests are the eval's, at its task's priority, and leave no traces (models/events.py).
+        tasks.add(Kind("run", run=self._run, event="run.finished", about=self._as_ended, on_interrupt="resume",
+                       source="eval"))
         tasks.add(Kind("judge", run=self._judge_task, concurrency=2))
         # Held while a resume looks at the run's task and queues another, so resumes at once queue one.
         self._resuming = asyncio.Lock()
@@ -297,8 +297,6 @@ class RunExecutor:
     async def _run(self, task: dict[str, Any]) -> None:
         """A run's task: the run over its dataset, its requests at the task's priority (models/cache.py)."""
         run_id = task["ref"]
-        # The runner's own requests leave no traces; by default they give way to requests someone is waiting on.
-        request_context.set(RequestContext(skip=True, priority=PRIORITIES.get(task["priority"], NORMAL), source="eval"))
         try:
             await self._execute(task)
         except (asyncio.CancelledError, TaskCancelled):

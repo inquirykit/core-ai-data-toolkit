@@ -170,9 +170,13 @@ class Rows:
               merge: bool = False) -> None:
         """Check the rows again where their table's schema is no longer the one they were checked against
         (``checked``), as it changed while the write waited at its gate: within ``_writing``, where it cannot
-        change again. NotFound when the table was dropped meanwhile. Rows to ``merge`` are checked once merged."""
+        change again. NotFound when the table was dropped meanwhile; a Clash, which runs the write again to make it,
+        when the write that made it dropped it again as it failed (``_unmade``). Rows to ``merge`` are checked once
+        merged."""
         for table, rows in puts.items():
             if rows and not self._has(workspace, table):
+                if (workspace, table) in self._unmade:
+                    raise Clash(f"{workspace}/{table} was made by a write that failed and dropped it; send it again")
                 raise NotFound(f"{workspace}/{table} was dropped while the write waited for it")
             schema = self._schema(workspace, table)
             if not merge and schema is not checked.get(table):

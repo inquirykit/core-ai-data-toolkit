@@ -946,6 +946,61 @@ def test_a_failed_first_write_keeps_a_table_whose_schema_was_declared_meanwhile(
     assert store._has("w", "t") and list(store._schema("w", "t").fields) == ["name"]
 
 
+@pytest.mark.parametrize("write", ["insert", "upsert", "transaction"])
+def test_a_write_whose_table_a_failed_write_dropped_meanwhile_makes_it_again(own_db, monkeypatch, write):
+    """A write that found its table there, made by another write that then failed and dropped it again before this
+    one took its gate, runs again and makes the table, rather than being told it was dropped: nobody dropped it."""
+    import threading
+
+    from db.tables import TableStore
+
+    store = TableStore(own_db)
+    store._create_workspace("w")
+    real = store._writing
+    made, past_making, failed = threading.Event(), threading.Event(), threading.Event()
+
+    def writing(workspace="", tables=()):
+        if threading.current_thread().name == "failing":
+            made.set()
+            past_making.wait(5)  # the other write has found t there
+        else:
+            past_making.set()
+            failed.wait(5)  # the failing write has dropped t
+        return real(workspace, tables)
+
+    monkeypatch.setattr(store, "_writing", writing)
+
+    def put(row):
+        if write == "transaction":
+            return store._transaction("w", puts={"t": [row]})
+        return getattr(store, f"_{write}")("w", "t", row)
+
+    out = {}
+
+    def failing():
+        try:
+            put({"id": "a", "x": "\ud800"})  # DuckDB cannot store it
+        except Exception as e:
+            out["failing"] = type(e).__name__
+        failed.set()
+
+    def valid():
+        made.wait(5)
+        try:
+            put({"id": "b"})
+            out["valid"] = "stored"
+        except Exception as e:
+            out["valid"] = f"{type(e).__name__}: {e}"
+
+    threads = [threading.Thread(target=failing, name="failing"), threading.Thread(target=valid, name="valid")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert out["valid"] == "stored" and out["failing"] != "stored"
+    assert [r["id"] for r in store._list("w", "t")[0]] == ["b"]
+
+
 # ---------------------------------------------------------------- full text
 def test_search_text_becomes_words_phrases_and_starts():
     from db.schema import TableError, search_query

@@ -82,6 +82,7 @@ class Ddl:
                                "_seq BIGINT)")
                     self._save_schema(db, workspace, table, replace(EMPTY, graph=graph))
                 known[table] = replace(EMPTY, graph=graph)
+                self._unmade.discard((workspace, table))
 
     def _gate(self, workspace: str, table: str) -> Gate:
         """The table's gate: its writes share it, a change of its schema has it alone (the module's docstring)."""
@@ -151,6 +152,8 @@ class Ddl:
                     for table, made in made_tables:
                         if self._has(workspace, table) and self._schema(workspace, table) is made:
                             self._drop_table(workspace, table, owner=owner, if_empty=True)
+                            if not self._has(workspace, table):
+                                self._unmade.add((workspace, table))
             except Exception:
                 logger.exception("Could not drop what a failed write made in %s", workspace)
             raise

@@ -133,6 +133,10 @@ class TableStore(Workspaces, Ddl, Refs, Rows, Vectors, Store):
         self._fulltext_built: dict[tuple[str, str], tuple[float, float]] = {}
         self._rebuild_locks: dict[tuple[str, str], threading.Lock] = {}
         self._schema_lock = threading.RLock()
+        # (workspace, table) of tables a write made and dropped again as it failed (ddl.py's _making), until one is
+        # made again: a write that found one there before the drop runs again to make it (rows.py's _fits), where
+        # one an admin dropped is gone for it. Changed under the schema lock.
+        self._unmade: set[tuple[str, str]] = set()
         # (workspace, table) -> its gate: its writes share it, a change of its schema has it alone (ddl.py). Got under
         # a lock of their own, as writes never take the schema lock.
         self._gates: dict[tuple[str, str], Gate] = {}

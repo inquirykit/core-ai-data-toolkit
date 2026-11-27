@@ -16,7 +16,7 @@ from core.config import Config
 from core.errors import Refused, TooLarge
 from core.priorities import HIGH
 from jobs.data import DataFiles
-from tasks.store import FAILED, SUCCEEDED
+from tasks.store import FAILED, Ended
 from models.events import RequestContext, request_context
 from models.families.autogluon import predictor as ag
 from tests import waits
@@ -569,7 +569,7 @@ def test_deleting_a_job_unloads_the_predictor_it_trained(client, predictor):
     store = client.app.state.jobs.tasks.store
     client.portal.call(store.insert, id, "autogluon-tabular", {})
     client.portal.call(store.claim, id)
-    client.portal.call(lambda: store.finish(id, SUCCEEDED, result={"model_id": model_id, "task": "tabular-prediction"}))
+    client.portal.call(store.settle, id, Ended("succeeded", result={"model_id": model_id, "task": "tabular-prediction"}))
     assert infer(client, model_id, "tabular-prediction", rows=[{"x": 1}]).status_code == 200
 
     assert client.delete(f"/jobs/{id}").status_code == 200
@@ -585,7 +585,7 @@ def test_a_job_whose_model_an_entry_serves_is_not_deleted(client):
     store = client.app.state.jobs.tasks.store
     client.portal.call(store.insert, id, "text-classifier", {})
     client.portal.call(store.claim, id)
-    client.portal.call(lambda: store.finish(id, SUCCEEDED, result={"model_id": f"trained:{id}",
+    client.portal.call(store.settle, id, Ended("succeeded", result={"model_id": f"trained:{id}",
                                                                    "task": "text-classification"}))
     entry = {"task": "text-classification", "backends": [{"hub": f"trained:{id}"}]}
     with servers.restored():
@@ -674,7 +674,7 @@ def test_a_result_of_any_shape_comes_back_as_it_was(own_db):
     result = {"@type": "Thing", "rows": [1, {"big": 2 ** 64}], "note": "done"}
     asyncio.run(store.insert("job1", "test-echo", {"text": "x", "nested": {"a": [1, 2]}}))
     asyncio.run(store.claim("job1"))
-    assert asyncio.run(store.finish("job1", SUCCEEDED, result=result))
+    assert asyncio.run(store.settle("job1", Ended("succeeded", result=result)))["status"] == "succeeded"
     row = asyncio.run(store.get("job1"))
     assert row["result"] == result and row["params"] == {"text": "x", "nested": {"a": [1, 2]}}
     assert [r["id"] for r in asyncio.run(store.list())] == ["job1"]

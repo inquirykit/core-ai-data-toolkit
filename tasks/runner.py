@@ -34,6 +34,17 @@ not retried, nor a stop of the service, nor a failure the run says a retry
 cannot fix (``TaskFailed(retry=False)``). The kind hears only of the last
 outcome (``finished``).
 
+What a run's end makes of its task is one rule, the store's (``after`` in
+tasks/store.py): the runner only says how the run ended (``Ended``: it
+returned, failed, stopped for a cancel, or was interrupted) and acts on the
+task the store answers, telling the kind when it has ended. The store reads,
+decides and writes in one transaction under its write lock (``settle``), and a
+cancel is one write there too (``TaskStore.cancel``): it flags the task, and
+ends one that is queued there and then. So a cancel never lands between a read
+and a write, and no task is ever queued while flagged, which nothing would
+start or end. A flagged task ends cancelled however its run ended, but for one
+that succeeded.
+
 A kind whose tasks on one ``ref`` must not overlap (a bucket's copies) says
 ``one_per_ref``. A task submitted while another of its ref waits in the queue
 is that one. A queued task does not start while another of its ref runs: it
@@ -57,26 +68,22 @@ from db.tables import decode_cursor, encode_cursor
 from core.errors import NotFound
 
 from core.priorities import PRIORITIES
-from .store import CANCELLED, FAILED, FINISHED, QUEUED, RETRY_DELAY_S, RUNNING, SUCCEEDED, TaskStore
+from .store import CANCELLED, FINISHED, MAX_RETRY_DELAY_S, QUEUED, RETRY_DELAY_S, RUNNING, Ended, TaskStore
 # Also importable from here: what the packages above use of store.py, which they do not import (tests/test_layers.py,
 # PUBLIC).
-from .store import Status, public  # noqa: F401
+from .store import FAILED, SUCCEEDED, Status, public  # noqa: F401
 import builtins
 
 logger = logging.getLogger(__name__)
 
-INTERRUPTED = "Interrupted: the service stopped while it ran"
 # Seconds a cancel waits for a running task to end.
 STOP_WAIT = 15.0
-# Times a resumable task is resumed after the service died while it ran.
-MAX_RESUMES = 2
 # Seconds after which a queued task goes in its turn by age, its model loaded or not.
 LOADED_FIRST_S = 600.0
 # Queued tasks of a kind the dispatcher reads at a time, the most urgent and oldest: those it picks from.
 DUE_ROWS = 256
-# The most retries a task can be given, and the longest wait before one (the delay doubles at each).
+# The most retries a task can be given (the longest wait before one is the store's MAX_RETRY_DELAY_S).
 MAX_RETRIES = 10
-MAX_RETRY_DELAY_S = 3600.0
 
 
 class Retries(BaseModel):
@@ -95,11 +102,6 @@ def retry_policy(retries: int | None = 0, retry_delay_s: float | None = None,
     out of range."""
     return Retries(retries=retries or 0, retry_delay_s=RETRY_DELAY_S if retry_delay_s is None else retry_delay_s,
                    timeout_s=timeout_s).model_dump()
-
-
-def retry_delay(row: dict[str, Any]) -> float:
-    """Seconds before a task's next retry: its retry_delay_s, doubled for each retry it has had."""
-    return min(row["retry_delay_s"] * 2 ** row["retried"], MAX_RETRY_DELAY_S)
 
 
 class TaskFailed(Exception):
@@ -202,7 +204,7 @@ class TaskRunner:
     async def start(self) -> None:
         """Resume or fail the tasks a service that died left running, then start the queued ones as kinds have room."""
         for row in await self.store.with_status(RUNNING):
-            await self._interrupted(row, died=True)
+            await self._interrupted(row["id"], row["kind"], died=True)
         self._wake = asyncio.Event()
         self._wake.set()
         self._dispatcher = asyncio.create_task(self._dispatch(), name="task-dispatcher")
@@ -225,7 +227,7 @@ class TaskRunner:
 
     # -------------------------------------------------------------- queries
     # What a kind's owner reads and notes of its tasks, rather than reaching into the store, whose other writes
-    # (claim, finish, retry) are the runner's alone.
+    # (claim, cancel, settle) are the runner's alone.
     async def get(self, id: str) -> dict[str, Any]:
         row = await self.store.get(id)
         if row is None:
@@ -339,7 +341,7 @@ class TaskRunner:
         if row is None:  # it had ended (NotFound: it is not there)
             return await self.get(id)
         if row["status"] == CANCELLED:  # it was queued: ended as it was flagged
-            await self._finished(id)
+            await self._finished(row)
             return row
         running = self._running.get(id)
         if running is not None:
@@ -459,29 +461,18 @@ class TaskRunner:
             result = await kind.run(row)
         except asyncio.CancelledError:
             if not running.timed_out:  # the service is stopping
-                await asyncio.shield(self._interrupted(await self.get(id), died=False))
+                await asyncio.shield(self._interrupted(id, kind.name, died=False))
                 raise
             # It ran past its timeout and did not stop when asked: the watchdog cancelled it.
             this.uncancel()
             self._ending.add(this)
-            ended = await self._fail(id, self._timeout_error(row))
+            ended = await self._settle(kind, id, Ended("failed", error=self._timeout_error(row)))
         except Exception as e:
             self._ending.add(this)
-            # Stopped for a cancel, its work fails as it goes: that is a cancel, not a failure.
-            if (await self.get(id))["cancel"] or (isinstance(e, TaskCancelled) and not running.timed_out):
-                await self.store.finish(id, CANCELLED)
-                ended = True
-            elif running.timed_out:
-                ended = await self._fail(id, self._timeout_error(row))
-            elif isinstance(e, TaskFailed):
-                ended = await self._fail(id, str(e), retry=e.retry)
-            else:
-                logger.exception("Task %s (%s) failed", id, kind.name)
-                ended = await self._fail(id, f"{type(e).__name__}: {e}")
+            ended = await self._settle(kind, id, self._outcome(kind, id, row, running, e))
         else:
             self._ending.add(this)
-            await self.store.finish(id, SUCCEEDED, result=result)
-            ended = True
+            ended = await self._settle(kind, id, Ended("succeeded", result=result))
         finally:
             if watchdog is not None and not running.timed_out:
                 watchdog.cancel()
@@ -489,27 +480,28 @@ class TaskRunner:
             if self._running.get(id) is running:
                 del self._running[id]
             self._poke()
-        logger.info("Task %s (%s) %s after %.1fs", id, kind.name, (await self.get(id))["status"],
+        logger.info("Task %s (%s) %s after %.1fs", id, kind.name, ended["status"] if ended else "is gone",
                     time.perf_counter() - started)
-        if ended:
-            await self._finished(id)
+        if ended is not None and ended["status"] in FINISHED:
+            await self._finished(ended)
 
-    async def _fail(self, id: str, error: str, retry: bool = True) -> bool:
-        """Fail a task, or queue it again when it has retries left (and ``retry``); whether it ended. One cancelled
-        since its run failed is not retried: it ends cancelled."""
-        error = error[:2000]
-        row = await self.get(id)
-        if retry and row["retried"] < row["retries"]:
-            delay, retry = retry_delay(row), row["retried"] + 1
-            message = f"failed; retry {retry} of {row['retries']} is queued"
-            if await self.store.retry(id, retry, time.time() + delay, error, message):
-                logger.info("Task %s (%s) failed; retry %d of %d in %.0fs", id, row["kind"], retry, row["retries"], delay)
-                return False
-            if (await self.get(id))["cancel"]:
-                await self.store.finish(id, CANCELLED)
-                return True
-        await self.store.finish(id, FAILED, error=error)
-        return True
+    def _outcome(self, kind: Kind, id: str, row: dict[str, Any], running: Running, e: Exception) -> Ended:
+        """How a run that raised ``e`` ended: stopped for a cancel, or failed (by a timeout, or as it says)."""
+        if isinstance(e, TaskCancelled) and not running.timed_out:
+            return Ended("cancelled")
+        if running.timed_out:
+            return Ended("failed", error=self._timeout_error(row))
+        if isinstance(e, TaskFailed):
+            return Ended("failed", error=str(e), retry=e.retry)
+        logger.exception("Task %s (%s) failed", id, kind.name)
+        return Ended("failed", error=f"{type(e).__name__}: {e}")
+
+    async def _settle(self, kind: Kind, id: str, ended: Ended) -> dict[str, Any] | None:
+        """The task as the store made it of how its run ended (tasks/store.py's ``after``); None when it is gone."""
+        row = await self.store.settle(id, ended)
+        if row is not None and row["status"] == QUEUED:
+            logger.info("Task %s (%s) %s", id, kind.name, row["message"])
+        return row
 
     @staticmethod
     def _timeout_error(row: dict[str, Any]) -> str:
@@ -528,28 +520,24 @@ class TaskRunner:
         if not running.task.done() and running.task not in self._ending:
             running.task.cancel()
 
-    async def _interrupted(self, row: dict[str, Any], died: bool) -> None:
-        """Settle a running task the service stopped under, or (``died``) left running when it died. One being
-        cancelled ends cancelled. One whose kind resumes goes back in the queue, up to MAX_RESUMES times after a death
-        (deaths are counted). Any other fails (interrupted), and its kind hears of it (``finished``)."""
-        if row["cancel"]:  # a cancel ends it, rather than queue it again
-            if await self.store.finish(row["id"], CANCELLED, only_if=(RUNNING,)):
-                await self._finished(row["id"])
+    async def _interrupted(self, id: str, kind_name: str, died: bool) -> None:
+        """Settle a running task the service stopped under, or (``died``) left running when it died: one being
+        cancelled ends cancelled; one whose kind resumes goes back in the queue, up to MAX_RESUMES times after a death
+        (deaths are counted); any other fails (interrupted). Its kind hears of it if it ended (``finished``)."""
+        kind = self.kinds.get(kind_name)
+        resume = kind is not None and kind.on_interrupt == "resume"
+        row = await self.store.settle(id, Ended("interrupted", resume=resume, died=died))
+        if row is None:
             return
-        kind = self.kinds.get(row["kind"])
-        resumes = kind is not None and kind.on_interrupt == "resume"
-        attempts = row["attempts"] + (1 if died else 0)
-        if resumes and attempts <= MAX_RESUMES:
-            if await self.store.requeue(row["id"], attempts):
-                logger.info("Task %s (%s) is queued again: the service stopped while it ran", row["id"], kind.name)
-            return
-        error = INTERRUPTED if not resumes else f"{INTERRUPTED}, and it was resumed {MAX_RESUMES} times already"
-        if await self.store.finish(row["id"], FAILED, error=error, only_if=(RUNNING,)):
-            await self._finished(row["id"])
+        if row["status"] == QUEUED:
+            logger.info("Task %s (%s) is queued again: the service stopped while it ran", id, kind_name)
+        else:
+            await self._finished(row)
 
-    async def _finished(self, id: str) -> None:
-        row = await self.store.get(id)
-        kind = self.kinds.get(row["kind"]) if row is not None else None
+    async def _finished(self, row: dict[str, Any]) -> None:
+        """Tell the task's kind, its schedule and the webhooks that it ended (``row``, as stored)."""
+        id = row["id"]
+        kind = self.kinds.get(row["kind"])
         if kind is None:
             return
         if kind.finished is not None:

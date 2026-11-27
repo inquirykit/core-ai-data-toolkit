@@ -22,8 +22,8 @@ failed, and resumes like one.
 A run's status, when it started and ended, and why it failed are those of its
 newest task: the run's row keeps only what it is and its total. A run resumes
 where it stopped: the examples it has items for are skipped. One the service
-stopped under resumes by itself, as far as tasks/runner.py allows
-(MAX_RESUMES). After that, and for a failed or cancelled one, POST
+stopped under resumes by itself, as far as the task queue allows
+(tasks/store.py's MAX_RESUMES). After that, and for a failed or cancelled one, POST
 /admin/runs/{id}/resume submits a new task.
 
 A schedule (tasks/schedule.py) makes a new run of a dataset on a cron

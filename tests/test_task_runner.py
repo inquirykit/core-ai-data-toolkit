@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from tasks import runner as tasks_module
-from tasks.store import CANCELLED, FAILED, QUEUED, SUCCEEDED, TaskStore
+from tasks import runner as tasks_module, store as store_module
+from tasks.store import CANCELLED, FAILED, QUEUED, RUNNING, SUCCEEDED, Ended, TaskStore, after
 from tasks.runner import Kind, TaskCancelled, TaskFailed, TaskRunner
 from models import memory
 from models.manager import ModelManager
@@ -298,7 +298,7 @@ def test_a_cancel_written_as_the_task_is_claimed_is_kept(store):
             await store.insert(f"race-{n}", None, {}, kind="thing")
             claimed, _ = await asyncio.gather(store.claim(f"race-{n}"), store.cancel(f"race-{n}"))
             row = await store.get(f"race-{n}")
-            kept.append(row["cancel"] and row["status"] == ("running" if claimed else CANCELLED))
+            kept.append(row["cancel"] and row["status"] == (RUNNING if claimed else CANCELLED))
         return kept
 
     assert all(asyncio.run(scenario()))
@@ -343,7 +343,7 @@ def test_a_cancel_flags_a_task_and_ends_a_queued_one_in_one_write(store):
     queued, running, ended, absent = asyncio.run(scenario())
     assert (queued["status"], queued["cancel"]) == (CANCELLED, True) and queued["finished"] is not None
     # A running one ends as its run does; one that ended, or is not there, is left as it is.
-    assert (running["status"], running["cancel"]) == ("running", True) and running["finished"] is None
+    assert (running["status"], running["cancel"]) == (RUNNING, True) and running["finished"] is None
     assert ended is None and absent is None
 
 
@@ -442,6 +442,76 @@ def test_a_task_being_cancelled_as_the_service_stops_ends_cancelled(store):
     assert asyncio.run(scenario())["status"] == CANCELLED
 
 
+@pytest.mark.parametrize("cancel_first", [True, False])
+def test_a_cancel_as_the_service_stops_under_a_task_ends_it_cancelled_whichever_comes_first(store, cancel_first):
+    """A cancel that comes as the service stops under a resumable task, before the stop settles it or after: the task
+    ends cancelled, its kind hears it once, and the next start runs nothing. The stop used to read the task, then queue
+    it again: a cancel between the two left it queued and flagged, which nothing started or ended."""
+    async def scenario():
+        recorder, ended = Recorder(hold=True), []
+        recorder.release = asyncio.Event()
+
+        async def finished(task):
+            ended.append(task["status"])
+
+        def runner():
+            tasks = TaskRunner(store)
+            tasks.add(Kind("thing", run=recorder.run, finished=finished, on_interrupt="resume"))
+            return tasks
+
+        tasks, settle, answered = runner(), store.settle, []
+
+        async def with_a_cancel(id, how):
+            if how.how != "interrupted":
+                return await settle(id, how)
+            if cancel_first:
+                cancelling = asyncio.create_task(tasks.cancel(id))
+                answered.append(cancelling)
+                await until_async(lambda: _cancel_asked(store, id))
+                return await settle(id, how)
+            row = await settle(id, how)
+            answered.append(asyncio.create_task(tasks.cancel(id)))
+            await answered[0]
+            return row
+
+        store.settle = with_a_cancel
+        await tasks.start()
+        task = await tasks.submit("thing", ref="a")
+        await until_async(lambda: asyncio.sleep(0, recorder.order == ["a"]))
+        await tasks.stop()
+        cancelled = await answered[0]
+        store.settle = settle
+        again = runner()
+        await again.start()
+        await again.stop()
+        return cancelled, await tasks.get(task["id"]), recorder.order, ended
+
+    cancelled, later, order, ended = asyncio.run(scenario())
+    assert cancelled["status"] == later["status"] == CANCELLED and later["cancel"]
+    assert order == ["a"] and ended == ["cancelled"]
+
+
+def test_a_run_settled_as_it_is_cancelled_ends_cancelled(store):
+    """The stop settling a resumable task and a cancel at once, on two threads: whichever writes first, the task ends
+    cancelled, never queued and flagged."""
+    async def scenario():
+        ends = []
+        for n in range(40):
+            await store.insert(f"race-{n}", None, {}, kind="thing")
+            await store.claim(f"race-{n}")
+            await asyncio.gather(store.settle(f"race-{n}", Ended("interrupted", resume=True)),
+                                 store.cancel(f"race-{n}"))
+            row = await store.get(f"race-{n}")
+            ends.append((row["status"], row["cancel"]))
+        return ends
+
+    assert set(asyncio.run(scenario())) == {(CANCELLED, True)}
+
+
+async def _cancel_asked(store, id):
+    return (await store.get(id))["cancel"]
+
+
 def test_a_task_left_running_by_a_service_that_died_resumes_at_most_twice(store):
     async def scenario():
         recorder = Recorder()
@@ -449,11 +519,11 @@ def test_a_task_left_running_by_a_service_that_died_resumes_at_most_twice(store)
         tasks.add(Kind("thing", run=recorder.run, stop=recorder.stop, on_interrupt="resume"))
         fresh = await tasks.submit("thing", ref="died once")
         tired = await tasks.submit("thing", ref="died thrice")
-        for task, attempts in ((fresh, 0), (tired, 2)):
-            await store.claim(task["id"])  # as a service that died left them
-            if attempts:
-                await store.requeue(task["id"], attempts)
+        for task, deaths in ((fresh, 0), (tired, 2)):
+            for _ in range(deaths):  # resumed after each death so far
                 await store.claim(task["id"])
+                await store.settle(task["id"], Ended("interrupted", resume=True, died=True))
+            await store.claim(task["id"])  # as a service that died left them
         await tasks.start()
         await until_async(lambda: _status(store, fresh["id"], SUCCEEDED))
         await tasks.stop()
@@ -490,11 +560,11 @@ def test_a_failed_task_is_retried_after_a_delay_that_doubles_and_the_kind_hears_
     delays = []
 
     def short(row):
-        delays.append(tasks_module.retry_delay.__wrapped__(row))
+        delays.append(store_module.retry_delay.__wrapped__(row))
         return 0.3
 
-    short.__wrapped__ = tasks_module.retry_delay
-    monkeypatch.setattr(tasks_module, "retry_delay", short)
+    short.__wrapped__ = store_module.retry_delay
+    monkeypatch.setattr(store_module, "retry_delay", short)
 
     async def scenario():
         flaky = Flaky(failures=2)
@@ -521,7 +591,7 @@ def test_a_failed_task_is_retried_after_a_delay_that_doubles_and_the_kind_hears_
 
 
 def test_retries_run_out_and_the_delay_never_passes_an_hour(store, monkeypatch):
-    monkeypatch.setattr(tasks_module, "retry_delay", lambda row: 0.01)
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.01)
 
     async def scenario():
         flaky = Flaky(failures=5)
@@ -537,8 +607,8 @@ def test_retries_run_out_and_the_delay_never_passes_an_hour(store, monkeypatch):
     assert len(flaky.starts) == 3 and failed["retried"] == 2 and failed["error"] == "failure 3"
     assert flaky.ended == ["failed"]
     monkeypatch.undo()
-    assert tasks_module.retry_delay({"retry_delay_s": 30, "retried": 0}) == 30
-    assert tasks_module.retry_delay({"retry_delay_s": 30, "retried": 9}) == tasks_module.MAX_RETRY_DELAY_S
+    assert store_module.retry_delay({"retry_delay_s": 30, "retried": 0}) == 30
+    assert store_module.retry_delay({"retry_delay_s": 30, "retried": 9}) == store_module.MAX_RETRY_DELAY_S
 
 
 @pytest.mark.parametrize("policy", [{"retries": 11}, {"retries": -1}, {"retry_delay_s": 0.5},
@@ -551,7 +621,7 @@ def test_retries_and_timeouts_out_of_range_are_refused(store, policy):
 
 
 def test_a_task_past_its_timeout_is_stopped_fails_and_is_retried(store, monkeypatch):
-    monkeypatch.setattr(tasks_module, "retry_delay", lambda row: 0.3)  # long enough to see it queued
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.3)  # long enough to see it queued
 
     class SlowOnce:
         """The first run waits until stopped and ends as a stopped kind's run does; the next finishes at once."""
@@ -647,14 +717,16 @@ def test_a_waiting_retry_told_it_is_due_starts_at_once(store):
     assert told is True and again is False and len(flaky.starts) == 2
 
 
-def test_a_retry_waits_out_its_delay_across_a_restart(store):
+def test_a_retry_waits_out_its_delay_across_a_restart(store, monkeypatch):
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.5)
+
     async def scenario():
         flaky = Flaky(failures=0)
         tasks = TaskRunner(store)
         tasks.add(Kind("thing", run=flaky.run, stop=flaky.stop))
         task = await tasks.submit("thing", ref="x", retries=1)
         await store.claim(task["id"])
-        await store.retry(task["id"], 1, time.time() + 0.5, "failure 1", "failed; retry 1 of 1 is queued")
+        await store.settle(task["id"], Ended("failed", error="failure 1"))  # queued for its retry, then a restart
         started = time.monotonic()
         await tasks.start()
         await asyncio.sleep(0.2)
@@ -667,35 +739,42 @@ def test_a_retry_waits_out_its_delay_across_a_restart(store):
     assert early == [] and waited >= 0.45
 
 
-def test_a_cancel_that_comes_as_a_failed_run_is_queued_for_its_retry_ends_it_cancelled(store):
-    async def scenario():
-        flaky = Flaky(failures=5)
-        tasks = TaskRunner(store)
-        tasks.add(Kind("thing", run=flaky.run, stop=flaky.stop, finished=flaky.finished))
-        retry, cancelling = store.retry, []
-
-        async def cancel_first(id, *args):
-            # The run has failed and the runner decided to retry it; a cancel comes in before the retry is queued.
-            cancelling.append(asyncio.create_task(tasks.cancel(id)))
-            await until_async(lambda: _cancel_asked(store, id))
-            return await retry(id, *args)
-
-        store.retry = cancel_first
-        await tasks.start()
-        task = await tasks.submit("thing", ref="x", retries=3, retry_delay_s=1)
-        await until_async(lambda: asyncio.sleep(0, bool(cancelling)))
-        cancelled = await cancelling[0]
-        await asyncio.sleep(1.2)  # past the retry's delay: it would have started
-        await tasks.stop()
-        return flaky, cancelled, await tasks.get(task["id"])
-
-    flaky, cancelled, later = asyncio.run(scenario())
-    assert cancelled["status"] == later["status"] == CANCELLED
-    assert len(flaky.starts) == 1 and flaky.ended == ["cancelled"]
+RUN = {"cancel": False, "retries": 0, "retried": 0, "retry_delay_s": 30.0, "attempts": 0}
+NOW = 1000.0
+INTERRUPTED = store_module.INTERRUPTED
 
 
-async def _cancel_asked(store, id):
-    return (await store.get(id))["cancel"]
+@pytest.mark.parametrize("row, ended, becomes", [
+    # A run that returned succeeds, a cancel asked meanwhile or not: its work is done.
+    ({}, Ended("succeeded", result={"n": 1}),
+     {"status": SUCCEEDED, "result": {"n": 1}, "error": None, "progress": 1.0, "message": "done", "finished": NOW}),
+    ({"cancel": True}, Ended("succeeded", result=1), {"status": SUCCEEDED, "result": 1}),
+    # Stopped for a cancel, or flagged for one however it ended: cancelled, never queued again.
+    ({}, Ended("cancelled"), {"status": CANCELLED, "error": None, "finished": NOW}),
+    ({"cancel": True}, Ended("failed", error="boom"), {"status": CANCELLED, "error": None}),
+    # A cancel that came as a failed run was to be queued for its retry.
+    ({"cancel": True, "retries": 3}, Ended("failed", error="boom"), {"status": CANCELLED}),
+    # The service stopped under it while a cancel was asked: once read, then queued again, flagged, for ever.
+    ({"cancel": True}, Ended("interrupted", resume=True), {"status": CANCELLED}),
+    # A failure with retries left goes back after its delay, its error kept; without, or one a retry cannot fix, fails.
+    ({"retries": 3, "retried": 1}, Ended("failed", error="boom"),
+     {"status": QUEUED, "retried": 2, "not_before": NOW + 60.0, "error": "boom", "started": None,
+      "message": "failed; retry 2 of 3 is queued"}),
+    ({"retries": 3, "retried": 3}, Ended("failed", error="boom"), {"status": FAILED, "error": "boom", "finished": NOW}),
+    ({"retries": 3}, Ended("failed", error="gone", retry=False), {"status": FAILED, "error": "gone"}),
+    ({}, Ended("failed", error="x" * 3000), {"status": FAILED, "error": "x" * 2000}),
+    # Interrupted: a resumable kind's goes back, a death counted, up to MAX_RESUMES deaths; any other fails.
+    ({}, Ended("interrupted", resume=True), {"status": QUEUED, "attempts": 0, "message": "resumed after a restart"}),
+    ({"attempts": 1}, Ended("interrupted", resume=True, died=True), {"status": QUEUED, "attempts": 2}),
+    ({"attempts": 2}, Ended("interrupted", resume=True, died=True),
+     {"status": FAILED, "error": f"{INTERRUPTED}, and it was resumed 2 times already"}),
+    ({"retries": 3}, Ended("interrupted"), {"status": FAILED, "error": INTERRUPTED, "finished": NOW}),
+])
+def test_how_a_run_ended_says_what_its_task_becomes(row, ended, becomes):
+    changes = after({**RUN, **row}, ended, NOW)
+    assert {k: changes.get(k) for k in becomes} == becomes
+    # A task that goes back in the queue has not finished; one that ended has.
+    assert ("finished" in changes) == (changes["status"] != QUEUED)
 
 
 def test_a_task_the_service_stops_or_dies_under_is_not_retried_and_its_kind_hears_it_failed(store):
@@ -730,7 +809,7 @@ def test_a_run_that_ends_as_its_timeout_runs_out_is_stored_not_cut_short(store, 
     monkeypatch.setattr(tasks_module, "STOP_WAIT", 0.1)
 
     async def scenario():
-        stopped, finish = asyncio.Event(), store.finish
+        stopped, settle = asyncio.Event(), store.settle
 
         async def run(task):
             await stopped.wait()
@@ -739,11 +818,11 @@ def test_a_run_that_ends_as_its_timeout_runs_out_is_stored_not_cut_short(store, 
         async def stop(task):
             stopped.set()
 
-        async def slow_finish(*args, **kwargs):
+        async def slow_settle(*args, **kwargs):
             await asyncio.sleep(0.3)  # longer than STOP_WAIT: a cancel would land here
-            return await finish(*args, **kwargs)
+            return await settle(*args, **kwargs)
 
-        store.finish = slow_finish
+        store.settle = slow_settle
         tasks = TaskRunner(store)
         tasks.add(Kind("thing", run=run, stop=stop))
         await tasks.start()
@@ -790,34 +869,26 @@ def test_a_tasks_state_survives_a_restart_and_a_retry(store):
     assert seen == [None, {"page": 1}, {"page": 2}] and ended["state"] == {"page": 3}
 
 
-def test_a_stop_waits_for_a_task_still_telling_its_kind_it_ended(store, monkeypatch):
-    """A task whose run ended is out of the running ones while it reads its row and tells its kind: a stop then must
-    still wait, or the kind never hears it (a job's webhook, at shutdown)."""
-    heard = []
+def test_a_stop_waits_for_a_task_still_telling_its_kind_it_ended(store):
+    """A task whose run ended is out of the running ones while it tells its kind: a stop then must still wait, or the
+    kind never hears it (a job's webhook, at shutdown)."""
+    heard, telling = [], asyncio.Event()
 
     async def done(task):
         return "ok"
 
-    async def stop(task):
-        pass
-
     async def finished(task):
+        telling.set()
+        await asyncio.sleep(0.2)  # a slow hook: the stop comes while it is under way
         heard.append(task["status"])
-
-    get = store.get
-
-    async def slow_get(id):
-        await asyncio.sleep(0.05)
-        return await get(id)
 
     async def scenario():
         tasks = TaskRunner(store)
-        tasks.add(Kind("thing", run=done, stop=stop, finished=finished))
-        task = await tasks.submit("thing", ref="x")
-        monkeypatch.setattr(store, "get", slow_get)
+        tasks.add(Kind("thing", run=done, finished=finished))
+        await tasks.submit("thing", ref="x")
         await tasks.start()
-        # Stopped as the row says it ended: the task is reading it again, slowly, before it tells its kind.
-        await until_async(lambda: _status(store, task["id"], SUCCEEDED))
+        await telling.wait()
+        assert tasks._running == {}  # out of the running ones, which a stop cancels
         await tasks.stop()
 
     asyncio.run(scenario())

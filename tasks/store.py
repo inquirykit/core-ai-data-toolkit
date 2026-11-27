@@ -6,7 +6,10 @@ run, a webhook delivery. They are /db tables in the ``tasks`` workspace (db/tabl
 which the admin's Data section shows read-only; the store writes them with
 its own SQL, since a task is claimed with a conditional UPDATE so only one
 runner runs it, and cancelled with one: flagged, and ended there and then
-when it is queued.
+when it is queued. What a run's end makes of its task (succeeded, queued again
+for a retry or to resume, failed, cancelled) is decided here, by one pure rule
+(``after``), which ``settle`` applies in one transaction under the store's
+write lock: the runner says how the run ended, and acts on the answer.
 
 Every method is async: it runs on the database's thread pool
 (db/engine.py), never on the event loop. A write that clashes with a
@@ -16,6 +19,7 @@ concurrent one is run again.
 import json
 import threading
 import time
+from dataclasses import dataclass
 from typing import Any, Literal, get_args
 from collections.abc import Sequence
 
@@ -69,9 +73,15 @@ SCHEDULE = table_type(WORKSPACE, "schedules")
 # A task's status, as the API declares it too (api/responses/tasks.py).
 Status = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED = get_args(Status)
-# The wait before a task's first retry when it was not given one.
+# The wait before a task's first retry when it was not given one, and the longest wait before one (it doubles at each).
 RETRY_DELAY_S = 30.0
+MAX_RETRY_DELAY_S = 3600.0
 FINISHED = (SUCCEEDED, FAILED, CANCELLED)
+# Times a resumable task is resumed after the service died while it ran.
+MAX_RESUMES = 2
+INTERRUPTED = "Interrupted: the service stopped while it ran"
+# The longest error a task keeps.
+MAX_ERROR = 2000
 # What the API shows of a row (api/responses/tasks.py, Task).
 PUBLIC = ("id", "kind", "ref", "job", "model_id", "status", "priority", "params", "progress", "message", "result",
           "error", "created", "started", "finished", "schedule_id", "webhook_url", "retries", "retry_delay_s",
@@ -97,6 +107,57 @@ def _schedule(row: dict[str, Any]) -> dict[str, Any]:
 
 def public(row: dict[str, Any]) -> dict[str, Any]:
     return {key: row.get(key) for key in PUBLIC}
+
+
+def retry_delay(row: dict[str, Any]) -> float:
+    """Seconds before a task's next retry: its retry_delay_s, doubled for each retry it has had."""
+    return min(row["retry_delay_s"] * 2 ** row["retried"], MAX_RETRY_DELAY_S)
+
+
+@dataclass(frozen=True)
+class Ended:
+    """How a task's run ended, as the runner saw it; ``after`` says what that makes the task."""
+
+    # succeeded: it returned; failed: it raised, or ran past its timeout; cancelled: it stopped for a cancel;
+    # interrupted: the service stopped under it, or (``died``) died while it ran.
+    how: Literal["succeeded", "failed", "cancelled", "interrupted"]
+    result: Any = None
+    error: str | None = None
+    # A failure a retry may fix: False for TaskFailed(retry=False).
+    retry: bool = True
+    # Interrupted, of a kind that resumes (on_interrupt="resume"); and by a death, which counts against MAX_RESUMES.
+    resume: bool = False
+    died: bool = False
+
+
+def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
+    """What a running task becomes as its run ends so: the columns that change, its status among them. The one rule
+    of how a task ends:
+
+    - a run that succeeded succeeds, flagged for a cancel or not: its work is done;
+    - otherwise one flagged for a cancel, or stopped for one, ends cancelled: never queued again;
+    - an interrupted run of a kind that resumes goes back in the queue, a death counted, until it has died more than
+      MAX_RESUMES times; else, or of a kind that does not resume, it fails;
+    - a failure goes back in the queue for a retry, after ``retry_delay``, while it has retries left and a retry may
+      fix it; else it fails."""
+    if ended.how == "succeeded":
+        return {"status": SUCCEEDED, "result": ended.result, "error": None, "finished": now, "progress": 1.0,
+                "message": "done"}
+    if row["cancel"] or ended.how == "cancelled":
+        return {"status": CANCELLED, "result": None, "error": None, "finished": now}
+    back = {"status": QUEUED, "started": None, "progress": None}
+    if ended.how == "interrupted":
+        attempts = row["attempts"] + (1 if ended.died else 0)
+        if ended.resume and attempts <= MAX_RESUMES:
+            return {**back, "attempts": attempts, "message": "resumed after a restart"}
+        error = f"{INTERRUPTED}, and it was resumed {MAX_RESUMES} times already" if ended.resume else INTERRUPTED
+        return {"status": FAILED, "result": None, "error": error, "finished": now}
+    error = (ended.error or "")[:MAX_ERROR]
+    if ended.retry and row["retried"] < row["retries"]:
+        retried = row["retried"] + 1
+        return {**back, "error": error, "retried": retried, "not_before": now + retry_delay(row),
+                "message": f"failed; retry {retried} of {row['retries']} is queued"}
+    return {"status": FAILED, "result": None, "error": error, "finished": now}
 
 
 class TaskStore(DocumentStore):
@@ -267,27 +328,6 @@ class TaskStore(DocumentStore):
         ) == 1
 
     @on_pool
-    def requeue(self, id: str, attempts: int) -> bool:
-        """Put a running task back in the queue (the service stopped under it), its resumes counted as ``attempts``."""
-        return self._command(
-            f"UPDATE {TASK} SET status = $queued, started = null, progress = null, "
-            f"message = 'resumed after a restart', attempts = $attempts WHERE id = $id AND status = $running",
-            {"queued": QUEUED, "attempts": attempts, "id": id, "running": RUNNING},
-        ) == 1
-
-    @on_pool
-    def retry(self, id: str, retried: int, not_before: float, error: str, message: str) -> bool:
-        """Put a running task that failed back in the queue until ``not_before``, as its ``retried``th retry; False if
-        it is no longer running, or is being cancelled."""
-        return self._command(
-            f"UPDATE {TASK} SET status = $queued, started = null, progress = null, message = $message, "
-            f"error = $error, retried = $retried, not_before = $not_before "
-            f"WHERE id = $id AND status = $running AND cancel = false",
-            {"queued": QUEUED, "message": message, "error": error,
-             "retried": retried, "not_before": not_before, "id": id, "running": RUNNING},
-        ) == 1
-
-    @on_pool
     def due_now(self, id: str) -> bool:
         """Make a queued task that waits for its retry due now; False if it is not queued."""
         return self._command(f"UPDATE {TASK} SET not_before = null WHERE id = $id AND status = $queued",
@@ -324,17 +364,26 @@ class TaskStore(DocumentStore):
             return self._commit(db, flag)
 
     @on_pool
-    def finish(self, id: str, status: str, result: Any = None, error: str | None = None,
-               only_if: tuple = (QUEUED, RUNNING)) -> bool:
-        """End a task unless it already ended; False if its status was not in ``only_if``. One that succeeded is done
-        whole (progress 1, message "done")."""
-        done = ", progress = 1.0, message = 'done'" if status == SUCCEEDED else ""
-        return self._command(
-            f"UPDATE {TASK} SET status = $status, result = $result::JSON, error = $error, finished = $now{done} "
-            f"WHERE id = $id AND status = ANY($only_if)",
-            {"status": status, "result": None if result is None else json.dumps(result), "error": error,
-             "now": time.time(), "id": id, "only_if": list(only_if)},
-        ) == 1
+    def settle(self, id: str, ended: Ended) -> dict[str, Any] | None:
+        """Store how a running task's run ended and what that makes it (``after``): read, decided and written in one
+        transaction under the write lock, so no cancel lands between the read and the write. The task as it now is;
+        None when it is not running (it ended already, or is not there)."""
+        db = self._db()
+
+        def end() -> dict[str, Any] | None:
+            row = self._get(id)
+            if row is None or row["status"] != RUNNING:
+                return None
+            changes = after(row, ended, time.time())
+            columns = ", ".join(f"{c} = ${c}::JSON" if c == "result" else f"{c} = ${c}" for c in changes)
+            params = {**changes, "id": id, "running": RUNNING}
+            if "result" in changes:
+                params["result"] = None if changes["result"] is None else json.dumps(changes["result"])
+            db.execute(f"UPDATE {TASK} SET {columns} WHERE id = $id AND status = $running", params)
+            return self._get(id)
+
+        with self._writes:
+            return self._commit(db, end)
 
     @on_pool
     def delete(self, id: str) -> None:

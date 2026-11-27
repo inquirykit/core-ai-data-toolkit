@@ -14,8 +14,8 @@ from alerts import FIRED, RESOLVED, Alerts, Rule, Sources
 from db.tables import TableStore
 from monitoring import MonitoringStore
 from core.errors import Refused
-from tasks.runner import FAILED, SUCCEEDED, Kind, TaskRunner
-from tasks.store import TaskStore
+from tasks.runner import Kind, TaskRunner
+from tasks.store import Ended, TaskStore
 
 
 @pytest.fixture(scope="module")
@@ -77,8 +77,9 @@ def test_the_task_measures_count_by_kind(world):
         failing, ok = await tasks.submit("probe"), await tasks.submit("probe")
         queued = await alerts.measure(rule(measure="tasks_queued", kind="probe"))
         never = await alerts.measure(rule(measure="hours_since_ok", kind="probe", threshold=25))
-        await tasks.store.finish(failing["id"], FAILED, error="broken")
-        await tasks.store.finish(ok["id"], SUCCEEDED)
+        for task, ended in ((failing, Ended("failed", error="broken")), (ok, Ended("succeeded"))):
+            await tasks.store.claim(task["id"])
+            await tasks.store.settle(task["id"], ended)
         return (queued, never, await alerts.measure(rule(measure="tasks_failed", kind="probe")),
                 await alerts.measure(rule(measure="tasks_failed")),
                 await alerts.measure(rule(measure="hours_since_ok", kind="probe", threshold=25)))

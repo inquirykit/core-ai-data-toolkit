@@ -15,6 +15,7 @@ import tests.fake_jobs  # noqa: F401  registers the test-* jobs
 from api import app as app_module
 from tasks import schedule
 from tasks.runner import TaskRunner
+from tasks.store import Ended
 from tests.test_jobs import wait
 from tests.waits import until, until_async
 
@@ -192,7 +193,7 @@ def test_due_schedules_submit_their_job_once(client):
     client.portal.call(runner.tasks.store.claim, submitted[0]["id"])  # pretend it runs
     assert client.portal.call(runner.scheduler.tick) == []
     assert client.get(f"/jobs/schedules/{sched['id']}").json()["next_run"] > time.time() + 50
-    client.portal.call(runner.tasks.store.finish, submitted[0]["id"], "succeeded")
+    client.portal.call(runner.tasks.store.settle, submitted[0]["id"], Ended("succeeded"))
     client.delete(f"/jobs/schedules/{sched['id']}")
 
 
@@ -537,7 +538,7 @@ def test_finished_deliveries_are_deleted_after_their_days(own_db):
         job = await store.insert("j1", "test-echo", {})
         for row in (delivered, job):
             await store.claim(row["id"])
-            await store.finish(row["id"], "succeeded")
+            await store.settle(row["id"], Ended("succeeded"))
         kept = await runner.prune()
         runner.kinds["webhook"].keep_s = 0
         pruned = await runner.prune()

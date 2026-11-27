@@ -266,6 +266,26 @@ def test_a_request_nobody_tagged_is_low_and_untraced():
     assert (context.priority, context.skip, context.source, context.trace_id) == (LOW, True, None, None)
 
 
+def test_work_done_on_behalf_of_a_request_keeps_its_priority_and_key_but_not_its_models():
+    """A workflow's dry run or invoke inside a route: the caller's priority and key, untraced, as the workflow's, its
+    models not held to the key's, not stopped when the caller leaves; the caller's context is back after."""
+    from core.priorities import NORMAL
+    from models.events import RequestContext, on_behalf, request_context
+
+    async def scenario():
+        calling = RequestContext(tags=["t"], skip=False, priority=NORMAL, source="api", models=["m"], key="k",
+                                 left=asyncio.Event())
+        request_context.set(calling)
+        with on_behalf("workflow"):
+            inside = request_context.get()
+        return calling, inside, request_context.get()
+
+    calling, inside, after = asyncio.run(scenario())
+    assert (inside.priority, inside.key, inside.source, inside.skip) == (NORMAL, "k", "workflow", True)
+    assert (inside.models, inside.left, inside.tags) == (None, None, [])
+    assert after is calling
+
+
 def test_batch_answers_in_order_with_one_trace_per_input():
     async def scenario():
         events = []

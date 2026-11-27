@@ -11,14 +11,14 @@ go to the manager's monitor instead.
 ``request_context`` carries how the current request is tagged: where it came
 from (``source``), whether its inputs and outputs stay out of the traces
 (``skip``), and how urgent it is for the model cache (``priority``). It is set
-in one of two places, one for each way work reaches the models:
+in one of three places, one for each way work reaches the models:
 
 - a client's request: the ``Requests`` middleware (api/app.py), from
   X-Trace-Tag, X-Session-Id and X-Priority; traced, and high unless it says;
 - a task's run: the task runner, through ``background`` (create_app() hands it
-  over), as its kind's source and at the task's priority; not traced.
-
-A workflow's dry run and invoke, which run inside a route, set their own.
+  over), as its kind's source and at the task's priority; not traced;
+- work a route does for its caller as something else, a workflow's dry run or
+  invoke: ``on_behalf``, from the caller's context.
 
 A request made with none set is a ``RequestContext()``: low and not traced, so
 work that forgot its context gives way to the work someone waits on. None of
@@ -26,10 +26,11 @@ the service's own does: tests/conftest.py fails a test whose app answers one.
 """
 
 import asyncio
+import contextlib
 import contextvars
 from dataclasses import dataclass, field
 from typing import Any, Literal
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 from core.priorities import LOW
 
@@ -69,6 +70,21 @@ def background(source: str, priority: int) -> None:
     """Tag the current asyncio task's model requests, and those of the work it starts, as ``source``'s (as the
     request log keeps it) at ``priority``, not traced: what the task runner does before a task's run."""
     request_context.set(RequestContext(priority=priority, source=source))
+
+
+@contextlib.contextmanager
+def on_behalf(source: str) -> Iterator[None]:
+    """Within it, the current request's model requests are ``source``'s work for its caller (a workflow's dry run or
+    invoke): at the caller's priority and naming its key, but not traced, not held to its key's models (they are
+    those of the admin who saved ``source``'s spec), and not stopped when the caller leaves, since a request that
+    stopped would be a row's error. The caller's context is back after."""
+    calling = request_context.get()
+    token = request_context.set(RequestContext(priority=calling.priority if calling is not None else LOW,
+                                               source=source, key=calling.key if calling is not None else None))
+    try:
+        yield
+    finally:
+        request_context.reset(token)
 
 
 class ClientLeft(Exception):

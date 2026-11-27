@@ -2313,8 +2313,9 @@ once with `Retry-After`, rather than queued.
 **Priority.** A request says how urgent it is with `X-Priority: high`, `normal`
 or `low`; without the header it is `high`, since someone is waiting for the
 reply. The eval runner and the judge send `normal`; a workflow run, an import
-of rows and a fill of a vector field ask at `low`. Send `low` for bulk work a
-script can wait for. A waiting load takes a busy model's place when it
+of rows and a fill of a vector field ask at `low`, and a workflow's dry run and
+invoke at the request's own priority. Send `low` for bulk work a script can
+wait for. A waiting load takes a busy model's place when it
 outranks that model's work: at once when its priority is higher, or after
 `MODEL_TURN_S` seconds (default 15) when it is the same, so a model with steady
 work cannot keep the room from another for ever. The busy model is drained:

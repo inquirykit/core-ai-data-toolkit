@@ -11,7 +11,8 @@ A Task node sends each row as its own request through the model manager, as
 many at once as the model takes (``ModelManager.width``). So the batcher forms
 full batches, a row that fails fails alone, and requests someone waits on
 (HIGH) go first. A run's requests have its task's priority, low unless said,
-and leave no traces.
+and leave no traces; a dry run's and an invoke's have their caller's
+(``on_behalf``, models/events.py).
 
 After each page the run keeps how far it read, and its counts, on its task
 (``checkpoint``), so a run the service stopped under goes on from its last page
@@ -45,8 +46,8 @@ from collections.abc import Awaitable, Callable
 from core.errors import Conflict, Forbidden, NotFound, Refused, Unavailable
 from db.graph import GraphStore
 from models import ModelManager
-from models.events import RequestContext, request_context
-from core.priorities import HIGH, PRIORITIES
+from models.events import on_behalf
+from core.priorities import PRIORITIES
 from tasks.runner import Kind, TaskFailed, TaskRunner
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
@@ -273,17 +274,17 @@ class WorkflowRunner:
     async def dry_run(self, spec: WorkflowSpec, limit: int = 20) -> dict[str, Any]:
         """The first ``limit`` rows of the source through the spec, writing nothing: for each edge the rows along
         it, for each node its rows in and out, the rows it failed (with the first error) and a few rows as they
-        left it. A row a node fails is shown, not a failure of the dry run."""
-        graph = await self.check(spec)
-        source = graph.settings[graph.source]
-        # Someone waits for it: its requests go first, and leave no traces.
-        request_context.set(RequestContext(skip=True, priority=HIGH, source="workflow"))
-        rows, _ = await self.tables.written_after(source.workspace, source.table, 0, None, min(limit, DRY_RUN_ROWS))
-        scope = Scope()
-        try:
-            counts = await self._page(graph, _keyed(rows), write=False, samples=SAMPLES, scope=scope)
-        finally:
-            await scope.close()
+        left it. A row a node fails is shown, not a failure of the dry run. Its requests are the workflow's, at its
+        caller's priority (high unless it says), and leave no traces."""
+        with on_behalf("workflow"):
+            graph = await self.check(spec)
+            source = graph.settings[graph.source]
+            rows, _ = await self.tables.written_after(source.workspace, source.table, 0, None, min(limit, DRY_RUN_ROWS))
+            scope = Scope()
+            try:
+                counts = await self._page(graph, _keyed(rows), write=False, samples=SAMPLES, scope=scope)
+            finally:
+                await scope.close()
         return {"rows": len(rows), **counts}
 
     async def invoke(self, id: str, rows: builtins.list[dict[str, Any]]) -> dict[str, Any]:
@@ -292,23 +293,22 @@ class WorkflowRunner:
         every node it went through under the node's id (and ``_error`` where one failed it), and the counts along each
         edge and through each node.
         Only a workflow the admin made ``invokable`` (Forbidden otherwise), since its SQL nodes read tables a client key
-        may not, the service's own among them. Checked as a run is (400, 403, 404); its requests go first, as someone
-        waits, and leave no traces."""
+        may not, the service's own among them. Checked as a run is (400, 403, 404); its requests are the workflow's,
+        at its caller's priority (high unless it says), and leave no traces."""
         spec = await self._saved(id)
         if not spec.invokable:
             raise Forbidden(f"Workflow {id!r} is not invokable: an admin turns that on in its spec")
         # Its own context before its check: its models are the admin's, not held to the calling key's. Its requests
         # still name the key, as they run for it.
-        calling = request_context.get()
-        request_context.set(RequestContext(skip=True, priority=HIGH, source="workflow", key=calling and calling.key))
-        graph = await self.check(spec)
-        ended: dict[Any, dict[str, Any]] = {i: {} for i in range(len(rows))}
-        scope = Scope()
-        try:
-            counts = await self._page(graph, [{**row, "_row": i} for i, row in enumerate(rows)], write=False,
-                                      ended=ended, client=True, scope=scope)
-        finally:
-            await scope.close()
+        with on_behalf("workflow"):
+            graph = await self.check(spec)
+            ended: dict[Any, dict[str, Any]] = {i: {} for i in range(len(rows))}
+            scope = Scope()
+            try:
+                counts = await self._page(graph, [{**row, "_row": i} for i, row in enumerate(rows)], write=False,
+                                          ended=ended, client=True, scope=scope)
+            finally:
+                await scope.close()
         out = [{k: v for k, v in row.items() if k != "_row"} for row in ended.values()]
         return {"rows": out, **counts}
 

@@ -12,6 +12,7 @@ from access import ClientKeys, Grants
 from api import app as app_module
 from workflows import nodes as workflow_nodes
 from core.config import Config
+from core.priorities import HIGH, LOW
 from tests.fakes import FakeModel, registered
 from tests.waits import until
 
@@ -759,6 +760,24 @@ def test_an_invoke_answers_each_row_with_its_results_and_writes_nothing(client, 
     monkeypatch.setattr(client.app.state.workflows, "debug", True)
     debugged = client.post(f"/workflows/{workflow['id']}/invoke", json={"rows": rows}).json()["rows"][1]
     assert "cannot read this one" in debugged["_error"]["message"]
+
+
+def test_a_dry_run_and_an_invoke_ask_the_models_at_their_callers_priority(client, tickets):
+    """Someone waits for them: their requests go at the request's X-Priority, high unless it says, and leave no
+    traces (models/events.py's on_behalf)."""
+    body = spec([read(), CLASSIFY], [edge("A", "B")], invokable=True)
+    workflow = client.post("/workflows", json=body).json()
+    seen = []
+    sinks = client.app.state.manager.sinks
+    sinks.append(lambda event: seen.append((event.context.priority, event.context.source, event.context.skip)))
+    try:
+        r = client.post("/workflows/dry-run", json={"spec": body, "limit": 1}, headers={"X-Priority": "low"})
+        assert r.status_code == 200, r.text
+        r = client.post(f"/workflows/{workflow['id']}/invoke", json={"rows": [{"body": "lovely"}]})
+        assert r.status_code == 200, r.text
+    finally:
+        sinks.pop()
+    assert seen == [(LOW, "workflow", True), (HIGH, "workflow", True)]
 
 
 def test_a_key_held_to_other_models_invokes_a_workflow_with_the_admins(client, tickets, own_db, monkeypatch):

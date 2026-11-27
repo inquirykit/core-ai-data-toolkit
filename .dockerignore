@@ -15,9 +15,8 @@
 # Claude Code's local files: its agent worktrees are whole copies of the repo
 .claude/
 
-# Local state, logs and notes that are not part of the service
+# Local state and notes that are not part of the service
 data/
-log/
 dist/
 reports/
 research_notes/

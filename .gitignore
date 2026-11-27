@@ -28,12 +28,11 @@ data/images/*
 .claude/worktrees/
 .claude/settings.local.json
 
-# Local virtualenv (uv sync), caches and logs
+# Local virtualenv (uv sync) and caches
 .venv/
 .pytest_cache/
 .ruff_cache/
 .hypothesis/
-log/
 .DS_Store
 
 # Zips scripts/make_zip.sh writes

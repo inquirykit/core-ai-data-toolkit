@@ -1232,6 +1232,93 @@ def test_resumes_at_once_queue_one_task_and_a_run_never_queued_resumes(own_db):
     assert after_cancel == "cancelled"
 
 
+def answering_executor(own_db):
+    """A run executor over a store and a task queue of their own whose model answers every example "ok"."""
+    from evals.runner import RunExecutor
+
+    class Manager:
+        width = ModelManager.width
+
+        def parallelism(self, model_id, task):
+            return 32
+
+        async def run_inference(self, model_id, task, request):
+            return {"result": {"text": "ok"}}
+
+    store, tasks = eval_store(own_db), task_runner(own_db)
+    runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks))
+    runner.local_client = lambda priority: None
+    return store, tasks, runner
+
+
+def test_a_resume_while_a_run_is_made_waits_and_queues_nothing(own_db):
+    """A new run is its row, then its task: in between it reads as cancelled. A resume then waits for the run to be
+    made, and finds it queued, so the new run has one task, not two."""
+    store, tasks, runner = answering_executor(own_db)
+
+    async def scenario():
+        dataset = (await a_run(store))["dataset_id"]
+        held, at_gap = asyncio.Event(), asyncio.Event()
+        submit, first = runner.submit, [True]
+
+        async def held_submit(run_id, *args, **kwargs):
+            if first[0]:  # create's own: held between the run's row and its task
+                first[0] = False
+                at_gap.set()
+                await held.wait()
+            return await submit(run_id, *args, **kwargs)
+
+        runner.submit = held_submit
+        creating = asyncio.create_task(runner.create(dataset, "m", "t", {}, "", None))
+        await at_gap.wait()
+        new = (await store.runs(dataset))[0]["id"]
+        resuming = asyncio.create_task(runner.resume(new))
+        await asyncio.sleep(0.05)
+        held.set()
+        await creating
+        resumed = await asyncio.gather(resuming, return_exceptions=True)
+        return resumed[0], await tasks.list(10, kind="run", ref=new)
+
+    resumed, queued = asyncio.run(scenario())
+    assert len(queued) == 1
+    assert "this one is queued" in str(resumed)
+
+
+def test_judges_asked_for_at_once_queue_one(own_db):
+    """However many judges of a run are asked for at once, one is queued; the others are told it is being judged."""
+    from evals.scoring import Judge
+
+    store, tasks, runner = answering_executor(own_db)
+
+    async def scenario():
+        run = await a_run(store)
+        assert (await run_to_the_end(runner, tasks, run["id"]))["status"] == "succeeded"
+        await tasks.stop()
+        asked = await asyncio.gather(*(runner.judge(run["id"], Judge(model="j")) for _ in range(4)),
+                                     return_exceptions=True)
+        return asked, await tasks.list(10, kind="judge", ref=run["id"])
+
+    asked, judges = asyncio.run(scenario())
+    assert len(judges) == 1 and sum(1 for a in asked if a is None) == 1
+    assert all("being judged already" in str(a) for a in asked if a is not None)
+
+
+def test_a_resume_racing_a_delete_leaves_no_task_of_the_run(own_db):
+    """A resume that queues a task as the run is deleted does not leave that task behind, of a run that is gone."""
+    store, tasks, runner = answering_executor(own_db)
+
+    async def scenario():
+        dataset = (await a_run(store))["dataset_id"]
+        left = 0
+        for _ in range(40):
+            run = await store.create_run(dataset, "m", "t", {})
+            await asyncio.gather(runner.resume(run["id"]), runner.delete(run["id"]), return_exceptions=True)
+            left += len(await tasks.list(10, kind="run", ref=run["id"]))
+        return left
+
+    assert asyncio.run(scenario()) == 0
+
+
 def test_a_run_whose_model_is_no_longer_allowed_stops(own_db):
     """A model taken out of ALLOWED_MODELS while the run goes refuses each request (Forbidden): that is the run's, as
     for a workflow, not an error of every example after it."""

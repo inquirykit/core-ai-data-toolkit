@@ -107,8 +107,11 @@ class RunExecutor:
         tasks.add(Kind("run", run=self._run, event="run.finished", about=self._as_ended, on_interrupt="resume",
                        source="eval"))
         tasks.add(Kind("judge", run=self._judge_task, concurrency=2))
-        # Held while a resume looks at the run's task and queues another, so resumes at once queue one.
-        self._resuming = asyncio.Lock()
+        # Held by whatever looks at a run's tasks and then queues one (making a run, a schedule's run, a resume, a
+        # judge) and by a delete as it takes the run's row away: so however many come at once, a run has one task of
+        # each kind waiting or running, a new run's row is never seen without its task, and none is queued for a run
+        # being deleted.
+        self._queueing = asyncio.Lock()
         # Makes the HTTP client that reaches this service's own /v1 in-process, which the judge is asked through
         # (api/app.py); given the judge's priority, which its requests carry (X-Priority).
         self.local_client: Callable[[str], httpx.AsyncClient] | None = None
@@ -123,8 +126,9 @@ class RunExecutor:
                      threshold: dict[str, Any] | None = None) -> dict[str, Any]:
         """A new run of the dataset by the model, queued: it starts when the runs before it have finished. With a
         ``threshold``, it is scored by its metric when it ends, and says whether it passed."""
-        run = await self.store.create_run(dataset_id, model_id, task, params, name, webhook_url, threshold)
-        await self.submit(run["id"], priority)
+        async with self._queueing:
+            run = await self.store.create_run(dataset_id, model_id, task, params, name, webhook_url, threshold)
+            await self.submit(run["id"], priority)
         return await self.run(run["id"])
 
     async def delete_dataset(self, dataset_id: str) -> None:
@@ -165,9 +169,10 @@ class RunExecutor:
         self.manager.check_allowed(template.model_id)
         schedule_id = fields["schedule_id"]
         threshold = template.threshold.model_dump() if template.threshold else None
-        run = await self.store.create_run(name, template.model_id, template.task, template.params, template.name,
-                                          fields.get("webhook_url"), threshold, schedule_id)
-        return await self.submit(run["id"], fields.get("priority") or "normal", schedule_id)
+        async with self._queueing:
+            run = await self.store.create_run(name, template.model_id, template.task, template.params, template.name,
+                                              fields.get("webhook_url"), threshold, schedule_id)
+            return await self.submit(run["id"], fields.get("priority") or "normal", schedule_id)
 
     async def _let_go(self, task: dict[str, Any]) -> None:
         """A run its schedule keeps no longer (its ``keep_last``, counted by the runs' tasks that ended): deleted with
@@ -251,7 +256,7 @@ class RunExecutor:
     async def resume(self, run_id: str) -> dict[str, Any]:
         """Queue a failed or cancelled run again, at its priority; Refused otherwise. One resume at a time looks at
         the run's task, so however many come at once, the run has one task waiting or running."""
-        async with self._resuming:
+        async with self._queueing:
             run = await self.run(run_id)
             if run["status"] not in ("failed", "cancelled"):
                 raise Refused(f"Only a failed or cancelled run resumes; this one is {run['status']}")
@@ -287,9 +292,14 @@ class RunExecutor:
                 await self.tasks.cancel(task["id"])
 
     async def delete(self, run_id: str) -> None:
-        """Delete the run with its items and scores, and its tasks; one queued or under way is cancelled first."""
+        """Delete the run with its items and scores, and its tasks; one queued or under way is cancelled first. Its row
+        goes while nothing can queue a task of it, and what was queued since the first cancel is cancelled after:
+        nothing is left of a run that is gone. A cancel waits for a running task to stop, so it is never made while
+        others wait to queue theirs."""
         await self.cancel(run_id)
-        await self.store.delete_run(run_id)
+        async with self._queueing:
+            await self.store.delete_run(run_id)
+        await self.cancel(run_id)
         for kind in ("judge", "run"):
             await self.tasks.delete_of(kind, run_id)
 
@@ -412,25 +422,27 @@ class RunExecutor:
     async def judge(self, run_id: str, judge: Judge, against: str | None = None, concurrency: int = 4,
                     priority: str = "normal") -> None:
         """Queue judging ``run_id``, a finished run: by rubric, or against another finished run of its dataset when
-        ``against`` is set."""
-        run = await self.run(run_id)
-        if run["status"] != "succeeded":
-            raise Refused("Only a finished run can be judged")
-        if against:
-            other = await self.run(against)
-            if other["dataset_id"] != run["dataset_id"]:
-                raise Refused("The runs must be of the same dataset")
-            if other["status"] != "succeeded":
-                raise Refused("The other run has not finished")
-        task = await self.tasks.find("judge", run_id)
-        if task is not None and task["status"] not in FINISHED:
-            raise Refused("This run is being judged already")
-        if self.local_client is None:
-            raise Refused("The judge is asked through this service's own /v1, which this executor cannot reach")
+        ``against`` is set. One judging at a time looks at the run's judge and queues another, so however many are
+        asked for at once, one is queued."""
         params = {"model": judge.model, "rubric": judge.rubric, "against": against, "concurrency": concurrency}
-        # The judge is a model the service loads: on one loaded already, it goes before other judges.
-        await self.tasks.submit("judge", id=uuid.uuid4().hex[:16], ref=run_id, params=params, priority=priority,
-                                model_id=judge.model)
+        async with self._queueing:
+            run = await self.run(run_id)
+            if run["status"] != "succeeded":
+                raise Refused("Only a finished run can be judged")
+            if against:
+                other = await self.run(against)
+                if other["dataset_id"] != run["dataset_id"]:
+                    raise Refused("The runs must be of the same dataset")
+                if other["status"] != "succeeded":
+                    raise Refused("The other run has not finished")
+            task = await self.tasks.find("judge", run_id)
+            if task is not None and task["status"] not in FINISHED:
+                raise Refused("This run is being judged already")
+            if self.local_client is None:
+                raise Refused("The judge is asked through this service's own /v1, which this executor cannot reach")
+            # The judge is a model the service loads: on one loaded already, it goes before other judges.
+            await self.tasks.submit("judge", id=uuid.uuid4().hex[:16], ref=run_id, params=params, priority=priority,
+                                    model_id=judge.model)
 
     async def _judge_task(self, task: dict[str, Any]) -> None:
         """A judge's task: the run's items scored; asking this service's own /v1 at the task's priority."""

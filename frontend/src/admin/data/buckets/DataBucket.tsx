@@ -1,6 +1,6 @@
 // A bucket's files, on its page in place of the rows a table shows (TableBrowser.tsx):
-// newest first, a page at a time (its rows, GET /db/{ws}/{bucket}), with uploads of
-// several files at once, a download each (with the page's key, so as a blob saved
+// newest first, a page at a time (its rows, GET /db/{ws}/{bucket}), Upload files (which
+// opens the /admin uploader, upload/, that sends them here unless told otherwise), a download each (with the page's key, so as a blob saved
 // under its name: a plain link would carry no key) and a delete each, confirmed. Only
 // the file routes write a bucket's rows, so there is no row editor or schema here.
 // Above them, its remote (RemoteBar): a choice of one for the admin, how many files
@@ -11,30 +11,27 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudUpload, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAction } from "../../../shared/action";
-import { fileBody, useApi } from "../../../shared/api";
+import { useApi } from "../../../shared/api";
 import { downloadResponse } from "../../../shared/browser";
-import { ConfirmButton, Notice, Segmented, SelectInput, StatusDot, SubmitButton } from "../../../shared/components";
-import { failure } from "../../../shared/errors";
+import { ConfirmButton, Notice, Segmented, SelectInput, StatusDot } from "../../../shared/components";
 import { fmtAgo, fmtBytes, fmtInt } from "../../../shared/format";
 import { DataGrid, type GridColumn } from "../../../shared/grid";
 import { errorText, poll, useReloadOn } from "../../../shared/query";
-import { copiedCell, copyBehind, copying, copyStatus, shortHash, uploadReport, type BucketFile, type BucketRemote } from "./buckets";
+import { openUpload } from "../../upload/Upload";
+import { copiedCell, copyBehind, copying, copyStatus, shortHash, type BucketFile, type BucketRemote } from "./buckets";
 import { listQuery, tableKey, WORKSPACE_CHANGED } from "../data";
 import { PAGE_SIZES, Pager, useCursorPages } from "../../layout";
 import { REMOTES } from "../../../shared/keys";
 
 export function BucketFiles(props: { workspace: string; bucket: string; readOnly: boolean }) {
   const client = useApi();
-  const queries = useQueryClient();
   const { workspace, bucket } = props;
   const path = { workspace, bucket };
-  // What an upload or a delete changes: the bucket's loads (its files, its remote's counts) and the workspace's counts.
+  // What a delete changes: the bucket's loads (its files, its remote's counts) and the workspace's counts.
   const changes = [tableKey(workspace, bucket), ...WORKSPACE_CHANGED];
   const [limit, setLimit] = useState(25);
   const pages = useCursorPages(limit);
   const picker = useRef<HTMLInputElement>(null);
-  // While an upload runs: how many of how many files are in.
-  const [progress, setProgress] = useState<[done: number, total: number] | null>(null);
 
   const files = useQuery({
     // Under the table's key, which its page invalidates when anything changes.
@@ -54,37 +51,6 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
   // Its remote, which the Copied column reads.
   const [remote, setRemote] = useState<string | null>(null);
 
-  const upload = useAction(
-    async (chosen: File[]) => {
-      const failed: [string, string][] = [];
-      setProgress([0, chosen.length]);
-      try {
-        for (const [i, file] of chosen.entries()) {
-          try {
-            await client.post("/db/{workspace}/{bucket}/_files", {
-              params: { path, query: { name: file.name } },
-              ...fileBody(file),
-            });
-          } catch (error) {
-            const why = failure(error);
-            // Signed out: nothing more can go in.
-            if (why === null) throw error;
-            failed.push([file.name, why]);
-          }
-          setProgress([i + 1, chosen.length]);
-        }
-      } finally {
-        setProgress(null);
-        // Even when some failed: the others are in.
-        for (const queryKey of changes) void queries.invalidateQueries({ queryKey });
-      }
-      const report = uploadReport(chosen.length, failed);
-      if (report.failed) throw new Error(`${report.done} Not uploaded: ${report.failed}`);
-      return report.done;
-    },
-    { success: (done) => done, failed: "Some files were not uploaded" },
-  );
-
   const download = useAction(
     async (file: BucketFile) =>
       downloadResponse(await client.raw("get", "/db/{workspace}/{bucket}/_files/{file_id}", { params: { path: { ...path, file_id: file.id } } }), file.name),
@@ -102,7 +68,7 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
     const chosen = [...(event.target.files ?? [])];
     // The same files can be picked again.
     event.target.value = "";
-    if (chosen.length) void upload.run(chosen);
+    if (chosen.length) openUpload(chosen);
   };
 
   const columns: GridColumn<BucketFile>[] = [
@@ -160,9 +126,9 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
         {!props.readOnly && (
           <>
             <input ref={picker} type="file" multiple className="hidden" aria-label="Files to upload" onChange={pick} />
-            <SubmitButton type="button" size="sm" busy={upload.busy} icon={<Upload aria-hidden="true" />} onClick={() => picker.current?.click()}>
-              {progress ? `Uploading ${Math.min(progress[0] + 1, progress[1])} of ${progress[1]}…` : "Upload files"}
-            </SubmitButton>
+            <Button type="button" size="sm" onClick={() => picker.current?.click()}>
+              <Upload aria-hidden="true" /> Upload files
+            </Button>
           </>
         )}
         <Segmented

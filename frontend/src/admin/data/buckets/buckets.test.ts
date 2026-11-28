@@ -1,18 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { copiedCell, copyBehind, copyStatus, copying, shortHash, type BucketRemote, uploadReport } from "./buckets";
+import { copiedCell, copyBehind, copyStatus, copying, shortHash, type BucketRemote } from "./buckets";
 
 describe("a bucket's files", () => {
   it("shows the start of a hash", () => {
     expect(shortHash("9b1c4f2e8a7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a3928170615f4e3")).toBe("9b1c4f2e8a7d");
-  });
-
-  it("says how an upload of several files went", () => {
-    expect(uploadReport(1, [])).toEqual({ done: "Uploaded the file.", failed: "" });
-    expect(uploadReport(3, [])).toEqual({ done: "Uploaded 3 files.", failed: "" });
-    expect(uploadReport(3, [["big.iso", "The file is larger than MAX_FILE_BYTES"], ["a\nb", "control characters"]])).toEqual({
-      done: "Uploaded 1 of 3 files.",
-      failed: "big.iso: The file is larger than MAX_FILE_BYTES; a\nb: control characters",
-    });
   });
 
   const task = (status: NonNullable<BucketRemote["task"]>["status"], more: Partial<NonNullable<BucketRemote["task"]>> = {}) => ({

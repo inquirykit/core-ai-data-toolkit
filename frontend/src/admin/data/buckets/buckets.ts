@@ -53,10 +53,3 @@ export function copiedCell(file: Pick<BucketFile, "copied">, remote: string | nu
 
 /** The start of a SHA-256, enough to tell files apart at a glance; the whole one is the cell's title. */
 export const shortHash = (sha256: string): string => sha256.slice(0, 12);
-
-/** What uploading several files says: how many went in, and each that did not with why ("" when all went in). */
-export function uploadReport(total: number, failed: [name: string, why: string][]): { done: string; failed: string } {
-  const went = total - failed.length;
-  const done = went === total ? `Uploaded ${went === 1 ? "the file" : `${went} files`}.` : `Uploaded ${went} of ${total} files.`;
-  return { done, failed: failed.map(([name, why]) => `${name}: ${why}`).join("; ") };
-}

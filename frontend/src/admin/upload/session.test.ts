@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import type { Dropped } from "./read/sniff";
+import { EMPTY, session, type Action, type Session } from "./session";
+import { PRESETS } from "./shrink/targets";
+
+const file = (id: string): Dropped => ({ id, file: new File(["x"], id), name: id, ext: "", size: 1, group: "image", kind: "PNG image", told: "signature", facts: [], ready: false });
+const run = (...actions: Action[]): Session => actions.reduce(session, EMPTY);
+
+describe("session", () => {
+  it("adds files, then their facts; a file with an earlier one's bytes is marked", () => {
+    const s = run(
+      { type: "add", files: [file("a"), file("b"), file("c")] },
+      { type: "read", id: "b", extra: { facts: [["Rows", "2"]], sha256: "h1" } },
+      { type: "read", id: "a", extra: { facts: [], sha256: "h1" } },
+      { type: "read", id: "c", extra: { facts: [], sha256: "h2" } },
+    );
+    expect(s.files.map((d) => [d.id, d.ready, Boolean(d.duplicate)])).toEqual([
+      ["a", true, false],
+      ["b", true, true],
+      ["c", true, false],
+    ]);
+    // The first one gone, the second is no longer a copy.
+    expect(session(s, { type: "remove", id: "a" }).files.map((d) => Boolean(d.duplicate))).toEqual([false, false]);
+  });
+
+  it("keeps the admin's place for files until it is given back to the rules", () => {
+    const s = run({ type: "add", files: [file("a"), file("b")] }, { type: "choose", ids: ["a", "b"], place: "bucket:w/x" }, { type: "choose", ids: ["b"], place: null });
+    expect([...s.chosen]).toEqual([["a", "bucket:w/x"]]);
+  });
+
+  it("keeps the files in the new bucket when it is renamed", () => {
+    const s = run({ type: "add", files: [file("a")] }, { type: "choose", ids: ["a"], place: "new-bucket:default/uploads" }, { type: "rename", typed: "Scans", from: "new-bucket:default/uploads", to: "new-bucket:default/scans" });
+    expect(s.newName).toBe("Scans");
+    expect(s.chosen.get("a")).toBe("new-bucket:default/scans");
+  });
+
+  it("forgets everything of a file it removes, and of every file it clears, but the name typed", () => {
+    const s = run(
+      { type: "add", files: [file("a")] },
+      { type: "choose", ids: ["a"], place: "out" },
+      { type: "size", id: "a", setting: PRESETS.image.smaller },
+      { type: "keep", id: "a", keep: true },
+      { type: "sent", id: "a", sent: { state: "failed", why: "413" } },
+    );
+    const gone = session(s, { type: "remove", id: "a" });
+    expect([gone.files.length, gone.chosen.size, gone.sizes.size, gone.keep.size, gone.sent.size]).toEqual([0, 0, 0, 0, 0]);
+    expect(session({ ...s, newName: "scans" }, { type: "clear" })).toEqual({ ...EMPTY, newName: "scans" });
+  });
+
+  it("sets a file's own size and keeping, and takes them back with null", () => {
+    let s = run({ type: "add", files: [file("a")] }, { type: "size", id: "a", setting: PRESETS.image.smallest }, { type: "keep", id: "a", keep: false });
+    expect([s.sizes.get("a"), s.keep.get("a")]).toEqual([PRESETS.image.smallest, false]);
+    s = session(session(s, { type: "size", id: "a", setting: null }), { type: "keep", id: "a", keep: null });
+    expect([s.sizes.size, s.keep.size]).toEqual([0, 0]);
+  });
+});

@@ -150,3 +150,102 @@ function typeChecks(client: ApiClient) {
 describe("the client's types", () => {
   it("are checked by tsc", () => expect(typeChecks).toBeTypeOf("function"));
 });
+
+/** An XMLHttpRequest that answers when told: what was sent, and its upload's progress, are there to see. */
+class FakeXhr {
+  method = "";
+  url = "";
+  headers: Record<string, string> = {};
+  body: unknown = null;
+  status = 0;
+  responseText = "";
+  type = "application/json";
+  aborted = false;
+  upload: { onprogress: ((e: { loaded: number; total: number; lengthComputable: boolean }) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value;
+  }
+  getResponseHeader(name: string) {
+    return name.toLowerCase() === "content-type" ? this.type : null;
+  }
+  send(body: unknown) {
+    this.body = body;
+  }
+  abort() {
+    this.aborted = true;
+    this.onabort?.();
+  }
+  answer(status: number, text: string) {
+    this.status = status;
+    this.responseText = text;
+    this.onload?.();
+  }
+}
+
+describe("upload", () => {
+  const sent: FakeXhr[] = [];
+  const uploader = (key = "k", onUnauthorized: (hadKey: boolean) => void = () => {}) =>
+    createClient(() => key, onUnauthorized, { "X-Trace-Tag": "t" }, {
+      baseUrl: ORIGIN,
+      xhr: () => {
+        const x = new FakeXhr();
+        sent.push(x);
+        return x as unknown as XMLHttpRequest;
+      },
+    });
+  const file = new Blob(["0123456789"], { type: "image/webp" });
+  const params = { path: { workspace: "w", bucket: "b" }, query: { name: "a b.webp", original_sha256: "f".repeat(64), original_size: 99 } };
+
+  it("posts the file to the path, with its type, the key and the query, telling its progress", async () => {
+    const progress: [number, number][] = [];
+    const done = uploader().upload("/db/{workspace}/{bucket}/_files", { params, file, onProgress: (a, b) => progress.push([a, b]) });
+    const x = sent.at(-1)!;
+    expect(x.method).toBe("POST");
+    expect(x.url).toBe(`${ORIGIN}/db/w/b/_files?name=a%20b.webp&original_sha256=${"f".repeat(64)}&original_size=99`);
+    expect(x.headers).toMatchObject({ "Content-Type": "image/webp", "X-API-Key": "k", "X-Trace-Tag": "t" });
+    expect(x.body).toBe(file);
+    x.upload.onprogress?.({ loaded: 4, total: 10, lengthComputable: true });
+    x.answer(201, '{"id":"f1","size":10}');
+    expect(await done).toEqual({ id: "f1", size: 10 });
+    expect(progress).toEqual([
+      [4, 10],
+      [10, 10],
+    ]);
+  });
+
+  it("fails as every call does: signed out, refused with the server's words, or a web page", async () => {
+    const told: boolean[] = [];
+    const signedOut = uploader("k", (had) => told.push(had)).upload("/db/{workspace}/{bucket}/_files", { params, file });
+    sent.at(-1)!.answer(401, "");
+    await expect(signedOut).rejects.toBeInstanceOf(AuthError);
+    expect(told).toEqual([true]);
+
+    const tooBig = uploader().upload("/db/{workspace}/{bucket}/_files", { params, file });
+    sent.at(-1)!.answer(413, '{"detail":"The file is larger than MAX_FILE_BYTES"}');
+    await expect(tooBig).rejects.toEqual(new ApiError("The file is larger than MAX_FILE_BYTES", 413));
+
+    const page = uploader().upload("/db/{workspace}/{bucket}/_files", { params, file });
+    Object.assign(sent.at(-1)!, { type: "text/html" }).answer(200, "<html>");
+    await expect(page).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("stops when its signal says so, and sends nothing once stopped", async () => {
+    const stop = new AbortController();
+    const going = uploader().upload("/db/{workspace}/{bucket}/_files", { params, file, signal: stop.signal });
+    stop.abort();
+    await expect(going).rejects.toMatchObject({ name: "AbortError" });
+    expect(sent.at(-1)!.aborted).toBe(true);
+
+    const count = sent.length;
+    await expect(uploader().upload("/db/{workspace}/{bucket}/_files", { params, file, signal: stop.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(sent.at(-1)!.body).toBe(null);
+    expect(sent.length).toBe(count + 1);
+  });
+});

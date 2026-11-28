@@ -42,6 +42,17 @@ type InitArgs<I> = RequiredKeysOf<I> extends never ? [init?: I] : [init: I];
 
 type Call<M extends Method> = <P extends PathsWithMethod<paths, M>, I extends Init<M, P>>(path: P, ...init: InitArgs<I>) => Promise<Reply<M, P, I>>;
 
+/** What ``upload`` sends to a POST of ``P``: its path's and query's parameters as ``post`` takes them, and the file. */
+export interface Sending<P extends PathsWithMethod<paths, "post">> {
+  params: Init<"post", P> extends { params?: infer X } ? X : never;
+  file: Blob;
+  /** The file's media type, when it is not the Blob's own. */
+  contentType?: string;
+  /** Told the bytes sent so far and the file's size, as they go up. */
+  onProgress?(sent: number, total: number): void;
+  signal?: AbortSignal;
+}
+
 export interface ApiClient extends OpenapiQueryClient<paths> {
   get: Call<"get">;
   post: Call<"post">;
@@ -52,6 +63,12 @@ export interface ApiClient extends OpenapiQueryClient<paths> {
   raw<M extends Method, P extends PathsWithMethod<paths, M>, I extends Init<M, P>>(method: M, path: P, ...init: InitArgs<I>): Promise<Response>;
   /** The same client, sending ``headers`` too: the playground tags its requests with one. */
   with(headers: Record<string, string>): ApiClient;
+  /**
+   * A POST whose body is a file, telling how much of it went up as it goes, which fetch cannot: sent with
+   * XMLHttpRequest, as uploaders do. Answers the reply's body as ``post`` does, with the same AuthError and ApiError;
+   * a stop through ``signal`` rejects with an AbortError.
+   */
+  upload<P extends PathsWithMethod<paths, "post">>(path: P, sending: Sending<P>): Promise<Reply<"post", P, Init<"post", P>>>;
 }
 
 /** FastAPI's "detail": a message, or a list of validation errors. */
@@ -136,6 +153,55 @@ function access(getKey: () => string, onUnauthorized: (hadKey: boolean) => void)
   };
 }
 
+/** ``Sending`` of any path, as the client handles it. */
+type AnySending = Omit<Sending<never>, "params"> & { params?: unknown };
+
+/** The reply's body read as JSON, or null when it is empty or not JSON. */
+function bodyOf(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A file POSTed with XMLHttpRequest, its progress told as it goes up; failures as the access middleware's. */
+function sendFile(
+  xhr: XMLHttpRequest,
+  url: string,
+  headers: Record<string, string>,
+  sending: Pick<AnySending, "file" | "onProgress" | "signal">,
+  onUnauthorized: (hadKey: boolean) => void,
+): Promise<unknown> {
+  const { file, onProgress, signal } = sending;
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("The upload was stopped", "AbortError"));
+    xhr.open("POST", url);
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = (e) => onProgress?.(e.loaded, e.lengthComputable ? e.total : file.size);
+    xhr.onload = () => {
+      if (xhr.status === 401) {
+        onUnauthorized("X-API-Key" in headers);
+        return reject(new AuthError("Not signed in"));
+      }
+      const body = bodyOf(xhr.responseText);
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const detail = (body as { detail?: unknown } | null)?.detail;
+        return reject(new ApiError(detail ? fmtDetail(detail) : `HTTP ${xhr.status}`, xhr.status));
+      }
+      if (/^text\/html/i.test(xhr.getResponseHeader("Content-Type") ?? "")) {
+        return reject(new ApiError(`Expected an API reply, got a web page (HTTP ${xhr.status})`, xhr.status));
+      }
+      onProgress?.(file.size, file.size);
+      resolve(body);
+    };
+    xhr.onerror = () => reject(new ApiError("The upload could not reach the service", 0));
+    xhr.onabort = () => reject(new DOMException("The upload was stopped", "AbortError"));
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
+}
+
 /**
  * A client of the API: ``get``/``post``/... answer with the reply's body and
  * throw on a failure, and the hooks of openapi-react-query (``useQuery``,
@@ -148,9 +214,10 @@ export function createClient(
   getKey: () => string,
   onUnauthorized: (hadKey: boolean) => void,
   fixed: Record<string, string> = {},
-  transport: { baseUrl?: string; fetch?: (request: Request) => Promise<Response> } = {},
+  transport: { baseUrl?: string; fetch?: (request: Request) => Promise<Response>; xhr?: () => XMLHttpRequest } = {},
 ): ApiClient {
-  const client = createFetchClient<paths>({ headers: fixed, pathSerializer: fillPath, ...transport });
+  const { xhr: makeXhr = () => new XMLHttpRequest(), ...fetching } = transport;
+  const client = createFetchClient<paths>({ headers: fixed, pathSerializer: fillPath, ...fetching });
   client.use(access(getKey, onUnauthorized));
 
   // The access middleware has thrown for every failure, so a reply that comes back is the body asked for.
@@ -168,6 +235,13 @@ export function createClient(
     raw: async (method: Method, path: string, init?: object) =>
       (await client.request(method, path as never, { ...init, parseAs: "stream" } as never)).response,
     with: (headers: Record<string, string>) => createClient(getKey, onUnauthorized, { ...fixed, ...headers }, transport),
+    upload: (path: string, sending: AnySending) => {
+      const { path: values, query } = (sending.params ?? {}) as { path?: Record<string, unknown>; query?: Record<string, unknown> };
+      const search = queryString(query ?? {});
+      const key = getKey();
+      const headers = { ...fixed, "Content-Type": sending.contentType || sending.file.type || "application/octet-stream", ...(key ? { "X-API-Key": key } : {}) };
+      return sendFile(makeXhr(), `${fetching.baseUrl ?? ""}${fillPath(path, values)}${search ? `?${search}` : ""}`, headers, sending, onUnauthorized);
+    },
   } as ApiClient;
 }
 

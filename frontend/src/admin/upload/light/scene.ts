@@ -3,10 +3,10 @@
 //   portal  while files are dragged over the window: points stream in from round the pointer and swirl into it
 //   burst   a dropped file bursts where it was let go, then its points fly onto its card and are taken in
 //   move    a file sent to another box streams from where its card was to where it now is
-//   lift    on upload, each card's points rise and fade, as if sent
+//   lift    a file sent: its card's points rise and fade
 //   squeeze a file made smaller: points from wide round its card are drawn into its middle
 // Points on the board are in its space (they pan and zoom with it); the portal's are in the window's pixels. The
-// views say where each file's card is (``Live.targets``); the points find it there, even while it moves.
+// board says where each file's card is (``Live.targets``); the points find it there, even while it moves.
 import { FULLSCREEN_VS, fullscreen, program, type Scene } from "./gl";
 
 export type RGB = [number, number, number];
@@ -28,8 +28,6 @@ export interface Live {
   shock: { x: number; y: number; t: number } | null;
   /** Each file's card by the scene's number for it, in the board's space. */
   targets: Map<number, Rect>;
-  /** Called each frame while the scene runs, for a view that measures its cards from the page (the columns). */
-  locate?: () => void;
   /** Starts the frame loop, if it stopped. */
   wake(): void;
 }
@@ -325,7 +323,6 @@ export function makeScene(gl: WebGL2RenderingContext, live: Live): BoardScene {
       live.wake();
     },
     frame(t, dt, w, h, dpr) {
-      live.locate?.();
       const [ox, oy, zoom] = live.view;
       // While files are dragged over: points stream in from round the pointer.
       if (live.dragging) {

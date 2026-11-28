@@ -11,6 +11,14 @@ const Stage = lazy(() => import("./Stage").then((m) => ({ default: m.Stage })));
 
 const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer && [...e.dataTransfer.types].includes("Files"));
 
+/** What openUpload sends the uploader: files picked by a page rather than dropped. */
+const OPEN = "admin:upload";
+
+/** Open the uploader with ``files``, as if dropped in the middle of the window: a page's own Upload button does. */
+export function openUpload(files: File[]): void {
+  dispatchEvent(new CustomEvent<File[]>(OPEN, { detail: files }));
+}
+
 /** ``onOpenChange`` is told when the board opens and closes: the page under it is paused meanwhile. */
 export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void }) {
   const [open, setOpen] = useState(false);
@@ -65,12 +73,20 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
       if (files.length) setDrops((prev) => [...prev, { n: ++count.current, files, x: e.clientX, y: e.clientY }]);
       else if (!holding.current) setOpen(false);
     };
+    const picked = (e: Event) => {
+      const files = (e as CustomEvent<File[]>).detail;
+      if (!files.length) return;
+      setOpen(true);
+      setDrops((prev) => [...prev, { n: ++count.current, files, x: innerWidth / 2, y: innerHeight / 2 }]);
+    };
+    addEventListener(OPEN, picked);
     addEventListener("dragenter", enter, true);
     addEventListener("dragover", over, true);
     addEventListener("dragleave", leave, true);
     addEventListener("drop", drop, true);
     return () => {
       stay();
+      removeEventListener(OPEN, picked);
       removeEventListener("dragenter", enter, true);
       removeEventListener("dragover", over, true);
       removeEventListener("dragleave", leave, true);

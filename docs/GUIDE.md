@@ -91,8 +91,9 @@ make lock                            # after editing pyproject.toml: refresh uv.
 The pages are a React + TypeScript app in `frontend/`, built with Vite into
 `src/api/static` (not committed). The UI is Tailwind CSS v4 with
 [shadcn/ui](https://ui.shadcn.com) components (Radix primitives, copied into
-`src/components/ui/`), lucide icons and `motion` for animations. The theme
-(light, dark, or the system's) is chosen in the sidebar and kept per browser.
+`frontend/src/components/ui/`), lucide icons and `motion` for animations. The
+theme (light, dark, or the system's) is chosen in the sidebar and kept per
+browser.
 
 ```bash
 cd frontend
@@ -105,10 +106,10 @@ npm run gen:api    # after an API change: refresh openapi.json and the generated
 ```
 
 Every API call in the pages is typed from the API's OpenAPI schema
-(`src/shared/api-schema.d.ts`, generated from `frontend/openapi.json`): the
-client takes a route's path as the schema writes it (`"/jobs/{id}"`) and gets
-its parameters, body and reply types from there. The pytest suite fails when
-that file is out of date, so an API change cannot silently break the pages.
+(`frontend/src/shared/api-schema.d.ts`, generated from `frontend/openapi.json`):
+the client takes a route's path as the schema writes it (`"/jobs/{id}"`) and
+gets its parameters, body and reply types from there. The pytest suite fails
+when that file is out of date, so an API change cannot silently break the pages.
 
 Useful environment variables (see `env.example`): `DEFAULT_DEVICE` (auto/cpu/cuda/mps),
 `MAX_MEMORY_GB` (see [Model memory](#model-memory)), `RELOAD` and

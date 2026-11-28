@@ -182,7 +182,7 @@ frontend    React pages, typed from the API's schema                          th
 - Use the shared pieces before writing new ones: `DataGrid` (`shared/grid.tsx`) for tables, `SchemaForm`
   (`shared/schema-form.tsx`) for forms made from the API's JSON Schema, `LoadedCard` and the pager
   (`admin/layout.tsx`), `shared/tasks.ts` for a task's status, polling and cadence wherever tasks are listed, and
-  `shared/components.tsx`. The shadcn components in `src/components/ui/` are owned here.
+  `shared/components.tsx`. The shadcn components in `frontend/src/components/ui/` are owned here.
 - An admin section is an entry in `shared/nav.ts` plus its view in `admin/sections.tsx`; tsc fails when one lacks
   the other. One set up once and seldom opened is a tab of Settings (`under: "settings"`), not a menu entry. A section with parts gets a folder `admin/<name>/`: its view `<Name>Section.tsx`, its parts, and its
   logic in `<name>.ts` beside its test. A large one groups its parts by area in subfolders, each area's logic beside

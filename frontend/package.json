@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.7.0-alpha.4",
   "type": "module",
-  "description": "The /admin and /admin/setup pages. Builds into ../api/static.",
+  "description": "The /admin and /admin/setup pages. Builds into ../src/api/static.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

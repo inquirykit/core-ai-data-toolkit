@@ -84,7 +84,7 @@ The service imports every job file to read its name and params, so **import the 
 
 1. `POST /jobs` checks the params, writes them to `DATA_DIR/jobs/<id>/params.json`, records the job as `queued` and returns its ID (202).
 2. Up to `MAX_RUNNING_JOBS` jobs run at once (default 1); the rest wait, the most urgent first (`"priority": "high"`, `"normal"` (the default) or `"low"` in `POST /jobs`, or on a schedule), then the oldest. Jobs are one kind of task in the service's one queue (`tasks/runner.py`); eval runs are another, with a limit of their own, so a long training job does not hold up an eval run.
-3. A job runs as `python -m jobs.worker` in its environment's interpreter, in a new process group, with the project root on `PYTHONPATH`. Its stdout carries progress and the result to the service; whatever it prints is moved to stderr, which becomes `job.log`.
+3. A job runs as `python -m jobs.worker` in its environment's interpreter, in a new process group, with `src/` first on its `PYTHONPATH`. Its stdout carries progress and the result to the service; whatever it prints is moved to stderr, which becomes `job.log`.
 4. It ends `succeeded` (with `result`, also in `result.json`), `failed` (with `error`: the exception, or how the process died, such as a SIGKILL from running out of memory) or `cancelled`.
 
 Cancelling a running job sends SIGTERM to its whole process group (then SIGKILL after 10 seconds), so processes it started, such as Ray workers, stop too. A job also ends itself if the service that started it goes away. When the service restarts, queued jobs are still queued (the table is the queue) and jobs it was running are marked failed (interrupted).

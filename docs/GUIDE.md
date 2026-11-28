@@ -1552,8 +1552,9 @@ compares every row: about 50 ms per 50,000 vectors of 384 numbers.
 
 A *bucket* is a table of files: a row per file, with its `name` (as
 uploaded), `size`, `sha256`, `content_type`, `created` (seconds since the
-epoch) and `copied` (when it reached the bucket's remote, below), and the
-file's bytes on disk, in `DATA_DIR/files`. An admin makes one with `bucket: true` and
+epoch), `copied` (when it reached the bucket's remote, below) and, for a file
+made smaller before it was sent, `original_sha256` and `original_size` (what
+it was made from), and the file's bytes on disk, in `DATA_DIR/files`. An admin makes one with `bucket: true` and
 no fields: a bucket's fields are fixed, and it is a plain table. Its rows are
 listed, filtered and counted as any table's, with the client key, but only
 its file routes write them, so every row has its bytes: a row written
@@ -1573,6 +1574,12 @@ curl -X POST 'localhost:8000/db/default/scans/_files?name=invoice-0042.pdf' \
 # The list of files is the bucket's list of rows: newest first, or one by its hash
 curl 'localhost:8000/db/default/scans?_sort=-created&_limit=50'
 curl 'localhost:8000/db/default/scans?sha256=9b1c…'
+
+# A file made smaller before it was sent (a photo re-encoded as WebP, as the /admin uploader does) says what it was
+# made from, so the same photo sent again is found by its original's hash
+curl -X POST 'localhost:8000/db/default/scans/_files?name=receipt.webp&original_sha256=5e0d…&original_size=4180112' \
+  -H 'Content-Type: image/webp' --data-binary @receipt.webp
+curl 'localhost:8000/db/default/scans?original_sha256=5e0d…'
 
 # Download it, or a part of it (206, with Content-Range)
 curl -OJ localhost:8000/db/default/scans/_files/3f2a…

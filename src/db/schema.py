@@ -291,8 +291,10 @@ MAX_FILE_NAME = 255
 # A bucket's fields, the same for every bucket: the file's name as uploaded, its size in bytes, the SHA-256 of its
 # bytes (hex), its media type as uploaded, when it was uploaded (seconds since the epoch, as a workspace's created),
 # and when its bytes reached the bucket's remote (absent until then, and in a bucket without one; buckets/copies.py).
-# Its id is the file's, made by the service. Indexed: the name and hash, to find a file, the time, to list the newest
-# first, and copied, to find the files waiting to be copied.
+# A file its client made smaller before sending it (the /admin uploader does) also has the SHA-256 and size of the
+# file it was made from, as the client said them. Its id is the file's, made by the service. Indexed: the name and
+# hashes, to find a file (the original's, to find the same original sent again), the time, to list the newest first,
+# and copied, to find the files waiting to be copied.
 BUCKET = TableSchema({f.name: f for f in (
     Field("name", "string", required=True, indexed=True),
     Field("size", "integer", required=True),
@@ -300,6 +302,8 @@ BUCKET = TableSchema({f.name: f for f in (
     Field("content_type", "string", required=True),
     Field("created", "number", required=True, indexed=True),
     Field("copied", "number", indexed=True),
+    Field("original_sha256", "string", indexed=True),
+    Field("original_size", "integer"),
 )}, strict=True, graph=False, bucket=True)
 
 

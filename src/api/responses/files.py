@@ -22,6 +22,9 @@ class BucketFile(Out):
     created: float
     # When its bytes reached the bucket's remote (Unix time); absent until then, and in a bucket without one
     copied: float | None = None
+    # For a file made smaller before it was sent: the SHA-256 (hex) and size of the file it was made from
+    original_sha256: str | None = None
+    original_size: int | None = None
 
 
 class BucketRemote(Out):

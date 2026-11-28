@@ -14,9 +14,10 @@ from core.config import Config
 from core.errors import NotFound
 from db.tables import FILES
 
-FIELDS = {"name", "size", "sha256", "content_type", "created", "copied"}
-# What an upload answers with: copied comes once the file reaches the bucket's remote.
-UPLOADED = FIELDS - {"copied"}
+FIELDS = {"name", "size", "sha256", "content_type", "created", "copied", "original_sha256", "original_size"}
+# What an upload answers with: copied comes once the file reaches the bucket's remote, the original's hash and size
+# only with a file made smaller before it was sent.
+UPLOADED = FIELDS - {"copied", "original_sha256", "original_size"}
 
 
 @pytest.fixture(scope="module")
@@ -35,7 +36,7 @@ def files_dir():
 
 def upload(client, workspace, bucket, data, name="notes.txt", content_type="text/plain", **kw):
     headers = {"Content-Type": content_type} if content_type else {}
-    return client.post(f"/db/{workspace}/{bucket}/_files", params={"name": name}, content=data,
+    return client.post(f"/db/{workspace}/{bucket}/_files", params={"name": name, **kw.pop("params", {})}, content=data,
                        headers={**headers, **kw.pop("headers", {})}, **kw)
 
 
@@ -49,7 +50,7 @@ def test_a_bucket_is_a_plain_table_of_fixed_fields(client, shelf):
     info = next(t for t in client.get(f"/db/{shelf}").json()["tables"] if t["name"] == "docs")
     assert info["bucket"] is True and info["graph"] is False and info["strict"] is True and info["kept"] is None
     assert {f["name"] for f in info["fields"]} == FIELDS
-    assert {f["name"] for f in info["fields"] if f["indexed"]} == {"name", "sha256", "created", "copied"}
+    assert {f["name"] for f in info["fields"] if f["indexed"]} == {"name", "sha256", "created", "copied", "original_sha256"}
     assert not {"remote", "copied", "waiting"} & set(info)
     people = next(t for t in client.get(f"/db/{shelf}").json()["tables"] if t["name"] == "people")
     assert people["bucket"] is False
@@ -57,6 +58,26 @@ def test_a_bucket_is_a_plain_table_of_fixed_fields(client, shelf):
     # Kept with the table's schema, so a bucket stays one when the database is read again (a restart).
     app_module.app.state.tables.reload()
     assert next(t for t in client.get(f"/db/{shelf}").json()["tables"] if t["name"] == "docs")["bucket"] is True
+
+
+def test_a_file_made_smaller_keeps_what_it_was_made_from_and_is_found_by_it(client, shelf):
+    photo, smaller = os.urandom(300), os.urandom(40)
+    was = hashlib.sha256(photo).hexdigest()
+    r = upload(client, shelf, "docs", smaller, name="photo.webp", content_type="image/webp",
+               params={"original_sha256": was, "original_size": 300})
+    assert r.status_code == 201, r.text
+    row = r.json()
+    assert (row["original_sha256"], row["original_size"]) == (was, 300)
+    assert row["sha256"] == hashlib.sha256(smaller).hexdigest() and row["size"] == 40
+    # The same photo dropped again is found by what it was, before anything is sent.
+    found = client.get(f"/db/{shelf}/docs", params={"original_sha256": was}).json()["rows"]
+    assert [f["id"] for f in found] == [row["id"]]
+    # One of the two without the other, or a hash that is not one, is refused; nothing is kept.
+    before = client.get(f"/db/{shelf}/docs/_count").json()["count"]
+    alone = upload(client, shelf, "docs", smaller, params={"original_sha256": was})
+    assert alone.status_code == 400 and "both" in alone.json()["detail"]
+    assert upload(client, shelf, "docs", smaller, params={"original_sha256": "x" * 64, "original_size": 1}).status_code == 422
+    assert client.get(f"/db/{shelf}/docs/_count").json()["count"] == before
 
 
 def test_the_file_routes_write_buckets_and_nothing_else(client, shelf):

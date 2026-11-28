@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import Field
 from core.bodies import NoExtra
+from core.errors import Refused
 
 from db.tables import MAX_FILE_NAME
 from . import deps
@@ -55,13 +56,23 @@ async def upload_file(
     files: deps.Buckets, request: Request, response: Response, workspace: str, bucket: str,
     name: str = Query(..., min_length=1, max_length=MAX_FILE_NAME,
                       description="The file's name: 1 to 255 characters, no control characters; need not be unique"),
+    original_sha256: str | None = Query(None, pattern="^[0-9a-f]{64}$",
+                                        description="For a file made smaller before it was sent: the SHA-256 (hex) "
+                                                    "of the file it was made from"),
+    original_size: int | None = Query(None, ge=0, description="That file's size in bytes"),
 ):
     """Keep the request's body as a new file of the bucket, named ``name``, of the request's Content-Type: its row
     (``id``, ``name``, ``size``, ``sha256``, ``content_type``, ``created``), with its download in Location. The
-    bytes are streamed to disk; an empty body is an empty file. 413 past MAX_FILE_BYTES (at once when the
-    Content-Length says so), 404 for a bucket that is not there, 400 for a table that is not a bucket."""
+    bytes are streamed to disk; an empty body is an empty file. A client that made the file smaller before sending
+    it (a photo re-encoded, a video at a lower bitrate) says what it was with ``original_sha256`` and
+    ``original_size``, both or neither, kept on the row as said, so the same original sent again can be found. 413
+    past MAX_FILE_BYTES (at once when the Content-Length says so), 404 for a bucket that is not there, 400 for a
+    table that is not a bucket, or for one of the original's two without the other."""
+    if (original_sha256 is None) != (original_size is None):
+        raise Refused("Say both original_sha256 and original_size, or neither")
+    original = (original_sha256, original_size) if original_sha256 is not None and original_size is not None else None
     row = await files.upload(workspace, bucket, name, request.headers.get("content-type"), streamed_body(request),
-                             said_length(request))
+                             said_length(request), original)
     response.headers["Location"] = str(request.url_for("download_file", workspace=workspace, bucket=bucket,
                                                        file_id=row["id"]))
     return row

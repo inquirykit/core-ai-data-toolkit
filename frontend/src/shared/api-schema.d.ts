@@ -1471,8 +1471,11 @@ export interface paths {
          * Upload File
          * @description Keep the request's body as a new file of the bucket, named ``name``, of the request's Content-Type: its row
          *     (``id``, ``name``, ``size``, ``sha256``, ``content_type``, ``created``), with its download in Location. The
-         *     bytes are streamed to disk; an empty body is an empty file. 413 past MAX_FILE_BYTES (at once when the
-         *     Content-Length says so), 404 for a bucket that is not there, 400 for a table that is not a bucket.
+         *     bytes are streamed to disk; an empty body is an empty file. A client that made the file smaller before sending
+         *     it (a photo re-encoded, a video at a lower bitrate) says what it was with ``original_sha256`` and
+         *     ``original_size``, both or neither, kept on the row as said, so the same original sent again can be found. 413
+         *     past MAX_FILE_BYTES (at once when the Content-Length says so), 404 for a bucket that is not there, 400 for a
+         *     table that is not a bucket, or for one of the original's two without the other.
          */
         post: operations["upload_file_db__workspace___bucket___files_post"];
         delete?: never;
@@ -4436,6 +4439,10 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Original Sha256 */
+            original_sha256?: string | null;
+            /** Original Size */
+            original_size?: number | null;
             /** Sha256 */
             sha256: string;
             /** Size */
@@ -15753,6 +15760,10 @@ export interface operations {
             query: {
                 /** @description The file's name: 1 to 255 characters, no control characters; need not be unique */
                 name: string;
+                /** @description For a file made smaller before it was sent: the SHA-256 (hex) of the file it was made from */
+                original_sha256?: string | null;
+                /** @description That file's size in bytes */
+                original_size?: number | null;
             };
             header?: never;
             path: {

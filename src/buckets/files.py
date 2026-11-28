@@ -169,11 +169,13 @@ class BucketFiles:
 
     # ----------------------------------------------------------------- files
     async def upload(self, workspace: str, bucket: str, name: str, content_type: str | None,
-                     body: AsyncIterator[bytes], length: int | None = None) -> Row:
+                     body: AsyncIterator[bytes], length: int | None = None,
+                     original: tuple[str, int] | None = None) -> Row:
         """Keep the bytes ``body`` yields as a new file of the bucket named ``name``, of ``content_type``: its row,
         once the bytes are on disk. ``length`` is the size the request says (its Content-Length), which past
         ``max_bytes`` is refused before a byte is read (TooLarge); a body that turns out longer is refused when it
-        gets there. Nothing stays of an upload that does not end with its row."""
+        gets there. ``original`` is the SHA-256 and size of the file these bytes were made smaller from, as the
+        client says, kept on the row as they are. Nothing stays of an upload that does not end with its row."""
         name = check_file_name(name)
         content_type = check_content_type(content_type)
         await self.tables.check_bucket(workspace, bucket)
@@ -185,6 +187,8 @@ class BucketFiles:
         size = await receive(body, out, temp, self.max_bytes, self._too_large("more"), hasher=hasher)
         row = {"id": row_id, "name": name, "size": size, "sha256": hasher.hexdigest(), "content_type": content_type,
                "created": time.time()}
+        if original:
+            row["original_sha256"], row["original_size"] = original
         # Shielded: a request cancelled now (a client gone) still ends with the row and its bytes, or neither.
         return await asyncio.shield(asyncio.ensure_future(self._commit(workspace, bucket, row, temp, final)))
 

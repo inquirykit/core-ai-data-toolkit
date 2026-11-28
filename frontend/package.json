@@ -39,6 +39,7 @@
     "graphology-layout-forceatlas2": "0.10.1",
     "graphology-types": "0.24.8",
     "lucide-react": "1.84.0",
+    "mediabunny": "1.66.5",
     "motion": "14.14.0",
     "openapi-fetch": "0.17.0",
     "openapi-react-query": "0.5.4",

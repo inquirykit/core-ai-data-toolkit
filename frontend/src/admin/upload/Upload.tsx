@@ -1,0 +1,95 @@
+// The drop-anywhere uploader of /admin: files dragged over any page open a board over the whole window that sorts
+// them into the places they should go, says why, makes them smaller if asked, and sends them. Unseen until then.
+// This part listens to the window and is all every page loads; the board (Stage.tsx: React Flow, the light, the
+// reading, Mediabunny's worker) loads with the first drag. A drag the page itself started (a row, a card) is not
+// files, and is left to the page.
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Boundary } from "../../shared/boundary";
+import type { Drop, Pointer } from "./Stage";
+
+const Stage = lazy(() => import("./Stage").then((m) => ({ default: m.Stage })));
+
+const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer && [...e.dataTransfer.types].includes("Files"));
+
+/** ``onOpenChange`` is told when the board opens and closes: the page under it is paused meanwhile. */
+export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void }) {
+  const [open, setOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [drops, setDrops] = useState<Drop[]>([]);
+  const pointer = useRef<Pointer>({ dragging: false, x: 0, y: 0, moved: () => {} });
+  const holding = useRef(false);
+  const count = useRef(0);
+  useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
+
+  // Caught before the page's own drop targets, which the board covers.
+  useEffect(() => {
+    let leaving = 0;
+    const stay = () => clearTimeout(leaving);
+    const point = (e: DragEvent, dragging: boolean) => {
+      Object.assign(pointer.current, { dragging, x: e.clientX, y: e.clientY });
+      pointer.current.moved();
+    };
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      stay();
+      setOpen(true);
+      setDragging(true);
+      point(e, true);
+    };
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+      stay();
+      point(e, true);
+    };
+    // A drag that leaves the window closes an empty board.
+    const leave = (e: DragEvent) => {
+      if (e.relatedTarget || !hasFiles(e)) return;
+      stay();
+      leaving = window.setTimeout(() => {
+        point(e, false);
+        setDragging(false);
+        if (!holding.current) setOpen(false);
+      }, 120);
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      stay();
+      point(e, false);
+      setDragging(false);
+      const files = [...e.dataTransfer!.files];
+      if (files.length) setDrops((prev) => [...prev, { n: ++count.current, files, x: e.clientX, y: e.clientY }]);
+      else if (!holding.current) setOpen(false);
+    };
+    addEventListener("dragenter", enter, true);
+    addEventListener("dragover", over, true);
+    addEventListener("dragleave", leave, true);
+    addEventListener("drop", drop, true);
+    return () => {
+      stay();
+      removeEventListener("dragenter", enter, true);
+      removeEventListener("dragover", over, true);
+      removeEventListener("dragleave", leave, true);
+      removeEventListener("drop", drop, true);
+    };
+  }, []);
+
+  const onTaken = useCallback((n: number) => setDrops((prev) => prev.filter((d) => d.n !== n)), []);
+  const onClose = useCallback(() => {
+    setDrops([]);
+    setOpen(false);
+  }, []);
+
+  if (!open) return null;
+  return (
+    <Boundary what="Upload">
+      <Suspense fallback={<div className="fixed inset-0 z-[70] bg-[#04060d]/90" />}>
+        <Stage dragging={dragging} drops={drops} onTaken={onTaken} pointer={pointer} holding={holding} onClose={onClose} />
+      </Suspense>
+    </Boundary>
+  );
+}

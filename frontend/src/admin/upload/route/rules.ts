@@ -209,6 +209,13 @@ export function choices(d: Dropped, known: Known): Place[] {
   return [...out, OUT];
 }
 
+/** A bucket's name from what was typed: letters, digits and single underscores, starting with a letter. */
+export function bucketName(typed: string): string {
+  let name = typed.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
+  if (name && !/^[a-z]/.test(name)) name = `b_${name}`;
+  return name || "uploads";
+}
+
 /** The bucket the "New bucket" box would make, in the page's workspace. */
 export const newBucket = (known: Known): Place => place("new-bucket", homeWorkspace(known), known.newBucket);
 

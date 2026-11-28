@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { Activity, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiProvider } from "../shared/api";
 import { Boundary } from "../shared/boundary";
@@ -14,6 +14,7 @@ import { useMenuStatus } from "./MenuStatus";
 import { catalogInfo, MODEL_IDS_LIST, NO_CATALOG } from "./catalog";
 import { DetailSkeleton } from "./layout";
 import { SECTIONS } from "./sections";
+import { Upload } from "./upload/Upload";
 
 const REFRESH_MS = 5000;
 const WINDOW_LABELS: Record<StatsWindow, string> = { "1h": "1 hour", "24h": "24 hours", "7d": "7 days" };
@@ -26,6 +27,9 @@ export function AdminApp() {
   const [window, setWindow] = useState<StatsWindow>("1h");
   const section = useHash(sectionFromHash);
   const hash = useHash(wholeHash);
+  // While the upload board covers the window, the page under it is hidden and its effects (polling, live charts)
+  // paused; it keeps its state for when the board closes.
+  const [uploading, setUploading] = useState(false);
 
   // Start (and start over after each sign-in, which loads every query again). A fresh instance goes through the
   // setup wizard first.
@@ -83,40 +87,43 @@ export function AdminApp() {
 
   return (
     <ApiProvider value={client}>
-      <Shell
-        active={section}
-        badges={menu.badges}
-        status={menu.status}
-        actions={
-          live && (
-            <>
-              {view.windowed && <Segmented<StatsWindow> label="Time window" options={WINDOWS} value={window} onChange={setWindow} />}
-              <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
-                {updated && <StatusDot color={statsError ? "var(--critical)" : "var(--good)"} live={!statsError} />}
-                {updated}
-              </span>
-            </>
-          )
-        }
-        // From the first frame while a key is kept, so the menu does not move when the first loads come.
-        onSignOut={session.hasKey ? session.signOut : undefined}
-      >
-        {config.data && (
-          <PageMain className={view.fill ? "flex-1 pb-0 lg:pb-0" : undefined}>
-            {/* A section that throws shows what failed in its place, the menu still works, and a link followed
-                (another section, another view of it) draws it again. */}
-            <Boundary what={navItem(section).label} resetKey={hash}>
-              <Suspense fallback={<DetailSkeleton />}>
-                {view.render({
-                  config: config.data,
-                  stats: stats.data ?? null,
-                  catalog: catalog.data ?? NO_CATALOG,
-                })}
-              </Suspense>
-            </Boundary>
-          </PageMain>
-        )}
-      </Shell>
+      <Activity mode={uploading ? "hidden" : "visible"}>
+        <Shell
+          active={section}
+          badges={menu.badges}
+          status={menu.status}
+          actions={
+            live && (
+              <>
+                {view.windowed && <Segmented<StatsWindow> label="Time window" options={WINDOWS} value={window} onChange={setWindow} />}
+                <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                  {updated && <StatusDot color={statsError ? "var(--critical)" : "var(--good)"} live={!statsError} />}
+                  {updated}
+                </span>
+              </>
+            )
+          }
+          // From the first frame while a key is kept, so the menu does not move when the first loads come.
+          onSignOut={session.hasKey ? session.signOut : undefined}
+        >
+          {config.data && (
+            <PageMain className={view.fill ? "flex-1 pb-0 lg:pb-0" : undefined}>
+              {/* A section that throws shows what failed in its place, the menu still works, and a link followed
+                  (another section, another view of it) draws it again. */}
+              <Boundary what={navItem(section).label} resetKey={hash}>
+                <Suspense fallback={<DetailSkeleton />}>
+                  {view.render({
+                    config: config.data,
+                    stats: stats.data ?? null,
+                    catalog: catalog.data ?? NO_CATALOG,
+                  })}
+                </Suspense>
+              </Boundary>
+            </PageMain>
+          )}
+        </Shell>
+      </Activity>
+      {config.data && <Upload onOpenChange={setUploading} />}
 
       <datalist id={MODEL_IDS_LIST}>
         {Object.keys((catalog.data ?? NO_CATALOG).tasksOf)

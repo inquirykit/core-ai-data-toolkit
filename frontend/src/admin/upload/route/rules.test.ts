@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../../shared/api";
 import type { Dropped } from "../read/sniff";
-import { bucketOf, choices, columnFit, newBucket, OUT, plan, shownPlaces, suggest, tableName, type Known } from "./rules";
+import { bucketName, bucketOf, choices, columnFit, newBucket, OUT, plan, shownPlaces, suggest, tableName, type Known } from "./rules";
 
 const file = (name: string, over: Partial<Dropped> = {}): Dropped => ({
   id: name,
@@ -101,5 +101,6 @@ describe("helpers", () => {
   it("scores columns against fields, the id aside, and names a table from a file", () => {
     expect(columnFit(["id", "Name", "e-mail"], ["name", "email"])).toEqual({ score: 1, matched: 2, of: 2 });
     expect(tableName("2026 Q1 (final).csv")).toBe("t_2026_q1_final");
+    expect([bucketName("Scans 2026!"), bucketName("2026"), bucketName("  ")]).toEqual(["scans_2026", "b_2026", "uploads"]);
   });
 });

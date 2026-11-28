@@ -44,7 +44,7 @@ const passing = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.st
 export async function sendAll(files: Dropped[], sending: Sending, done: ReadonlySet<string> = new Set()): Promise<void> {
   const { plan, report, signal } = sending;
   const place = (d: Dropped) => plan.places.find((p) => p.id === plan.routes.get(d.id)?.place);
-  const todo = files.filter((d) => !done.has(d.id) && place(d) && place(d)!.kind !== "out");
+  const todo = files.filter((d) => !done.has(d.id) && place(d));
   for (const d of todo) report(d.id, { state: "waiting" });
 
   // A new bucket is made once, before the first of its files; a bucket made already (an earlier try) is fine.

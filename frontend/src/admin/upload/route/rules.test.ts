@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../../shared/api";
 import type { Dropped } from "../read/sniff";
-import { bucketName, bucketOf, choices, columnFit, newBucket, OUT, plan, shownPlaces, suggest, tableName, type Known } from "./rules";
+import { bucketName, bucketOf, choices, columnFit, newBucket, plan, shownPlaces, suggest, tableName, type Known } from "./rules";
 
 const file = (name: string, over: Partial<Dropped> = {}): Dropped => ({
   id: name,
@@ -61,12 +61,12 @@ describe("suggest", () => {
     expect(suggest(csv("Sales 2026.csv", ["sku", "total"]), known()).route).toMatchObject({ place: "new-table:default/sales_2026", why: "No table has these columns; 240 rows" });
   });
 
-  it("leaves out weights, empty files, a second copy in the drop and a file already in its bucket", () => {
-    expect(suggest(file("m.safetensors", { group: "model", kind: "Safetensors weights" }), known()).place).toBe(OUT);
-    expect(suggest(file("e.png", { size: 0 }), known()).route.why).toBe("Empty: there is nothing to keep");
-    expect(suggest(file("b.png", { duplicate: true }), known()).place).toBe(OUT);
+  it("sends every file somewhere, saying when one is in its bucket already or is a model's weights", () => {
     const there = known({ files: new Map([["crm/photos", new Map([["abc", "sun-old.png"]])]]) });
-    expect(suggest(file("sun.png", { sha256: "abc" }), there).route.why).toBe("Already in crm / photos as sun-old.png");
+    expect(suggest(file("sun.png", { sha256: "abc" }), there).route).toMatchObject({ place: "bucket:crm/photos", warn: "Already in photos as sun-old.png" });
+    expect(suggest(file("sun.png", { sha256: "abd" }), there).route.warn).toBeUndefined();
+    const weights = suggest(file("m.safetensors", { group: "model", kind: "Safetensors weights" }), known());
+    expect(weights.route).toMatchObject({ place: "bucket:default/inbox", warn: "Weights load from a model folder or the Hub, not a bucket" });
   });
 });
 
@@ -76,7 +76,6 @@ describe("plan", () => {
     const p = plan(items, known(), new Map([["moon.png", "bucket:default/inbox"]]));
     expect(p.routes.get("sun.png")?.place).toBe("bucket:crm/photos");
     expect(p.routes.get("moon.png")).toMatchObject({ place: "bucket:default/inbox", why: "You put it here", chosen: true });
-    expect(p.places.at(-1)).toBe(OUT);
   });
 
   it("ignores a choice the file cannot take (an image into a table)", () => {
@@ -84,11 +83,11 @@ describe("plan", () => {
     expect(p.routes.get("sun.png")?.place).toBe("bucket:crm/photos");
   });
 
-  it("shows the places used, then other buckets, tables when rows were dropped, the new bucket, and out last", () => {
+  it("shows the places used, then other buckets, tables when rows were dropped, and the new bucket last", () => {
     const items = [file("sun.png"), csv("may.csv", ["name", "email"])];
     const k = known();
     const ids = shownPlaces(items, plan(items, k, new Map()), k).map((p) => p.id);
-    expect(ids).toEqual(["bucket:crm/photos", "table:crm/customers", "bucket:default/inbox", "table:default/people", "new-bucket:default/uploads", "out"]);
+    expect(ids).toEqual(["bucket:crm/photos", "table:crm/customers", "bucket:default/inbox", "table:default/people", "new-bucket:default/uploads"]);
   });
 });
 

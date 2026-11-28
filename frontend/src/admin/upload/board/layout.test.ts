@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Dropped, GroupKey } from "../read/sniff";
 import type { Place } from "../route/rules";
-import { boxId, CARD_H, CARD_W, cardId, G_HEAD, groupId, HEAD, layout } from "./layout";
+import { boxId, CARD_H, CARD_W, cardId, G_HEAD, groupId, HEAD, layout, NEW_H, NEW_W } from "./layout";
 
 const place = (name: string): Place => ({ id: `bucket:w/${name}`, kind: "bucket", workspace: "w", name });
 const files = (kind: GroupKey, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${kind}${i}`, group: kind }) as Dropped);
@@ -31,6 +31,9 @@ describe("layout", () => {
     expect(data.y).toBe(text.y);
     expect(data.x).toBeGreaterThan(text.x + text.w);
     expect(at.box.get(empty.id)).toMatchObject({ w: CARD_W + 16 + 28, h: 168 });
+    // The new bucket, which may not be used, is a small place to drop on until a file goes in it.
+    const fresh: Place = { id: "new-bucket:w/uploads", kind: "new-bucket", workspace: "w", name: "uploads" };
+    expect(layout([fresh], new Map(), new Map(), 1.6).box.get(fresh.id)).toMatchObject({ w: NEW_W, h: NEW_H });
   });
 
   it("lays boxes out in rows, but keeps one where the admin let it go", () => {

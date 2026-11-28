@@ -37,7 +37,7 @@ describe("session", () => {
   it("forgets everything of a file it removes, and of every file it clears, but the name typed", () => {
     const s = run(
       { type: "add", files: [file("a")] },
-      { type: "choose", ids: ["a"], place: "out" },
+      { type: "choose", ids: ["a"], place: "bucket:w/x" },
       { type: "size", id: "a", setting: PRESETS.image.smaller },
       { type: "keep", id: "a", keep: true },
       { type: "sent", id: "a", sent: { state: "failed", why: "413" } },

@@ -10,14 +10,15 @@ import { Button } from "@/components/ui/button";
 import { useApi } from "../../shared/api";
 import { fmtBytes, plural } from "../../shared/format";
 import { Board, useSteadyOrder } from "./board/Board";
+import { concerns } from "./board/cards";
 import { UploadContext, useUpload, type Upload } from "./board/context";
 import { PickButtons } from "./board/parts";
 import { rgb, useScene } from "./light/gl";
 import { makeLive, makeScene, type BoardScene } from "./light/scene";
 import { detail } from "./read/facts";
-import { flags, GROUP, grouped, sniff, type Dropped } from "./read/sniff";
+import { GROUP, grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
-import { bucketName, newBucket, OUT, plan as makePlan, shownPlaces } from "./route/rules";
+import { bucketName, newBucket, plan as makePlan, shownPlaces } from "./route/rules";
 import { sendAll } from "./send/send";
 import { EMPTY, session as reduce, type Sent } from "./session";
 import { useShrink } from "./shrink/queue";
@@ -230,14 +231,12 @@ function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, on
   live.wake = wake;
   const items = session.files;
   const empty = items.length === 0;
-  const goes = (d: Dropped) => plan.routes.get(d.id)?.place !== OUT.id;
-  const sendable = items.filter(goes);
+  const sendable = items;
   const done = sendable.filter((d) => session.sent.get(d.id)?.state === "done");
   const failedSends = sendable.filter((d) => session.sent.get(d.id)?.state === "failed");
   const left = sendable.length - done.length;
-  const out = items.length - sendable.length;
-  const used = plan.places.filter((p) => p.kind !== "out" && sendable.some((d) => plan.routes.get(d.id)?.place === p.id)).length;
-  const toLook = items.filter((d) => flags(d).length).length;
+  const used = plan.places.filter((p) => sendable.some((d) => plan.routes.get(d.id)?.place === p.id)).length;
+  const toLook = items.filter((d) => session.sent.get(d.id)?.state !== "done" && concerns(d, plan.routes.get(d.id)).length).length;
   const [before, after] = [sendable.reduce((s, d) => s + d.size, 0), sendable.reduce((s, d) => s + sentSize(d, shrunk.get(d.id)), 0)];
   const shrinking = [...shrunk.values()].filter((s) => s.state === "working").length;
   const reads = items.filter((d) => !d.ready).length;
@@ -311,7 +310,6 @@ function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, on
                 {plural(left, "file")} to send · {after < before ? <>{fmtBytes(before)} → <span className="text-emerald-300">{fmtBytes(after)}</span></> : fmtBytes(before)}
                 {done.length > 0 && <span className="text-emerald-300"> · {done.length} sent</span>}
                 {failedSends.length > 0 && <span className="text-red-300"> · {failedSends.length} failed</span>}
-                {out > 0 && <span className="text-white/45"> · {out} left out</span>}
                 {toLook > 0 && <span className="text-amber-300"> · {toLook} to look at</span>}
               </>
             )}

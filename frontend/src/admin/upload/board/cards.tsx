@@ -2,33 +2,34 @@
 // Written for someone who does not know what a bucket or a table is: a box says what happens to what is in it, and a
 // card what its file is, how small it is sent, and how its send went.
 import type { ReactNode } from "react";
-import { Ban, Check, FolderOpen, FolderPlus, Sparkles, Table2, TableProperties, X } from "lucide-react";
+import { Check, FolderOpen, FolderPlus, Sparkles, Table2, TableProperties, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
 import { factLine, flags, GROUP, type Dropped, type GroupKey } from "../read/sniff";
-import { choices, OUT, placeLabel, placeSummary, type Place, type PlaceKind, type Route } from "../route/rules";
+import { choices, placeLabel, placeSummary, type Place, type PlaceKind, type Route } from "../route/rules";
 import { ORIGINAL, settingOf, squeezable, type Squeezed } from "../shrink/targets";
 import type { Sent } from "../session";
 import { useUpload } from "./context";
 import { GroupIcon } from "./parts";
 import { Compare, KeepOriginal, SizeChoices } from "./sizes";
 
-/** A box's colour by what it is: files kept, rows added, something new, or nothing sent. */
-export const BOX_COLOR: Record<PlaceKind, string> = { bucket: "#38bdf8", table: "#2dd4bf", "new-bucket": "#c084fc", "new-table": "#c084fc", out: "#64748b" };
-export const BOX_ICON: Record<PlaceKind, typeof Ban> = { bucket: FolderOpen, "new-bucket": FolderPlus, table: Table2, "new-table": TableProperties, out: Ban };
-const KIND_WORD: Record<PlaceKind, string> = { bucket: "Bucket", "new-bucket": "New bucket", table: "Table", "new-table": "New table", out: "" };
+/** A box's colour by what it is: files kept, rows added, or something new. */
+export const BOX_COLOR: Record<PlaceKind, string> = { bucket: "#38bdf8", table: "#2dd4bf", "new-bucket": "#c084fc", "new-table": "#c084fc" };
+export const BOX_ICON: Record<PlaceKind, typeof FolderOpen> = { bucket: FolderOpen, "new-bucket": FolderPlus, table: Table2, "new-table": TableProperties };
+const KIND_WORD: Record<PlaceKind, string> = { bucket: "Bucket", "new-bucket": "New bucket", table: "Table", "new-table": "New table" };
 /** What happens to a box's files, in words anyone can follow. */
 export const BOX_SAYS: Record<PlaceKind, string> = {
   bucket: "The files are kept as they are",
   "new-bucket": "A new bucket is made for these files",
   table: "Each row is added to this table",
   "new-table": "A table is made from the rows",
-  out: "Nothing here is sent",
 };
 
-export const boxTitle = (p: Place) => (p.kind === "out" ? "Not uploaded" : p.name);
-export const boxWhere = (p: Place) => (p.kind === "out" ? "Stays on your computer" : `${KIND_WORD[p.kind]} in ${p.workspace}`);
-export const placeName = (p?: Place) => (!p ? "…" : p.kind === "out" ? "not uploaded" : p.name);
+export const boxTitle = (p: Place) => p.name;
+export const boxWhere = (p: Place) => `${KIND_WORD[p.kind]} in ${p.workspace}`;
+
+/** What to look at before a file is sent: its flags, and what the rules found (in its bucket already, weights). */
+export const concerns = (d: Dropped, route?: Route) => [...flags(d), ...(route?.warn ? [route.warn] : [])];
 
 export function Thumb({ d, size, icon }: { d: Dropped; size: string; icon: string }) {
   const color = GROUP[d.group].color;
@@ -52,10 +53,10 @@ function progressOf(sq: Squeezed | undefined, sent: Sent | undefined) {
  * A file's card, one line high: far off (0) its name; at its size (1) what it is, how small it is sent, or how its
  * send goes; close (2) its facts and why it is in its box. All of it is the card's tooltip, and the panel's.
  */
-export function FileCard({ d, route, detail, selected, className }: { d: Dropped; route?: Route; detail: 0 | 1 | 2; selected?: boolean; className?: string }) {
+export function FileCard({ d, route, detail, selected, className, remove }: { d: Dropped; route?: Route; detail: 0 | 1 | 2; selected?: boolean; className?: string; remove?: ReactNode }) {
   const { shrunk, session } = useUpload();
   const color = GROUP[d.group].color;
-  const warn = flags(d);
+  const warn = concerns(d, route);
   const sq = shrunk.get(d.id);
   const sent = session.sent.get(d.id);
   const smaller = sq?.state === "done" && sq.blob ? sq.blob.size : null;
@@ -64,7 +65,7 @@ export function FileCard({ d, route, detail, selected, className }: { d: Dropped
   return (
     <div
       className={cn(
-        "relative size-full overflow-hidden rounded-lg border-l-[3px] bg-[#0b1122] text-left text-white ring-1 transition-opacity animate-in fade-in",
+        "group relative size-full overflow-hidden rounded-lg border-l-[3px] bg-[#0b1122] text-left text-white ring-1 transition-opacity animate-in fade-in",
         selected ? "ring-2 ring-white/70" : sent?.state === "done" ? "ring-emerald-400/60" : sent?.state === "failed" ? "ring-red-400/70" : "ring-white/10",
         className,
       )}
@@ -74,8 +75,9 @@ export function FileCard({ d, route, detail, selected, className }: { d: Dropped
       {sent?.state === "done" ? (
         <Check className="absolute top-1 right-1 size-3 text-emerald-300" aria-label="Sent" />
       ) : (
-        warn.length > 0 && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#fbbf24]" />
+        warn.length > 0 && <span className={cn("absolute top-1.5 right-1.5 size-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#fbbf24]", remove && "group-hover:hidden")} />
       )}
+      {sent?.state !== "done" && remove}
       {detail === 0 && (
         <div className="flex h-full items-center gap-2 px-2">
           <Thumb d={d} size="size-8" icon="size-5" />
@@ -208,7 +210,7 @@ export function nextLines(routes: Route[]) {
 export type Picked = { file: string } | { place: string } | { group: { place: string; kind: GroupKey } };
 
 const SELECT = "w-full rounded-lg bg-white/8 px-2 py-1.5 text-[13px] text-white ring-1 ring-white/15 outline-none focus:ring-sky-400/70 disabled:opacity-50";
-const optionWords = (p: Place) => (p.kind === "out" ? "Not uploaded" : `${boxTitle(p)} (${boxWhere(p).toLowerCase()})`);
+const optionWords = (p: Place) => `${boxTitle(p)} (${boxWhere(p).toLowerCase()})`;
 
 export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked | null): void }) {
   const { session, plan, places } = useUpload();
@@ -233,12 +235,11 @@ export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked
 function FilePanel({ d }: { d: Dropped }) {
   const { known, plan, dispatch, defaults, session, shrunk, keep, sending } = useUpload();
   const route = plan.routes.get(d.id);
-  const warn = flags(d);
+  const warn = concerns(d, route);
   const kind = squeezable(d);
   const sq = shrunk.get(d.id);
   const sent = session.sent.get(d.id);
   const choose = (place: string | null) => dispatch({ type: "choose", ids: [d.id], place });
-  const goes = route && route.place !== OUT.id;
   return (
     <>
       {sq?.preview ? <Compare d={d} r={sq} /> : d.preview && <img src={d.preview} alt="" className="max-h-44 w-full rounded-lg bg-black/40 object-contain ring-1 ring-white/10" />}
@@ -301,11 +302,11 @@ function FilePanel({ d }: { d: Dropped }) {
           </button>
         )}
       </section>
-      {kind && goes && (
+      {kind && route && (
         <SizeChoices kind={kind} items={[d]} value={session.sizes.get(d.id) ?? null} inherit={defaults[kind] ?? ORIGINAL} onChange={(setting) => dispatch({ type: "size", id: d.id, setting })} />
       )}
       {sq && (sq.state === "same" || sq.state === "failed") && <p className="text-xs text-white/55">{sq.note}</p>}
-      {kind && goes && settingOf(defaults, session.sizes, d).level !== "original" && <KeepOriginal checked={keep(d)} onChange={(k) => dispatch({ type: "keep", id: d.id, keep: k })} />}
+      {kind && route && settingOf(defaults, session.sizes, d).level !== "original" && <KeepOriginal checked={keep(d)} onChange={(k) => dispatch({ type: "keep", id: d.id, keep: k })} />}
       {d.ready ? (
         d.facts.length > 0 && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs tabular-nums">
@@ -334,14 +335,9 @@ function FilePanel({ d }: { d: Dropped }) {
       )}
       {d.sha256 && <p className="font-mono text-[10px] break-all text-white/35">sha256 {d.sha256}</p>}
       {!sending && (
-        <div className="flex gap-2">
-          <button type="button" className="rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-white/15" onClick={() => choose(OUT.id)}>
-            Don't upload it
-          </button>
-          <button type="button" className="rounded-lg px-2.5 py-1 text-xs text-white/60 hover:bg-white/10 hover:text-white" onClick={() => dispatch({ type: "remove", id: d.id })}>
-            Remove from the list
-          </button>
-        </div>
+        <button type="button" className="justify-self-start rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70" onClick={() => dispatch({ type: "remove", id: d.id })}>
+          Remove it from the upload
+        </button>
       )}
     </>
   );
@@ -356,7 +352,7 @@ function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; 
         <BoxHead place={place} items={items} />
       </div>
       <p className="text-xs text-white/65">
-        {BOX_SAYS[place.kind]}.{place.kind !== "out" && ` Its full name is ${placeLabel(place)}.`}
+        {BOX_SAYS[place.kind]}. Its full name is {placeLabel(place)}.
       </p>
       {nextLines(routes).map((n) => (
         <p key={`${n.label}${n.model}`} className="text-xs text-white/65">
@@ -396,9 +392,9 @@ function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Pl
   // The boxes every one of them could go to.
   const common = choices(items[0], known).filter((p) => items.every((d) => choices(d, known).some((c) => c.id === p.id)));
   // A size is chosen for every file of the kind that is sent, wherever it goes.
-  const ofKind = session.files.filter((i) => i.group === kind && plan.routes.get(i.id)?.place !== OUT.id);
+  const ofKind = session.files.filter((i) => i.group === kind);
   const first = ofKind.find((d) => squeezable(d));
-  const squeeze = first && place?.kind !== "out" ? squeezable(first) : null;
+  const squeeze = first ? squeezable(first) : null;
   return (
     <>
       <header className="grid gap-0.5 pr-6">
@@ -423,6 +419,11 @@ function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Pl
       </section>
       {squeeze && <SizeChoices kind={squeeze} items={ofKind} value={defaults[squeeze] ?? ORIGINAL} onChange={(s) => setDefaults({ ...defaults, [squeeze]: s ?? ORIGINAL })} />}
       {squeeze && (defaults[squeeze]?.level ?? "original") !== "original" && <KeepOriginal checked={Boolean(defaults.keep)} onChange={(keep) => setDefaults({ ...defaults, keep })} />}
+      {!sending && (
+        <button type="button" className="justify-self-start rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70" onClick={() => items.forEach((d) => dispatch({ type: "remove", id: d.id }))}>
+          Remove {items.length === 1 ? "it" : `all ${items.length}`} from the upload
+        </button>
+      )}
       <ul className="grid gap-1">
         {items.map((d) => (
           <li key={d.id}>

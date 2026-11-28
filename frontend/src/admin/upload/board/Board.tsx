@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, useReactFlow, useStore, useStoreApi, type Node, type NodeChange, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./board.css";
-import { GripVertical } from "lucide-react";
+import { FolderPlus, GripVertical, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
 import { rgb } from "../light/gl";
@@ -26,8 +26,9 @@ import { SqueezeChip } from "./sizes";
 
 type Drag = "none" | "takes" | "refuses";
 type BoxNode = Node<{ place: Place; items: Dropped[]; drag: Drag; over: boolean; flash?: number; newName: string; onRename(name: string): void }, "box">;
-type GroupNode = Node<{ kind: GroupKey; items: Dropped[]; sends: boolean }, "group">;
-type CardNode = Node<{ d: Dropped; route?: Route }, "card">;
+/** ``remove`` takes files off the board: a card's, or a group's. */
+type GroupNode = Node<{ kind: GroupKey; items: Dropped[]; remove(ids: string[]): void }, "group">;
+type CardNode = Node<{ d: Dropped; route?: Route; remove(ids: string[]): void }, "card">;
 type AnyNode = BoxNode | GroupNode | CardNode;
 
 const NODE_TYPES = { box: BoxView, group: GroupView, card: CardView };
@@ -78,13 +79,13 @@ export interface BoardProps {
 /**
  * The boxes in the rules' order until the admin first moves a file (``hold``), then in that order, so a box keeps its
  * place while files move between them (the rules put boxes with files first, which would shuffle them on every move);
- * new ones go last, "not uploaded" stays at the end.
+ * new ones go last.
  */
 export function useSteadyOrder(places: Place[], hold: boolean): Place[] {
   const seen = useRef(new Map<string, number>());
   if (!hold) seen.current = new Map(places.map((p, i) => [p.id, i]));
   for (const p of places) if (!seen.current.has(p.id)) seen.current.set(p.id, seen.current.size);
-  const rank = (p: Place) => (p.kind === "out" ? Infinity : seen.current.get(p.id)!);
+  const rank = (p: Place) => seen.current.get(p.id)!;
   const sorted = [...places].sort((a, b) => rank(a) - rank(b));
   // The same array while the same boxes are shown in the same order, so what is worked out from it is not redone.
   const key = sorted.map((p) => p.id).join("\n");
@@ -235,6 +236,23 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
   const dragOf = (p: Place): Drag => (!carrying ? "none" : carried.some((d) => takes(d, p.id)) ? "takes" : "refuses");
   const pos = (id: string, fallback: XY): XY => moving.get(id) ?? fallback;
 
+  // Files taken off the board, each breaking into its light where its card was.
+  const cardsRef = useRef(new Map<string, Rect>());
+  const byIdRef = useRef(byId);
+  byIdRef.current = byId;
+  const remove = useCallback(
+    (ids: string[]) => {
+      for (const id of ids) {
+        const d = byIdRef.current.get(id);
+        const at = cardsRef.current.get(id);
+        if (d && at) scene.current?.scatter(numOf(id), rgb(GROUP[d.group].color), at);
+        dispatch({ type: "remove", id });
+      }
+      setSelected((prev) => new Set([...prev].filter((s) => !ids.some((id) => s === cardId(id)))));
+    },
+    [dispatch, numOf, scene],
+  );
+
   const fresh: AnyNode[] = [];
   if (items.length) {
     for (const p of places) {
@@ -270,7 +288,7 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
           measured: { width: b.w, height: b.h },
           selected: selected.has(id),
           zIndex: carrying?.includes(id) ? 1000 : undefined,
-          data: { kind: g.kind, items: g.items, sends: p.kind !== "out" },
+          data: { kind: g.kind, items: g.items, remove },
         });
       }
     }
@@ -291,7 +309,7 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
             measured: { width: CARD_W, height: CARD_H },
             selected: selected.has(id),
             zIndex: carrying?.includes(id) ? 1000 : undefined,
-            data: { d, route: plan.routes.get(d.id) },
+            data: { d, route: plan.routes.get(d.id), remove },
           });
         }
       }
@@ -319,6 +337,7 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
   }
   live.targets = new Map([...cards].map(([id, r]) => [numOf(id), r]));
   useMoves(items, plan, () => cards, scene, numOf, setFlash);
+  cardsRef.current = cards;
 
   /** The box under the pointer, but not one being dragged. */
   const boxUnder = (e: MouseEvent | TouchEvent, dragged: string[]) => {
@@ -430,17 +449,33 @@ function BoxView({ data, selected }: NodeProps<BoxNode>) {
   const detail = useDetail();
   const color = BOX_COLOR[place.kind];
   const fresh = place.kind === "new-bucket";
+  const ring = over ? `0 0 0 3px ${color}, 0 0 60px -8px ${color}` : selected ? "0 0 0 2px rgba(255,255,255,0.7)" : drag === "takes" ? `inset 0 0 0 2px ${color}aa` : `inset 0 0 0 1px ${color}44`;
+  // A new bucket may not be used: until a file goes in it, it is a small place to drop on.
+  if (fresh && !items.length) {
+    return (
+      <div
+        className={cn("relative flex size-full items-center gap-2.5 rounded-2xl border-2 border-dashed px-3 text-white transition-[box-shadow,opacity] duration-200", drag === "refuses" && "opacity-35")}
+        style={{ borderColor: `${color}66`, background: `${color}10`, boxShadow: ring }}
+      >
+        <FolderPlus className={detail === 0 ? "size-7 shrink-0" : "size-5 shrink-0"} style={{ color }} aria-hidden="true" />
+        <span className="grid min-w-0 leading-tight">
+          <span className={cn("font-medium", detail === 0 ? "text-xl" : "text-sm")}>New bucket</span>
+          {detail > 0 && <span className="truncate text-[11px] text-white/50">{drag === "takes" ? "Let go to make it" : "Drop files here to make one"}</span>}
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       className={cn(
         "relative size-full cursor-grab rounded-[26px] p-4 text-white transition-[box-shadow,opacity] duration-200 active:cursor-grabbing",
-        (fresh || place.kind === "out") && "border-2 border-dashed",
+        fresh && "border-2 border-dashed",
         drag === "refuses" && "opacity-35",
       )}
       style={{
         background: `linear-gradient(180deg, ${color}24, ${color}0a 110px, rgba(8,12,26,0.6))`,
-        borderColor: fresh || place.kind === "out" ? `${color}66` : undefined,
-        boxShadow: over ? `0 0 0 3px ${color}, 0 0 60px -8px ${color}` : selected ? "0 0 0 2px rgba(255,255,255,0.7)" : drag === "takes" ? `inset 0 0 0 2px ${color}aa` : `inset 0 0 0 1px ${color}44`,
+        borderColor: fresh ? `${color}66` : undefined,
+        boxShadow: ring,
       }}
     >
       <BoxHead place={place} items={items} big={detail === 0}>
@@ -457,7 +492,7 @@ function BoxView({ data, selected }: NodeProps<BoxNode>) {
       {flash && <span key={flash} className="upload-flash pointer-events-none absolute inset-0 rounded-[26px]" style={{ ["--flash" as string]: color }} />}
       {!items.length && (
         <div className="absolute inset-x-4 top-[84px] bottom-4 grid place-content-center rounded-2xl border border-dashed border-white/12 text-center text-sm text-white/40">
-          {drag === "takes" ? "Drop it here" : fresh ? "Drag files here to make this bucket" : "Drag files here"}
+          {drag === "takes" ? "Drop it here" : "Drag files here"}
         </div>
       )}
     </div>
@@ -468,10 +503,11 @@ function GroupView({ data, selected }: NodeProps<GroupNode>) {
   const g = GROUP[data.kind];
   const detail = useDetail();
   const bytes = data.items.reduce((s, d) => s + d.size, 0);
-  // Images, videos and recordings that are sent say how much smaller they are made, in place of their bytes.
-  const squeezes = data.sends && data.items.some((d) => squeezable(d));
+  const { sending } = useUpload();
+  // Images, videos and recordings say how much smaller they are made, in place of their bytes.
+  const squeezes = data.items.some((d) => squeezable(d));
   return (
-    <div className="size-full cursor-grab rounded-2xl active:cursor-grabbing" style={{ background: `${g.color}0f`, boxShadow: selected ? "0 0 0 2px rgba(255,255,255,0.7)" : `inset 0 0 0 1px ${g.color}33` }}>
+    <div className="group size-full cursor-grab rounded-2xl active:cursor-grabbing" style={{ background: `${g.color}0f`, boxShadow: selected ? "0 0 0 2px rgba(255,255,255,0.7)" : `inset 0 0 0 1px ${g.color}33` }}>
       <div className={cn("flex h-[28px] items-center gap-1.5 px-2.5 text-white", detail === 0 ? "text-lg" : "text-xs")}>
         <GripVertical className="size-3.5 shrink-0 text-white/35" aria-hidden="true" />
         <GroupIcon group={data.kind} color={g.color} className={detail === 0 ? "size-5" : "size-3.5"} />
@@ -480,7 +516,10 @@ function GroupView({ data, selected }: NodeProps<GroupNode>) {
           · {detail === 0 ? data.items.length : plural(data.items.length, "file")}
           {detail > 0 && !squeezes && <> · {fmtBytes(bytes)}</>}
         </span>
-        {squeezes && <SqueezeChip items={data.items} big={detail === 0} />}
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          {squeezes && <SqueezeChip items={data.items} big={detail === 0} />}
+          {!sending && <RemoveButton label={data.items.length === 1 ? "Remove this file" : `Remove these ${data.items.length} files`} onRemove={() => data.remove(data.items.map((d) => d.id))} />}
+        </span>
       </div>
     </div>
   );
@@ -488,5 +527,34 @@ function GroupView({ data, selected }: NodeProps<GroupNode>) {
 
 function CardView({ data, selected }: NodeProps<CardNode>) {
   const detail = useDetail();
-  return <FileCard d={data.d} route={data.route} detail={detail} selected={selected} className="cursor-grab active:cursor-grabbing" />;
+  const { sending } = useUpload();
+  return (
+    <FileCard
+      d={data.d}
+      route={data.route}
+      detail={detail}
+      selected={selected}
+      className="cursor-grab active:cursor-grabbing"
+      remove={sending ? undefined : <RemoveButton label={`Remove ${data.d.name}`} onRemove={() => data.remove([data.d.id])} className="absolute top-1 right-1 z-10" />}
+    />
+  );
+}
+
+/** An × shown while the pointer is over its node, that takes files off the board; it neither drags nor picks. */
+function RemoveButton({ label, onRemove, className }: { label: string; onRemove(): void; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn("nodrag nopan hidden size-5 shrink-0 place-content-center rounded-full bg-black/60 text-white/70 ring-1 ring-white/15 group-hover:grid hover:bg-red-500/85 hover:text-white focus-visible:grid", className)}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onRemove();
+      }}
+    >
+      <X className="size-3" aria-hidden="true" />
+    </button>
+  );
 }

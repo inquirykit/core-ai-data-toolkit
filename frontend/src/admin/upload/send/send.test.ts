@@ -8,10 +8,9 @@ import { sendAll, type Sender } from "./send";
 
 const file = (id: string, over: Partial<Dropped> = {}): Dropped => ({ id, file: new File(["0123456789"], id, { type: "image/png" }), name: id, ext: "", size: 10, group: "image", kind: "PNG image", told: "signature", facts: [], ready: true, sha256: `sha-${id}`, ...over });
 const place = (kind: Place["kind"], workspace: string, name: string): Place => ({ id: `${kind}:${workspace}/${name}`, kind, workspace, name });
-const OUT: Place = { id: "out", kind: "out", workspace: "", name: "Leave out" };
 
 function planOf(routes: [string, Place][]): Plan {
-  return { places: [...new Map(routes.map(([, p]) => [p.id, p])).values(), OUT], routes: new Map(routes.map(([id, p]) => [id, { place: p.id, why: "" }])) };
+  return { places: [...new Map(routes.map(([, p]) => [p.id, p])).values()], routes: new Map(routes.map(([id, p]) => [id, { place: p.id, why: "" }])) };
 }
 
 /** A client that keeps what it was asked and answers as ``answer`` says. */
@@ -42,13 +41,13 @@ async function send(files: Dropped[], plan: Plan, sender: Sender, extra: { shrun
 }
 
 describe("sendAll", () => {
-  it("sends a file to its bucket as it is, and leaves out what goes nowhere or is in already", async () => {
+  it("sends a file to its bucket as it is, and not one that is in already", async () => {
     const { sender, calls } = client();
     const inbox = place("bucket", "demo", "inbox");
-    const out = await send([file("a.png"), file("b.png"), file("c.png")], planOf([["a.png", inbox], ["b.png", OUT], ["c.png", inbox]]), sender, { done: new Set(["c.png"]) });
+    const out = await send([file("a.png"), file("c.png")], planOf([["a.png", inbox], ["c.png", inbox]]), sender, { done: new Set(["c.png"]) });
     expect(calls).toEqual(['upload /db/demo/inbox/_files {"name":"a.png"} 10B image/png']);
     expect(out.get("a.png")).toEqual({ state: "done", note: "Sent" });
-    expect(out.has("b.png") || out.has("c.png")).toBe(false);
+    expect(out.has("c.png")).toBe(false);
   });
 
   it("sends a smaller file with what it was made from, and its original first when that is kept", async () => {

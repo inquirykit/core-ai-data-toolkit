@@ -18,6 +18,9 @@ const G_PAD = 8;
 const G_GAP = 10;
 const BOX_GAP = 34;
 const EMPTY_H = 168;
+/** The new bucket, until a file goes in it: a small place to drop on, as it may not be used. */
+export const NEW_W = 220;
+export const NEW_H = 60;
 const MAX_COLS = 3;
 const GROUP_W = (cols: number) => cols * CARD_W + (cols - 1) * GAP + 2 * G_PAD;
 const EMPTY_W = GROUP_W(1) + 2 * PAD;
@@ -68,7 +71,8 @@ export function layout(places: Place[], groupsOf: Map<string, { kind: GroupKey; 
       x += w + G_GAP;
       rowH = Math.max(rowH, h);
     }
-    return { p, w: n ? inner + 2 * PAD : EMPTY_W, h: n ? y + rowH + PAD : EMPTY_H };
+    if (!n) return { p, ...(p.kind === "new-bucket" ? { w: NEW_W, h: NEW_H } : { w: EMPTY_W, h: EMPTY_H }) };
+    return { p, w: inner + 2 * PAD, h: y + rowH + PAD };
   });
   const area = sized.reduce((s, b) => s + (b.w + BOX_GAP) * (b.h + BOX_GAP), 0);
   const rowW = Math.max(...sized.map((b) => b.w), Math.sqrt(area * aspect));

@@ -5,6 +5,7 @@
 //   move    a file sent to another box streams from where its card was to where it now is
 //   lift    a file sent: its card's points rise and fade
 //   squeeze a file made smaller: points from wide round its card are drawn into its middle
+//   scatter a file removed: its card breaks into points that drift apart and fade
 // Points on the board are in its space (they pan and zoom with it); the portal's are in the window's pixels. The
 // board says where each file's card is (``Live.targets``); the points find it there, even while it moves.
 import { FULLSCREEN_VS, fullscreen, program, type Scene } from "./gl";
@@ -46,6 +47,7 @@ export const swarmSize = (bytes: number) => Math.round(Math.min(200, 80 + 14 * M
 const PORTAL = 0;
 const FLY = 1;
 const LIFT = 2;
+const SCATTER = 3;
 
 interface Sim {
   n: number;
@@ -131,6 +133,8 @@ export interface BoardScene extends Scene {
   lift(file: number, color: RGB, from: Rect): void;
   /** Made smaller: points from a ring wide round the card are pulled into a band across its middle. */
   squeeze(file: number, color: RGB, at: Rect): void;
+  /** Removed: the card's points drift apart from its middle and fade. */
+  scatter(file: number, color: RGB, at: Rect): void;
 }
 
 export function makeScene(gl: WebGL2RenderingContext, live: Live): BoardScene {
@@ -274,6 +278,15 @@ export function makeScene(gl: WebGL2RenderingContext, live: Live): BoardScene {
     if (age > 0.5) sim.done[i] = 1;
   }
 
+  function stepScatter(i: number, t: number, dt: number) {
+    const age = t - sim.born[i];
+    sim.vx[i] *= 0.94;
+    sim.vy[i] *= 0.94;
+    sim.x[i] += sim.vx[i] * dt;
+    sim.y[i] += sim.vy[i] * dt;
+    if (age > 0.35) sim.done[i] = 1;
+  }
+
   return {
     resize(w, h, dpr) {
       makeTargets(Math.round(w * dpr), Math.round(h * dpr));
@@ -322,6 +335,18 @@ export function makeScene(gl: WebGL2RenderingContext, live: Live): BoardScene {
       }
       live.wake();
     },
+    scatter(file, color, at) {
+      const t = now();
+      const zoom = live.view[2];
+      const [cx, cy] = [at.x + at.w / 2, at.y + at.h / 2];
+      for (let k = 0; k < 90; k++) {
+        const [x, y] = [at.x + Math.random() * at.w, at.y + Math.random() * at.h];
+        const v = (120 + Math.random() * 260) / zoom;
+        const d = Math.hypot(x - cx, y - cy) + 1;
+        add(SCATTER, file, x, y, ((x - cx) / d) * v, ((y - cy) / d) * v, color, 1.2 + Math.random() * 1.8, t);
+      }
+      live.wake();
+    },
     frame(t, dt, w, h, dpr) {
       const [ox, oy, zoom] = live.view;
       // While files are dragged over: points stream in from round the pointer.
@@ -344,6 +369,7 @@ export function makeScene(gl: WebGL2RenderingContext, live: Live): BoardScene {
           if (sim.alpha[i] <= 0) removeAt(sim, i);
         } else if (sim.kind[i] === PORTAL) stepPortal(i, t, dt);
         else if (sim.kind[i] === FLY) stepFly(i, t, dt);
+        else if (sim.kind[i] === SCATTER) stepScatter(i, t, dt);
         else stepLift(i, t, dt);
       }
       if (live.shock && t > live.shock.t + 0.06) live.shock = null;

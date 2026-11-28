@@ -1,15 +1,15 @@
-// Where each dropped file should go, and why. The rules read what the service already holds (the admin's buckets and tables, their fields, the files in a bucket, the
-// models it lists) and the page the files were dropped on, and answer a place for each file with a reason in a few
-// words, and what could run on it once it is there. An admin's own choice for a file wins over the rules.
+// Where each dropped file should go, and why. The rules read what the service already holds (the admin's buckets and
+// tables, their fields, the files in a bucket, the models it lists) and the page the files were dropped on, and
+// answer a place for each file with a reason in a few words, what could run on it once it is there, and what to look
+// at before it is sent. Every file goes somewhere: one that should not go up is removed from the board by the admin.
+// An admin's own choice for a file wins over the rules.
 //
 // The rules, in order:
-//   model weights, an empty file, the same bytes twice in the drop   -> left out
-//   rows (CSV, TSV, JSON Lines, a JSON list)                         -> the table whose fields match its columns best,
-//                                                                       else the table dropped on, else a new table
-//   anything else                                                    -> the bucket dropped on, else one whose name
-//                                                                       fits the kind, else the workspace's, else one
-//                                                                       named for anything (inbox), else any, else a
-//                                                                       new one; left out if it is there already
+//   rows (CSV, TSV, JSON Lines, a JSON list)   -> the table whose fields match its columns best, else the table
+//                                                 dropped on, else a new table
+//   anything else                              -> the bucket dropped on, else one whose name fits the kind, else the
+//                                                 workspace's, else one named for anything (inbox), else any, else a
+//                                                 new one; said when it is there already, or is a model's weights
 import type { Schemas } from "../../../shared/api";
 import { fmtInt } from "../../../shared/format";
 import { DEFAULT_WORKSPACE } from "../../data/data";
@@ -17,12 +17,11 @@ import { GROUP, type Dropped, type GroupKey } from "../read/sniff";
 
 type WorkspaceEntry = Schemas["WorkspaceEntry"];
 
-export type PlaceKind = "bucket" | "table" | "new-table" | "new-bucket" | "out";
+export type PlaceKind = "bucket" | "table" | "new-table" | "new-bucket";
 
 export interface Place {
   id: string;
   kind: PlaceKind;
-  /** Empty for "out". */
   workspace: string;
   name: string;
 }
@@ -38,6 +37,8 @@ export interface Route {
   place: string;
   why: string;
   next?: Next;
+  /** What to look at before it is sent: it is in its bucket already, or is a model's weights. */
+  warn?: string;
   /** The admin chose it, not the rules. */
   chosen?: boolean;
 }
@@ -56,11 +57,9 @@ export interface Known {
   newBucket: string;
 }
 
-export const OUT: Place = { id: "out", kind: "out", workspace: "", name: "Leave out" };
-
 const placeId = (kind: PlaceKind, workspace: string, name: string) => `${kind}:${workspace}/${name}`;
 const place = (kind: PlaceKind, workspace: string, name: string): Place => ({ id: placeId(kind, workspace, name), kind, workspace, name });
-export const placeLabel = (p: Place) => (p.kind === "out" ? p.name : `${p.workspace} / ${p.name}`);
+export const placeLabel = (p: Place) => `${p.workspace} / ${p.name}`;
 
 /** Words in a bucket's name that say it holds a kind of file. */
 const WORDS: Record<GroupKey, string[]> = {
@@ -177,16 +176,12 @@ function nextFor(group: GroupKey, known: Known): Next | undefined {
 
 /** The bucket the rules would send a file to, were it not there already: where to look for it. None for rows. */
 export function bucketOf(d: Dropped, known: Known): Place | null {
-  if (d.group === "model" || (importable(d) && d.list?.items.length)) return null;
+  if (importable(d) && d.list?.items.length) return null;
   return bucketFor(d.group, known, holdings(known).buckets).place;
 }
 
 /** The rules' place for one file: the place, why, and what could run on it there. */
 export function suggest(d: Dropped, known: Known): { place: Place; route: Route } {
-  const out = (why: string) => ({ place: OUT, route: { place: OUT.id, why } });
-  if (d.group === "model") return out("Weights load from a model folder or the Hub, not a bucket");
-  if (d.size === 0) return out("Empty: there is nothing to keep");
-  if (d.duplicate) return out("The same bytes as another file in this drop");
   const { buckets, tables } = holdings(known);
   if (importable(d) && d.list?.items.length) {
     const t = tableFor(d, known, tables);
@@ -195,18 +190,18 @@ export function suggest(d: Dropped, known: Known): { place: Place; route: Route 
   }
   const b = bucketFor(d.group, known, buckets);
   const there = d.sha256 && known.files.get(`${b.place.workspace}/${b.place.name}`)?.get(d.sha256);
-  if (there) return out(`Already in ${placeLabel(b.place)} as ${there}`);
-  return { place: b.place, route: { place: b.place.id, why: b.why, next: nextFor(d.group, known) } };
+  const warn = there ? `Already in ${b.place.name} as ${there}` : d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined;
+  return { place: b.place, route: { place: b.place.id, why: b.why, next: nextFor(d.group, known), ...(warn && { warn }) } };
 }
 
-/** Every place a file could be sent instead: the buckets, the tables for rows, a new table, or nowhere. */
+/** Every place a file could be sent instead: the buckets, the tables for rows, a new table, a new bucket. */
 export function choices(d: Dropped, known: Known): Place[] {
   const { buckets, tables } = holdings(known);
   const out = [...buckets];
   if (importable(d)) out.push(...tables, place("new-table", homeWorkspace(known), tableName(d.name)));
   const fresh = newBucket(known);
   if (!buckets.some((b) => b.workspace === fresh.workspace && b.name === fresh.name)) out.push(fresh);
-  return [...out, OUT];
+  return out;
 }
 
 /** A bucket's name from what was typed: letters, digits and single underscores, starting with a letter. */
@@ -221,18 +216,18 @@ export const newBucket = (known: Known): Place => place("new-bucket", homeWorksp
 
 /**
  * The boxes the board shows, in order: the places files go to, then the admin's other buckets (and tables, when rows
- * were dropped) to drag files into, the new bucket, and last the files left out.
+ * were dropped) to drag files into, and the new bucket last.
  */
 export function shownPlaces(items: Dropped[], plan: Plan, known: Known): Place[] {
   const used = new Set([...plan.routes.values()].map((r) => r.place));
   const { buckets, tables } = holdings(known);
-  const shown = plan.places.filter((p) => p.kind !== "out" && used.has(p.id));
+  const shown = plan.places.filter((p) => used.has(p.id));
   const has = (p: Place) => shown.some((s) => s.id === p.id);
   shown.push(...buckets.filter((b) => !has(b)).slice(0, 6));
   if (items.some(importable)) shown.push(...tables.filter((t) => !has(t)).slice(0, 4));
   const fresh = newBucket(known);
   if (!has(fresh) && !buckets.some((b) => b.workspace === fresh.workspace && b.name === fresh.name)) shown.push(fresh);
-  return [...shown, OUT];
+  return shown;
 }
 
 export interface Plan {
@@ -242,7 +237,7 @@ export interface Plan {
 
 /** Each file's route, the rules' unless the admin chose (``chosen``: file id to place id), and the places used. */
 export function plan(items: Dropped[], known: Known, chosen: ReadonlyMap<string, string>): Plan {
-  const places = new Map<string, Place>([[OUT.id, OUT]]);
+  const places = new Map<string, Place>();
   const routes = new Map<string, Route>();
   for (const d of items) {
     const s = suggest(d, known);
@@ -258,9 +253,8 @@ export function plan(items: Dropped[], known: Known, chosen: ReadonlyMap<string,
     places.set(s.place.id, s.place);
     routes.set(d.id, s.route);
   }
-  // Out last, the rest in the order the files first name them.
-  const order = [...places.values()].filter((p) => p.kind !== "out");
-  return { places: [...order, OUT], routes };
+  // In the order the files first name them.
+  return { places: [...places.values()], routes };
 }
 
 /** "≈ 1,240 rows" for a place's files that are rows, "3 files" for the rest. */

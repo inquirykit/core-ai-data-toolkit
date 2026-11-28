@@ -1610,6 +1610,15 @@ too. Each file is `DATA_DIR/files/<workspace>/<bucket>/<id>`; a new bucket whose
 folder already holds files, or whose name differs from another bucket's
 folder only by case (one folder on macOS's disks), is refused (`409`).
 
+In `/admin`, drag files onto any page, or press a bucket's Upload files: they are sorted into boxes, a box per
+place they will go (the bucket or table whose page you are on, a bucket whose name fits them, a table whose fields
+fit a CSV's columns, a new bucket or table, or not uploaded), each card saying why. Drag a card, a group or a whole
+box into another box to change it. Click a group of images, videos or recordings to send them smaller (Smaller looks
+the same; Smallest is for previews and speech; More settings picks the format, quality, frame and bitrate), with
+their originals too if you tick it; a file's own panel compares an image before and after. They are made smaller in
+the browser, so only the smaller bytes go up, and each is kept with `original_sha256` and `original_size`, as above.
+A file whose bytes (or whose original's) are in its bucket already is left out.
+
 ### A bucket's remote: its files copied outside the service
 
 A *remote* is a place outside the service that a bucket's files are copied

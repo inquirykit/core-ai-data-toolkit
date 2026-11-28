@@ -353,6 +353,58 @@ test("a table's action is saved on its Actions page and run on a row", async ({ 
   });
 });
 
+test("files dropped on a page are sorted into boxes, made smaller and sent", async ({ page, request }) => {
+  const headers = { "X-API-Key": ADMIN_KEY };
+  await request.post("/db", { headers, data: { name: "smoke_upload" } });
+  await request.post("/db/smoke_upload", { headers, data: { name: "photos", bucket: true } });
+  await request.post("/db/smoke_upload", { headers, data: { name: "people", fields: [{ name: "name", type: "string" }, { name: "email", type: "string" }] } });
+  await signIn(page);
+  const seen = watch(page);
+  const card = (name: string) => page.locator(".react-flow__node-card").filter({ hasText: name });
+  await opens(seen, "Drop an image and rows on the overview", async () => {
+    await page.goto("/admin#/overview");
+    await settle(page);
+    // Files dragged in from outside the page, as a desktop would.
+    const files = await page.evaluateHandle(() => {
+      const t = new DataTransfer();
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [1200, 800];
+      const c = canvas.getContext("2d")!;
+      // A photo's grain, which a PNG keeps every bit of and WebP does not.
+      const image = c.createImageData(1200, 800);
+      for (let i = 0; i < image.data.length; i += 4) {
+        const n = (i * 2654435761) >>> 24;
+        image.data.set([(i / 4800) % 255, 120 + (n % 40), 200 - (n % 60), 255], i);
+      }
+      c.putImageData(image, 0, 0);
+      const png = Uint8Array.from(atob(canvas.toDataURL("image/png").split(",")[1]), (ch) => ch.charCodeAt(0));
+      t.items.add(new File([png], "sun.png", { type: "image/png" }));
+      t.items.add(new File(["name,email\nAnn,ann@example.com\nBob,bob@example.com\n"], "people-may.csv", { type: "text/csv" }));
+      return t;
+    });
+    await page.dispatchEvent("body", "dragenter", { dataTransfer: files });
+    await page.dispatchEvent("body", "drop", { dataTransfer: files });
+    // A box's files are the cards of its groups, nodes of their own: each group is known by its box's place.
+    await expect(card("sun.png")).toBeVisible();
+    await expect(page.locator('.react-flow__node-group[data-id="g:bucket:smoke_upload/photos|image"]')).toContainText("1 file");
+    await expect(page.locator('.react-flow__node-group[data-id="g:table:smoke_upload/people|data"]')).toContainText("1 file");
+  });
+  await opens(seen, "Make the images smaller", async () => {
+    await page.locator(".react-flow__node-group").filter({ hasText: "Images" }).first().click({ position: { x: 60, y: 12 } });
+    await page.locator("aside").getByRole("button", { name: /^Smaller/ }).click();
+    await expect(card("sun.png")).toContainText("→", { timeout: 30000 });
+    await page.keyboard.press("Escape");
+  });
+  await opens(seen, "Send them", async () => {
+    await page.getByRole("button", { name: /^Upload 2 files/ }).click();
+    await expect(page.getByText("All 2 files sent")).toBeVisible({ timeout: 30000 });
+  });
+  const photo = (await (await request.get("/db/smoke_upload/photos", { headers })).json()).rows[0];
+  expect(photo).toMatchObject({ name: "sun.webp", content_type: "image/webp" });
+  expect(photo.original_sha256).toHaveLength(64);
+  await expect.poll(async () => (await (await request.get("/db/smoke_upload/people/_count", { headers })).json()).count).toBe(2);
+});
+
 // A workspace's views and dashboards hold nothing until made: these are seeded through the API, as an admin would, and
 // opened as a reader would: the dashboard, then each of its views.
 test("a dashboard of views and its views open", async ({ page, request }) => {

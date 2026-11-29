@@ -1610,7 +1610,8 @@ too. Each file is `DATA_DIR/files/<workspace>/<bucket>/<id>`; a new bucket whose
 folder already holds files, or whose name differs from another bucket's
 folder only by case (one folder on macOS's disks), is refused (`409`).
 
-In `/admin`, drag files onto any page, or press a bucket's Upload files: they are sorted into boxes, a box per
+In `/admin`, drag files onto any page, paste them (⌘V: a screenshot, files copied in the Finder), or press a bucket's
+Upload files: they are sorted into boxes, a box per
 place they will go (the bucket or table whose page you are on, a bucket whose name fits them, a table whose fields
 fit a CSV's columns, a new bucket or table), each card saying why. A few files are large cards showing the file
 itself; more are smaller, and many a line each. Each box names its workspace before its name, as two workspaces may

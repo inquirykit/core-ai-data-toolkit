@@ -1,5 +1,6 @@
-// The drop-anywhere uploader of /admin: files dragged over any page open a board over the whole window that sorts
-// them into the places they should go, says why, makes them smaller if asked, and sends them. Unseen until then.
+// The drop-anywhere uploader of /admin: files dragged over any page, or pasted on it, open a board over the whole window
+// that sorts them into the places they should go, says why, makes them smaller if asked, and sends them. Unseen until
+// then.
 // This part listens to the window and is all every page loads; the board (Stage.tsx: React Flow, the
 // reading, Mediabunny's worker) loads with the first drag. A drag the page itself started (a row, a card) is not
 // files, and is left to the page.
@@ -12,6 +13,19 @@ import type { Drop } from "./Stage";
 const Stage = lazy(() => import("./Stage").then((m) => ({ default: m.Stage })));
 
 const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer && [...e.dataTransfer.types].includes("Files"));
+
+/** Pasting into a field is the field's. */
+const inField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || Boolean(t.closest("input, textarea, [contenteditable]")));
+
+/** A screenshot pasted is called image.png by the browser: it is named for when it was pasted instead. */
+function pastedName(f: File, i: number): File {
+  const m = /^image\.(\w+)$/i.exec(f.name);
+  if (!m) return f;
+  const t = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ${two(t.getHours())}.${two(t.getMinutes())}.${two(t.getSeconds())}`;
+  return new File([f], `Pasted ${stamp}${i ? ` ${i + 1}` : ""}.${m[1]}`, { type: f.type, lastModified: f.lastModified });
+}
 
 /** What openUpload sends the uploader: files picked by a page rather than dropped. */
 const OPEN = "admin:upload";
@@ -74,6 +88,13 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
         take(files);
       });
     };
+    const paste = (e: ClipboardEvent) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (!files.length || inField(e.target)) return;
+      e.preventDefault();
+      setOpen(true);
+      setDrops((prev) => [...prev, { n: ++count.current, files: files.map(pastedName) }]);
+    };
     const picked = (e: Event) => {
       const files = (e as CustomEvent<File[]>).detail;
       if (!files.length) return;
@@ -81,6 +102,7 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
       setDrops((prev) => [...prev, { n: ++count.current, files }]);
     };
     addEventListener(OPEN, picked);
+    addEventListener("paste", paste);
     addEventListener("dragenter", enter, true);
     addEventListener("dragover", over, true);
     addEventListener("dragleave", leave, true);
@@ -88,6 +110,7 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
     return () => {
       stay();
       removeEventListener(OPEN, picked);
+      removeEventListener("paste", paste);
       removeEventListener("dragenter", enter, true);
       removeEventListener("dragover", over, true);
       removeEventListener("dragleave", leave, true);

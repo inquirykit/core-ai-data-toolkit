@@ -250,7 +250,7 @@ function Overlay({ dragging, reading, readError, onAdd, onClose, confirming, onK
       {empty && (
         <div className="pointer-events-none absolute inset-0 z-20 grid place-content-center justify-items-center gap-3 text-center">
           <p className="text-4xl font-semibold tracking-tight">{dragging ? "Let go anywhere" : "Drop files to sort them"}</p>
-          <p className="max-w-md text-white/60">Each file is read here first, nothing is sent yet: what it is, what is in it, and where it should go in the service.</p>
+          <p className="max-w-md text-white/60">Each file is read here first, nothing is sent yet: what it is, what is in it, and where it should go in the service. Pasted files (⌘V) come here too.</p>
           {!dragging && (
             <PickButtons className="pointer-events-auto mt-2 justify-center" onFiles={onAdd}>
               <Button type="button" size="sm" variant="ghost" className="text-white/60 hover:bg-white/10 hover:text-white" onClick={onClose}>

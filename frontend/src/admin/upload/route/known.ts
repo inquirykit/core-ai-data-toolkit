@@ -2,7 +2,7 @@
 // fields of the tables (once rows were dropped), the models it lists (what could run on a file), the page's place,
 // and, for each file whose hash is read, whether the bucket it goes to has it already (its bytes, or a smaller copy
 // made from them: original_sha256).
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ApiError, useApi, type ApiClient } from "../../../shared/api";
 import { useHash } from "../../../shared/browser";
@@ -50,7 +50,11 @@ export function useKnown(
 
   // Each file looked for, by its hash, in the bucket the rules pick and in the one the admin put it in: one read of
   // SQL per bucket for all its files, not a request per file.
-  const lookups = useMemo(() => lookupsOf(files, base, chosen, sent), [files, chosen, base, sent]);
+  // Asked once the files are all read: each one read would otherwise ask the bucket again with one hash more.
+  const fresh = useMemo(() => lookupsOf(files, base, chosen, sent), [files, chosen, base, sent]);
+  const settled = useRef<Lookup[]>([]);
+  if (files.every((d) => d.ready)) settled.current = fresh;
+  const lookups = settled.current;
   const found = useQueries({
     queries: lookups.map((l) => ({
       queryKey: ["upload", "there", l.workspace, l.bucket, l.hashes],

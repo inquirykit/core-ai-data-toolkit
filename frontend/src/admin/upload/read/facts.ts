@@ -56,6 +56,11 @@ export async function detail(d: Dropped): Promise<Extra> {
 const THUMB = 160;
 
 async function imageFacts(d: Dropped, extra: Extra) {
+  // A drawing is its own picture: an image shows it without running what is in it, and it is small.
+  if (d.kind === "SVG drawing") {
+    extra.preview = URL.createObjectURL(d.file);
+    return;
+  }
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(d.file);

@@ -51,6 +51,9 @@ export interface Dropped {
   /** An image's or a video's size in pixels, and a recording's length in seconds: what making it smaller works from. */
   media?: { width?: number; height?: number; duration?: number };
   sha256?: string;
+  /** When a photo was taken, and where, as its EXIF says (exif.ts). */
+  taken?: string;
+  at?: { lat: number; lon: number };
   /** The same bytes as a file dropped before it (one already in its bucket is found by the rules: route/). */
   duplicate?: boolean;
   /** Its facts and hash are read. */

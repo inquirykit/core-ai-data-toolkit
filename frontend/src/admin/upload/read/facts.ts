@@ -1,13 +1,14 @@
 // What the board shows of a dropped file beyond its kind, read in the browser after it was sniffed: a few facts per
 // kind (an image's size, a table's columns and rows, a PDF's pages, a model file's parameters), an image's small
-// picture, and the SHA-256 of its bytes, which finds the same file twice. A file that cannot be read (moved, changed,
+// picture, when and where a photo was taken (exif.ts), and the SHA-256 of its bytes, which finds the same file twice. A file that cannot be read (moved, changed,
 // a kind this browser does not decode) says so; reading it never fails.
 import { fmtBytes, fmtInt } from "../../../shared/format";
+import { exifOf, HEAD, placeWords } from "./exif";
 import { sha256Of } from "./sha256";
 import { utf16, type Dropped } from "./sniff";
 
 /** What facts.ts adds to a sniffed file. */
-export type Extra = Pick<Dropped, "facts" | "list" | "preview" | "sha256" | "media">;
+export type Extra = Pick<Dropped, "facts" | "list" | "preview" | "sha256" | "media" | "taken" | "at">;
 
 /** Run ``work`` at most ``n`` at a time: a drop of hundreds of files is read a few at a time, not all at once. */
 export function limited(n: number): <T>(work: () => Promise<T>) => Promise<T> {
@@ -30,6 +31,7 @@ export async function detail(d: Dropped): Promise<Extra> {
   const extra: Extra = { facts: [] };
   try {
     if (d.group === "image") await imageFacts(d, extra);
+    if (d.kind === "JPEG image") await exifFacts(d, extra);
     else if (d.group === "audio" || d.group === "video") await mediaFacts(d, extra);
     else if (d.kind === "PDF document") await pdfFacts(d, extra);
     else if (["CSV table", "TSV table"].includes(d.kind)) await tableFacts(d, extra);
@@ -80,6 +82,18 @@ async function imageFacts(d: Dropped, extra: Extra) {
   extra.preview = URL.createObjectURL(await canvas.convertToBlob({ type: "image/webp", quality: 0.8 }));
 }
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+
+async function exifFacts(d: Dropped, extra: Extra) {
+  const { taken, at } = exifOf(new Uint8Array(await d.file.slice(0, HEAD).arrayBuffer()));
+  if (taken) {
+    extra.taken = taken;
+    extra.facts.push(["Taken", taken.slice(0, 16)]);
+  }
+  if (at) {
+    extra.at = at;
+    extra.facts.push(["Where", placeWords(at)]);
+  }
+}
 
 function mediaFacts(d: Dropped, extra: Extra): Promise<void> {
   return new Promise((resolve) => {

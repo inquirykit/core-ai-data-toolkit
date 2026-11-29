@@ -12,6 +12,7 @@ import { ORIGINAL, squeezable, type Squeezed } from "../shrink/targets";
 import type { Sent } from "../session";
 import { useUpload } from "./context";
 import { FIELD, GroupIcon } from "./parts";
+import { FieldsFor } from "./fields";
 import { NameField, RenameMany } from "./rename";
 import { SizeTab } from "./compare";
 import { KeepOriginal, LeaveOutWhere, SizeChoices, useFileUrl } from "./sizes";
@@ -339,6 +340,8 @@ function OverviewTab({ d }: { d: Dropped }) {
   const route = plan.routes.get(d.id);
   const warn = concerns(d, route);
   const sent = session.sent.get(d.id);
+  const kind = plan.places.find((p) => p.id === route?.place)?.kind;
+  const toBucket = kind === "bucket" || kind === "new-bucket";
   return (
     <>
       {d.preview ? <Picture file={d.file} /> : (d.group === "video" || d.group === "audio") && <Player d={d} />}
@@ -357,6 +360,7 @@ function OverviewTab({ d }: { d: Dropped }) {
         </ul>
       )}
       <Where d={d} route={route} />
+      {toBucket && <FieldsFor items={[d]} />}
       <LeaveOutWhere items={[d]} />
       {!sending && (
         <button type="button" className="justify-self-start rounded-md bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70" onClick={() => dispatch({ type: "remove", id: d.id })}>
@@ -518,6 +522,7 @@ function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; 
         <p className="text-xs text-white/50">Empty. Drag files here to put them in this box.</p>
       )}
       {(place.kind === "bucket" || place.kind === "new-bucket") && items.length > 1 && <RenameMany items={items} />}
+      {(place.kind === "bucket" || place.kind === "new-bucket") && items.length > 0 && <FieldsFor items={items} />}
     </>
   );
 }
@@ -559,6 +564,7 @@ function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Pl
         </select>
       </section>
       {items.length > 1 && (place?.kind === "bucket" || place?.kind === "new-bucket") && <RenameMany items={items} />}
+      {(place?.kind === "bucket" || place?.kind === "new-bucket") && <FieldsFor items={items} />}
       {squeeze && <SizeChoices kind={squeeze} items={ofKind} value={defaults[squeeze] ?? ORIGINAL} onChange={(s) => setDefaults({ ...defaults, [squeeze]: s ?? ORIGINAL })} />}
       {squeeze && (defaults[squeeze]?.level ?? "original") !== "original" && <KeepOriginal checked={Boolean(defaults.keep)} onChange={(keep) => setDefaults({ ...defaults, keep })} />}
       <LeaveOutWhere items={items} />

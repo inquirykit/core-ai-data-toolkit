@@ -56,6 +56,12 @@ describe("sendAll", () => {
     expect(out.has("c.png")).toBe(false);
   });
 
+  it("sends a file's own fields with it", async () => {
+    const { sender, calls } = client();
+    await send([file("a.png", { fields: { label: "cat" } })], planOf([["a.png", place("bucket", "demo", "inbox")]]), sender);
+    expect(calls).toEqual(['upload /db/demo/inbox/_files {"name":"a.png","fields":"{\\"label\\":\\"cat\\"}"} 10B image/png']);
+  });
+
   it("sends a photo without where it was taken, saying the file it was made from", async () => {
     const { sender, calls } = client();
     const out = await send([file("a.png")], planOf([["a.png", place("bucket", "demo", "inbox")]]), sender, { bare: new Blob(["0123456"]) });

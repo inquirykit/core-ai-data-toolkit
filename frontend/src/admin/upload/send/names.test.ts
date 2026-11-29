@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Dropped } from "../read/sniff";
-import { extOf, nameProblem, patterned, stemOf } from "./names";
+import { extOf, filled, nameProblem, patterned, stemOf } from "./names";
 
 const file = (name: string, over: Partial<Dropped> = {}) => ({ id: name, name, file: new File(["x"], name, { lastModified: new Date(2026, 0, 5, 12).getTime() }), ...over }) as Dropped;
 
@@ -28,5 +28,7 @@ describe("names", () => {
     // Its folders, or none for a file dropped alone.
     expect(patterned("{folder}/{name}", file("a.jpg", { folder: "trip/day1" }), 0, 1)).toBe("trip/day1/a.jpg");
     expect(patterned("{folder}/{name}", file("a.jpg"), 0, 1)).toBe("a.jpg");
+    // A field's value: the folder it was in, no extension.
+    expect(filled("{parent}", file("a.jpg", { folder: "pets/cats" }), 0, 1)).toBe("cats");
   });
 });

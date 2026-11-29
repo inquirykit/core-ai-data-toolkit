@@ -48,7 +48,8 @@ def leftovers(workspace, bucket):
 
 def test_a_bucket_is_a_plain_table_of_fixed_fields(client, shelf):
     info = next(t for t in client.get(f"/db/{shelf}").json()["tables"] if t["name"] == "docs")
-    assert info["bucket"] is True and info["graph"] is False and info["strict"] is True and info["kept"] is None
+    # Not strict: a file may have fields of its own, as its upload gave them.
+    assert info["bucket"] is True and info["graph"] is False and info["strict"] is False and info["kept"] is None
     assert {f["name"] for f in info["fields"]} == FIELDS
     assert {f["name"] for f in info["fields"] if f["indexed"]} == {"name", "sha256", "created", "copied", "original_sha256"}
     assert not {"remote", "copied", "waiting"} & set(info)
@@ -78,6 +79,25 @@ def test_a_file_made_smaller_keeps_what_it_was_made_from_and_is_found_by_it(clie
     assert alone.status_code == 400 and "both" in alone.json()["detail"]
     assert upload(client, shelf, "docs", smaller, params={"original_sha256": "x" * 64, "original_size": 1}).status_code == 422
     assert client.get(f"/db/{shelf}/docs/_count").json()["count"] == before
+
+
+def test_a_file_has_the_fields_its_upload_gave_it_and_is_found_by_them(client, shelf):
+    r = upload(client, shelf, "docs", b"meow", name="cat.jpg", content_type="image/jpeg",
+               params={"fields": '{"label": "cat", "source": "trip/day1", "score": 0.9, "checked": true}'})
+    assert r.status_code == 201, r.text
+    row = r.json()
+    assert {k: row[k] for k in ("label", "source", "score", "checked")} == {"label": "cat", "source": "trip/day1",
+                                                                            "score": 0.9, "checked": True}
+    found = client.get(f"/db/{shelf}/docs", params={"label": "cat"}).json()["rows"]
+    assert [f["id"] for f in found] == [row["id"]]
+    before = client.get(f"/db/{shelf}/docs/_count").json()["count"]
+    for bad in ("not json", "[1, 2]", '{"name": "x"}', '{"id": "x"}', '{"_rest": 1}', '{"a b": 1}', '{"x": [1]}',
+                '{"x": {"y": 1}}', '{"x": null}', '{"x": NaN}', '{"x": "' + "y" * 1001 + '"}',
+                "{" + ", ".join(f'"f{i}": 1' for i in range(21)) + "}"):
+        refused = upload(client, shelf, "docs", b"x", params={"fields": bad})
+        assert refused.status_code == 400, (bad, refused.text)
+    assert client.get(f"/db/{shelf}/docs/_count").json()["count"] == before
+    assert not leftovers(shelf, "docs")
 
 
 def test_the_file_routes_write_buckets_and_nothing_else(client, shelf):

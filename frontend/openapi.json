@@ -26295,7 +26295,7 @@
     },
     "/db/{workspace}/{bucket}/_files": {
       "post": {
-        "description": "Keep the request's body as a new file of the bucket, named ``name``, of the request's Content-Type: its row\n(``id``, ``name``, ``size``, ``sha256``, ``content_type``, ``created``), with its download in Location. The\nbytes are streamed to disk; an empty body is an empty file. A client that made the file smaller before sending\nit (a photo re-encoded, a video at a lower bitrate) says what it was with ``original_sha256`` and\n``original_size``, both or neither, kept on the row as said (nothing checks them), so the same original sent\nagain can be found. 413 past MAX_FILE_BYTES (at once when the Content-Length says so), 404 for a bucket that is\nnot there, 400 for a table that is not a bucket, or for one of the original's two without the other.",
+        "description": "Keep the request's body as a new file of the bucket, named ``name``, of the request's Content-Type: its row\n(``id``, ``name``, ``size``, ``sha256``, ``content_type``, ``created``), with its download in Location. The\nbytes are streamed to disk; an empty body is an empty file. A client that made the file smaller before sending\nit (a photo re-encoded, a video at a lower bitrate) says what it was with ``original_sha256`` and\n``original_size``, both or neither, kept on the row as said (nothing checks them), so the same original sent\nagain can be found. ``fields`` gives the file fields of its own (a label, a source), listed and filtered on as the\nbucket's are: at most 20, each named with letters, digits and underscores, none of the bucket's own, a text at\nmost 1,000 characters. 413 past MAX_FILE_BYTES (at once when the Content-Length says so), 404 for a bucket that\nis not there, 400 for a table that is not a bucket, for one of the original's two without the other, or for\nfields that are not such an object (a bucket made before files had fields takes none).",
         "operationId": "upload_file_db__workspace___bucket___files_post",
         "parameters": [
           {
@@ -26365,6 +26365,25 @@
               ],
               "description": "That file's size in bytes",
               "title": "Original Size"
+            }
+          },
+          {
+            "description": "The file's own fields beside the bucket's, as a JSON object of names to a text, a number, or true or false: {\"label\": \"cat\"}",
+            "in": "query",
+            "name": "fields",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The file's own fields beside the bucket's, as a JSON object of names to a text, a number, or true or false: {\"label\": \"cat\"}",
+              "title": "Fields"
             }
           }
         ],

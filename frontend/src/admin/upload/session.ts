@@ -34,6 +34,8 @@ export type Action =
   | { type: "remove"; id: string }
   /** Files named anew; null gives one back the name it was dropped with. */
   | { type: "rename"; names: [string, string | null][] }
+  /** Files' own fields set, each of the names given (a value of null takes that field off). */
+  | { type: "fields"; fields: [string, Record<string, string | null>][] }
   | { type: "clear" }
   | { type: "choose"; ids: string[]; place: string | null }
   /** A bucket made with the New bucket dialog, and the files put in it. */
@@ -80,6 +82,18 @@ export function session(state: Session, action: Action): Session {
     case "rename": {
       const to = new Map(action.names);
       return { ...state, files: state.files.map((d) => (to.has(d.id) ? { ...d, name: to.get(d.id) ?? d.file.name } : d)) };
+    }
+    case "fields": {
+      const to = new Map(action.fields);
+      return {
+        ...state,
+        files: state.files.map((d) => {
+          const set = to.get(d.id);
+          if (!set) return d;
+          const fields = Object.fromEntries(Object.entries({ ...d.fields, ...set }).filter((e): e is [string, string] => e[1] !== null));
+          return { ...d, fields: Object.keys(fields).length ? fields : undefined };
+        }),
+      };
     }
     case "clear":
       return EMPTY;

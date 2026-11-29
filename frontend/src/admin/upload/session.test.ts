@@ -57,6 +57,13 @@ describe("session", () => {
     expect([s.sizes.size, s.keep.size]).toEqual([0, 0]);
   });
 
+  it("sets files' own fields, each name given, and takes one off with null", () => {
+    let s = run({ type: "add", files: [file("a"), file("b")] }, { type: "fields", fields: [["a", { label: "cat", source: "x" }], ["b", { label: "dog" }]] });
+    expect(s.files.map((d) => d.fields)).toEqual([{ label: "cat", source: "x" }, { label: "dog" }]);
+    s = session(s, { type: "fields", fields: [["a", { source: null }], ["b", { label: null }]] });
+    expect(s.files.map((d) => d.fields)).toEqual([{ label: "cat" }, undefined]);
+  });
+
   it("names files anew, and gives one back the name it was dropped with", () => {
     let s = run({ type: "add", files: [file("a"), file("b")] }, { type: "rename", names: [["a", "trip 01"], ["b", "trip 02"]] });
     expect(s.files.map((d) => d.name)).toEqual(["trip 01", "trip 02"]);

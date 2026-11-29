@@ -53,6 +53,8 @@ export interface Dropped {
   sha256?: string;
   /** The folders it was in, from where it was dropped or picked: "trip/day1". */
   folder?: string;
+  /** Fields of its own for its row in its bucket, set by the admin: a label, a source. */
+  fields?: Record<string, string>;
   /** When a photo was taken, and where, as its EXIF says (exif.ts). */
   taken?: string;
   at?: { lat: number; lon: number };

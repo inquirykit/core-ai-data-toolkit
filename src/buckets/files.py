@@ -35,6 +35,7 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import math
 import os
 import re
 import shutil
@@ -48,7 +49,7 @@ from collections.abc import AsyncIterator, Sequence
 
 from core.errors import Conflict, NotFound, Refused, TooLarge
 from core.uploads import receive, sync_folder
-from db.tables import FILES, MAX_FILE_NAME, TableError, TableStore
+from db.tables import BUCKET, DECLARED_FIELD, FILES, MAX_FILE_NAME, TableError, TableStore
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,31 @@ def check_file_name(name: Any) -> str:
     if CONTROL.search(name):
         raise TableError("A file's name holds no control characters (a new line, a tab...)")
     return name
+
+
+# A file's own fields, as its upload gives them: at most this many, a text one at most this many characters.
+MOST_FIELDS = 20
+MAX_FIELD_TEXT = 1000
+
+
+def check_file_fields(fields: Any) -> Row:
+    """The fields an upload gives its file beside the bucket's own (a label, a source): an object of at most
+    MOST_FIELDS names (letters, digits and underscores, starting with a letter; not id, nor one of the bucket's) to a
+    text of at most MAX_FIELD_TEXT characters, a number, or true or false (TableError otherwise)."""
+    if not isinstance(fields, dict):
+        raise TableError('A file\'s fields are a JSON object of names to values: {"label": "cat"}')
+    if len(fields) > MOST_FIELDS:
+        raise TableError(f"A file has at most {MOST_FIELDS} fields of its own, not {len(fields)}")
+    for name, value in fields.items():
+        if not DECLARED_FIELD.fullmatch(name) or name == "id" or name in BUCKET.fields:
+            raise TableError(f"{name!r} cannot be a file's field: letters, digits and underscores, starting with a "
+                             f"letter, and not id or one of the bucket's own ({', '.join(BUCKET.fields)})")
+        if isinstance(value, str):
+            if len(value) > MAX_FIELD_TEXT:
+                raise TableError(f"The field {name} is at most {MAX_FIELD_TEXT} characters, not {len(value)}")
+        elif not isinstance(value, bool) and not (isinstance(value, int | float) and math.isfinite(value)):
+            raise TableError(f"The field {name} is a text, a number, or true or false")
+    return fields
 
 
 def check_content_type(value: str | None) -> str:
@@ -170,13 +196,15 @@ class BucketFiles:
     # ----------------------------------------------------------------- files
     async def upload(self, workspace: str, bucket: str, name: str, content_type: str | None,
                      body: AsyncIterator[bytes], length: int | None = None,
-                     original: tuple[str, int] | None = None) -> Row:
+                     original: tuple[str, int] | None = None, fields: Row | None = None) -> Row:
         """Keep the bytes ``body`` yields as a new file of the bucket named ``name``, of ``content_type``: its row,
         once the bytes are on disk. ``length`` is the size the request says (its Content-Length), which past
         ``max_bytes`` is refused before a byte is read (TooLarge); a body that turns out longer is refused when it
         gets there. ``original`` is the SHA-256 and size of the file these bytes were made smaller from, as the
-        client says, kept on the row as they are. Nothing stays of an upload that does not end with its row."""
+        client says, kept on the row as they are; ``fields`` the file's own (``check_file_fields``), beside them.
+        Nothing stays of an upload that does not end with its row."""
         name = check_file_name(name)
+        own = check_file_fields(fields) if fields else {}
         content_type = check_content_type(content_type)
         await self.tables.check_bucket(workspace, bucket)
         if length is not None and length > self.max_bytes:
@@ -185,8 +213,8 @@ class BucketFiles:
         out, temp, final = await asyncio.to_thread(self.open_new, workspace, bucket, row_id)
         hasher = hashlib.sha256()
         size = await receive(body, out, temp, self.max_bytes, self._too_large("more"), hasher=hasher)
-        row = {"id": row_id, "name": name, "size": size, "sha256": hasher.hexdigest(), "content_type": content_type,
-               "created": time.time()}
+        row = {**own, "id": row_id, "name": name, "size": size, "sha256": hasher.hexdigest(),
+               "content_type": content_type, "created": time.time()}
         if original:
             row["original_sha256"], row["original_size"] = original
         # Shielded: a request cancelled now (a client gone) still ends with the row and its bytes, or neither.

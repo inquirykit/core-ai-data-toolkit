@@ -294,7 +294,9 @@ MAX_FILE_NAME = 255
 # A file its client made smaller before sending it (the /admin uploader does) also has the SHA-256 and size of the
 # file it was made from, as the client said them. Its id is the file's, made by the service. Indexed: the name and
 # hashes, to find a file (the original's, to find the same original sent again), the time, to list the newest first,
-# and copied, to find the files waiting to be copied.
+# and copied, to find the files waiting to be copied. A file may also have fields of its own, as its upload gave them
+# (a label, a source: buckets/files.py's check_file_fields), undeclared, so the schema is not strict; only the file
+# routes write a bucket's rows all the same.
 BUCKET = TableSchema({f.name: f for f in (
     Field("name", "string", required=True, indexed=True),
     Field("size", "integer", required=True),
@@ -304,7 +306,7 @@ BUCKET = TableSchema({f.name: f for f in (
     Field("copied", "number", indexed=True),
     Field("original_sha256", "string", indexed=True),
     Field("original_size", "integer"),
-)}, strict=True, graph=False, bucket=True)
+)}, strict=False, graph=False, bucket=True)
 
 
 def column_type(f: Field) -> str:

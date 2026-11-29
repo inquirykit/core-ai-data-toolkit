@@ -1474,8 +1474,11 @@ export interface paths {
          *     bytes are streamed to disk; an empty body is an empty file. A client that made the file smaller before sending
          *     it (a photo re-encoded, a video at a lower bitrate) says what it was with ``original_sha256`` and
          *     ``original_size``, both or neither, kept on the row as said (nothing checks them), so the same original sent
-         *     again can be found. 413 past MAX_FILE_BYTES (at once when the Content-Length says so), 404 for a bucket that is
-         *     not there, 400 for a table that is not a bucket, or for one of the original's two without the other.
+         *     again can be found. ``fields`` gives the file fields of its own (a label, a source), listed and filtered on as the
+         *     bucket's are: at most 20, each named with letters, digits and underscores, none of the bucket's own, a text at
+         *     most 1,000 characters. 413 past MAX_FILE_BYTES (at once when the Content-Length says so), 404 for a bucket that
+         *     is not there, 400 for a table that is not a bucket, for one of the original's two without the other, or for
+         *     fields that are not such an object (a bucket made before files had fields takes none).
          */
         post: operations["upload_file_db__workspace___bucket___files_post"];
         delete?: never;
@@ -15764,6 +15767,8 @@ export interface operations {
                 original_sha256?: string | null;
                 /** @description That file's size in bytes */
                 original_size?: number | null;
+                /** @description The file's own fields beside the bucket's, as a JSON object of names to a text, a number, or true or false: {"label": "cat"} */
+                fields?: string | null;
             };
             header?: never;
             path: {

@@ -1555,7 +1555,8 @@ uploaded), `size`, `sha256`, `content_type`, `created` (seconds since the
 epoch), `copied` (when it reached the bucket's remote, below) and, for a file
 made smaller before it was sent, `original_sha256` and `original_size` (what
 it was made from), and the file's bytes on disk, in `DATA_DIR/files`. An admin makes one with `bucket: true` and
-no fields: a bucket's fields are fixed, and it is a plain table. Its rows are
+no fields: a bucket's fields are fixed, and it is a plain table. A file may also have fields of its own, given with
+its upload (`fields`, a JSON object: a `label`, a `source`), listed and filtered on as the others are. Its rows are
 listed, filtered and counted as any table's, with the client key, but only
 its file routes write them, so every row has its bytes: a row written
 through `/db` (`PUT`, `PATCH`, `DELETE`, `_bulk`, `_transaction`, an edge)
@@ -1580,6 +1581,11 @@ curl 'localhost:8000/db/default/scans?sha256=9b1c…'
 curl -X POST 'localhost:8000/db/default/scans/_files?name=receipt.webp&original_sha256=5e0d…&original_size=4180112' \
   -H 'Content-Type: image/webp' --data-binary @receipt.webp
 curl 'localhost:8000/db/default/scans?original_sha256=5e0d…'
+
+# A file with fields of its own (a text, a number, or true or false; at most 20, none of the bucket's), found by them
+curl -X POST localhost:8000/db/default/scans/_files --url-query name=tom.jpg --url-query 'fields={"label": "cat"}' \
+  -H 'Content-Type: image/jpeg' --data-binary @tom.jpg
+curl 'localhost:8000/db/default/scans?label=cat'
 
 # Download it, or a part of it (206, with Content-Range)
 curl -OJ localhost:8000/db/default/scans/_files/3f2a…
@@ -1632,7 +1638,8 @@ it, send it anyway, or leave all of them out at once with the button the board's
 all of its files by a pattern, such as `{date} trip {n}` (the day a photo was taken, else the day the file last
 changed, and its number), each keeping its extension. Files from a dropped or chosen folder remember the folders they
 were in (shown in Details): Keep their folders names them `{folder}/{name}`, so `trip/day1/a.jpg` stays apart from
-`trip/day2/a.jpg`.
+`trip/day2/a.jpg`. Fields, in the same panels, give files going to a bucket fields of their own; Label them by their
+folder sets `label` to the folder each was in (`pets/cats/tom.jpg` is a cat).
 
 ### A bucket's remote: its files copied outside the service
 

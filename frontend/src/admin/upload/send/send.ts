@@ -137,13 +137,14 @@ async function one(d: Dropped, p: Place, sending: Sending, make: (p: Place) => P
   const bare = original ? ((await sending.unlocated?.(d)) ?? null) : null;
   const first = bare ?? d.file;
   const total = (original ? first.size : 0) + (smaller?.blob?.size ?? 0);
-  // What it was made from goes with a file made from another, when its hash was read.
+  // What it was made from goes with a file made from another, when its hash was read; its own fields with each part.
   const was = d.sha256 ? { original_sha256: d.sha256, original_size: d.size } : {};
+  const own = d.fields ? { fields: JSON.stringify(d.fields) } : {};
   let before = 0;
   if (original) {
     await tried(() =>
       client.upload("/db/{workspace}/{bucket}/_files", {
-        params: { path, query: { name: d.name, ...(bare && was) } },
+        params: { path, query: { name: d.name, ...(bare && was), ...own } },
         file: first,
         contentType: d.file.type || "application/octet-stream",
         onProgress: (sent) => report(d.id, { state: "sending", sent, total }),
@@ -156,7 +157,7 @@ async function one(d: Dropped, p: Place, sending: Sending, make: (p: Place) => P
   if (smaller) {
     await tried(() =>
       client.upload("/db/{workspace}/{bucket}/_files", {
-        params: { path, query: { name: smaller.ext ? renamed(d.name, smaller.ext) : d.name, ...was } },
+        params: { path, query: { name: smaller.ext ? renamed(d.name, smaller.ext) : d.name, ...was, ...own } },
         file: smaller.blob!,
         contentType: smaller.type,
         onProgress: (sent) => report(d.id, { state: "sending", sent: before + sent, total }),

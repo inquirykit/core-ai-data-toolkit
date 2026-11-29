@@ -12,6 +12,7 @@ import { ORIGINAL, squeezable, type Squeezed } from "../shrink/targets";
 import type { Sent } from "../session";
 import { useUpload } from "./context";
 import { FIELD, GroupIcon } from "./parts";
+import { AfterUpload } from "./after";
 import { FieldsFor } from "./fields";
 import { NameField, RenameMany } from "./rename";
 import { SizeTab } from "./compare";
@@ -523,6 +524,7 @@ function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; 
       )}
       {(place.kind === "bucket" || place.kind === "new-bucket") && items.length > 1 && <RenameMany items={items} />}
       {(place.kind === "bucket" || place.kind === "new-bucket") && items.length > 0 && <FieldsFor items={items} />}
+      {(place.kind === "bucket" || place.kind === "new-bucket") && <AfterUpload place={place} />}
     </>
   );
 }

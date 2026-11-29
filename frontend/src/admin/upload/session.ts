@@ -1,8 +1,9 @@
 // One upload: the files dropped (each under the name it goes up as), where the admin put each, the buckets made on the board, a file's own size and
-// whether its original is sent too, and how each send went. A reducer, so every change is one step a test can take; the board
+// whether its original is sent too, the workflows to run once the files are in, and how each send went. A reducer, so every change is one step a test can take; the board
 // reads it, and what the reading (read/) and the sending (send/) find comes back through it.
 import type { Extra } from "./read/facts";
 import type { Dropped } from "./read/sniff";
+import type { After } from "./send/after";
 import type { Setting } from "./shrink/targets";
 
 /** How a file's send went: waiting its turn, going up, in, or refused. */
@@ -23,10 +24,12 @@ export interface Session {
   sizes: ReadonlyMap<string, Setting>;
   /** Whether a file made smaller is sent with its original, over the kinds' choice. */
   keep: ReadonlyMap<string, boolean>;
+  /** The workflows to start once files are in their bucket, by id (send/after.ts). */
+  after: ReadonlyMap<string, After>;
   sent: ReadonlyMap<string, Sent>;
 }
 
-export const EMPTY: Session = { files: [], chosen: new Map(), made: [], sizes: new Map(), keep: new Map(), sent: new Map() };
+export const EMPTY: Session = { files: [], chosen: new Map(), made: [], sizes: new Map(), keep: new Map(), after: new Map(), sent: new Map() };
 
 export type Action =
   | { type: "add"; files: Dropped[] }
@@ -42,6 +45,8 @@ export type Action =
   | { type: "made"; place: string; ids: string[] }
   | { type: "size"; id: string; setting: Setting | null }
   | { type: "keep"; id: string; keep: boolean | null }
+  /** A workflow to start once files are in, or (null) not. */
+  | { type: "after"; id: string; after: After | null }
   | { type: "sent"; id: string; sent: Sent };
 
 /** ``map`` with ``key`` set to ``value``, or taken out for null. */
@@ -114,6 +119,8 @@ export function session(state: Session, action: Action): Session {
       return { ...state, sizes: put(state.sizes, action.id, action.setting) };
     case "keep":
       return { ...state, keep: put(state.keep, action.id, action.keep) };
+    case "after":
+      return { ...state, after: put(state.after, action.id, action.after) };
     case "sent":
       return { ...state, sent: put(state.sent, action.id, action.sent) };
   }

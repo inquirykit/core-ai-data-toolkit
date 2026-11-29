@@ -21,6 +21,7 @@ import { detail, limited } from "./read/facts";
 import { grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
 import { plan as makePlan, shownPlaces } from "./route/rules";
+import { runAfter } from "./send/after";
 import { sendAll, type Part } from "./send/send";
 import { EMPTY, session as reduce, type Sent } from "./session";
 import { useShrink } from "./shrink/queue";
@@ -130,7 +131,11 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
   const send = useAction(async () => {
     const done = new Set([...session.sent].filter(([, s]) => s.state === "done").map(([id]) => id));
     const told = new Map<string, number>();
+    // The places a file went into: their ticked workflows start once the files are sent.
+    const filled = new Set<string>();
     const report = (id: string, sent: Sent) => {
+      const place = plan.routes.get(id)?.place;
+      if (sent.state === "done" && place) filled.add(place);
       if (sent.state === "sending") {
         const share = Math.floor((sent.sent / Math.max(1, sent.total)) * 50);
         if (told.get(id) === share) return;
@@ -143,6 +148,9 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
     try {
       const bare = (d: Dropped) => (d.at && !defaults.keepLocation ? unlocated(d.file) : Promise.resolve(null));
       await sendAll(session.files, { client, plan, shrunk, keep, unlocated: bare, report, parts: parts.current, signal: ctrl.signal }, done);
+      const ran = await runAfter(client, session.after, filled);
+      if (ran.started.length) toast.success(`Started ${ran.started.join(", ")}`, { description: "Its run is queued: the Workflows section follows it" });
+      if (ran.failed.length) toast.error("A workflow could not start", { description: ran.failed.join("; ") });
     } finally {
       stop.current = null;
     }
@@ -231,6 +239,8 @@ function Overlay({ dragging, reading, readError, onAdd, onClose, confirming, onK
   const toLook = items.filter((d) => session.sent.get(d.id)?.state !== "done" && concerns(d, plan.routes.get(d.id)).length).length;
   // In their bucket already, or a second copy in the drop: left out at once.
   const there = items.filter((d) => session.sent.get(d.id)?.state !== "done" && (d.duplicate || plan.routes.get(d.id)?.there));
+  // The workflows that start once this upload's files are in.
+  const then = [...session.after.values()].filter((a) => items.some((d) => plan.routes.get(d.id)?.place === a.place && session.sent.get(d.id)?.state !== "done")).length;
   const [before, after] = [sendable.reduce((s, d) => s + d.size, 0), sendable.reduce((s, d) => s + sentSize(d, shrunk.get(d.id)), 0)];
   const shrinking = [...shrunk.values()].filter((s) => s.state === "working").length;
   const reads = items.filter((d) => !d.ready).length;
@@ -330,6 +340,7 @@ function Overlay({ dragging, reading, readError, onAdd, onClose, confirming, onK
                 {done.length > 0 && <span className="text-emerald-300"> · {done.length} sent</span>}
                 {failedSends.length > 0 && <span className="text-red-300"> · {failedSends.length} failed</span>}
                 {toLook > 0 && <span className="text-amber-300"> · {toLook} to look at</span>}
+                {then > 0 && <span className="text-sky-300"> · then {plural(then, "workflow")}</span>}
               </>
             )}
           </span>

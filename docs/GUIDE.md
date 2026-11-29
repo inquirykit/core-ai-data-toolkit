@@ -1639,7 +1639,10 @@ all of its files by a pattern, such as `{date} trip {n}` (the day a photo was ta
 changed, and its number), each keeping its extension. Files from a dropped or chosen folder remember the folders they
 were in (shown in Details): Keep their folders names them `{folder}/{name}`, so `trip/day1/a.jpg` stays apart from
 `trip/day2/a.jpg`. Fields, in the same panels, give files going to a bucket fields of their own; Label them by their
-folder sets `label` to the folder each was in (`pets/cats/tom.jpg` is a cat).
+folder sets `label` to the folder each was in (`pets/cats/tom.jpg` is a cat). A bucket's box panel lists the
+workflows whose Table read node reads that bucket: tick one and it starts once the upload's files are in, so a
+workflow that reads only new rows (a File node, then a Task node: transcribe, describe, embed) does just the files
+that came. When none reads it, the panel links to Workflows to make one.
 
 ### A bucket's remote: its files copied outside the service
 

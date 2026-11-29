@@ -1,10 +1,12 @@
 // A file's Size tab in the panel: what each choice makes of it, measured on samples made of it (shrink/samples.ts),
 // and the original beside one of them to see what changes. Each choice is a card with what it comes to (its size in
 // pixels, its format, its bytes, how much smaller); the picture above compares the original with the choice under
-// the pointer, else the one chosen: an image wiped across, or a video's first seconds, both playing together. The
-// choice is this file's own; a button makes it every file's of its kind.
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { Check, Loader2, Pause, Play, Search } from "lucide-react";
+// the pointer, else the one chosen: an image wiped across, or a video's first seconds, both playing together; full
+// screen, the picture takes the whole window with the choices under it. The choice is this file's own; a button makes
+// it every file's of its kind.
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { Check, Loader2, Maximize2, Pause, Play, Search, X } from "lucide-react";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { fmtBytes, fmtInt, plural } from "../../../shared/format";
 import type { Dropped } from "../read/sniff";
@@ -46,27 +48,45 @@ export function SizeTab({ d, kind }: { d: Dropped; kind: Squeezable }) {
     for (const f of ofKind) if (session.sizes.has(f.id)) dispatch({ type: "size", id: f.id, setting: null });
   };
   const sq = shrunk.get(d.id);
+  const [big, setBig] = useState(false);
+  const compared = { d, kind, against, sample: samples.get(sampleKey(against)) };
+  // The choices, under the picture in the panel and full screen alike.
+  const cards = (
+    <div className="grid grid-cols-3 gap-1.5" onMouseLeave={() => setHovered(null)}>
+      {levels.map((s) => (
+        <LevelCard
+          key={sampleKey(s)}
+          d={d}
+          kind={kind}
+          s={s}
+          sample={samples.get(sampleKey(s))}
+          chosen={sampleKey(s) === sampleKey(shown)}
+          onHover={() => setHovered(s.level === "original" ? null : s)}
+          onChoose={() => choose(s)}
+        />
+      ))}
+    </div>
+  );
+  const says = (
+    <p className="text-xs text-white/60">
+      <span className="text-white/85">{LEVEL_LABEL[against.level]}:</span> {SAYS[kind][against.level]}
+      {kind === "image" && against.level !== "original" && ". Where and when it was taken, and the camera's other notes, are left out"}
+    </p>
+  );
   return (
     <fieldset disabled={sending} className="grid gap-2.5 disabled:opacity-60">
-      <Comparison d={d} kind={kind} against={against} sample={samples.get(sampleKey(against))} />
-      <div className="grid grid-cols-3 gap-1.5" onMouseLeave={() => setHovered(null)}>
-        {levels.map((s) => (
-          <LevelCard
-            key={sampleKey(s)}
-            d={d}
-            kind={kind}
-            s={s}
-            sample={samples.get(sampleKey(s))}
-            chosen={sampleKey(s) === sampleKey(shown)}
-            onHover={() => setHovered(s.level === "original" ? null : s)}
-            onChoose={() => choose(s)}
-          />
-        ))}
-      </div>
-      <p className="text-xs text-white/60">
-        <span className="text-white/85">{LEVEL_LABEL[against.level]}:</span> {SAYS[kind][against.level]}
-        {kind === "image" && against.level !== "original" && ". Where and when it was taken, and the camera's other notes, are left out"}
-      </p>
+      <Comparison {...compared} onBig={kind === "audio" ? undefined : () => setBig(true)} />
+      {cards}
+      {says}
+      {big && (
+        <FullScreen name={d.name} onClose={() => setBig(false)}>
+          <Comparison {...compared} big />
+          <fieldset disabled={sending} className="mx-auto grid w-full max-w-3xl shrink-0 gap-2 disabled:opacity-60">
+            {cards}
+            {says}
+          </fieldset>
+        </FullScreen>
+      )}
       {ofKind.length > 1 && (
         <p className="flex items-center gap-2 text-xs text-white/50">
           {alike ? `Every ${NOUN[kind]} here is sent this way.` : `For this ${NOUN[kind]} only.`}
@@ -147,11 +167,34 @@ function LevelCard({ d, kind, s, sample, chosen, onHover, onChoose }: { d: Dropp
   );
 }
 
+/** The comparison over the whole window, the choices under it; Escape or the button puts it back in the panel. */
+function FullScreen({ name, onClose, children }: { name: string; onClose(): void; children: ReactNode }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        aria-describedby={undefined}
+        className="inset-3 z-[80] flex w-auto max-w-none translate-x-0 translate-y-0 flex-col gap-3 border-white/12 bg-[#0a0f1f] p-4 text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] sm:max-w-none"
+        overlayClassName="z-[80] bg-black/70"
+      >
+        <header className="flex shrink-0 items-center gap-3">
+          <DialogTitle className="min-w-0 truncate text-sm font-medium">{name}</DialogTitle>
+          <DialogClose className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-white/70 hover:bg-white/10 hover:text-white">
+            <X className="size-3.5" aria-hidden="true" /> Back to the panel
+          </DialogClose>
+        </header>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /**
  * The original and what a choice makes of it, one over the other, the slider wiping between them; closer, both are
- * magnified where the pointer is. A video's sample is its first seconds: both play together, again and again.
+ * magnified where the pointer is. A video's sample is its first seconds: both play together, again and again. In the
+ * panel it is as wide as the panel; ``big``, it fills what the full screen leaves it.
  */
-function Comparison({ d, kind, against, sample }: { d: Dropped; kind: Squeezable; against: Setting; sample?: Sample }) {
+function Comparison({ d, kind, against, sample, big, onBig }: { d: Dropped; kind: Squeezable; against: Setting; sample?: Sample; big?: boolean; onBig?(): void }) {
   const before = useUrl(d.file);
   const after = useUrl(sample?.state === "done" ? sample.blob : undefined);
   const [split, setSplit] = useState(50);
@@ -210,10 +253,10 @@ function Comparison({ d, kind, against, sample }: { d: Dropped; kind: Squeezable
       <video ref={ref} src={src} muted playsInline preload="auto" className="absolute inset-0 size-full object-contain" style={look} />
     );
   return (
-    <div className="grid gap-1">
+    <div className={big ? "flex min-h-0 flex-1 flex-col gap-1.5" : "grid gap-1"}>
       <div
-        className="relative w-full overflow-hidden rounded-md bg-black ring-1 ring-white/10"
-        style={{ aspectRatio: aspect, maxHeight: "55vh" }}
+        className={cn("relative w-full overflow-hidden rounded-md bg-black ring-1 ring-white/10", big && "min-h-0 flex-1")}
+        style={big ? undefined : { aspectRatio: aspect, maxHeight: "55vh" }}
         onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
           if (!close) return;
           const r = e.currentTarget.getBoundingClientRect();
@@ -261,6 +304,11 @@ function Comparison({ d, kind, against, sample }: { d: Dropped; kind: Squeezable
           <button type="button" className="flex shrink-0 items-center gap-1 whitespace-nowrap text-sky-300 hover:underline" onClick={() => setClose(!close)}>
             <Search className="size-3" aria-hidden="true" />
             {close ? "See all of it" : "Look closer (3×)"}
+          </button>
+        )}
+        {onBig && (
+          <button type="button" className="flex shrink-0 items-center gap-1 whitespace-nowrap text-sky-300 hover:underline" onClick={onBig}>
+            <Maximize2 className="size-3" aria-hidden="true" /> Full screen
           </button>
         )}
         <span className="ml-auto truncate text-white/45">

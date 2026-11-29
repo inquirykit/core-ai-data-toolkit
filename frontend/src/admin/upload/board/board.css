@@ -35,6 +35,17 @@
   border-radius: 10px;
   overflow: hidden;
 }
+/* The icons are lucide's, drawn by their lines; the zoom between them is as wide as its number. */
+.upload-board .react-flow__controls-button svg {
+  fill: none;
+}
+.upload-board .react-flow__controls-button.upload-zoom {
+  width: auto;
+  min-width: 44px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 /* A card, group or box moving to its new place is eased by the browser, not drawn again by React each frame; while
    something is dragged nothing is eased, or the cards would trail behind the pointer and their box. */
 .upload-board .react-flow__node {

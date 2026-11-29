@@ -8,10 +8,10 @@
 // Kept cheap: a node is the same object until something about it changes, so a drag draws again only what moves;
 // the layout's changes are eased by CSS, not by drawing every frame.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, useReactFlow, useStore, useStoreApi, type Node, type NodeChange, type NodeProps } from "@xyflow/react";
+import { Background, BackgroundVariant, ControlButton, Controls, MiniMap, ReactFlow, useReactFlow, useStore, useStoreApi, type FitViewOptions, type Node, type NodeChange, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./board.css";
-import { FolderPlus, Pencil, X } from "lucide-react";
+import { FolderPlus, Maximize, Minus, Pencil, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
 import { GROUP, grouped, type Dropped, type GroupKey } from "../read/sniff";
@@ -39,6 +39,10 @@ const NODE_TYPES = { box: BoxView, group: GroupView, card: CardView, maker: Make
 /** The New bucket button's node. */
 const MAKER = "new";
 const CLICKABLE = { pointerEvents: "all" } as const;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 3;
+/** The board shown whole, clear of the bars above and below it, and no closer than the board fits a drop. */
+const FIT: FitViewOptions = { padding: { top: "110px", bottom: "100px", left: "40px", right: "40px" }, maxZoom: 1.1, duration: 500 };
 
 /** How much a card shows at the board's zoom: 0 far off, 1 at about its size, 2 close. */
 const useDetail = () => useStore((s) => (s.transform[2] < 0.6 ? 0 : s.transform[2] < 1.5 ? 1 : 2));
@@ -348,15 +352,15 @@ export function Board() {
         nodes={nodes}
         nodeTypes={NODE_TYPES}
         colorMode="dark"
-        minZoom={0.1}
-        maxZoom={3}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
         nodesConnectable={false}
         nodesDraggable={!sending}
         selectNodesOnDrag={false}
         deleteKeyCode={null}
         zoomOnDoubleClick={false}
         onlyRenderVisibleElements
-        fitViewOptions={{ padding: { top: "110px", bottom: "100px", left: "40px", right: "40px" }, duration: 500 }}
+        fitViewOptions={FIT}
         onNodesChange={onNodesChange}
         onMoveStart={(e) => {
           if (e) moved.current = true;
@@ -390,7 +394,7 @@ export function Board() {
         <Background variant={BackgroundVariant.Dots} gap={26} size={1.4} color="rgba(130, 150, 215, 0.22)" />
         {items.length > 0 && (
           <>
-            <Controls showInteractive={false} position="bottom-left" style={{ left: 64 }} />
+            <Zoom />
             <MiniMap
               position="bottom-right"
               pannable
@@ -407,6 +411,29 @@ export function Board() {
         <Inspector picked={pickedOf(one)} onPick={(p) => setSelected(new Set(p ? [pickedId(p)] : []))} />
       )}
     </>
+  );
+}
+
+/** The board's zoom, out and in, with how far it is zoomed between: clicked, it goes back to 100%. Then fit to the view. */
+function Zoom() {
+  const zoom = useStore((s) => s.transform[2]);
+  const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
+  const pct = Math.round(zoom * 100);
+  return (
+    <Controls showZoom={false} showFitView={false} showInteractive={false} orientation="horizontal" position="bottom-left" style={{ left: 64 }}>
+      <ControlButton onClick={() => void zoomOut()} disabled={zoom <= MIN_ZOOM} title="Zoom out" aria-label="Zoom out">
+        <Minus />
+      </ControlButton>
+      <ControlButton onClick={() => void zoomTo(1, { duration: 200 })} className="upload-zoom" title="Back to 100%" aria-label={`Zoomed to ${pct}%: back to 100%`}>
+        {pct}%
+      </ControlButton>
+      <ControlButton onClick={() => void zoomIn()} disabled={zoom >= MAX_ZOOM} title="Zoom in" aria-label="Zoom in">
+        <Plus />
+      </ControlButton>
+      <ControlButton onClick={() => void fitView(FIT)} title="Fit view" aria-label="Fit view">
+        <Maximize />
+      </ControlButton>
+    </Controls>
   );
 }
 

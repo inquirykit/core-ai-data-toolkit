@@ -283,7 +283,7 @@ function FilePanel({ d }: { d: Dropped }) {
   const choose = (place: string | null) => dispatch({ type: "choose", ids: [d.id], place });
   return (
     <>
-      {sq?.preview ? <Compare d={d} r={sq} /> : d.preview && <Picture file={d.file} />}
+      {sq?.preview ? <Compare d={d} r={sq} /> : d.preview ? <Picture file={d.file} /> : (d.group === "video" || d.group === "audio") && <Player d={d} />}
       <header className="grid gap-0.5 pr-6">
         <h3 className="flex items-center gap-1.5 text-base font-semibold break-all">
           <GroupIcon group={d.group} color={GROUP[d.group].color} />
@@ -377,6 +377,17 @@ function FilePanel({ d }: { d: Dropped }) {
         </button>
       )}
     </>
+  );
+}
+
+/** A video or a recording, in the panel, with the browser's own controls. */
+function Player({ d }: { d: Dropped }) {
+  const url = useFileUrl(d.file);
+  if (!url) return null;
+  return d.group === "video" ? (
+    <video src={url} controls playsInline preload="metadata" className="max-h-56 w-full rounded-md bg-black ring-1 ring-white/10" />
+  ) : (
+    <audio src={url} controls preload="metadata" className="w-full" />
   );
 }
 

@@ -1,10 +1,11 @@
 // A file's card when there are few enough files to show each one (layout.ts's large and medium tiers): the file
 // itself, as far as the browser can show it, under its name and, in numbers, what is sent and how far it got
-// (tile.ts). A picture (and, once made smaller, the smaller one set in its corner), a video's first frame that plays
-// while the pointer is over it, a recording's play button, the first lines of a text or the first rows of a table; an
-// icon for the rest, and for what the browser cannot open (a HEIC photo in Chrome, say).
+// (tile.ts). A picture (and, once made smaller, the smaller one set in its corner), a video with its play button and,
+// once started, its sound, place and time; a recording's play button; the first lines of a text or the first rows of
+// a table; an icon for the rest, and for what the browser cannot open (a HEIC photo in Chrome, say). The controls
+// neither drag the card nor pick it.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, Check, Pause, Play, X } from "lucide-react";
+import { AlertTriangle, Check, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GROUP, type Dropped } from "../read/sniff";
 import type { Route } from "../route/rules";
@@ -38,7 +39,6 @@ interface MediaCardProps {
 
 export function MediaCard({ d, route, large, width, detail, selected, remove }: MediaCardProps) {
   const { shrunk, session } = useUpload();
-  const [hover, setHover] = useState(false);
   const sq = shrunk.get(d.id);
   const sent = session.sent.get(d.id);
   const progress = progressOf(d, sq, sent);
@@ -52,10 +52,8 @@ export function MediaCard({ d, route, large, width, detail, selected, remove }: 
         selected ? "ring-2 ring-white/80" : sent?.state === "failed" ? "ring-red-400/70" : sent?.state === "done" ? "ring-emerald-400/60" : "ring-white/10",
       )}
       title={tip}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
     >
-      <Media d={d} sq={sq} hover={hover} large={large} roomy={large && width >= 250} />
+      <Media d={d} sq={sq} large={large} roomy={large && width >= 250} />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
       <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
         {sent?.state === "done" ? (
@@ -98,12 +96,12 @@ export function MediaCard({ d, route, large, width, detail, selected, remove }: 
   );
 }
 
-/** ``hover``: the pointer is over the card (a video plays); ``roomy``: the card is large enough for the smaller copy. */
-function Media({ d, sq, hover, large, roomy }: { d: Dropped; sq?: Squeezed; hover: boolean; large: boolean; roomy: boolean }) {
+/** ``roomy``: the card is large enough for the smaller copy. */
+function Media({ d, sq, large, roomy }: { d: Dropped; sq?: Squeezed; large: boolean; roomy: boolean }) {
   const [broken, setBroken] = useState(false);
   if (broken) return <Face d={d} large={large} />;
   if (d.group === "image") return <Picture d={d} sq={sq} roomy={roomy} onBroken={() => setBroken(true)} />;
-  if (d.group === "video") return <Video d={d} hover={hover} onBroken={() => setBroken(true)} />;
+  if (d.group === "video") return <Video d={d} large={large} onBroken={() => setBroken(true)} />;
   if (d.group === "audio") return <Recording d={d} large={large} />;
   if (d.group === "text" || d.group === "data") return <Excerpt d={d} large={large} />;
   return <Face d={d} large={large} />;
@@ -137,19 +135,100 @@ function Picture({ d, sq, roomy, onBroken }: { d: Dropped; sq?: Squeezed; roomy:
   );
 }
 
-function Video({ d, hover, onBroken }: { d: Dropped; hover: boolean; onBroken(): void }) {
+/** A click on a control is the control's: it neither picks the card nor starts a drag (``nodrag``). */
+const own = (e: React.SyntheticEvent) => e.stopPropagation();
+
+const clock = (s: number) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "–:––");
+
+/** Play or pause, in the middle of the card: shown while paused, and on hover while playing. */
+function PlayButton({ playing, large, name, onToggle }: { playing: boolean; large: boolean; name: string; onToggle(): void }) {
+  return (
+    <button
+      type="button"
+      aria-label={playing ? `Pause ${name}` : `Play ${name}`}
+      className={cn(
+        "nodrag nopan absolute top-[42%] left-1/2 grid -translate-x-1/2 -translate-y-1/2 place-content-center rounded-full bg-white/90 text-slate-950 shadow-xl transition hover:scale-105 hover:bg-white",
+        large ? "size-11" : "size-7",
+        playing && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+      )}
+      onClick={(e) => {
+        own(e);
+        onToggle();
+      }}
+    >
+      {playing ? <Pause className={large ? "size-5" : "size-3.5"} aria-hidden="true" /> : <Play className={cn("ml-0.5", large ? "size-5" : "size-3.5")} aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** Plays a media element or pauses it. */
+const toggle = (m: HTMLMediaElement | null) => {
+  if (!m) return;
+  if (m.paused) void m.play().catch(() => undefined);
+  else m.pause();
+};
+
+function Video({ d, large, onBroken }: { d: Dropped; large: boolean; onBroken(): void }) {
   const url = useFileUrl(d.file);
   const video = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const v = video.current;
-    if (!v) return;
-    if (hover) void v.play().catch(() => undefined);
-    else v.pause();
-  }, [hover]);
-  // "#t=0.1" has the browser show a frame, not black, before it plays.
-  return url ? (
-    <video ref={video} src={`${url}#t=0.1`} muted loop playsInline preload="metadata" onError={onBroken} className="absolute inset-0 size-full object-cover" />
-  ) : null;
+  const [playing, setPlaying] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [time, setTime] = useState(0);
+  const [length, setLength] = useState(0);
+  if (!url) return null;
+  return (
+    <>
+      {/* "#t=0.1" has the browser show a frame, not black, before it plays. */}
+      <video
+        ref={video}
+        src={`${url}#t=0.1`}
+        playsInline
+        preload="metadata"
+        muted={muted}
+        onError={onBroken}
+        onPlay={() => {
+          setPlaying(true);
+          setStarted(true);
+        }}
+        onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setLength(e.currentTarget.duration)}
+        className="absolute inset-0 size-full object-cover"
+      />
+      <PlayButton playing={playing} large={large} name={d.name} onToggle={() => toggle(video.current)} />
+      {/* Once started: its sound, where it is, and how long it runs. */}
+      {started && (
+        <div
+          className="nodrag nopan absolute top-1.5 right-8 left-1.5 flex items-center gap-1.5 rounded bg-black/65 px-1.5 py-1 font-mono text-[10px] text-white/85 tabular-nums backdrop-blur-sm"
+          onClick={own}
+          onDoubleClick={own}
+        >
+          <button type="button" aria-label={muted ? "Sound on" : "Sound off"} className="shrink-0 hover:text-white" onClick={() => setMuted(!muted)}>
+            {muted ? <VolumeX className="size-3.5" aria-hidden="true" /> : <Volume2 className="size-3.5" aria-hidden="true" />}
+          </button>
+          <input
+            type="range"
+            aria-label={`Where in ${d.name}`}
+            min={0}
+            max={length || 0}
+            step="any"
+            value={time}
+            className="h-1 min-w-0 flex-1 cursor-pointer accent-white"
+            onChange={(e) => {
+              const v = video.current;
+              if (v) v.currentTime = Number(e.target.value);
+            }}
+          />
+          {large && (
+            <span className="shrink-0">
+              {clock(time)} / {clock(length)}
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** Bars of a recording's look, the same for the same file: not its sound, which is not read here. */
@@ -174,24 +253,8 @@ function Recording({ d, large }: { d: Dropped; large: boolean }) {
           <span key={i} className={cn("rounded-full", large ? "w-1" : "w-0.5")} style={{ height: `${b * 100}%`, background: color }} />
         ))}
       </div>
-      {url && <audio ref={audio} src={url} preload="none" onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />}
-      <button
-        type="button"
-        aria-label={playing ? `Pause ${d.name}` : `Play ${d.name}`}
-        className={cn(
-          "nodrag nopan absolute top-[42%] left-1/2 grid -translate-x-1/2 -translate-y-1/2 place-content-center rounded-full bg-white/90 text-slate-950 shadow-xl transition hover:scale-105 hover:bg-white",
-          large ? "size-11" : "size-7",
-        )}
-        onClick={(e) => {
-          e.stopPropagation();
-          const a = audio.current;
-          if (!a) return;
-          if (a.paused) void a.play().catch(() => undefined);
-          else a.pause();
-        }}
-      >
-        {playing ? <Pause className={large ? "size-5" : "size-3.5"} aria-hidden="true" /> : <Play className={cn("ml-0.5", large ? "size-5" : "size-3.5")} aria-hidden="true" />}
-      </button>
+      {url && <audio ref={audio} src={url} preload="none" onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />}
+      <PlayButton playing={playing} large={large} name={d.name} onToggle={() => toggle(audio.current)} />
     </div>
   );
 }

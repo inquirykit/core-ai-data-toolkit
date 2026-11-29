@@ -254,14 +254,19 @@ export function PlaceOptions({ places }: { places: Place[] }) {
   );
 }
 
-/** A file's panel's tabs: where it goes, how small it is sent (images, videos, recordings), and what it is. */
-type Tab = "where" | "size" | "details";
-const TABS: Record<Tab, string> = { where: "Where it goes", size: "Size", details: "Details" };
+/** A file's panel's tabs: the file at a glance (where it goes, what to look at), how small it is sent (images, videos,
+ * recordings), and what it is. */
+type Tab = "overview" | "size" | "details";
+const TABS: Record<Tab, string> = { overview: "Overview", size: "Size", details: "Details" };
 
+/**
+ * The panel a click opens, at the board's right. A file's has its name and tabs pinned at the top, the tab's content
+ * scrolling under them; a box's and a group's scroll whole.
+ */
 export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked | null): void }) {
   const { session, plan, places } = useUpload();
   // The tab stays as it was from one file to the next.
-  const [tab, setTab] = useState<Tab>("where");
+  const [tab, setTab] = useState<Tab>("overview");
   const items = session.files;
   const d = "file" in picked ? items.find((i) => i.id === picked.file) : undefined;
   const place = "place" in picked ? places.find((p) => p.id === picked.place) : undefined;
@@ -269,39 +274,75 @@ export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked
   const groupFiles = group ? items.filter((i) => i.group === group.kind && plan.routes.get(i.id)?.place === group.place) : [];
   if (!d && !place && !groupFiles.length) return null;
   return (
-    <aside className="absolute top-4 right-4 bottom-28 z-20 grid w-[400px] content-start gap-3 overflow-y-auto rounded-xl bg-[#0a0f1f]/95 p-4 text-sm text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12 animate-in fade-in slide-in-from-right-4">
+    <aside className="absolute top-4 right-4 bottom-28 z-20 flex w-[400px] flex-col overflow-hidden rounded-xl bg-[#0a0f1f]/95 text-sm text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12 animate-in fade-in slide-in-from-right-4">
       <button type="button" aria-label="Close" className="absolute top-3 right-3 z-10 rounded-full bg-black/55 p-1 text-white/70 hover:bg-white/15 hover:text-white" onClick={() => onPick(null)}>
         <X className="size-4" />
       </button>
-      {d && <FilePanel d={d} tab={tab} onTab={setTab} />}
-      {place && <PlacePanel place={place} items={items.filter((i) => plan.routes.get(i.id)?.place === place.id)} onPick={onPick} />}
-      {group && groupFiles.length > 0 && <GroupPanel kind={group.kind} place={places.find((p) => p.id === group.place)} items={groupFiles} onPick={onPick} />}
+      {d ? (
+        <FilePanel d={d} tab={tab} onTab={setTab} />
+      ) : (
+        <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-4">
+          {place && <PlacePanel place={place} items={items.filter((i) => plan.routes.get(i.id)?.place === place.id)} onPick={onPick} />}
+          {group && groupFiles.length > 0 && <GroupPanel kind={group.kind} place={places.find((p) => p.id === group.place)} items={groupFiles} onPick={onPick} />}
+        </div>
+      )}
     </aside>
   );
 }
 
-/** A file: the file itself on top (but on Size, which compares it), what it is, how its send went, then its tabs. */
+/** A file: its name, what it is and its tabs, always at the top; under them the tab, scrolling. */
 function FilePanel({ d, tab, onTab }: { d: Dropped; tab: Tab; onTab(t: Tab): void }) {
+  const kind = squeezable(d);
+  const tabs: Tab[] = kind ? ["overview", "size", "details"] : ["overview", "details"];
+  const open = tabs.includes(tab) ? tab : "overview";
+  const shape = d.media?.width && d.media.height ? ` · ${d.media.width.toLocaleString("en-US")} × ${d.media.height.toLocaleString("en-US")}` : "";
+  return (
+    <>
+      <header className="grid shrink-0 gap-0.5 px-4 pt-4">
+        <h3 className="flex min-w-0 items-center gap-1.5 pr-8 text-base font-semibold" title={d.name}>
+          <GroupIcon group={d.group} color={GROUP[d.group].color} />
+          <span className="truncate">{d.name}</span>
+        </h3>
+        <p className="truncate text-xs text-white/55">
+          {d.kind} · {fmtBytes(d.size)}
+          {shape}
+        </p>
+        <div className="mt-2 flex gap-1 border-b border-white/10" role="tablist" aria-label="About this file">
+          {tabs.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={open === t}
+              className={cn("-mb-px border-b-2 px-2.5 py-1.5 text-[13px]", open === t ? "border-sky-300 text-white" : "border-transparent text-white/55 hover:text-white")}
+              onClick={() => onTab(t)}
+            >
+              {TABS[t]}
+            </button>
+          ))}
+        </div>
+      </header>
+      <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-4 pt-3 pb-4" role="tabpanel">
+        {open === "overview" && <OverviewTab d={d} />}
+        {open === "size" && kind && <SizeTab d={d} kind={kind} />}
+        {open === "details" && <DetailsTab d={d} />}
+      </div>
+    </>
+  );
+}
+
+/**
+ * The file at a glance: itself, how its send went, what to look at, where it goes and why, what could run on it there,
+ * and taking it off the upload.
+ */
+function OverviewTab({ d }: { d: Dropped }) {
   const { plan, dispatch, session, sending } = useUpload();
   const route = plan.routes.get(d.id);
   const warn = concerns(d, route);
-  const kind = squeezable(d);
   const sent = session.sent.get(d.id);
-  const tabs: Tab[] = kind ? ["where", "size", "details"] : ["where", "details"];
-  const open = tabs.includes(tab) ? tab : "where";
   return (
     <>
-      {open !== "size" && (d.preview ? <Picture file={d.file} /> : (d.group === "video" || d.group === "audio") && <Player d={d} />)}
-      <header className="grid gap-0.5 pr-6">
-        <h3 className="flex items-center gap-1.5 text-base font-semibold break-all">
-          <GroupIcon group={d.group} color={GROUP[d.group].color} />
-          {d.name}
-        </h3>
-        <p className="text-xs text-white/55">
-          {d.kind} · {fmtBytes(d.size)}
-          {d.media?.width && d.media.height ? ` · ${d.media.width.toLocaleString("en-US")} × ${d.media.height.toLocaleString("en-US")}` : ""}
-        </p>
-      </header>
+      {d.preview ? <Picture file={d.file} /> : (d.group === "video" || d.group === "audio") && <Player d={d} />}
       {sent && sent.state !== "waiting" && (
         <p className={cn("rounded-md px-2 py-1 text-xs", sent.state === "failed" ? "bg-red-400/12 text-red-200" : sent.state === "done" ? "bg-emerald-400/12 text-emerald-200" : "bg-sky-400/12 text-sky-100")}>
           {sent.state === "failed" ? `Not sent: ${sent.why}` : sent.state === "done" ? sent.note : (sent.note ?? `Sending… ${Math.round((sent.sent / Math.max(1, sent.total)) * 100)}%`)}
@@ -316,23 +357,7 @@ function FilePanel({ d, tab, onTab }: { d: Dropped; tab: Tab; onTab(t: Tab): voi
           ))}
         </ul>
       )}
-      <div className="flex gap-1 border-b border-white/10" role="tablist" aria-label="About this file">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={open === t}
-            className={cn("-mb-px border-b-2 px-2.5 py-1.5 text-[13px]", open === t ? "border-sky-300 text-white" : "border-transparent text-white/55 hover:text-white")}
-            onClick={() => onTab(t)}
-          >
-            {TABS[t]}
-          </button>
-        ))}
-      </div>
-      {open === "where" && <WhereTab d={d} route={route} />}
-      {open === "size" && kind && <SizeTab d={d} kind={kind} />}
-      {open === "details" && <DetailsTab d={d} />}
+      <Where d={d} route={route} />
       {!sending && (
         <button type="button" className="justify-self-start rounded-md bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70" onClick={() => dispatch({ type: "remove", id: d.id })}>
           Remove it from the upload
@@ -343,12 +368,13 @@ function FilePanel({ d, tab, onTab }: { d: Dropped; tab: Tab; onTab(t: Tab): voi
 }
 
 /** Where the file goes: the place, why, what could run on it there; another place, or a new bucket. */
-function WhereTab({ d, route }: { d: Dropped; route?: Route }) {
+function Where({ d, route }: { d: Dropped; route?: Route }) {
   const { known, dispatch, ask, sending } = useUpload();
   const choose = (place: string | null) => dispatch({ type: "choose", ids: [d.id], place });
   if (!route) return null;
   return (
     <section className="grid gap-2">
+      <span className="text-[11px] font-medium tracking-wide text-white/50 uppercase">Goes to</span>
       <select className={FIELD} value={route.place} disabled={sending} onChange={(e) => (e.target.value === NEW_CHOICE ? ask({ ids: [d.id] }) : choose(e.target.value))}>
         <PlaceOptions places={choices(d, known)} />
       </select>

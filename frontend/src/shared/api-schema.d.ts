@@ -1473,9 +1473,9 @@ export interface paths {
          *     (``id``, ``name``, ``size``, ``sha256``, ``content_type``, ``created``), with its download in Location. The
          *     bytes are streamed to disk; an empty body is an empty file. A client that made the file smaller before sending
          *     it (a photo re-encoded, a video at a lower bitrate) says what it was with ``original_sha256`` and
-         *     ``original_size``, both or neither, kept on the row as said, so the same original sent again can be found. 413
-         *     past MAX_FILE_BYTES (at once when the Content-Length says so), 404 for a bucket that is not there, 400 for a
-         *     table that is not a bucket, or for one of the original's two without the other.
+         *     ``original_size``, both or neither, kept on the row as said (nothing checks them), so the same original sent
+         *     again can be found. 413 past MAX_FILE_BYTES (at once when the Content-Length says so), 404 for a bucket that is
+         *     not there, 400 for a table that is not a bucket, or for one of the original's two without the other.
          */
         post: operations["upload_file_db__workspace___bucket___files_post"];
         delete?: never;

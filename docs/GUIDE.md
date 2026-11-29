@@ -1616,7 +1616,8 @@ fit a CSV's columns, a new bucket or table), each card saying why. Drag a card, 
 box to change it, or onto New bucket to make one; a card's or a group's × (on hover) takes it off the upload. Click a group of images, videos or recordings to send them smaller (Smaller looks
 the same; Smallest is for previews and speech; More settings picks the format, quality, frame and bitrate), with
 their originals too if you tick it; a file's own panel compares an image before and after. They are made smaller in
-the browser, so only the smaller bytes go up, and each is kept with `original_sha256` and `original_size`, as above.
+the browser, so only the smaller bytes go up, and each is kept with `original_sha256` and `original_size`, as above
+(what the browser says: the service does not check them).
 A file whose bytes (or whose original's) are in its bucket already, or a second copy in the drop, is marked: remove
 it, or send it anyway.
 

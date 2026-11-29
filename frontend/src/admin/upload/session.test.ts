@@ -56,4 +56,11 @@ describe("session", () => {
     s = session(session(s, { type: "size", id: "a", setting: null }), { type: "keep", id: "a", keep: null });
     expect([s.sizes.size, s.keep.size]).toEqual([0, 0]);
   });
+
+  it("names files anew, and gives one back the name it was dropped with", () => {
+    let s = run({ type: "add", files: [file("a"), file("b")] }, { type: "rename", names: [["a", "trip 01"], ["b", "trip 02"]] });
+    expect(s.files.map((d) => d.name)).toEqual(["trip 01", "trip 02"]);
+    s = session(s, { type: "rename", names: [["a", null]] });
+    expect(s.files.map((d) => d.name)).toEqual([s.files[0].file.name, "trip 02"]);
+  });
 });

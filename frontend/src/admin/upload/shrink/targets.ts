@@ -148,9 +148,9 @@ export interface Squeezed {
   state: "working" | "done" | "same" | "failed";
   /** 0 to 1, while working. */
   progress?: number;
-  /** Done: the smaller file, its name and type, and the image's size in pixels. */
+  /** Done: the smaller file, its extension (its name is the file's, with it) and type, and the image's size in pixels. */
   blob?: Blob;
-  name?: string;
+  ext?: string;
   type?: string;
   width?: number;
   height?: number;

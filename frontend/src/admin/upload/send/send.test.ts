@@ -56,7 +56,7 @@ describe("sendAll", () => {
   });
 
   it("sends a smaller file with what it was made from, and its original first when that is kept", async () => {
-    const shrunk = new Map<string, Squeezed>([["a.png", { state: "done", blob: new Blob(["abc"]), name: "a.webp", type: "image/webp" }]]);
+    const shrunk = new Map<string, Squeezed>([["a.png", { state: "done", blob: new Blob(["abc"]), ext: "webp", type: "image/webp" }]]);
     const plan = planOf([["a.png", place("bucket", "demo", "inbox")]]);
     const alone = client();
     expect((await send([file("a.png")], plan, alone.sender, { shrunk })).get("a.png")).toEqual({ state: "done", note: "Sent smaller" });
@@ -67,6 +67,10 @@ describe("sendAll", () => {
       'upload /db/demo/inbox/_files {"name":"a.png"} 10B image/png',
       'upload /db/demo/inbox/_files {"name":"a.webp","original_sha256":"sha-a.png","original_size":10} 3B image/webp',
     ]);
+    // Renamed after it was made smaller: both go up under the new name.
+    const renamed = client();
+    await send([file("a.png", { name: "beach.png" })], plan, renamed.sender, { shrunk, keep: true });
+    expect(renamed.calls.map((c) => c.split(" ")[2])).toEqual(['{"name":"beach.png"}', '{"name":"beach.webp","original_sha256":"sha-a.png","original_size":10}']);
   });
 
   it("imports rows into their table as their format, and follows the import until they are in", async () => {
@@ -98,7 +102,7 @@ describe("sendAll", () => {
   it("does not send the original again when only its smaller copy failed", async () => {
     let refuse = true;
     const { sender, calls } = client((_, q) => (q.name === "a.webp" && refuse ? new ApiError("The file is larger than MAX_FILE_BYTES", 413) : { id: "f" }));
-    const shrunk = new Map<string, Squeezed>([["a.png", { state: "done", blob: new Blob(["abc"]), name: "a.webp", type: "image/webp" }]]);
+    const shrunk = new Map<string, Squeezed>([["a.png", { state: "done", blob: new Blob(["abc"]), ext: "webp", type: "image/webp" }]]);
     const plan = planOf([["a.png", place("bucket", "demo", "inbox")]]);
     const parts = new Map<string, Set<Part>>();
     expect((await send([file("a.png")], plan, sender, { shrunk, keep: true, parts })).get("a.png")?.state).toBe("failed");

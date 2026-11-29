@@ -1,4 +1,4 @@
-// The upload board's small pieces: a group's icon, and the button to pick files.
+// The upload board's small pieces: a group's icon, the button to pick files, and the look of a field.
 import { useRef, type ReactNode } from "react";
 import { Archive, Box, Database, FileQuestion, FileText, FileType2, FolderOpen, Image, Music, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,9 @@ const ICONS: Record<GroupKey, typeof Image> = {
   model: Box,
   other: FileQuestion,
 };
+
+/** A text field or a list on the board's dark panels. */
+export const FIELD = "w-full rounded-lg bg-white/8 px-2 py-1.5 text-[13px] text-white ring-1 ring-white/15 outline-none focus:ring-sky-400/70 disabled:opacity-50";
 
 export function GroupIcon({ group, className, color }: { group: GroupKey; className?: string; color?: string }) {
   const Icon = ICONS[group];

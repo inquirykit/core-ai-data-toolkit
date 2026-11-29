@@ -336,7 +336,8 @@ export function Board() {
   useEffect(() => {
     if (!selected.size) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.activeElement instanceof HTMLSelectElement || inDialog(e)) return;
+      // Escape in a field (a name being typed) is the field's.
+      if (e.key !== "Escape" || document.activeElement instanceof HTMLSelectElement || document.activeElement instanceof HTMLInputElement || inDialog(e)) return;
       e.stopImmediatePropagation();
       setSelected(new Set());
     };

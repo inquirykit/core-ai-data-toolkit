@@ -4,7 +4,7 @@
 // useShrink keeps each file's result as what applies to it says.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dropped } from "../read/sniff";
-import { containerOf, jobOf, renamed, settingOf, squeezable, type Defaults, type Job, type Setting, type Squeezable, type Squeezed } from "./targets";
+import { containerOf, jobOf, settingOf, squeezable, type Defaults, type Job, type Setting, type Squeezable, type Squeezed } from "./targets";
 
 /** What the worker made: the smaller file, what it is, and its few words. */
 export interface Made {
@@ -232,7 +232,7 @@ export function useShrink(files: Dropped[], defaults: Defaults, sizes: ReadonlyM
             if ("failed" in o) return put(d.id, { state: "failed", note: o.failed });
             const { blob, width, height, note } = o.done;
             const { ext, type } = containerOf(o.done);
-            put(d.id, { state: "done", blob, name: renamed(d.name, ext), type, width, height, note, preview: kind === "image" ? URL.createObjectURL(blob) : undefined });
+            put(d.id, { state: "done", blob, ext, type, width, height, note, preview: kind === "image" ? URL.createObjectURL(blob) : undefined });
           });
       }
     }, SETTLE_MS);

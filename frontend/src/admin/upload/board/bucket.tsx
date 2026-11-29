@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { useAction, type Action } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
 import { homeWorkspace, nameBucket, suggestName, type Place } from "../route/rules";
-import { BOX_COLOR, FIELD, WorkspaceTag } from "./cards";
+import { BOX_COLOR, WorkspaceTag } from "./cards";
+import { FIELD } from "./parts";
 import { useUpload } from "./context";
 
 /** What the dialog is asked: the files to put in the bucket, and the rules' new bucket it names (``from``). */

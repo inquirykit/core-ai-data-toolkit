@@ -1625,7 +1625,9 @@ their originals too if you tick it. A file's panel has its own Size tab, whose c
 the browser, so only the smaller bytes go up, and each is kept with `original_sha256` and `original_size`, as above
 (what the browser says: the service does not check them).
 A file whose bytes (or whose original's) are in its bucket already, or a second copy in the drop, is marked: remove
-it, or send it anyway.
+it, or send it anyway. Click a file's name at the top of its panel to rename it; a group's or a box's panel renames
+all of its files by a pattern, such as `{date} trip {n}` (the day a photo was taken, else the day the file last
+changed, and its number), each keeping its extension.
 
 ### A bucket's remote: its files copied outside the service
 

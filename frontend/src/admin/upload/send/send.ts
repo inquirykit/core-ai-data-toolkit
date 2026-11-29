@@ -10,7 +10,7 @@ import { fmtInt } from "../../../shared/format";
 import type { Dropped } from "../read/sniff";
 import type { Place, Plan } from "../route/rules";
 import type { Sent } from "../session";
-import type { Squeezed } from "../shrink/targets";
+import { renamed, type Squeezed } from "../shrink/targets";
 
 /** What sending needs of the page's client: a test stands in for it. */
 export type Sender = Pick<ApiClient, "upload" | "post" | "get">;
@@ -152,7 +152,7 @@ async function one(d: Dropped, p: Place, sending: Sending, make: (p: Place) => P
     const was = d.sha256 ? { original_sha256: d.sha256, original_size: d.size } : {};
     await tried(() =>
       client.upload("/db/{workspace}/{bucket}/_files", {
-        params: { path, query: { name: smaller.name ?? d.name, ...was } },
+        params: { path, query: { name: smaller.ext ? renamed(d.name, smaller.ext) : d.name, ...was } },
         file: smaller.blob!,
         contentType: smaller.type,
         onProgress: (sent) => report(d.id, { state: "sending", sent: before + sent, total }),

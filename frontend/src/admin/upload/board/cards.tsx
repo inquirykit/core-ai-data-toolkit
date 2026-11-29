@@ -11,7 +11,8 @@ import { choices, placeLabel, placeSummary, type Place, type PlaceKind, type Rou
 import { ORIGINAL, squeezable, type Squeezed } from "../shrink/targets";
 import type { Sent } from "../session";
 import { useUpload } from "./context";
-import { GroupIcon } from "./parts";
+import { FIELD, GroupIcon } from "./parts";
+import { NameField, RenameMany } from "./rename";
 import { SizeTab } from "./compare";
 import { KeepOriginal, SizeChoices, useFileUrl } from "./sizes";
 
@@ -27,8 +28,6 @@ export const BOX_SAYS: Record<PlaceKind, string> = {
   "new-table": "A table is made from the rows",
 };
 
-/** A text field or a list on the board's dark panels. */
-export const FIELD = "w-full rounded-lg bg-white/8 px-2 py-1.5 text-[13px] text-white ring-1 ring-white/15 outline-none focus:ring-sky-400/70 disabled:opacity-50";
 
 /** The workspace a place is in, as a tag before its name. */
 export function WorkspaceTag({ name, big }: { name: string; big?: boolean }) {
@@ -299,9 +298,9 @@ function FilePanel({ d, tab, onTab }: { d: Dropped; tab: Tab; onTab(t: Tab): voi
   return (
     <>
       <header className="grid shrink-0 gap-0.5 px-4 pt-4">
-        <h3 className="flex min-w-0 items-center gap-1.5 pr-8 text-base font-semibold" title={d.name}>
-          <GroupIcon group={d.group} color={GROUP[d.group].color} />
-          <span className="truncate">{d.name}</span>
+        <h3 className="flex min-w-0 items-start gap-1.5">
+          <GroupIcon group={d.group} color={GROUP[d.group].color} className="mt-1" />
+          <NameField key={d.id} d={d} />
         </h3>
         <p className="truncate text-xs text-white/55">
           {d.kind} · {fmtBytes(d.size)}
@@ -511,6 +510,7 @@ function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; 
       ) : (
         <p className="text-xs text-white/50">Empty. Drag files here to put them in this box.</p>
       )}
+      {(place.kind === "bucket" || place.kind === "new-bucket") && items.length > 1 && <RenameMany items={items} />}
     </>
   );
 }
@@ -551,6 +551,7 @@ function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Pl
           <PlaceOptions places={common} />
         </select>
       </section>
+      {items.length > 1 && (place?.kind === "bucket" || place?.kind === "new-bucket") && <RenameMany items={items} />}
       {squeeze && <SizeChoices kind={squeeze} items={ofKind} value={defaults[squeeze] ?? ORIGINAL} onChange={(s) => setDefaults({ ...defaults, [squeeze]: s ?? ORIGINAL })} />}
       {squeeze && (defaults[squeeze]?.level ?? "original") !== "original" && <KeepOriginal checked={Boolean(defaults.keep)} onChange={(keep) => setDefaults({ ...defaults, keep })} />}
       {!sending && (

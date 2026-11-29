@@ -1,4 +1,4 @@
-// One upload: the files dropped, where the admin put each, the buckets made on the board, a file's own size and
+// One upload: the files dropped (each under the name it goes up as), where the admin put each, the buckets made on the board, a file's own size and
 // whether its original is sent too, and how each send went. A reducer, so every change is one step a test can take; the board
 // reads it, and what the reading (read/) and the sending (send/) find comes back through it.
 import type { Extra } from "./read/facts";
@@ -32,6 +32,8 @@ export type Action =
   | { type: "add"; files: Dropped[] }
   | { type: "read"; id: string; extra: Extra }
   | { type: "remove"; id: string }
+  /** Files named anew; null gives one back the name it was dropped with. */
+  | { type: "rename"; names: [string, string | null][] }
   | { type: "clear" }
   | { type: "choose"; ids: string[]; place: string | null }
   /** A bucket made with the New bucket dialog, and the files put in it. */
@@ -74,6 +76,10 @@ export function session(state: Session, action: Action): Session {
         keep: put(state.keep, id, null),
         sent: put(state.sent, id, null),
       };
+    }
+    case "rename": {
+      const to = new Map(action.names);
+      return { ...state, files: state.files.map((d) => (to.has(d.id) ? { ...d, name: to.get(d.id) ?? d.file.name } : d)) };
     }
     case "clear":
       return EMPTY;

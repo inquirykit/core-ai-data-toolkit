@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../../shared/api";
 import type { Dropped } from "../read/sniff";
-import { bucketName, bucketOf, choices, columnFit, newBucket, plan, shownPlaces, suggest, tableName, type Known } from "./rules";
+import { bucketName, bucketOf, choices, columnFit, newBucket, plan, shownPlaces, suggest, tableName, takenBy, type Known } from "./rules";
 
 const file = (name: string, over: Partial<Dropped> = {}): Dropped => ({
   id: name,
@@ -33,7 +33,7 @@ function known(over: Partial<Known> = {}): Known {
     ]),
     files: new Map(),
     catalog: { "vision-language": ["smolvlm"] },
-    newBucket: "uploads",
+    newBucket: "",
     ...over,
   };
 }
@@ -52,8 +52,21 @@ describe("suggest", () => {
     expect(suggest(file("a.pdf", { group: "document", kind: "PDF document" }), none).place).toEqual(newBucket(none));
   });
 
-  it("never offers what something else keeps (a managed workspace's buckets)", () => {
+  it("never offers what something else keeps (a managed workspace's buckets), nor makes anything new there", () => {
     expect(choices(file("sun.png"), known()).map((p) => p.id)).not.toContain("bucket:evidence/files");
+    expect(newBucket(known({ here: { workspace: "evidence", table: "files" } })).workspace).toBe("default");
+  });
+
+  it("puts rows in the bucket whose page they were picked on, as anything else", () => {
+    const onPhotos = known({ here: { workspace: "crm", table: "photos" } });
+    expect(suggest(csv("people.csv", ["name", "email", "country"]), onPhotos).route).toMatchObject({ place: "bucket:crm/photos", why: "The bucket whose page you dropped on" });
+  });
+
+  it("names a new table past the names its workspace has, in the box and among the choices alike", () => {
+    const people = csv("people.csv", ["sku"]);
+    const k = known();
+    expect(suggest(people, k).place.id).toBe("new-table:default/people_2");
+    expect(choices(people, k).map((p) => p.id)).toContain("new-table:default/people_2");
   });
 
   it("sends rows to the table whose fields fit their columns, else to a new table named for the file", () => {
@@ -78,6 +91,12 @@ describe("plan", () => {
     expect(p.routes.get("moon.png")).toMatchObject({ place: "bucket:default/inbox", why: "You put it here", chosen: true });
   });
 
+  it("says a file is in the bucket the admin put it in already", () => {
+    const k = known({ files: new Map([["default/inbox", new Map([["abc", "old.png"]])]]) });
+    const p = plan([file("sun.png", { sha256: "abc" })], k, new Map([["sun.png", "bucket:default/inbox"]]));
+    expect(p.routes.get("sun.png")).toMatchObject({ place: "bucket:default/inbox", why: "You put it here", warn: "Already in inbox as old.png" });
+  });
+
   it("ignores a choice the file cannot take (an image into a table)", () => {
     const p = plan([file("sun.png")], known(), new Map([["sun.png", "table:crm/customers"]]));
     expect(p.routes.get("sun.png")?.place).toBe("bucket:crm/photos");
@@ -87,7 +106,23 @@ describe("plan", () => {
     const items = [file("sun.png"), csv("may.csv", ["name", "email"])];
     const k = known();
     const ids = shownPlaces(items, plan(items, k, new Map()), k).map((p) => p.id);
-    expect(ids).toEqual(["bucket:crm/photos", "table:crm/customers", "bucket:default/inbox", "table:default/people", "new-bucket:default/uploads"]);
+    expect(ids).toEqual(["bucket:crm/photos", "table:crm/customers", "bucket:default/inbox", "table:default/people", "new-bucket:default"]);
+  });
+});
+
+describe("the new bucket", () => {
+  it("is one place per workspace whatever its name, named the first free name until one is typed", () => {
+    const k = known({ workspaces: [workspace("default", [table("uploads", true), table("uploads_2")])] });
+    expect(newBucket(k)).toEqual({ id: "new-bucket:default", kind: "new-bucket", workspace: "default", name: "uploads_3" });
+    expect(newBucket({ ...k, newBucket: "scans" }).id).toBe("new-bucket:default");
+    expect(shownPlaces([file("a.png")], plan([file("a.png")], k, new Map()), k).at(-1)?.id).toBe("new-bucket:default");
+  });
+
+  it("says when a typed name is a bucket or a table already", () => {
+    const k = known();
+    expect(takenBy(k, newBucket({ ...k, newBucket: "inbox" }))).toBe("bucket");
+    expect(takenBy(k, newBucket({ ...k, newBucket: "people" }))).toBe("table");
+    expect(takenBy(k, newBucket({ ...k, newBucket: "scans" }))).toBeNull();
   });
 });
 

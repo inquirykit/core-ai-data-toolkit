@@ -16,7 +16,7 @@ import { fmtBytes, plural } from "../../../shared/format";
 import { rgb } from "../light/gl";
 import type { BoardScene, Live, Rect } from "../light/scene";
 import { GROUP, grouped, type Dropped, type GroupKey } from "../read/sniff";
-import { choices, type Place, type Plan, type Route } from "../route/rules";
+import { choices, newBucket, takenBy, type Place, type Plan, type Route } from "../route/rules";
 import { squeezable } from "../shrink/targets";
 import { BOX_COLOR, BoxHead, FileCard, Inspector, type Picked } from "./cards";
 import { useUpload } from "./context";
@@ -25,7 +25,8 @@ import { GroupIcon } from "./parts";
 import { SqueezeChip } from "./sizes";
 
 type Drag = "none" | "takes" | "refuses";
-type BoxNode = Node<{ place: Place; items: Dropped[]; drag: Drag; over: boolean; flash?: number; newName: string; onRename(name: string): void }, "box">;
+/** A new bucket's box has its name to type (``newName``, as typed or the first free one) and what holds it already. */
+type BoxNode = Node<{ place: Place; items: Dropped[]; drag: Drag; over: boolean; flash?: number; newName: string; taken: "bucket" | "table" | null; onRename(name: string): void }, "box">;
 /** ``remove`` takes files off the board: a card's, or a group's. */
 type GroupNode = Node<{ kind: GroupKey; items: Dropped[]; remove(ids: string[]): void }, "group">;
 type CardNode = Node<{ d: Dropped; route?: Route; remove(ids: string[]): void }, "card">;
@@ -168,7 +169,7 @@ const pickedId = (p: Picked) => ("file" in p ? cardId(p.file) : "group" in p ? g
 export function Board({ live, scene, numOf, onRename }: BoardProps) {
   const { session, plan, known, places, dispatch, sending } = useUpload();
   const items = session.files;
-  const newName = session.newName;
+  const newName = session.newName ?? newBucket(known).name;
   const onChoose = (ids: string[], place: string | null) => dispatch({ type: "choose", ids, place });
   const flow = useReactFlow<AnyNode>();
   const store = useStoreApi();
@@ -269,7 +270,7 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
         measured: { width: b.w, height: b.h },
         selected: selected.has(id),
         zIndex: carrying?.includes(id) ? 1000 : undefined,
-        data: { place: p, items: members.get(p.id) ?? [], drag: dragOf(p), over: over === id, flash: flash.get(p.id), newName, onRename: rename },
+        data: { place: p, items: members.get(p.id) ?? [], drag: dragOf(p), over: over === id, flash: flash.get(p.id), newName, taken: takenBy(known, p), onRename: rename },
       });
     }
     for (const p of places) {
@@ -445,7 +446,7 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
 // --- The nodes --------------------------------------------------------------------------------------------------------
 
 function BoxView({ data, selected }: NodeProps<BoxNode>) {
-  const { place, items, drag, over, flash, newName, onRename } = data;
+  const { place, items, drag, over, flash, newName, taken, onRename } = data;
   const detail = useDetail();
   const color = BOX_COLOR[place.kind];
   const fresh = place.kind === "new-bucket";
@@ -478,7 +479,18 @@ function BoxView({ data, selected }: NodeProps<BoxNode>) {
         boxShadow: ring,
       }}
     >
-      <BoxHead place={place} items={items} big={detail === 0}>
+      <BoxHead
+        place={place}
+        items={items}
+        big={detail === 0}
+        says={
+          taken === "bucket" ? (
+            <span className="text-amber-300">There is a bucket called this: the files go in it</span>
+          ) : taken === "table" ? (
+            <span className="text-red-300">A table is called this: choose another name</span>
+          ) : undefined
+        }
+      >
         {fresh && detail > 0 ? (
           <input
             className="nodrag nopan w-full min-w-0 rounded-md bg-white/8 px-2 py-0.5 text-base font-semibold text-white ring-1 ring-white/15 outline-none focus:ring-purple-300/70"

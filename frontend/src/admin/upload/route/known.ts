@@ -4,7 +4,7 @@
 // made from them: original_sha256).
 import { useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { useApi } from "../../../shared/api";
+import { ApiError, useApi, type ApiClient } from "../../../shared/api";
 import { useHash } from "../../../shared/browser";
 import { locationFromHash } from "../../data/data";
 import type { Dropped } from "../read/sniff";
@@ -48,39 +48,84 @@ export function useKnown(
     [here, workspaces, fields, catalog.data, newBucket],
   );
 
-  // Each file looked for, by its hash, in the bucket the rules pick and in the one the admin put it in.
-  const lookups = useMemo(() => {
-    const out = new Map<string, { workspace: string; bucket: string; sha256: string; field: "sha256" | "original_sha256" }>();
-    for (const d of files) {
-      if (!d.sha256 || sent.has(d.id)) continue;
-      const picked = chosen.get(d.id);
-      const places = [bucketOf(d, base)?.id, picked?.startsWith("bucket:") ? picked : undefined];
-      for (const id of places) {
-        if (!id?.startsWith("bucket:")) continue;
-        const [workspace, bucket] = id.slice("bucket:".length).split("/");
-        for (const field of ["sha256", "original_sha256"] as const) out.set(`${workspace}/${bucket}/${field}/${d.sha256}`, { workspace, bucket, sha256: d.sha256, field });
-      }
-    }
-    return [...out.values()];
-  }, [files, chosen, base, sent]);
+  // Each file looked for, by its hash, in the bucket the rules pick and in the one the admin put it in: one read of
+  // SQL per bucket for all its files, not a request per file.
+  const lookups = useMemo(() => lookupsOf(files, base, chosen, sent), [files, chosen, base, sent]);
   const found = useQueries({
-    queries: lookups.map((l) =>
-      client.queryOptions("get", "/db/{workspace}/{table}", { params: { path: { workspace: l.workspace, table: l.bucket }, query: { [l.field]: l.sha256, _limit: 1 } } }, { enabled: open, retry: false, staleTime: 60_000 }),
-    ),
+    queries: lookups.map((l) => ({
+      queryKey: ["upload", "there", l.workspace, l.bucket, l.hashes],
+      queryFn: () => lookUp(client, l),
+      enabled: open,
+      retry: false,
+      staleTime: 60_000,
+    })),
   });
   const foundKey = found.map((r) => r.dataUpdatedAt).join();
   const known = useMemo(() => {
     const there = new Map<string, Map<string, string>>();
     found.forEach((r, i) => {
-      const row = (r.data as { rows?: { name?: string }[] } | undefined)?.rows?.[0];
-      if (!row) return;
-      const l = lookups[i];
-      const key = `${l.workspace}/${l.bucket}`;
-      if (!there.has(key)) there.set(key, new Map());
-      there.get(key)!.set(l.sha256, l.field === "sha256" ? (row.name ?? "a file") : `${row.name ?? "a file"} (made smaller from it)`);
+      if (r.data?.size) there.set(`${lookups[i].workspace}/${lookups[i].bucket}`, r.data);
     });
     return { ...base, files: there };
   }, [base, foundKey]);
 
   return { known, reading: listing.isLoading, error: listing.error ? String(listing.error) : null };
+}
+
+/** A bucket to look in, and the hashes to look for. */
+export interface Lookup {
+  workspace: string;
+  bucket: string;
+  hashes: string[];
+}
+
+/** What to look for where: each file whose hash is read and that is not sent, in its rules' bucket and its chosen one. */
+export function lookupsOf(files: Dropped[], known: Known, chosen: ReadonlyMap<string, string>, sent: ReadonlySet<string>): Lookup[] {
+  const by = new Map<string, Set<string>>();
+  for (const d of files) {
+    if (!d.sha256 || sent.has(d.id)) continue;
+    const picked = chosen.get(d.id);
+    for (const id of [bucketOf(d, known)?.id, picked]) {
+      if (!id?.startsWith("bucket:")) continue;
+      const key = id.slice("bucket:".length);
+      if (!by.has(key)) by.set(key, new Set());
+      by.get(key)!.add(d.sha256);
+    }
+  }
+  return [...by].map(([key, hashes]) => {
+    const [workspace, bucket] = key.split("/");
+    return { workspace, bucket, hashes: [...hashes].sort() };
+  });
+}
+
+/** How many hashes go in one read. */
+const AT_ONCE = 400;
+
+/**
+ * The files of a bucket with these hashes: hash to the name it has there, a smaller copy's original's too. A bucket
+ * made before files kept their originals' hashes has no such column, and is asked for its own hashes only.
+ */
+async function lookUp(client: ApiClient, l: Lookup): Promise<Map<string, string>> {
+  const table = `"${l.bucket.replace(/"/g, '""')}"`;
+  const out = new Map<string, string>();
+  const made = new Map<string, string>();
+  for (let at = 0; at < l.hashes.length; at += AT_ONCE) {
+    const hashes = l.hashes.slice(at, at + AT_ONCE);
+    const ask = (query: string) => client.post("/db/{workspace}/_query", { params: { path: { workspace: l.workspace } }, body: { query, params: { hashes }, limit: 1000 } });
+    let rows: Record<string, unknown>[];
+    try {
+      rows = (await ask(`SELECT name, sha256, original_sha256 FROM ${table} WHERE list_contains($hashes, sha256) OR list_contains($hashes, original_sha256)`)).rows;
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 400)) throw e;
+      rows = (await ask(`SELECT name, sha256 FROM ${table} WHERE list_contains($hashes, sha256)`)).rows;
+    }
+    for (const r of rows) {
+      const name = String(r.name ?? "a file");
+      if (typeof r.sha256 === "string" && hashes.includes(r.sha256)) out.set(r.sha256, name);
+      if (typeof r.original_sha256 === "string" && hashes.includes(r.original_sha256)) made.set(r.original_sha256, `${name} (made smaller from it)`);
+    }
+  }
+  // The file itself, when it is there, rather than a copy made from it.
+  for (const [hash, name] of made) if (!out.has(hash)) out.set(hash, name);
+  return out;
 }

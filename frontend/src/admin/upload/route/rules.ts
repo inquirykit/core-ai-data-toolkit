@@ -53,11 +53,12 @@ export interface Known {
   /** The files found in a bucket, by "workspace/bucket": SHA-256 (its own, or its original's) to the file's name. */
   files: Map<string, Map<string, string>>;
   catalog: Record<string, string[]>;
-  /** The name of the bucket the "New bucket" box would make. */
+  /** The name typed for the bucket the "New bucket" box would make; empty for the first free one (uploads...). */
   newBucket: string;
 }
 
-const placeId = (kind: PlaceKind, workspace: string, name: string) => `${kind}:${workspace}/${name}`;
+// The new bucket is one per workspace, its id not its name's: typing the name does not make it another place.
+const placeId = (kind: PlaceKind, workspace: string, name: string) => (kind === "new-bucket" ? `new-bucket:${workspace}` : `${kind}:${workspace}/${name}`);
 const place = (kind: PlaceKind, workspace: string, name: string): Place => ({ id: placeId(kind, workspace, name), kind, workspace, name });
 export const placeLabel = (p: Place) => `${p.workspace} / ${p.name}`;
 
@@ -124,7 +125,34 @@ export function holdings(known: Known) {
 }
 
 /** Where something new is made: the page's workspace, else the default one. */
-const homeWorkspace = (known: Known) => known.here.workspace ?? DEFAULT_WORKSPACE;
+/** Where something new is made: the page's workspace, unless something else keeps it; else the default one. */
+const homeWorkspace = (known: Known) =>
+  known.workspaces.some((w) => w.name === known.here.workspace && !w.managed) ? known.here.workspace! : DEFAULT_WORKSPACE;
+
+/** The names of a workspace's tables and buckets. */
+const namesIn = (known: Known, workspace: string) => new Set(known.workspaces.find((w) => w.name === workspace)?.tables.map((t) => t.name) ?? []);
+
+/** What holds a new place's name already: a bucket (a new bucket's files go into it) or a table (it cannot be made). */
+export function takenBy(known: Known, p: Place): "bucket" | "table" | null {
+  if (p.kind !== "new-bucket" && p.kind !== "new-table") return null;
+  const t = known.workspaces.find((w) => w.name === p.workspace)?.tables.find((x) => x.name === p.name);
+  return t ? (t.bucket ? "bucket" : "table") : null;
+}
+
+/** The new table a file's rows would make: named for the file, past the names its workspace has. */
+function newTableFor(d: Dropped, known: Known): Place {
+  const workspace = homeWorkspace(known);
+  const taken = namesIn(known, workspace);
+  let name = tableName(d.name);
+  for (let n = 2; taken.has(name); n++) name = `${tableName(d.name)}_${n}`;
+  return place("new-table", workspace, name);
+}
+
+/** The file is in this bucket already, by its hash or as a smaller copy's original: said on its route. */
+function alreadyIn(d: Dropped, p: Place, known: Known): string | undefined {
+  const there = d.sha256 && known.files.get(`${p.workspace}/${p.name}`)?.get(d.sha256);
+  return there ? `Already in ${p.name} as ${there}` : undefined;
+}
 
 function bucketFor(group: GroupKey, known: Known, buckets: Place[]): { place: Place; why: string } {
   const { workspace, table } = known.here;
@@ -161,11 +189,7 @@ function tableFor(d: Dropped, known: Known, tables: Place[]): { place: Place; wh
   if (here && best?.place === here && best.fit.score >= 0.25) {
     return { place: here, why: `The table you dropped on; ${best.fit.matched} of ${best.fit.of} columns match` };
   }
-  const workspace = homeWorkspace(known);
-  const taken = new Set(known.workspaces.find((w) => w.name === workspace)?.tables.map((t) => t.name) ?? []);
-  let name = tableName(d.name);
-  for (let n = 2; taken.has(name); n++) name = `${tableName(d.name)}_${n}`;
-  return { place: place("new-table", workspace, name), why: best?.fit.matched ? "No table's fields fit its columns well" : "No table has these columns" };
+  return { place: newTableFor(d, known), why: best?.fit.matched ? "No table's fields fit its columns well" : "No table has these columns" };
 }
 
 function nextFor(group: GroupKey, known: Known): Next | undefined {
@@ -183,14 +207,15 @@ export function bucketOf(d: Dropped, known: Known): Place | null {
 /** The rules' place for one file: the place, why, and what could run on it there. */
 export function suggest(d: Dropped, known: Known): { place: Place; route: Route } {
   const { buckets, tables } = holdings(known);
-  if (importable(d) && d.list?.items.length) {
+  // A bucket's page takes whatever is dropped on it (or picked with its Upload button), rows too.
+  const onBucket = buckets.find((b) => b.workspace === known.here.workspace && b.name === known.here.table);
+  if (importable(d) && d.list?.items.length && !onBucket) {
     const t = tableFor(d, known, tables);
     const rows = d.facts.find(([label]) => label === "Rows")?.[1];
     return { place: t.place, route: { place: t.place.id, why: rows ? `${t.why}; ${rows} rows` : t.why } };
   }
   const b = bucketFor(d.group, known, buckets);
-  const there = d.sha256 && known.files.get(`${b.place.workspace}/${b.place.name}`)?.get(d.sha256);
-  const warn = there ? `Already in ${b.place.name} as ${there}` : d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined;
+  const warn = alreadyIn(d, b.place, known) ?? (d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined);
   return { place: b.place, route: { place: b.place.id, why: b.why, next: nextFor(d.group, known), ...(warn && { warn }) } };
 }
 
@@ -198,10 +223,8 @@ export function suggest(d: Dropped, known: Known): { place: Place; route: Route 
 export function choices(d: Dropped, known: Known): Place[] {
   const { buckets, tables } = holdings(known);
   const out = [...buckets];
-  if (importable(d)) out.push(...tables, place("new-table", homeWorkspace(known), tableName(d.name)));
-  const fresh = newBucket(known);
-  if (!buckets.some((b) => b.workspace === fresh.workspace && b.name === fresh.name)) out.push(fresh);
-  return out;
+  if (importable(d)) out.push(...tables, newTableFor(d, known));
+  return [...out, newBucket(known)];
 }
 
 /** A bucket's name from what was typed: letters, digits and single underscores, starting with a letter. */
@@ -211,8 +234,17 @@ export function bucketName(typed: string): string {
   return name || "uploads";
 }
 
-/** The bucket the "New bucket" box would make, in the page's workspace. */
-export const newBucket = (known: Known): Place => place("new-bucket", homeWorkspace(known), known.newBucket);
+/** The bucket the "New bucket" box would make, in the page's workspace: named as typed, else the first free name. */
+export function newBucket(known: Known): Place {
+  const workspace = homeWorkspace(known);
+  let name = known.newBucket;
+  if (!name) {
+    const taken = namesIn(known, workspace);
+    name = "uploads";
+    for (let n = 2; taken.has(name); n++) name = `uploads_${n}`;
+  }
+  return place("new-bucket", workspace, name);
+}
 
 /**
  * The boxes the board shows, in order: the places files go to, then the admin's other buckets (and tables, when rows
@@ -226,7 +258,7 @@ export function shownPlaces(items: Dropped[], plan: Plan, known: Known): Place[]
   shown.push(...buckets.filter((b) => !has(b)).slice(0, 6));
   if (items.some(importable)) shown.push(...tables.filter((t) => !has(t)).slice(0, 4));
   const fresh = newBucket(known);
-  if (!has(fresh) && !buckets.some((b) => b.workspace === fresh.workspace && b.name === fresh.name)) shown.push(fresh);
+  if (!has(fresh)) shown.push(fresh);
   return shown;
 }
 
@@ -246,7 +278,9 @@ export function plan(items: Dropped[], known: Known, chosen: ReadonlyMap<string,
       const p = choices(d, known).find((c) => c.id === pick);
       if (p) {
         places.set(p.id, p);
-        routes.set(d.id, { place: p.id, why: "You put it here", chosen: true, next: p.kind === "bucket" || p.kind === "new-bucket" ? nextFor(d.group, known) : undefined });
+        const warn = p.kind === "bucket" ? alreadyIn(d, p, known) : undefined;
+        const next = p.kind === "bucket" || p.kind === "new-bucket" ? nextFor(d.group, known) : undefined;
+        routes.set(d.id, { place: p.id, why: "You put it here", chosen: true, next, ...(warn && { warn }) });
         continue;
       }
     }

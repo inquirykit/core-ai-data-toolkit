@@ -156,7 +156,7 @@ function amount(place: Place, items: Dropped[]): string {
 }
 
 /** A box's head: what it is, where, what happens to its files, and how many there are. */
-export function BoxHead({ place, items, big, children }: { place: Place; items: Dropped[]; big?: boolean; children?: ReactNode }) {
+export function BoxHead({ place, items, big, says, children }: { place: Place; items: Dropped[]; big?: boolean; says?: ReactNode; children?: ReactNode }) {
   const Icon = BOX_ICON[place.kind];
   const color = BOX_COLOR[place.kind];
   const bytes = items.reduce((s, d) => s + d.size, 0);
@@ -179,7 +179,7 @@ export function BoxHead({ place, items, big, children }: { place: Place; items: 
           {boxWhere(place)}
           {big && items.length > 0 && <span className="text-white/75"> · {amount(place, items)}</span>}
         </span>
-        {!big && <span className="truncate text-[11px] text-white/40">{BOX_SAYS[place.kind]}</span>}
+        {!big && <span className="truncate text-[11px] text-white/40">{says ?? BOX_SAYS[place.kind]}</span>}
       </div>
     </div>
   );

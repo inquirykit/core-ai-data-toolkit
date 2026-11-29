@@ -19,7 +19,7 @@ import { makeLive, makeScene, type BoardScene } from "./light/scene";
 import { detail, limited } from "./read/facts";
 import { GROUP, grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
-import { bucketName, newBucket, plan as makePlan, shownPlaces } from "./route/rules";
+import { bucketName, plan as makePlan, shownPlaces } from "./route/rules";
 import { sendAll } from "./send/send";
 import { EMPTY, session as reduce, type Sent } from "./session";
 import { useShrink } from "./shrink/queue";
@@ -137,7 +137,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
   useEffect(() => () => previews.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
   const sentIds = useMemo(() => new Set([...session.sent].filter(([, s]) => s.state === "done").map(([id]) => id)), [session.sent]);
-  const { known, reading, error } = useKnown(true, session.files, bucketName(session.newName), session.chosen, sentIds);
+  const { known, reading, error } = useKnown(true, session.files, session.newName === null ? "" : bucketName(session.newName), session.chosen, sentIds);
   const plan = useMemo(() => makePlan(session.files, known, session.chosen), [session.files, known, session.chosen]);
   const listed = useMemo(() => shownPlaces(session.files, plan, known), [session.files, plan, known]);
   const places = useSteadyOrder(listed, [...plan.routes.values()].some((r) => r.chosen));
@@ -153,8 +153,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
   );
   const shrunk = useShrink(session.files, defaults, session.sizes, squeezed);
 
-  const onRename = (typed: string) =>
-    dispatch({ type: "rename", typed, from: newBucket(known).id, to: newBucket({ ...known, newBucket: bucketName(typed) }).id });
+  const onRename = (typed: string) => dispatch({ type: "rename", typed });
 
   // Sending: each file's progress a few times a second, and its light rising once it is in.
   const [sending, setSending] = useState(false);

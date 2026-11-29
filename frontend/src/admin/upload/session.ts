@@ -12,8 +12,8 @@ export interface Session {
   files: Dropped[];
   /** A file's place, when the admin chose it: the rules' place otherwise (route/). */
   chosen: ReadonlyMap<string, string>;
-  /** What was typed for the new bucket's name. */
-  newName: string;
+  /** What was typed for the new bucket's name; null until something is (it is then the first free name). */
+  newName: string | null;
   /** A file's own size, over its kind's. */
   sizes: ReadonlyMap<string, Setting>;
   /** Whether a file made smaller is sent with its original, over the kinds' choice. */
@@ -21,7 +21,7 @@ export interface Session {
   sent: ReadonlyMap<string, Sent>;
 }
 
-export const EMPTY: Session = { files: [], chosen: new Map(), newName: "uploads", sizes: new Map(), keep: new Map(), sent: new Map() };
+export const EMPTY: Session = { files: [], chosen: new Map(), newName: null, sizes: new Map(), keep: new Map(), sent: new Map() };
 
 export type Action =
   | { type: "add"; files: Dropped[] }
@@ -29,8 +29,8 @@ export type Action =
   | { type: "remove"; id: string }
   | { type: "clear" }
   | { type: "choose"; ids: string[]; place: string | null }
-  /** The new bucket's name typed, and its place's id before and after: the files in it stay in it. */
-  | { type: "rename"; typed: string; from: string; to: string }
+  /** The new bucket's name typed; its place stays the same place, with the files in it. */
+  | { type: "rename"; typed: string }
   | { type: "size"; id: string; setting: Setting | null }
   | { type: "keep"; id: string; keep: boolean | null }
   | { type: "sent"; id: string; sent: Sent };
@@ -80,11 +80,8 @@ export function session(state: Session, action: Action): Session {
       }
       return { ...state, chosen };
     }
-    case "rename": {
-      const { from, to } = action;
-      const chosen = from === to ? state.chosen : new Map([...state.chosen].map(([id, p]) => [id, p === from ? to : p]));
-      return { ...state, newName: action.typed, chosen };
-    }
+    case "rename":
+      return { ...state, newName: action.typed };
     case "size":
       return { ...state, sizes: put(state.sizes, action.id, action.setting) };
     case "keep":

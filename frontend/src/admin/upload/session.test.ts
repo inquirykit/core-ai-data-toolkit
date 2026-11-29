@@ -28,10 +28,11 @@ describe("session", () => {
     expect([...s.chosen]).toEqual([["a", "bucket:w/x"]]);
   });
 
-  it("keeps the files in the new bucket when it is renamed", () => {
-    const s = run({ type: "add", files: [file("a")] }, { type: "choose", ids: ["a"], place: "new-bucket:default/uploads" }, { type: "rename", typed: "Scans", from: "new-bucket:default/uploads", to: "new-bucket:default/scans" });
+  it("keeps the name typed for the new bucket, and its files where they are", () => {
+    expect(EMPTY.newName).toBeNull();
+    const s = run({ type: "add", files: [file("a")] }, { type: "choose", ids: ["a"], place: "new-bucket:default" }, { type: "rename", typed: "Scans" });
     expect(s.newName).toBe("Scans");
-    expect(s.chosen.get("a")).toBe("new-bucket:default/scans");
+    expect(s.chosen.get("a")).toBe("new-bucket:default");
   });
 
   it("forgets everything of a file it removes, and of every file it clears, but the name typed", () => {

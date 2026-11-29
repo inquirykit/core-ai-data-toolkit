@@ -1610,12 +1610,14 @@ too. Each file is `DATA_DIR/files/<workspace>/<bucket>/<id>`; a new bucket whose
 folder already holds files, or whose name differs from another bucket's
 folder only by case (one folder on macOS's disks), is refused (`409`).
 
-In `/admin`, drag files onto any page, or press a bucket's Upload files: they are sorted into boxes, a box per
-place they will go (the bucket or table whose page you are on, a bucket whose name fits them, a table whose fields
-fit a CSV's columns, a new bucket or table), each card saying why. Each box names its workspace before its name, as
-two workspaces may each have a bucket of the same name. Drag a card, a group or a whole box into another box to change
-it; a card's or a group's × (on hover) takes it off the upload. New bucket (click it, drop files on it, or pick it in
-a file's or a group's list) asks for the workspace and the name, and makes the bucket at once, empty: its files go up
+In `/admin`, drag files onto any page, or press a bucket's Upload files: each is given the place it will go (the
+bucket or table whose page you are on, a bucket whose name fits it, a table whose fields fit a CSV's columns, a new
+bucket or table), saying why. Up to six files are shown as a gallery, a large tile each: its label names where it goes
+and is the list to pick another place from. More are shown as a board of boxes, a box per place: drag a card, a group
+or a whole box into another box to change it. Switch between the two at the top. Places are named with their
+workspace first ("crm / photos"), as two workspaces may each have a bucket of the same name. A file's × (on hover)
+takes it off the upload. New bucket (on the board, click it or drop files on it;
+in either view, pick it in a file's list) asks for the workspace and the name, and makes the bucket at once, empty: its files go up
 when you upload, and while the board is open only the files you put in it go there. A name a bucket of that workspace
 has puts the files in that one. The bucket the board suggests when there is none (uploads) is made on Upload, unless
 you name it first. Click a group of images, videos or recordings to send them smaller (Smaller looks

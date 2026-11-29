@@ -2,20 +2,18 @@
 // each a card, zoomed and panned. Anything can be dragged into another box: a card, a group (all its files), a whole
 // box (all of its files), or several picked with Shift-drag or ⌘-click; a box let go on empty board stays there.
 // After the boxes, New bucket opens the dialog that makes one (bucket.tsx): clicked, or with the files dropped on it.
-// Light only on events: a dropped file's points land on its card, a moved file's stream from where it was to where
-// it is, and the box it went into flashes.
+// The box a file went into, dropped or moved, flashes. Board.tsx is the view of many files; a few are drawn as the
+// gallery (gallery/).
 //
 // Kept cheap: a node is the same object until something about it changes, so a drag draws again only what moves;
 // the layout's changes are eased by CSS, not by drawing every frame.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, useReactFlow, useStore, useStoreApi, type Node, type NodeChange, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./board.css";
 import { FolderPlus, GripVertical, Pencil, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
-import { rgb } from "../light/gl";
-import type { BoardScene, Live, Rect } from "../light/scene";
 import { GROUP, grouped, type Dropped, type GroupKey } from "../read/sniff";
 import { choices, takenBy, type Place, type Plan, type Route } from "../route/rules";
 import { squeezable } from "../shrink/targets";
@@ -75,13 +73,6 @@ function useSteady(next: AnyNode[]): AnyNode[] {
   return out;
 }
 
-export interface BoardProps {
-  live: Live;
-  scene: RefObject<BoardScene | null>;
-  /** The scene's number for a file. */
-  numOf(id: string): number;
-}
-
 /**
  * The boxes in the rules' order until the admin first moves a file (``hold``), then in that order, so a box keeps its
  * place while files move between them (the rules put boxes with files first, which would shuffle them on every move);
@@ -112,35 +103,17 @@ function useMembers(items: Dropped[], plan: Plan) {
   }, [items, plan]);
 }
 
-/**
- * The events the light is drawn for, once a change is on the page: a file that went into another box streams from
- * where its card was (``cards``, the scene's space, as the last drawing left it) to where it is now; each box a file
- * came into, dropped or moved, flashes (``setFlash``: the box's place to when).
- */
-function useMoves(
-  items: Dropped[],
-  plan: Plan,
-  cards: () => Map<string, Rect>,
-  scene: RefObject<BoardScene | null>,
-  numOf: (id: string) => number,
-  setFlash: Dispatch<SetStateAction<ReadonlyMap<string, number>>>,
-) {
+/** Each box a file came into, dropped or moved, flashes, once the change is on the page (``setFlash``: the box's place to when). */
+function useArrivals(items: Dropped[], plan: Plan, setFlash: Dispatch<SetStateAction<ReadonlyMap<string, number>>>) {
   const was = useRef(new Map<string, string>());
-  const last = useRef(new Map<string, Rect>());
   useLayoutEffect(() => {
     const arrived = new Set<string>();
     for (const d of items) {
       const p = plan.routes.get(d.id)?.place;
       if (!p) continue;
-      const before = was.current.get(d.id);
-      if (before !== p) {
-        arrived.add(p);
-        const from = before ? last.current.get(d.id) : undefined;
-        if (from) scene.current?.move(numOf(d.id), rgb(GROUP[d.group].color), from);
-      }
+      if (was.current.get(d.id) !== p) arrived.add(p);
       was.current.set(d.id, p);
     }
-    last.current = cards();
     if (!arrived.size) return;
     const t = Date.now();
     setFlash((prev) => new Map([...prev, ...[...arrived].map((p) => [p, t] as const)]));
@@ -171,7 +144,7 @@ const pickedOf = (id: string): Picked => {
 };
 const pickedId = (p: Picked) => ("file" in p ? cardId(p.file) : "group" in p ? groupId(p.group.place, p.group.kind) : boxId(p.place));
 
-export function Board({ live, scene, numOf }: BoardProps) {
+export function Board() {
   const { session, plan, known, places, dispatch, ask, sending } = useUpload();
   const items = session.files;
   const onChoose = (ids: string[], place: string | null) => dispatch({ type: "choose", ids, place });
@@ -193,15 +166,6 @@ export function Board({ live, scene, numOf }: BoardProps) {
   const [over, setOver] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const byId = useMemo(() => new Map(items.map((d) => [d.id, d])), [items]);
-
-  // The scene follows the board's pan and zoom without the board drawing again.
-  useEffect(() => {
-    const follow = (t: [number, number, number]) => {
-      live.view = [t[0], t[1], t[2]];
-    };
-    follow(store.getState().transform);
-    return store.subscribe((s) => follow(s.transform));
-  }, [store, live]);
 
   // Each drop is shown whole, clear of the bars, and again as the boxes grow in the seconds the files are read, unless
   // the board was zoomed or moved by hand. A file moved later does not move the view.
@@ -238,21 +202,13 @@ export function Board({ live, scene, numOf }: BoardProps) {
   const dragOf = (p: Place): Drag => (!carrying ? "none" : carried.some((d) => takes(d, p.id)) ? "takes" : "refuses");
   const pos = (id: string, fallback: XY): XY => moving.get(id) ?? fallback;
 
-  // Files taken off the board, each breaking into its light where its card was.
-  const cardsRef = useRef(new Map<string, Rect>());
-  const byIdRef = useRef(byId);
-  byIdRef.current = byId;
+  // Files taken off the board.
   const remove = useCallback(
     (ids: string[]) => {
-      for (const id of ids) {
-        const d = byIdRef.current.get(id);
-        const at = cardsRef.current.get(id);
-        if (d && at) scene.current?.scatter(numOf(id), rgb(GROUP[d.group].color), at);
-        dispatch({ type: "remove", id });
-      }
+      for (const id of ids) dispatch({ type: "remove", id });
       setSelected((prev) => new Set([...prev].filter((s) => !ids.some((id) => s === cardId(id)))));
     },
-    [dispatch, numOf, scene],
+    [dispatch],
   );
 
   const fresh: AnyNode[] = [];
@@ -334,27 +290,7 @@ export function Board({ live, scene, numOf }: BoardProps) {
   }
   const nodes = useSteady(fresh);
 
-  // Where each card is on the board, wherever its box and group are (while dragged too): where a file's light lands.
-  const cards = new Map<string, Rect>();
-  for (const p of places) {
-    const b = at.box.get(p.id);
-    if (!b) continue;
-    const B = pos(boxId(p.id), b);
-    for (const g of groupsOf.get(p.id) ?? []) {
-      const gb = at.group.get(groupId(p.id, g.kind));
-      if (!gb) continue;
-      const G = pos(groupId(p.id, g.kind), gb);
-      for (const d of g.items) {
-        const c = at.card.get(cardId(d.id));
-        if (!c) continue;
-        const C = pos(cardId(d.id), c);
-        cards.set(d.id, { x: B.x + G.x + C.x, y: B.y + G.y + C.y, w: CARD_W, h: CARD_H });
-      }
-    }
-  }
-  live.targets = new Map([...cards].map(([id, r]) => [numOf(id), r]));
-  useMoves(items, plan, () => cards, scene, numOf, setFlash);
-  cardsRef.current = cards;
+  useArrivals(items, plan, setFlash);
 
   /** Where the pointer is on the board. */
   const pointer = (e: MouseEvent | TouchEvent) => {

@@ -1,6 +1,6 @@
 // Where everything is on the upload board: a box per place, in rows about as wide as the window is for its height (or
 // where the admin let one go), and the New bucket button last; in a box, its files in a group per kind, small groups
-// side by side; in a group, its cards. Plain numbers in the board's space, so the board, the light and a test share them.
+// side by side; in a group, its cards. Plain numbers in the board's space, so the board and a test share them.
 import type { Dropped, GroupKey } from "../read/sniff";
 import type { Place } from "../route/rules";
 

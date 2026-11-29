@@ -1,13 +1,13 @@
 // The drop-anywhere uploader of /admin: files dragged over any page open a board over the whole window that sorts
 // them into the places they should go, says why, makes them smaller if asked, and sends them. Unseen until then.
-// This part listens to the window and is all every page loads; the board (Stage.tsx: React Flow, the light, the
+// This part listens to the window and is all every page loads; the board (Stage.tsx: the gallery, React Flow, the
 // reading, Mediabunny's worker) loads with the first drag. A drag the page itself started (a row, a card) is not
 // files, and is left to the page.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Boundary } from "../../shared/boundary";
 import { entriesOf, walk } from "./read/dropped";
-import type { Drop, Pointer } from "./Stage";
+import type { Drop } from "./Stage";
 
 const Stage = lazy(() => import("./Stage").then((m) => ({ default: m.Stage })));
 
@@ -26,7 +26,6 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
   const [open, setOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [drops, setDrops] = useState<Drop[]>([]);
-  const pointer = useRef<Pointer>({ dragging: false, x: 0, y: 0, moved: () => {} });
   const holding = useRef(false);
   const count = useRef(0);
   useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
@@ -35,31 +34,24 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
   useEffect(() => {
     let leaving = 0;
     const stay = () => clearTimeout(leaving);
-    const point = (e: DragEvent, dragging: boolean) => {
-      Object.assign(pointer.current, { dragging, x: e.clientX, y: e.clientY });
-      pointer.current.moved();
-    };
     const enter = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       stay();
       setOpen(true);
       setDragging(true);
-      point(e, true);
     };
     const over = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       e.dataTransfer!.dropEffect = "copy";
       stay();
-      point(e, true);
     };
     // A drag that leaves the window closes an empty board.
     const leave = (e: DragEvent) => {
       if (e.relatedTarget || !hasFiles(e)) return;
       stay();
       leaving = window.setTimeout(() => {
-        point(e, false);
         setDragging(false);
         if (!holding.current) setOpen(false);
       }, 120);
@@ -69,11 +61,9 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
       e.preventDefault();
       e.stopPropagation();
       stay();
-      point(e, false);
       setDragging(false);
-      const at = { x: e.clientX, y: e.clientY };
       const take = (files: File[]) => {
-        if (files.length) setDrops((prev) => [...prev, { n: ++count.current, files, ...at }]);
+        if (files.length) setDrops((prev) => [...prev, { n: ++count.current, files }]);
         else if (!holding.current) setOpen(false);
       };
       // A folder is walked for its files; its entries are only there while the event lasts.
@@ -88,7 +78,7 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
       const files = (e as CustomEvent<File[]>).detail;
       if (!files.length) return;
       setOpen(true);
-      setDrops((prev) => [...prev, { n: ++count.current, files, x: innerWidth / 2, y: innerHeight / 2 }]);
+      setDrops((prev) => [...prev, { n: ++count.current, files }]);
     };
     addEventListener(OPEN, picked);
     addEventListener("dragenter", enter, true);
@@ -115,7 +105,7 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
   return (
     <Boundary what="Upload">
       <Suspense fallback={<div className="fixed inset-0 z-[70] bg-[#04060d]/90" />}>
-        <Stage dragging={dragging} drops={drops} onTaken={onTaken} pointer={pointer} holding={holding} onClose={onClose} />
+        <Stage dragging={dragging} drops={drops} onTaken={onTaken} holding={holding} onClose={onClose} />
       </Suspense>
     </Boundary>
   );

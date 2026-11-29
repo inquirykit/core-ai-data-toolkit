@@ -1,4 +1,4 @@
-/* React Flow on the upload board's dark stage, in either theme, since the light drawn over it glows on black. The
+/* React Flow on the upload board's dark stage, in either theme, as the stage is dark in both. The
    stage's gradient is the board's background. */
 .upload-board {
   --xy-background-color: transparent;
@@ -43,7 +43,7 @@
 .upload-board.is-dragging .react-flow__node {
   transition: none;
 }
-/* A box a file just came into: a ring of its colour that flares as the file's light lands, then fades. */
+/* A box a file just came into: a ring of its colour that flares, then fades. */
 @keyframes upload-flash {
   0% {
     opacity: 0;

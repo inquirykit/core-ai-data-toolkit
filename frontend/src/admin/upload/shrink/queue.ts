@@ -167,15 +167,13 @@ export function shrinkQueue(): ShrinkQueue {
 
 /**
  * Each file's result, as what applies to it says (its own size, else its kind's: ``defaults``, ``sizes``): made
- * again when that changes, stopped when the file leaves. ``onDone`` is told of each file made smaller.
+ * again when that changes, stopped when the file leaves.
  */
-export function useShrink(files: Dropped[], defaults: Defaults, sizes: ReadonlyMap<string, Setting>, onDone?: (id: string) => void): ReadonlyMap<string, Squeezed> {
+export function useShrink(files: Dropped[], defaults: Defaults, sizes: ReadonlyMap<string, Setting>): ReadonlyMap<string, Squeezed> {
   const [results, setResults] = useState<ReadonlyMap<string, Squeezed>>(new Map());
   // A file's id to the choice it was last made with.
   const ran = useRef(new Map<string, string>());
   const urls = useRef(new Map<string, string>());
-  const doneRef = useRef(onDone);
-  doneRef.current = onDone;
 
   const put = useCallback((id: string, r: Squeezed | null) => {
     const old = urls.current.get(id);
@@ -233,7 +231,6 @@ export function useShrink(files: Dropped[], defaults: Defaults, sizes: ReadonlyM
             const { blob, width, height, note } = o.done;
             const { ext, type } = containerOf(o.done);
             put(d.id, { state: "done", blob, name: renamed(d.name, ext), type, width, height, note, preview: kind === "image" ? URL.createObjectURL(blob) : undefined });
-            doneRef.current?.(d.id);
           });
       }
     }, SETTLE_MS);

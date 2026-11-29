@@ -1,11 +1,13 @@
-// The upload board over the page, once files were dragged in (Upload.tsx loads it then): it reads each file (read/),
-// picks its place with the rules against what the service holds (route/), makes the chosen ones smaller (shrink/),
-// draws the boxes and the light (board/, light/), and sends what the admin settled (send/). One session reducer holds
-// the upload; the board's parts read it through UploadContext.
+// The uploader over the page, once files were dragged in (Upload.tsx loads it then): it reads each file (read/), picks
+// its place with the rules against what the service holds (route/), makes the chosen ones smaller (shrink/), shows
+// them, and sends what the admin settled (send/). A few files are shown as a gallery of large tiles (gallery/), more
+// as the board of boxes (board/); the admin can switch. One session reducer holds the upload; both views read it
+// through UploadContext.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReactFlowProvider } from "@xyflow/react";
-import { Loader2, Square, Upload as UploadIcon, X } from "lucide-react";
+import { LayoutGrid, Loader2, Square, Upload as UploadIcon, Workflow, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
@@ -15,10 +17,9 @@ import { inDialog, NewBucketDialog, type Ask } from "./board/bucket";
 import { concerns } from "./board/cards";
 import { UploadContext, useUpload, type Upload } from "./board/context";
 import { PickButtons } from "./board/parts";
-import { rgb, useScene } from "./light/gl";
-import { makeLive, makeScene, type BoardScene } from "./light/scene";
+import { Gallery } from "./gallery/Gallery";
 import { detail, limited } from "./read/facts";
-import { GROUP, grouped, sniff, type Dropped } from "./read/sniff";
+import { grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
 import { plan as makePlan, shownPlaces } from "./route/rules";
 import { sendAll, type Part } from "./send/send";
@@ -30,33 +31,27 @@ import { readDefaults, sentSize, writeDefaults, type Defaults } from "./shrink/t
  * and where the board looks for files already sent. */
 const SENT_CHANGES = [["db"], ["get", "/db"], ["get", "/db/{workspace}"], ["get", "/db/{workspace}/{table}"], ["get", "/queue"], ["upload", "there"]] as const;
 
-/** Files dropped, waiting for the board to take them: where they were let go, numbered. */
+/** Files dropped, waiting for the board to take them, numbered. */
 export interface Drop {
   n: number;
   files: File[];
-  x: number;
-  y: number;
 }
 
-/** The pointer while files are dragged over the window, kept by Upload.tsx; ``moved`` tells the light. */
-export interface Pointer {
-  dragging: boolean;
-  x: number;
-  y: number;
-  moved(): void;
-}
+/** The two ways the files are shown: large tiles for a few, boxes of cards for many. */
+export type View = "gallery" | "board";
+/** Up to this many files are a gallery, unless the admin chose the board. */
+export const GALLERY_MOST = 6;
 
 interface StageProps {
   dragging: boolean;
   drops: Drop[];
   onTaken(n: number): void;
-  pointer: React.RefObject<Pointer>;
   /** Whether the board holds files: a drag that leaves the window closes an empty one. */
   holding: React.RefObject<boolean>;
   onClose(): void;
 }
 
-export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: StageProps) {
+export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps) {
   const client = useApi();
   const [session, dispatch] = useReducer(reduce, EMPTY);
   const [defaults, setDefaultsState] = useState<Defaults>(readDefaults);
@@ -64,33 +59,18 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
     setDefaultsState(d);
     writeDefaults(d);
   }, []);
-  const live = useMemo(makeLive, []);
-  const scene = useRef<BoardScene | null>(null);
-  const nums = useRef(new Map<string, number>());
-  const counter = useRef(0);
-  const numOf = useCallback((id: string) => nums.current.get(id) ?? 0, []);
   holding.current = session.files.length > 0;
+  // The view the admin chose, else the one for how many files there are.
+  const [chosenView, setView] = useState<View | null>(null);
+  const view: View = chosenView ?? (session.files.length <= GALLERY_MOST ? "gallery" : "board");
 
-  // The pointer, while files are dragged over the window, draws the light's portal.
-  useEffect(() => {
-    pointer.current.moved = () => {
-      live.dragging = pointer.current.dragging;
-      live.hover.x = pointer.current.x;
-      live.hover.y = pointer.current.y;
-      live.wake();
-    };
-    return () => {
-      pointer.current.moved = () => {};
-    };
-  }, [pointer, live]);
-
-  // Files land on the board where they were let go: each bursts into its points there, then is read, a few at a
-  // time. One that cannot be read at all (a file gone since) is named and left out; the others go on.
+  // Files dropped are shown at once, then read, a few at a time. One that cannot be read at all (a file gone since)
+  // is named and left out; the others go on.
   const read = useMemo(() => limited(4), []);
   const onBoard = useRef(new Set<string>());
   onBoard.current = new Set(session.files.map((d) => d.id));
   const take = useCallback(
-    async (files: File[], x: number, y: number) => {
+    async (files: File[]) => {
       const tried = await Promise.allSettled(files.map(sniff));
       const sniffed = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
       const lost = files.filter((_, i) => tried[i].status === "rejected").map((f) => f.name);
@@ -98,12 +78,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
       if (!sniffed.length) return;
       dispatch({ type: "add", files: sniffed });
       for (const d of sniffed) onBoard.current.add(d.id);
-      const [ox, oy, zoom] = live.view;
-      live.shock = { x, y, t: performance.now() / 1000 };
       for (const d of sniffed) {
-        const n = ++counter.current;
-        nums.current.set(d.id, n);
-        scene.current?.burst(n, rgb(GROUP[d.group].color), d.size, (x - ox) / zoom, (y - oy) / zoom);
         void read(() => detail(d)).then((extra) => {
           // Taken off the board before it was read: its picture goes with it.
           if (!onBoard.current.has(d.id)) {
@@ -114,7 +89,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
         });
       }
     },
-    [live, read],
+    [read],
   );
   // Each drop taken once, though an effect may run twice (React's development mode does).
   const taken = useRef(new Set<number>());
@@ -123,7 +98,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
       if (taken.current.has(d.n)) continue;
       taken.current.add(d.n);
       onTaken(d.n);
-      void take(d.files, d.x, d.y);
+      void take(d.files);
     }
   }, [drops, onTaken, take]);
 
@@ -147,26 +122,17 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
   const places = useSteadyOrder(listed, [...plan.routes.values()].some((r) => r.chosen));
   const keep = useCallback((d: Dropped) => session.keep.get(d.id) ?? Boolean(defaults.keep), [session.keep, defaults.keep]);
 
-  // A file made smaller draws its light in, where its card is.
-  const squeezed = useCallback(
-    (id: string) => {
-      const at = live.targets.get(numOf(id));
-      if (at) scene.current?.squeeze(numOf(id), rgb("#6ee7b7"), at);
-    },
-    [live, numOf],
-  );
-  const shrunk = useShrink(session.files, defaults, session.sizes, squeezed);
+  const shrunk = useShrink(session.files, defaults, session.sizes);
 
   // What the New bucket dialog was opened for, while it is open.
   const [asking, setAsking] = useState<Ask | null>(null);
 
-  // Sending: each file's progress a few times a second, and its light rising once it is in; then what it changed is
-  // loaded again wherever the page shows it. The parts of each file that are in are kept for a try again.
+  // Sending: each file's progress a few times a second; then what it changed is loaded again wherever the page shows
+  // it. The parts of each file that are in are kept for a try again.
   const stop = useRef<AbortController | null>(null);
   const parts = useRef(new Map<string, Set<Part>>());
   const send = useAction(async () => {
     const done = new Set([...session.sent].filter(([, s]) => s.state === "done").map(([id]) => id));
-    const byId = new Map(session.files.map((d) => [d.id, d]));
     const told = new Map<string, number>();
     const report = (id: string, sent: Sent) => {
       if (sent.state === "sending") {
@@ -175,9 +141,6 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
         told.set(id, share);
       }
       dispatch({ type: "sent", id, sent });
-      const d = byId.get(id);
-      const at = live.targets.get(numOf(id));
-      if (sent.state === "done" && d && at) scene.current?.lift(numOf(id), rgb(GROUP[d.group].color), at);
     };
     const ctrl = new AbortController();
     stop.current = ctrl;
@@ -198,8 +161,8 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
       if (unsent && !sure) return setConfirming(true);
       setConfirming(false);
       setAsking(null);
+      setView(null);
       dispatch({ type: "clear" });
-      nums.current.clear();
       parts.current.clear();
       onClose();
     },
@@ -221,11 +184,11 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
     <UploadContext.Provider value={context}>
       <Overlay
         dragging={dragging}
-        live={live}
-        scene={scene}
+        view={view}
+        onView={setView}
         reading={reading}
         readError={error}
-        onAdd={(files) => void take(files, innerWidth / 2, innerHeight / 2)}
+        onAdd={(files) => void take(files)}
         onClose={() => close()}
         confirming={confirming ? unsent : 0}
         onKeep={() => setConfirming(false)}
@@ -233,11 +196,15 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
         onUpload={() => void send.run()}
         onStop={() => stop.current?.abort()}
       >
-        <ReactFlowProvider>
-          <div className="absolute inset-0">
-            <Board live={live} scene={scene} numOf={numOf} />
-          </div>
-        </ReactFlowProvider>
+        {view === "gallery" ? (
+          <Gallery />
+        ) : (
+          <ReactFlowProvider>
+            <div className="absolute inset-0">
+              <Board />
+            </div>
+          </ReactFlowProvider>
+        )}
       </Overlay>
       <NewBucketDialog ask={sending ? null : asking} onClose={() => setAsking(null)} />
     </UploadContext.Provider>
@@ -248,8 +215,8 @@ const BAR = "absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center 
 
 interface OverlayProps {
   dragging: boolean;
-  live: ReturnType<typeof makeLive>;
-  scene: React.RefObject<BoardScene | null>;
+  view: View;
+  onView(v: View): void;
   reading: boolean;
   readError: string | null;
   onAdd(files: File[]): void;
@@ -263,13 +230,15 @@ interface OverlayProps {
   children: React.ReactNode;
 }
 
-/** The window-filling stage: the board, the light over it, and the bars. */
-function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, confirming, onKeep, onDiscard, onUpload, onStop, children }: OverlayProps) {
+/** The two views, as the header's switch names them. */
+const VIEWS: { view: View; label: string; Icon: typeof LayoutGrid }[] = [
+  { view: "gallery", label: "Gallery", Icon: LayoutGrid },
+  { view: "board", label: "Board", Icon: Workflow },
+];
+
+/** The window-filling stage: the gallery or the board, and the bars. */
+function Overlay({ dragging, view, onView, reading, readError, onAdd, onClose, confirming, onKeep, onDiscard, onUpload, onStop, children }: OverlayProps) {
   const { session, plan, shrunk, sending } = useUpload();
-  const canvas = useRef<HTMLCanvasElement>(null);
-  // At one pixel per CSS pixel: the light is soft, and a full window at 2× costs four times the fill.
-  const { failed, wake } = useScene(canvas, (gl) => (scene.current = makeScene(gl, live)), 1);
-  live.wake = wake;
   const items = session.files;
   const empty = items.length === 0;
   const sendable = items;
@@ -289,7 +258,8 @@ function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, co
     },
     [0, 0],
   );
-  const boxes = used === 1 ? "1 box" : `${used} boxes`;
+  // The board's places are boxes; the gallery's are only named.
+  const boxes = view === "board" ? (used === 1 ? "1 box" : `${used} boxes`) : plural(used, "place");
 
   return (
     <div
@@ -297,9 +267,8 @@ function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, co
       style={{ background: "radial-gradient(1400px 900px at 50% -10%, #0c1433 0%, #060a1a 45%, #04060d 100%)" }}
     >
       {children}
-      {/* Over the board, so a file's light is seen landing on its card; it lets every click through. */}
-      <canvas ref={canvas} className="pointer-events-none absolute inset-0 z-10 size-full" />
-      {failed.current && <p className="absolute inset-x-0 top-3 text-center text-xs text-white/60">This browser has no WebGL2: the board works, without its light.</p>}
+      {/* Files dragged over the window: the whole of it takes them. */}
+      {dragging && <div className="pointer-events-none absolute inset-3 z-30 rounded-[28px] border-2 border-dashed border-sky-300/45 bg-sky-400/[0.04] animate-in fade-in" />}
 
       {empty && (
         <div className="pointer-events-none absolute inset-0 z-20 grid place-content-center justify-items-center gap-3 text-center">
@@ -317,7 +286,22 @@ function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, co
 
       {!empty && (
         <header className="pointer-events-none absolute top-4 left-4 z-20 grid gap-1">
-          <h2 className="text-lg font-semibold tracking-tight">Upload</h2>
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg font-semibold tracking-tight">Upload</h2>
+            <div className="pointer-events-auto inline-flex rounded-lg bg-white/[0.07] p-0.5 text-xs ring-1 ring-white/12" role="group" aria-label="How the files are shown">
+              {VIEWS.map(({ view: v, label, Icon }) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  className={cn("flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors", view === v ? "bg-white/15 text-white" : "text-white/55 hover:text-white")}
+                  onClick={() => onView(v)}
+                >
+                  <Icon className="size-3.5" aria-hidden="true" /> {label}
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="text-sm text-white/70 tabular-nums">
             {plural(items.length, "file")} · {fmtBytes(items.reduce((s, d) => s + d.size, 0))} · {plural(grouped(items).length, "kind")} → {boxes}
           </p>
@@ -326,14 +310,16 @@ function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, co
               ? "Reading the service's buckets and tables…"
               : readError
                 ? `Could not read the service: ${readError}`
-                : "Each box is where its files go. Drag a file, a group or a whole box into another box to move them; Shift-drag to pick several. Click a file, a group or a box to see all of it, and to choose how small it is sent."}
+                : view === "gallery"
+                  ? "Each file's label says where it goes: pick another place from it. Click a file to see all of it, and to choose how small it is sent."
+                  : "Each box is where its files go. Drag a file, a group or a whole box into another box to move them; Shift-drag to pick several. Click a file, a group or a box to see all of it, and to choose how small it is sent."}
           </p>
         </header>
       )}
 
       {dragging && !empty && (
         <div className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center">
-          <span className="rounded-full bg-sky-400/15 px-4 py-1.5 text-sm text-sky-100 ring-1 ring-sky-300/40">Let go to add them to the board</span>
+          <span className="rounded-full bg-sky-400/15 px-4 py-1.5 text-sm text-sky-100 ring-1 ring-sky-300/40">Let go to add them</span>
         </div>
       )}
 

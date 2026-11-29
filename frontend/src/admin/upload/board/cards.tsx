@@ -229,10 +229,10 @@ export function nextLines(routes: Route[]) {
 export type Picked = { file: string } | { place: string } | { group: { place: string; kind: GroupKey } };
 
 /** The list's value that opens the New bucket dialog, after the places. */
-const NEW_CHOICE = "new";
+export const NEW_CHOICE = "new";
 
 /** Where files could go, a group per workspace, each named in full ("crm / photos"); then New bucket…. */
-function PlaceOptions({ places }: { places: Place[] }) {
+export function PlaceOptions({ places }: { places: Place[] }) {
   const by = new Map<string, Place[]>();
   for (const p of places) by.set(p.workspace, [...(by.get(p.workspace) ?? []), p]);
   return (

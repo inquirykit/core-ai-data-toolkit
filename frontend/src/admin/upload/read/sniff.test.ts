@@ -20,6 +20,12 @@ describe("sniff", () => {
     expect((await sniff(bytes("notes.md", new Uint8Array([0, 159, 146, 150])))).mismatch).toBe("Named .md, but it is not text");
   });
 
+  it("takes UTF-16 text for text, not for the MP3 its mark looks like, and says a table must be UTF-8", async () => {
+    const wide = new Uint8Array([0xff, 0xfe, ...[..."id,name\n1,a\n"].flatMap((c) => [c.charCodeAt(0), 0])]);
+    expect(await sniff(bytes("contacts.csv", wide))).toMatchObject({ group: "data", kind: "CSV table", mismatch: "UTF-16 text: rows are imported from UTF-8, so save it as UTF-8 first" });
+    expect(await sniff(bytes("notes", wide))).toMatchObject({ group: "text", kind: "Text" });
+  });
+
   it("gives each file its own id", async () => {
     const [a, b] = await Promise.all([sniff(bytes("a.txt", "a")), sniff(bytes("a.txt", "a"))]);
     expect(a.id).not.toBe(b.id);

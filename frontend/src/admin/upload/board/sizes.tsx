@@ -1,7 +1,7 @@
 // How making files smaller is shown and chosen on the board: a chip on a group's head saying how much smaller its
 // files are, the choices in the panel a click opens (for every file of a kind, or one file), sending the original
 // too, and an image before and after.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
@@ -214,8 +214,20 @@ export function KeepOriginal({ checked, onChange }: { checked: boolean; onChange
   );
 }
 
+/** An object URL of the file itself while the part showing it is there (a card shows only a small picture). */
+export function useFileUrl(file: Blob): string | undefined {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  return url;
+}
+
 /** An image before and after: drag across it to compare, and look closer to see what was lost. */
 export function Compare({ d, r }: { d: Dropped; r: Squeezed }) {
+  const before = useFileUrl(d.file);
   const [split, setSplit] = useState(50);
   const [close, setClose] = useState(false);
   const aspect = d.media?.width && d.media?.height ? d.media.width / d.media.height : 4 / 3;
@@ -223,7 +235,7 @@ export function Compare({ d, r }: { d: Dropped; r: Squeezed }) {
   return (
     <div className="grid gap-1">
       <div className="relative w-full overflow-hidden rounded-lg bg-black/40 ring-1 ring-white/10" style={{ aspectRatio: aspect }}>
-        <img src={d.preview} alt="" draggable={false} className="absolute inset-0 size-full object-contain" style={zoom} />
+        <img src={before} alt="" draggable={false} className="absolute inset-0 size-full object-contain" style={zoom} />
         <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 0 0 ${split}%)` }}>
           <img src={r.preview} alt="" draggable={false} className="absolute inset-0 size-full object-contain" style={zoom} />
         </div>

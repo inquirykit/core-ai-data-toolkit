@@ -1,13 +1,29 @@
 // What the board shows of a dropped file beyond its kind, read in the browser after it was sniffed: a few facts per
-// kind (an image's size, a table's columns and rows, a PDF's pages, a model file's parameters), an image's preview,
-// and the SHA-256 of its bytes, which finds the same file twice.
+// kind (an image's size, a table's columns and rows, a PDF's pages, a model file's parameters), an image's small
+// picture, and the SHA-256 of its bytes, which finds the same file twice. A file that cannot be read (moved, changed,
+// a kind this browser does not decode) says so; reading it never fails.
 import { fmtBytes, fmtInt } from "../../../shared/format";
-import type { Dropped } from "./sniff";
+import { sha256Of } from "./sha256";
+import { utf16, type Dropped } from "./sniff";
 
 /** What facts.ts adds to a sniffed file. */
-export type Extra = Pick<Dropped, "facts" | "list" | "preview" | "tint" | "sha256" | "media">;
+export type Extra = Pick<Dropped, "facts" | "list" | "preview" | "sha256" | "media">;
 
-const HASH_LIMIT = 256 * 1024 * 1024;
+/** Run ``work`` at most ``n`` at a time: a drop of hundreds of files is read a few at a time, not all at once. */
+export function limited(n: number): <T>(work: () => Promise<T>) => Promise<T> {
+  let busy = 0;
+  const waiting: (() => void)[] = [];
+  return async (work) => {
+    if (busy >= n) await new Promise<void>((go) => waiting.push(go));
+    busy++;
+    try {
+      return await work();
+    } finally {
+      busy--;
+      waiting.shift()?.();
+    }
+  };
+}
 
 /** The rest of what is read of a file: its facts, by kind, and its hash. */
 export async function detail(d: Dropped): Promise<Extra> {
@@ -27,27 +43,36 @@ export async function detail(d: Dropped): Promise<Extra> {
   } catch {
     extra.facts.push(["Read", "could not read its contents"]);
   }
-  if (d.size <= HASH_LIMIT) {
-    const digest = await crypto.subtle.digest("SHA-256", await d.file.arrayBuffer());
-    extra.sha256 = [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, "0")).join("");
+  try {
+    extra.sha256 = await sha256Of(d.file);
+  } catch {
+    extra.facts.push(["Read", "could not read it: was it moved or changed?"]);
   }
   return extra;
 }
 
+/** A card's picture is at most this many pixels across: hundreds of cards each showing the photo itself would hold
+ * every one of them decoded. */
+const THUMB = 160;
+
 async function imageFacts(d: Dropped, extra: Extra) {
-  extra.preview = URL.createObjectURL(d.file);
-  const bitmap = await createImageBitmap(d.file);
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(d.file);
+  } catch {
+    extra.facts.push(["Preview", "none in this browser"]);
+    return;
+  }
   const { width, height } = bitmap;
   extra.media = { width, height };
   extra.facts.push(["Dimensions", `${fmtInt(width)} × ${fmtInt(height)}`], ["Megapixels", (width * height / 1e6).toFixed(1)]);
   const g = gcd(width, height);
   if (width / g < 30) extra.facts.push(["Aspect", `${width / g}:${height / g}`]);
-  const canvas = new OffscreenCanvas(1, 1);
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(bitmap, 0, 0, 1, 1);
-  const [r, g2, b] = ctx.getImageData(0, 0, 1, 1).data;
-  extra.tint = `#${[r, g2, b].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  const scale = Math.min(1, THUMB / Math.max(width, height));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
+  extra.preview = URL.createObjectURL(await canvas.convertToBlob({ type: "image/webp", quality: 0.8 }));
 }
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 
@@ -80,10 +105,20 @@ function mediaFacts(d: Dropped, extra: Extra): Promise<void> {
 }
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
-/** The first ``bytes`` as text, and whether that is all of it. */
-async function headText(d: Dropped, bytes: number): Promise<[string, boolean]> {
-  const whole = d.size <= bytes;
-  return [await d.file.slice(0, bytes).text(), whole];
+/** The first ``bytes`` as text (UTF-16 when its mark says so), whether that is all of it, and its encoding. */
+async function headText(d: Dropped, bytes: number): Promise<[string, boolean, string]> {
+  const head = new Uint8Array(await d.file.slice(0, bytes).arrayBuffer());
+  const wide = utf16(head);
+  let encoding = wide ? "UTF-16" : "UTF-8";
+  if (!wide) {
+    try {
+      // The last bytes may be a character cut in two.
+      new TextDecoder("utf-8", { fatal: true }).decode(head.subarray(0, Math.max(0, head.length - 4)));
+    } catch {
+      encoding = "not UTF-8";
+    }
+  }
+  return [new TextDecoder(wide ?? "utf-8").decode(head), d.size <= bytes, encoding];
 }
 
 /** Lines in the file, less ``header`` lines: counted when it was all read, else estimated from the share read. */
@@ -128,19 +163,14 @@ async function jsonFacts(d: Dropped, extra: Extra) {
 }
 
 async function textFacts(d: Dropped, extra: Extra) {
-  const [text, whole] = await headText(d, 1024 * 1024);
+  const [text, whole, encoding] = await headText(d, 1024 * 1024);
   extra.facts.push(["Lines", lineCount(text, whole, d.size)]);
   if (whole) extra.facts.push(["Words", fmtInt(text.split(/\s+/).filter(Boolean).length)]);
   if (d.kind === "Markdown") {
     const headings = text.split("\n").filter((l) => /^#{1,6} /.test(l));
     if (headings.length) extra.list = { label: "Headings", items: headings.map((h) => h.replace(/^#+ /, "")) };
   }
-  try {
-    new TextDecoder("utf-8", { fatal: true }).decode(new TextEncoder().encode(text));
-    extra.facts.push(["Encoding", "UTF-8"]);
-  } catch {
-    extra.facts.push(["Encoding", "not UTF-8"]);
-  }
+  extra.facts.push(["Encoding", encoding]);
 }
 
 async function pdfFacts(d: Dropped, extra: Extra) {

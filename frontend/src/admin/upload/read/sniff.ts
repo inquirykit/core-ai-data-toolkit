@@ -46,10 +46,8 @@ export interface Dropped {
   facts: [string, string][];
   /** A table's columns, a zip's first entries, a model file's first tensors. */
   list?: { label: string; items: string[] };
-  /** An image's object URL, revoked when it is cleared. */
+  /** An image's small picture, an object URL revoked when the file leaves the board. */
   preview?: string;
-  /** An image's mean color. */
-  tint?: string;
   /** An image's or a video's size in pixels, and a recording's length in seconds: what making it smaller works from. */
   media?: { width?: number; height?: number; duration?: number };
   sha256?: string;
@@ -131,9 +129,18 @@ ext("pt pth ckpt", "pickle", "model", "PyTorch weights");
 
 const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
 
+/** The encoding its byte-order mark names, when its bytes are UTF-16 text. */
+export function utf16(b: Uint8Array): "utf-16le" | "utf-16be" | null {
+  if (b[0] === 0xff && b[1] === 0xfe) return "utf-16le";
+  if (b[0] === 0xfe && b[1] === 0xff) return "utf-16be";
+  return null;
+}
+
 /** The format its first bytes name, if they name one. */
 function bySignature(b: Uint8Array): Format | null {
   const at = (from: number, text: string) => ascii(b, from, from + text.length) === text;
+  // UTF-16's mark, FF FE, would read as an MP3 frame's start.
+  if (utf16(b)) return null;
   if (b[0] === 0x89 && at(1, "PNG")) return { format: "png", group: "image", kind: "PNG image" };
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { format: "jpeg", group: "image", kind: "JPEG image" };
   if (at(0, "GIF8")) return { format: "gif", group: "image", kind: "GIF image" };
@@ -208,7 +215,7 @@ export async function sniff(file: File): Promise<Dropped> {
   if (sig) [found, told] = [sig, "signature"];
   else if (byName) [found, told] = [byName, "extension"];
   else if (byMime(file.type)) [found, told] = [byMime(file.type)!, "browser"];
-  else if (head.length && looksLikeText(head)) found = { format: "text", group: "text", kind: "Text" };
+  else if (head.length && (utf16(head) || looksLikeText(head))) found = { format: "text", group: "text", kind: "Text" };
   else found = { format: "binary", group: "other", kind: extension ? `.${extension} file` : "Binary file" };
 
   let mismatch: string | undefined;
@@ -216,7 +223,8 @@ export async function sniff(file: File): Promise<Dropped> {
     mismatch = `Named .${extension}, but its bytes are ${sig.kind.replace(/ (image|audio|video|archive|table|document)$/, "")}`;
   }
   if (!sig && byName && BINARY.has(byName.format) && head.length && looksLikeText(head)) mismatch = `Named .${extension}, but it is text`;
-  if (!sig && byName?.format === "text" && head.length && !looksLikeText(head)) mismatch = `Named .${extension}, but it is not text`;
+  if (!sig && byName?.format === "text" && head.length && !utf16(head) && !looksLikeText(head)) mismatch = `Named .${extension}, but it is not text`;
+  if (utf16(head) && found.group === "data") mismatch = "UTF-16 text: rows are imported from UTF-8, so save it as UTF-8 first";
   return {
     id: `f${++nextId}`,
     file,
@@ -251,7 +259,7 @@ export function flags(d: Dropped): string[] {
   return out;
 }
 
-const AS_IS = new Set(["Dimensions", "Frame", "Duration", "Aspect", "Encoding", "Shape", "Types", "Text", "Read", "Playable", "Locked"]);
+const AS_IS = new Set(["Dimensions", "Frame", "Duration", "Aspect", "Encoding", "Shape", "Types", "Text", "Read", "Playable", "Preview", "Locked"]);
 /** A fact as a few words: "240 rows", "1280 × 720", "v1.7". */
 function factWords([label, value]: [string, string]): string {
   if (AS_IS.has(label)) return value;

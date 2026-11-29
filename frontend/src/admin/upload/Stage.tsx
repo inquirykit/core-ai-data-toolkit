@@ -4,6 +4,7 @@
 // the upload; the board's parts read it through UploadContext.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { ReactFlowProvider } from "@xyflow/react";
 import { Loader2, Square, Upload as UploadIcon, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ import { UploadContext, useUpload, type Upload } from "./board/context";
 import { PickButtons } from "./board/parts";
 import { rgb, useScene } from "./light/gl";
 import { makeLive, makeScene, type BoardScene } from "./light/scene";
-import { detail } from "./read/facts";
+import { detail, limited } from "./read/facts";
 import { GROUP, grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
 import { bucketName, newBucket, plan as makePlan, shownPlaces } from "./route/rules";
@@ -79,21 +80,37 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
     };
   }, [pointer, live]);
 
-  // Files land on the board where they were let go: each bursts into its points there, then is read.
+  // Files land on the board where they were let go: each bursts into its points there, then is read, a few at a
+  // time. One that cannot be read at all (a file gone since) is named and left out; the others go on.
+  const read = useMemo(() => limited(4), []);
+  const onBoard = useRef(new Set<string>());
+  onBoard.current = new Set(session.files.map((d) => d.id));
   const take = useCallback(
     async (files: File[], x: number, y: number) => {
-      const sniffed = await Promise.all(files.map(sniff));
+      const tried = await Promise.allSettled(files.map(sniff));
+      const sniffed = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
+      const lost = files.filter((_, i) => tried[i].status === "rejected").map((f) => f.name);
+      if (lost.length) toast.warning(lost.length === 1 ? `${lost[0]} could not be read` : `${lost.length} files could not be read`, { description: lost.join(", ") });
+      if (!sniffed.length) return;
       dispatch({ type: "add", files: sniffed });
+      for (const d of sniffed) onBoard.current.add(d.id);
       const [ox, oy, zoom] = live.view;
       live.shock = { x, y, t: performance.now() / 1000 };
       for (const d of sniffed) {
         const n = ++counter.current;
         nums.current.set(d.id, n);
         scene.current?.burst(n, rgb(GROUP[d.group].color), d.size, (x - ox) / zoom, (y - oy) / zoom);
-        void detail(d).then((extra) => dispatch({ type: "read", id: d.id, extra }));
+        void read(() => detail(d)).then((extra) => {
+          // Taken off the board before it was read: its picture goes with it.
+          if (!onBoard.current.has(d.id)) {
+            if (extra.preview) URL.revokeObjectURL(extra.preview);
+            return;
+          }
+          dispatch({ type: "read", id: d.id, extra });
+        });
       }
     },
-    [live],
+    [live, read],
   );
   // Each drop taken once, though an effect may run twice (React's development mode does).
   const taken = useRef(new Set<number>());

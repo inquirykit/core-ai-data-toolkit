@@ -4,7 +4,9 @@
 // reading, Mediabunny's worker) loads with the first drag. A drag the page itself started (a row, a card) is not
 // files, and is left to the page.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Boundary } from "../../shared/boundary";
+import { entriesOf, walk } from "./read/dropped";
 import type { Drop, Pointer } from "./Stage";
 
 const Stage = lazy(() => import("./Stage").then((m) => ({ default: m.Stage })));
@@ -69,9 +71,18 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
       stay();
       point(e, false);
       setDragging(false);
-      const files = [...e.dataTransfer!.files];
-      if (files.length) setDrops((prev) => [...prev, { n: ++count.current, files, x: e.clientX, y: e.clientY }]);
-      else if (!holding.current) setOpen(false);
+      const at = { x: e.clientX, y: e.clientY };
+      const take = (files: File[]) => {
+        if (files.length) setDrops((prev) => [...prev, { n: ++count.current, files, ...at }]);
+        else if (!holding.current) setOpen(false);
+      };
+      // A folder is walked for its files; its entries are only there while the event lasts.
+      const entries = entriesOf(e.dataTransfer!);
+      if (!entries) return take([...e.dataTransfer!.files]);
+      void walk(entries).then(({ files, skipped }) => {
+        if (skipped.length) toast.warning("Some of what was dropped could not be read", { description: skipped.join(", ") });
+        take(files);
+      });
     };
     const picked = (e: Event) => {
       const files = (e as CustomEvent<File[]>).detail;

@@ -11,7 +11,7 @@ import { ORIGINAL, settingOf, squeezable, type Squeezed } from "../shrink/target
 import type { Sent } from "../session";
 import { useUpload } from "./context";
 import { GroupIcon } from "./parts";
-import { Compare, KeepOriginal, SizeChoices } from "./sizes";
+import { Compare, KeepOriginal, SizeChoices, useFileUrl } from "./sizes";
 
 /** A box's colour by what it is: files kept, rows added, or something new. */
 export const BOX_COLOR: Record<PlaceKind, string> = { bucket: "#38bdf8", table: "#2dd4bf", "new-bucket": "#c084fc", "new-table": "#c084fc" };
@@ -242,7 +242,7 @@ function FilePanel({ d }: { d: Dropped }) {
   const choose = (place: string | null) => dispatch({ type: "choose", ids: [d.id], place });
   return (
     <>
-      {sq?.preview ? <Compare d={d} r={sq} /> : d.preview && <img src={d.preview} alt="" className="max-h-44 w-full rounded-lg bg-black/40 object-contain ring-1 ring-white/10" />}
+      {sq?.preview ? <Compare d={d} r={sq} /> : d.preview && <Picture file={d.file} />}
       <header className="grid gap-0.5 pr-6">
         <h3 className="flex items-center gap-1.5 text-base font-semibold break-all">
           <GroupIcon group={d.group} color={GROUP[d.group].color} />
@@ -341,6 +341,12 @@ function FilePanel({ d }: { d: Dropped }) {
       )}
     </>
   );
+}
+
+/** An image itself, in the panel: the card's picture is a small one. */
+function Picture({ file }: { file: Blob }) {
+  const url = useFileUrl(file);
+  return url ? <img src={url} alt="" className="max-h-44 w-full rounded-lg bg-black/40 object-contain ring-1 ring-white/10" /> : null;
 }
 
 function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; onPick(p: Picked | null): void }) {

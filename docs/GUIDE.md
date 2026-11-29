@@ -1623,7 +1623,9 @@ you name it first. Click a group of images, videos or recordings to send them sm
 the same; Smallest is for previews and speech; More settings picks the format, quality, frame and bitrate), with
 their originals too if you tick it. A file's panel has its own Size tab, whose choice is that file's alone until you use it for all of its kind: what each choice makes of it, measured on a sample (a video's or a recording's first seconds, its whole size reckoned from them), and the original wiped against the choice under the pointer, a video's both playing together. They are made smaller in
 the browser, so only the smaller bytes go up, and each is kept with `original_sha256` and `original_size`, as above
-(what the browser says: the service does not check them).
+(what the browser says: the service does not check them). A JPEG photo whose EXIF says where it was taken (shown in
+its panel) goes up without it, unless you untick Leave out where photos were taken: the rest of the photo is as it
+was, and it too is kept with `original_sha256` and `original_size`, so dropping it again finds it.
 A file whose bytes (or whose original's) are in its bucket already, or a second copy in the drop, is marked: remove
 it, or send it anyway. Click a file's name at the top of its panel to rename it; a group's or a box's panel renames
 all of its files by a pattern, such as `{date} trip {n}` (the day a photo was taken, else the day the file last

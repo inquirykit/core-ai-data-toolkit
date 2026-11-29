@@ -1,6 +1,6 @@
 // Sending what the board settled: each file to its place, two at a time, telling how far it got. A file for a bucket
 // goes up as it is, or made smaller, saying what it was made from (with the original beside it when that was asked
-// for); rows go to their table's import, which makes the table when it is new, and are followed until they are in; a
+// for); a photo's original goes without where it was taken, unless that is kept, and so says what it was made from too; rows go to their table's import, which makes the table when it is new, and are followed until they are in; a
 // new bucket is made before its first file. A failure is that file's alone and the others go on, but for being signed
 // out, which stops them all. Only a file the service failed to keep (a 5xx) is sent again by itself: a connection
 // lost may have kept it, and an import may have been queued, so those wait for the admin, who sees on the board
@@ -25,6 +25,8 @@ export interface Sending {
   shrunk: ReadonlyMap<string, Squeezed>;
   /** Whether a file made smaller goes with its original. */
   keep(d: Dropped): boolean;
+  /** A photo without where it was taken, as its original goes up; null to send it as it is. */
+  unlocated?(d: Dropped): Promise<Blob | null>;
   /** Told of each step of each file. */
   report(id: string, sent: Sent): void;
   /** The parts of each file that are in, kept from one try to the next. */
@@ -132,24 +134,26 @@ async function one(d: Dropped, p: Place, sending: Sending, make: (p: Place) => P
   const sq = sending.shrunk.get(d.id);
   const smaller = sq?.state === "done" && sq.blob ? sq : null;
   const original = (!smaller || sending.keep(d)) && !parts.has("original");
-  const total = (original ? d.size : 0) + (smaller?.blob?.size ?? 0);
+  const bare = original ? ((await sending.unlocated?.(d)) ?? null) : null;
+  const first = bare ?? d.file;
+  const total = (original ? first.size : 0) + (smaller?.blob?.size ?? 0);
+  // What it was made from goes with a file made from another, when its hash was read.
+  const was = d.sha256 ? { original_sha256: d.sha256, original_size: d.size } : {};
   let before = 0;
   if (original) {
     await tried(() =>
       client.upload("/db/{workspace}/{bucket}/_files", {
-        params: { path, query: { name: d.name } },
-        file: d.file,
+        params: { path, query: { name: d.name, ...(bare && was) } },
+        file: first,
         contentType: d.file.type || "application/octet-stream",
         onProgress: (sent) => report(d.id, { state: "sending", sent, total }),
         signal,
       }),
     );
     parts.add("original");
-    before = d.size;
+    before = first.size;
   }
   if (smaller) {
-    // What it was made from goes with it, when its hash was read.
-    const was = d.sha256 ? { original_sha256: d.sha256, original_size: d.size } : {};
     await tried(() =>
       client.upload("/db/{workspace}/{bucket}/_files", {
         params: { path, query: { name: smaller.ext ? renamed(d.name, smaller.ext) : d.name, ...was } },
@@ -162,7 +166,7 @@ async function one(d: Dropped, p: Place, sending: Sending, make: (p: Place) => P
     parts.add("smaller");
     return parts.has("original") ? "Sent smaller, with its original" : "Sent smaller";
   }
-  return "Sent";
+  return bare ? "Sent without where it was taken" : "Sent";
 }
 
 /** An import followed in the queue until its rows are in: how many were added, or why it failed. */

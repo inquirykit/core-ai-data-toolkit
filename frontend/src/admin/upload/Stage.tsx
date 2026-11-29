@@ -15,6 +15,7 @@ import { inDialog, NewBucketDialog, type Ask } from "./board/bucket";
 import { concerns } from "./board/cards";
 import { UploadContext, useUpload, type Upload } from "./board/context";
 import { PickButtons } from "./board/parts";
+import { unlocated } from "./read/exif";
 import { detail, limited } from "./read/facts";
 import { grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
@@ -134,7 +135,8 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
     const ctrl = new AbortController();
     stop.current = ctrl;
     try {
-      await sendAll(session.files, { client, plan, shrunk, keep, report, parts: parts.current, signal: ctrl.signal }, done);
+      const bare = (d: Dropped) => (d.at && !defaults.keepLocation ? unlocated(d.file) : Promise.resolve(null));
+      await sendAll(session.files, { client, plan, shrunk, keep, unlocated: bare, report, parts: parts.current, signal: ctrl.signal }, done);
     } finally {
       stop.current = null;
     }

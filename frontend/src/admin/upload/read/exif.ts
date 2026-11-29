@@ -1,6 +1,8 @@
 // What a JPEG photo's EXIF says of when and where it was taken, read from the segments before its picture. When names
-// a file ({date} in a rename); where is shown, as a photo sent as it is carries it to everyone who can read its bucket.
-// Only JPEG, and only its first picture's: a HEIC photo, or a second picture inside the file, is not read.
+// a file ({date} in a rename); where is shown, and left out of the photo when it is sent as it is (``unlocated``), as
+// it would go to everyone who can read its bucket: its GPS entries emptied, an XMP packet naming a place dropped, the
+// picture and the rest of the EXIF (when, the camera, which way up) as they were. Only JPEG, and only its first
+// picture's: a HEIC photo, or a second picture inside the file, is not read.
 
 /** How much of a file is read for its EXIF: the segments before the picture fit in it. */
 export const HEAD = 256 * 1024;
@@ -36,7 +38,8 @@ export function segmentsOf(b: Uint8Array): { list: Segment[]; end: number } | nu
   return { list, end: p };
 }
 
-const text = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, Math.min(to, b.length)));
+const LATIN1 = new TextDecoder("latin1");
+const text = (b: Uint8Array, from: number, to: number) => LATIN1.decode(b.subarray(from, Math.min(to, b.length)));
 
 /** Bytes per value of each TIFF type. */
 const SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
@@ -122,3 +125,58 @@ export function exifOf(b: Uint8Array): Exif {
 
 /** "52.3702° N, 4.8952° E" */
 export const placeWords = ({ lat, lon }: { lat: number; lon: number }) => `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(4)}° ${lon < 0 ? "W" : "E"}`;
+
+/** An XMP packet ("http://ns.adobe.com/..." in an APP1) that says where the photo was taken. */
+const xmpPlace = (b: Uint8Array, s: Segment) => s.marker === 0xe1 && text(b, s.start + 4, s.start + 24) === "http://ns.adobe.com/" && /GPS(Latitude|Longitude)/.test(text(b, s.start + 4, s.end));
+
+/**
+ * ``b``, a JPEG's first bytes, without where it was taken: its GPS IFD emptied (its entries and their values zeroed,
+ * its count 0) and an XMP packet that names a place dropped. Null when they name none.
+ */
+export function withoutLocation(b: Uint8Array): Uint8Array<ArrayBuffer> | null {
+  const segs = segmentsOf(b);
+  if (!segs) return null;
+  const out = b.slice();
+  let changed = false;
+  const dropped: Segment[] = [];
+  for (const s of segs.list) {
+    const t = tiffAt(out, s);
+    if (t === null) {
+      if (xmpPlace(out, s)) dropped.push(s);
+      continue;
+    }
+    try {
+      const tiff = new Tiff(out, t);
+      const gps = tiff.entries(tiff.first()).find((e) => e.tag === TAG.gps);
+      if (!gps) continue;
+      const offset = tiff.u32(gps.value);
+      const entries = tiff.entries(offset);
+      if (!entries.length) continue;
+      // Zeroed only inside the segment: an offset pointing out of it is not followed.
+      const zero = (from: number, to: number) => from >= s.start && out.fill(0, from, Math.min(to, s.end));
+      for (const e of entries) if (e.bytes > 4) zero(e.value, e.value + e.bytes);
+      zero(t + offset, t + offset + 2 + 12 * entries.length + 4);
+      changed = true;
+    } catch {
+      // EXIF it cannot read is left as it is.
+    }
+  }
+  if (!changed && !dropped.length) return null;
+  const kept: Uint8Array[] = [];
+  let at = 0;
+  for (const s of dropped) {
+    kept.push(out.subarray(at, s.start));
+    at = s.end;
+  }
+  kept.push(out.subarray(at));
+  const joined = new Uint8Array(kept.reduce((n, k) => n + k.length, 0));
+  kept.reduce((n, k) => (joined.set(k, n), n + k.length), 0);
+  return joined;
+}
+
+/** A photo without where it was taken, as it goes up; null when it says none (or is not a JPEG). */
+export async function unlocated(file: File): Promise<Blob | null> {
+  const head = new Uint8Array(await file.slice(0, HEAD).arrayBuffer());
+  const bare = withoutLocation(head);
+  return bare ? new Blob([bare, file.slice(head.length)], { type: file.type }) : null;
+}

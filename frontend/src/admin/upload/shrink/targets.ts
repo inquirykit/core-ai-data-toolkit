@@ -82,12 +82,14 @@ export function squeezable(d: Dropped): Squeezable | null {
 
 // --- The choices, remembered in this browser ----------------------------------------------------------------------
 
-/** The choice for each kind, and whether a file made smaller is sent with its original too. */
+/** The choice for each kind, whether a file made smaller is sent with its original too, and whether a photo sent as it
+ * is keeps where it was taken. */
 export interface Defaults {
   image?: Setting;
   video?: Setting;
   audio?: Setting;
   keep?: boolean;
+  keepLocation?: boolean;
 }
 
 const STORED = "upload.sizes";

@@ -1,10 +1,11 @@
 // How making files smaller is shown and chosen on the board: a chip on a group's head saying how much smaller its
-// files are, the choices for a group's files in the panel a click opens, the settings underneath a choice, and
-// sending the original too. A single file's choices, measured and compared, are its Size tab (compare.tsx).
+// files are, the choices for a group's files in the panel a click opens, the settings underneath a choice, sending
+// the original too, and leaving out where a photo was taken. A single file's choices, measured and compared, are its Size tab (compare.tsx).
 import { useEffect, useState } from "react";
 import { Loader2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
+import { placeWords } from "../read/exif";
 import type { Dropped } from "../read/sniff";
 import { useEncodable } from "../shrink/encoders";
 import {
@@ -218,6 +219,25 @@ export function KeepOriginal({ checked, onChange }: { checked: boolean; onChange
       <span className="grid gap-0.5">
         <span className="text-[13px] font-medium">Send the original too</span>
         <span className="text-white/55">Both go to the bucket; the smaller one names the file it was made from.</span>
+      </span>
+    </label>
+  );
+}
+
+/** Whether photos sent as they are leave out where they were taken (read/exif.ts): one choice for all, remembered. */
+export function LeaveOutWhere({ items }: { items: Dropped[] }) {
+  const { defaults, setDefaults, sending } = useUpload();
+  const located = items.filter((d) => d.at);
+  if (!located.length) return null;
+  return (
+    <label className="flex items-start gap-2 rounded-xl bg-white/5 p-3 text-xs ring-1 ring-white/8">
+      <input type="checkbox" className="mt-0.5 accent-emerald-400" checked={!defaults.keepLocation} disabled={sending} onChange={(e) => setDefaults({ ...defaults, keepLocation: !e.target.checked })} />
+      <span className="grid gap-0.5">
+        <span className="text-[13px] font-medium">Leave out where photos were taken</span>
+        <span className="text-white/55">
+          {items.length === 1 ? `It says ${placeWords(located[0].at!)}` : `${located.length} of these say where they were taken`}. The rest of the photo goes as it is;
+          one made smaller never says it.
+        </span>
       </span>
     </label>
   );

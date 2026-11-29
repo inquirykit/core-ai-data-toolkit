@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exifOf, placeWords } from "./exif";
+import { exifOf, placeWords, unlocated, withoutLocation } from "./exif";
 
 /** A little-endian TIFF: the first IFD points to an EXIF IFD (when) and a GPS IFD (where: 52°22'12.72" N, 4°53'42.6" W). */
 function tiff(): number[] {
@@ -43,7 +43,7 @@ const segment = (marker: number, body: number[]) => [0xff, marker, (body.length 
 const ascii = (s: string) => s.split("").map((c) => c.charCodeAt(0));
 
 /** A JPEG: its EXIF, an XMP packet naming where it was taken too, then its picture (a few bytes standing in). */
-export function photo(): Uint8Array {
+export function photo(): Uint8Array<ArrayBuffer> {
   const xmp = ascii('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><rdf:Description exif:GPSLatitude="52,22.2N"/></x:xmpmeta>');
   return new Uint8Array([0xff, 0xd8, ...segment(0xe1, [...ascii("Exif\0\0"), ...tiff()]), ...segment(0xe1, xmp), 0xff, 0xda, 0, 4, 1, 2, 9, 9, 9, 0xff, 0xd9]);
 }
@@ -61,5 +61,22 @@ describe("exif", () => {
     expect(exifOf(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toEqual({});
     const cut = photo().slice(0, 60);
     expect(() => exifOf(cut)).not.toThrow();
+  });
+
+  it("leaves out where it was taken, and nothing else", async () => {
+    const b = photo();
+    const bare = withoutLocation(b)!;
+    expect(exifOf(bare)).toEqual({ taken: "2026-11-29 14:03:12" });
+    const words = new TextDecoder("latin1").decode(bare);
+    expect(words).not.toMatch(/GPSLatitude/);
+    // The picture, after the metadata, is as it was.
+    expect([...bare.slice(-10)]).toEqual([...b.slice(-10)]);
+    expect(withoutLocation(bare)).toBeNull();
+    expect(withoutLocation(new Uint8Array([0x89, 0x50]))).toBeNull();
+    // The file: its first bytes made anew, the rest as it was.
+    const file = new File([b, new Uint8Array(300_000).fill(7)], "a.jpg", { type: "image/jpeg" });
+    const sent = (await unlocated(file))!;
+    expect([sent.size, sent.type]).toEqual([file.size - (b.length - bare.length), "image/jpeg"]);
+    expect(exifOf(new Uint8Array(await sent.slice(0, 4096).arrayBuffer())).at).toBeUndefined();
   });
 });

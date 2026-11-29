@@ -38,9 +38,10 @@ function client(answer: (path: string, query: Record<string, unknown>) => unknow
   return { sender, calls };
 }
 
-async function send(files: Dropped[], plan: Plan, sender: Sender, extra: { shrunk?: Map<string, Squeezed>; keep?: boolean; done?: Set<string>; parts?: Map<string, Set<Part>> } = {}) {
+async function send(files: Dropped[], plan: Plan, sender: Sender, extra: { shrunk?: Map<string, Squeezed>; keep?: boolean; done?: Set<string>; parts?: Map<string, Set<Part>>; bare?: Blob } = {}) {
   const outcomes = new Map<string, Sent>();
-  const sending = { client: sender, plan, shrunk: extra.shrunk ?? new Map(), keep: () => extra.keep ?? false, report: (id: string, s: Sent) => outcomes.set(id, s), parts: extra.parts ?? new Map(), pause: async () => {} };
+  const unlocated = async () => extra.bare ?? null;
+  const sending = { client: sender, plan, shrunk: extra.shrunk ?? new Map(), keep: () => extra.keep ?? false, unlocated, report: (id: string, s: Sent) => outcomes.set(id, s), parts: extra.parts ?? new Map(), pause: async () => {} };
   await sendAll(files, sending, extra.done);
   return outcomes;
 }
@@ -53,6 +54,13 @@ describe("sendAll", () => {
     expect(calls).toEqual(['upload /db/demo/inbox/_files {"name":"a.png"} 10B image/png']);
     expect(out.get("a.png")).toEqual({ state: "done", note: "Sent" });
     expect(out.has("c.png")).toBe(false);
+  });
+
+  it("sends a photo without where it was taken, saying the file it was made from", async () => {
+    const { sender, calls } = client();
+    const out = await send([file("a.png")], planOf([["a.png", place("bucket", "demo", "inbox")]]), sender, { bare: new Blob(["0123456"]) });
+    expect(calls).toEqual(['upload /db/demo/inbox/_files {"name":"a.png","original_sha256":"sha-a.png","original_size":10} 7B image/png']);
+    expect(out.get("a.png")).toEqual({ state: "done", note: "Sent without where it was taken" });
   });
 
   it("sends a smaller file with what it was made from, and its original first when that is kept", async () => {

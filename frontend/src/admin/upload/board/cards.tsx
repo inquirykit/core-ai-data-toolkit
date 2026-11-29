@@ -14,7 +14,7 @@ import { useUpload } from "./context";
 import { FIELD, GroupIcon } from "./parts";
 import { NameField, RenameMany } from "./rename";
 import { SizeTab } from "./compare";
-import { KeepOriginal, SizeChoices, useFileUrl } from "./sizes";
+import { KeepOriginal, LeaveOutWhere, SizeChoices, useFileUrl } from "./sizes";
 
 /** A box's colour by what it is: files kept, rows added, or something new. */
 export const BOX_COLOR: Record<PlaceKind, string> = { bucket: "#38bdf8", table: "#2dd4bf", "new-bucket": "#c084fc", "new-table": "#c084fc" };
@@ -357,6 +357,7 @@ function OverviewTab({ d }: { d: Dropped }) {
         </ul>
       )}
       <Where d={d} route={route} />
+      <LeaveOutWhere items={[d]} />
       {!sending && (
         <button type="button" className="justify-self-start rounded-md bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70" onClick={() => dispatch({ type: "remove", id: d.id })}>
           Remove it from the upload
@@ -554,6 +555,7 @@ function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Pl
       {items.length > 1 && (place?.kind === "bucket" || place?.kind === "new-bucket") && <RenameMany items={items} />}
       {squeeze && <SizeChoices kind={squeeze} items={ofKind} value={defaults[squeeze] ?? ORIGINAL} onChange={(s) => setDefaults({ ...defaults, [squeeze]: s ?? ORIGINAL })} />}
       {squeeze && (defaults[squeeze]?.level ?? "original") !== "original" && <KeepOriginal checked={Boolean(defaults.keep)} onChange={(keep) => setDefaults({ ...defaults, keep })} />}
+      <LeaveOutWhere items={items} />
       {!sending && (
         <button type="button" className="justify-self-start rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70" onClick={() => items.forEach((d) => dispatch({ type: "remove", id: d.id }))}>
           Remove {items.length === 1 ? "it" : `all ${items.length}`} from the upload

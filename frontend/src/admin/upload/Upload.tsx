@@ -1,6 +1,6 @@
 // The drop-anywhere uploader of /admin: files dragged over any page open a board over the whole window that sorts
 // them into the places they should go, says why, makes them smaller if asked, and sends them. Unseen until then.
-// This part listens to the window and is all every page loads; the board (Stage.tsx: the gallery, React Flow, the
+// This part listens to the window and is all every page loads; the board (Stage.tsx: React Flow, the
 // reading, Mediabunny's worker) loads with the first drag. A drag the page itself started (a row, a card) is not
 // files, and is left to the page.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";

@@ -353,16 +353,16 @@ test("a table's action is saved on its Actions page and run on a row", async ({ 
   });
 });
 
-test("files dropped on a page are shown where they go, made smaller, one put in a bucket made for it, and sent", async ({ page, request }) => {
+test("files dropped on a page are sorted into boxes, made smaller, one put in a bucket made for it, and sent", async ({ page, request }) => {
   const headers = { "X-API-Key": ADMIN_KEY };
   await request.post("/db", { headers, data: { name: "smoke_upload" } });
   await request.post("/db/smoke_upload", { headers, data: { name: "photos", bucket: true } });
   await request.post("/db/smoke_upload", { headers, data: { name: "people", fields: [{ name: "name", type: "string" }, { name: "email", type: "string" }] } });
   await signIn(page);
   const seen = watch(page);
-  // A few files are a gallery: a tile each, whose label is the list of where it goes.
-  const tile = (name: string) => page.getByRole("button", { name, exact: true });
-  const goes = (name: string) => page.getByLabel(`Where ${name} goes`);
+  // A few files are large cards, showing each file; a box's files are the cards of its groups, nodes of their own.
+  const card = (name: string) => page.locator(".react-flow__node-card").filter({ hasText: name });
+  const group = (id: string) => page.locator(`.react-flow__node-group[data-id="${id}"]`);
   await opens(seen, "Drop an image and rows on the overview", async () => {
     await page.goto("/admin#/overview");
     await settle(page);
@@ -387,18 +387,19 @@ test("files dropped on a page are shown where they go, made smaller, one put in 
     });
     await page.dispatchEvent("body", "dragenter", { dataTransfer: files });
     await page.dispatchEvent("body", "drop", { dataTransfer: files });
-    await expect(tile("sun.png")).toBeVisible();
-    await expect(goes("sun.png")).toHaveValue("bucket:smoke_upload/photos");
-    await expect(goes("people-may.csv")).toHaveValue("table:smoke_upload/people");
+    await expect(card("sun.png")).toBeVisible();
+    await expect(group("g:bucket:smoke_upload/photos|image")).toContainText("1 file");
+    await expect(group("g:table:smoke_upload/people|data")).toContainText("1 file");
   });
-  await opens(seen, "Make the image smaller", async () => {
-    await tile("sun.png").click();
+  await opens(seen, "Make the images smaller", async () => {
+    await page.locator(".react-flow__node-group").filter({ hasText: "Images" }).first().click({ position: { x: 60, y: 12 } });
     await page.locator("aside").getByRole("button", { name: /^Smaller/ }).click();
-    await expect(tile("sun.png")).toContainText("smaller", { timeout: 30000 });
+    await expect(card("sun.png")).toContainText("smaller", { timeout: 30000 });
     await page.keyboard.press("Escape");
   });
   await opens(seen, "Put the notes in a new bucket of the workspace", async () => {
-    await goes("notes.txt").selectOption({ label: "New bucket…" });
+    await card("notes.txt").click();
+    await page.locator("aside select").first().selectOption({ label: "New bucket…" });
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Workspace").selectOption("smoke_upload");
     // The workspace's own buckets are named, so a name another workspace has is not taken for this one's.
@@ -409,16 +410,9 @@ test("files dropped on a page are shown where they go, made smaller, one put in 
     await dialog.getByRole("button", { name: "Make the bucket" }).click();
     await expect(dialog).toBeHidden();
     // Made at once, empty: the file goes up into it with the others.
-    await expect(goes("notes.txt")).toHaveValue("bucket:smoke_upload/notes");
+    await expect(group("g:bucket:smoke_upload/notes|text")).toContainText("1 file");
     const made = (await (await request.get("/db/smoke_upload", { headers })).json()).tables.find((t: { name: string }) => t.name === "notes");
     expect(made).toMatchObject({ bucket: true, count: 0 });
-  });
-  await opens(seen, "See them as boxes on the board", async () => {
-    await page.getByRole("button", { name: "Board", exact: true }).click();
-    // A box's files are the cards of its groups, nodes of their own: each group is known by its box's place.
-    await expect(page.locator('.react-flow__node-group[data-id="g:bucket:smoke_upload/photos|image"]')).toContainText("1 file");
-    await expect(page.locator('.react-flow__node-group[data-id="g:table:smoke_upload/people|data"]')).toContainText("1 file");
-    await expect(page.locator('.react-flow__node-group[data-id="g:bucket:smoke_upload/notes|text"]')).toContainText("1 file");
   });
   await opens(seen, "Send them", async () => {
     await page.getByRole("button", { name: /^Upload 3 files/ }).click();

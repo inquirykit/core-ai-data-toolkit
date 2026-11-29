@@ -1,13 +1,11 @@
 // The uploader over the page, once files were dragged in (Upload.tsx loads it then): it reads each file (read/), picks
 // its place with the rules against what the service holds (route/), makes the chosen ones smaller (shrink/), shows
-// them, and sends what the admin settled (send/). A few files are shown as a gallery of large tiles (gallery/), more
-// as the board of boxes (board/); the admin can switch. One session reducer holds the upload; both views read it
-// through UploadContext.
+// them on the board (board/: large cards for a few files, a line each for many), and sends what the admin settled
+// (send/). One session reducer holds the upload; the board's parts read it through UploadContext.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReactFlowProvider } from "@xyflow/react";
-import { LayoutGrid, Loader2, Square, Upload as UploadIcon, Workflow, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Loader2, Square, Upload as UploadIcon, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
@@ -17,7 +15,6 @@ import { inDialog, NewBucketDialog, type Ask } from "./board/bucket";
 import { concerns } from "./board/cards";
 import { UploadContext, useUpload, type Upload } from "./board/context";
 import { PickButtons } from "./board/parts";
-import { Gallery } from "./gallery/Gallery";
 import { detail, limited } from "./read/facts";
 import { grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
@@ -37,11 +34,6 @@ export interface Drop {
   files: File[];
 }
 
-/** The two ways the files are shown: large tiles for a few, boxes of cards for many. */
-export type View = "gallery" | "board";
-/** Up to this many files are a gallery, unless the admin chose the board. */
-export const GALLERY_MOST = 6;
-
 interface StageProps {
   dragging: boolean;
   drops: Drop[];
@@ -60,9 +52,6 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
     writeDefaults(d);
   }, []);
   holding.current = session.files.length > 0;
-  // The view the admin chose, else the one for how many files there are.
-  const [chosenView, setView] = useState<View | null>(null);
-  const view: View = chosenView ?? (session.files.length <= GALLERY_MOST ? "gallery" : "board");
 
   // Files dropped are shown at once, then read, a few at a time. One that cannot be read at all (a file gone since)
   // is named and left out; the others go on.
@@ -161,7 +150,6 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
       if (unsent && !sure) return setConfirming(true);
       setConfirming(false);
       setAsking(null);
-      setView(null);
       dispatch({ type: "clear" });
       parts.current.clear();
       onClose();
@@ -184,8 +172,6 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
     <UploadContext.Provider value={context}>
       <Overlay
         dragging={dragging}
-        view={view}
-        onView={setView}
         reading={reading}
         readError={error}
         onAdd={(files) => void take(files)}
@@ -196,27 +182,21 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
         onUpload={() => void send.run()}
         onStop={() => stop.current?.abort()}
       >
-        {view === "gallery" ? (
-          <Gallery />
-        ) : (
-          <ReactFlowProvider>
-            <div className="absolute inset-0">
-              <Board />
-            </div>
-          </ReactFlowProvider>
-        )}
+        <ReactFlowProvider>
+          <div className="absolute inset-0">
+            <Board />
+          </div>
+        </ReactFlowProvider>
       </Overlay>
       <NewBucketDialog ask={sending ? null : asking} onClose={() => setAsking(null)} />
     </UploadContext.Provider>
   );
 }
 
-const BAR = "absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-[#0a0f1f]/90 p-2 pl-3 text-sm shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12";
+const BAR = "absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-[#0a0f1f]/90 p-2 pl-3 text-sm shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12";
 
 interface OverlayProps {
   dragging: boolean;
-  view: View;
-  onView(v: View): void;
   reading: boolean;
   readError: string | null;
   onAdd(files: File[]): void;
@@ -230,14 +210,8 @@ interface OverlayProps {
   children: React.ReactNode;
 }
 
-/** The two views, as the header's switch names them. */
-const VIEWS: { view: View; label: string; Icon: typeof LayoutGrid }[] = [
-  { view: "gallery", label: "Gallery", Icon: LayoutGrid },
-  { view: "board", label: "Board", Icon: Workflow },
-];
-
-/** The window-filling stage: the gallery or the board, and the bars. */
-function Overlay({ dragging, view, onView, reading, readError, onAdd, onClose, confirming, onKeep, onDiscard, onUpload, onStop, children }: OverlayProps) {
+/** The window-filling stage: the board and the bars. */
+function Overlay({ dragging, reading, readError, onAdd, onClose, confirming, onKeep, onDiscard, onUpload, onStop, children }: OverlayProps) {
   const { session, plan, shrunk, sending } = useUpload();
   const items = session.files;
   const empty = items.length === 0;
@@ -258,8 +232,7 @@ function Overlay({ dragging, view, onView, reading, readError, onAdd, onClose, c
     },
     [0, 0],
   );
-  // The board's places are boxes; the gallery's are only named.
-  const boxes = view === "board" ? (used === 1 ? "1 box" : `${used} boxes`) : plural(used, "place");
+  const boxes = used === 1 ? "1 box" : `${used} boxes`;
 
   return (
     <div
@@ -268,7 +241,7 @@ function Overlay({ dragging, view, onView, reading, readError, onAdd, onClose, c
     >
       {children}
       {/* Files dragged over the window: the whole of it takes them. */}
-      {dragging && <div className="pointer-events-none absolute inset-3 z-30 rounded-[28px] border-2 border-dashed border-sky-300/45 bg-sky-400/[0.04] animate-in fade-in" />}
+      {dragging && <div className="pointer-events-none absolute inset-3 z-30 rounded-xl border-2 border-dashed border-sky-300/45 bg-sky-400/[0.04] animate-in fade-in" />}
 
       {empty && (
         <div className="pointer-events-none absolute inset-0 z-20 grid place-content-center justify-items-center gap-3 text-center">
@@ -286,22 +259,7 @@ function Overlay({ dragging, view, onView, reading, readError, onAdd, onClose, c
 
       {!empty && (
         <header className="pointer-events-none absolute top-4 left-4 z-20 grid gap-1">
-          <div className="flex items-center gap-3">
-            <h2 className="text-lg font-semibold tracking-tight">Upload</h2>
-            <div className="pointer-events-auto inline-flex rounded-lg bg-white/[0.07] p-0.5 text-xs ring-1 ring-white/12" role="group" aria-label="How the files are shown">
-              {VIEWS.map(({ view: v, label, Icon }) => (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={view === v}
-                  className={cn("flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors", view === v ? "bg-white/15 text-white" : "text-white/55 hover:text-white")}
-                  onClick={() => onView(v)}
-                >
-                  <Icon className="size-3.5" aria-hidden="true" /> {label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <h2 className="text-lg font-semibold tracking-tight">Upload</h2>
           <p className="text-sm text-white/70 tabular-nums">
             {plural(items.length, "file")} · {fmtBytes(items.reduce((s, d) => s + d.size, 0))} · {plural(grouped(items).length, "kind")} → {boxes}
           </p>
@@ -310,9 +268,7 @@ function Overlay({ dragging, view, onView, reading, readError, onAdd, onClose, c
               ? "Reading the service's buckets and tables…"
               : readError
                 ? `Could not read the service: ${readError}`
-                : view === "gallery"
-                  ? "Each file's label says where it goes: pick another place from it. Click a file to see all of it, and to choose how small it is sent."
-                  : "Each box is where its files go. Drag a file, a group or a whole box into another box to move them; Shift-drag to pick several. Click a file, a group or a box to see all of it, and to choose how small it is sent."}
+                : "Each box is where its files go. Drag a file, a group or a whole box into another box to move them; Shift-drag to pick several. Click a file, a group or a box to see all of it, and to choose how small it is sent."}
           </p>
         </header>
       )}

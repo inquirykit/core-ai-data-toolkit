@@ -16,7 +16,7 @@ const file = (over: Partial<Dropped> = {}): Dropped => ({
   ...over,
 });
 
-describe("a gallery tile", () => {
+describe("a card that shows its file", () => {
   it("takes a picture's shape, none too thin, and a shape for its kind otherwise", () => {
     expect(aspectOf(file({ media: { width: 780, height: 1225 } }))).toBeCloseTo(780 / 1225);
     expect(aspectOf(file({ media: { width: 5000, height: 500 } }))).toBe(2.4);

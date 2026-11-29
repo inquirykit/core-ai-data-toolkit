@@ -33,7 +33,7 @@ export const FIELD = "w-full rounded-lg bg-white/8 px-2 py-1.5 text-[13px] text-
 export function WorkspaceTag({ name, big }: { name: string; big?: boolean }) {
   return (
     <span
-      className={cn("max-w-[45%] shrink-0 truncate rounded-md bg-white/10 px-1.5 font-medium text-white/75 ring-1 ring-white/15", big ? "py-0.5 text-lg" : "py-px text-xs")}
+      className={cn("max-w-[45%] shrink-0 truncate rounded bg-white/10 px-1.5 font-medium text-white/75 ring-1 ring-white/15", big ? "py-0.5 text-lg" : "py-px text-[11px]")}
       title={`In the workspace ${name}`}
     >
       {name}
@@ -78,7 +78,7 @@ export function FileCard({ d, route, detail, selected, className, remove }: { d:
   return (
     <div
       className={cn(
-        "group relative size-full overflow-hidden rounded-lg border-l-[3px] bg-[#0b1122] text-left text-white ring-1 transition-opacity animate-in fade-in",
+        "group relative size-full overflow-hidden rounded-md border-l-[3px] bg-[#0b1122] text-left text-white ring-1 transition-opacity animate-in fade-in",
         selected ? "ring-2 ring-white/70" : sent?.state === "done" ? "ring-emerald-400/60" : sent?.state === "failed" ? "ring-red-400/70" : "ring-white/10",
         className,
       )}
@@ -169,29 +169,30 @@ function amount(place: Place, items: Dropped[]): string {
 }
 
 /**
- * A box's head: its workspace and name, the whole line theirs (a box is often as narrow as one card); under them what
- * it is, how many files it has and ``action`` (a new bucket's Rename); then what happens to its files.
+ * A box's head, two lines: its workspace and name, the whole line theirs (a box is often as narrow as one card); under
+ * them what it is, how many files it has and ``action`` (naming a new bucket), or ``says``, a warning. What happens to
+ * its files is its tooltip.
  */
 export function BoxHead({ place, items, big, says, action }: { place: Place; items: Dropped[]; big?: boolean; says?: ReactNode; action?: ReactNode }) {
   const Icon = BOX_ICON[place.kind];
   const color = BOX_COLOR[place.kind];
   const bytes = items.reduce((s, d) => s + d.size, 0);
   return (
-    <div className={cn("flex min-w-0 items-start gap-3", big && "items-center")}>
-      <span className={cn("grid shrink-0 place-content-center rounded-xl", big ? "size-14" : "size-10")} style={{ background: `${color}22`, boxShadow: `inset 0 0 0 1px ${color}55` }}>
-        <Icon className={big ? "size-8" : "size-5"} style={{ color }} aria-hidden="true" />
+    <div className="flex min-w-0 items-center gap-2.5" title={BOX_SAYS[place.kind]}>
+      <span className={cn("grid shrink-0 place-content-center rounded-md", big ? "size-12" : "size-8")} style={{ background: `${color}22`, boxShadow: `inset 0 0 0 1px ${color}55` }}>
+        <Icon className={big ? "size-7" : "size-4"} style={{ color }} aria-hidden="true" />
       </span>
-      <div className="grid min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="grid min-w-0 flex-1 leading-tight">
+        <div className="flex min-w-0 items-center gap-1.5">
           <WorkspaceTag name={place.workspace} big={big} />
-          <span className={cn("min-w-0 truncate font-semibold tracking-tight", big ? "text-2xl" : "text-base")} title={placeLabel(place)}>
+          <span className={cn("min-w-0 truncate font-semibold tracking-tight", big ? "text-2xl" : "text-sm")} title={placeLabel(place)}>
             {place.name}
           </span>
         </div>
-        <span className={cn("flex min-w-0 items-center gap-1 text-white/55", big ? "text-base" : "text-xs")}>
+        <span className={cn("flex min-w-0 items-center gap-1 text-white/55", big ? "text-base" : "text-[11px]")}>
           <span className="truncate">
-            {KIND_WORD[place.kind]}
-            {items.length > 0 && (
+            {!big && says ? says : KIND_WORD[place.kind]}
+            {items.length > 0 && !(says && !big) && (
               <span className="text-white/75 tabular-nums" title={fmtBytes(bytes)}>
                 {" "}
                 · {amount(place, items)}
@@ -200,7 +201,6 @@ export function BoxHead({ place, items, big, says, action }: { place: Place; ite
           </span>
           {action}
         </span>
-        {!big && <span className="truncate text-[11px] text-white/40">{says ?? BOX_SAYS[place.kind]}</span>}
       </div>
     </div>
   );
@@ -262,7 +262,7 @@ export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked
   const groupFiles = group ? items.filter((i) => i.group === group.kind && plan.routes.get(i.id)?.place === group.place) : [];
   if (!d && !place && !groupFiles.length) return null;
   return (
-    <aside className="absolute top-4 right-4 bottom-28 z-20 grid w-[350px] content-start gap-3 overflow-y-auto rounded-2xl bg-[#0a0f1f]/95 p-4 text-sm text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12 animate-in fade-in slide-in-from-right-4">
+    <aside className="absolute top-4 right-4 bottom-28 z-20 grid w-[350px] content-start gap-3 overflow-y-auto rounded-xl bg-[#0a0f1f]/95 p-4 text-sm text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12 animate-in fade-in slide-in-from-right-4">
       <button type="button" aria-label="Close" className="absolute top-3 right-3 z-10 rounded-full bg-black/55 p-1 text-white/70 hover:bg-white/15 hover:text-white" onClick={() => onPick(null)}>
         <X className="size-4" />
       </button>
@@ -307,7 +307,7 @@ function FilePanel({ d }: { d: Dropped }) {
           ))}
         </ul>
       )}
-      <section className="grid gap-1.5 rounded-xl bg-white/5 p-3 ring-1 ring-white/8">
+      <section className="grid gap-1.5 rounded-lg bg-white/5 p-3 ring-1 ring-white/8">
         <h4 className="text-[11px] font-medium tracking-wide text-white/50 uppercase">In the box</h4>
         {route && (
           <select className={FIELD} value={route.place} disabled={sending} onChange={(e) => (e.target.value === NEW_CHOICE ? ask({ ids: [d.id] }) : choose(e.target.value))}>
@@ -459,7 +459,7 @@ function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Pl
           {plural(items.length, "file")} · {fmtBytes(items.reduce((s, d) => s + d.size, 0))}. Drag the group to move them all.
         </p>
       </header>
-      <section className="grid gap-1.5 rounded-xl bg-white/5 p-3 ring-1 ring-white/8">
+      <section className="grid gap-1.5 rounded-lg bg-white/5 p-3 ring-1 ring-white/8">
         <h4 className="text-[11px] font-medium tracking-wide text-white/50 uppercase">Move them all to</h4>
         <select
           className={FIELD}

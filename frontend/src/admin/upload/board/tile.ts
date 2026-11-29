@@ -1,4 +1,4 @@
-// What a gallery tile says of its file: its shape (a picture's own, or one for its kind), what it is in numbers as it
+// What a card that shows its file says of it: its shape (a picture's own, or one for its kind), what it is in numbers as it
 // will be sent ("WebP · 780 × 1,225 · 30 KB"), and how far it got, with the line under it: how far it is made smaller
 // or sent, or, made smaller, how big it is now against before.
 import { fmtBytes, fmtInt } from "../../../shared/format";

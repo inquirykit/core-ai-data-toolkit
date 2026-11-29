@@ -2,14 +2,14 @@
 // and the original beside one of them to see what changes. Each choice is a card with what it comes to (its size in
 // pixels, its format, its bytes, how much smaller); the picture above compares the original with the choice under
 // the pointer, else the one chosen: an image wiped across, or a video's first seconds, both playing together. The
-// choice is this file's own, or every file's of its kind.
+// choice is this file's own; a button makes it every file's of its kind.
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Check, Loader2, Pause, Play, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fmtBytes, fmtInt } from "../../../shared/format";
+import { fmtBytes, fmtInt, plural } from "../../../shared/format";
 import type { Dropped } from "../read/sniff";
 import { CLIP_SECONDS, sampleKey, useSamples, type Sample } from "../shrink/samples";
-import { FORMAT_WORD, LEVEL_LABEL, NOUN, ORIGINAL, PRESETS, SAYS, type Setting, type Squeezable } from "../shrink/targets";
+import { FORMAT_WORD, LEVEL_LABEL, NOUN, ORIGINAL, PRESETS, SAYS, settingOf, type Setting, type Squeezable } from "../shrink/targets";
 import { useUpload } from "./context";
 import { KeepOriginal, MoreSettings } from "./sizes";
 
@@ -37,12 +37,13 @@ export function SizeTab({ d, kind }: { d: Dropped; kind: Squeezable }) {
   // The original is compared with the choice under the pointer, else the chosen one, else the first that changes it.
   const changes = (s: Setting) => !["same", "failed"].includes(samples.get(sampleKey(s))?.state ?? "");
   const against = hovered ?? (shown.level !== "original" ? shown : ([PRESETS[kind].smaller, PRESETS[kind].smallest].find(changes) ?? PRESETS[kind].smaller));
-  // Others of its kind on the board: the choice can be every one's, or this one's alone.
-  const others = session.files.filter((f) => f.id !== d.id && f.group === d.group).length;
-  const everyOne = own === null;
-  const choose = (s: Setting) => {
-    if (everyOne) setDefaults({ ...defaults, [kind]: s });
-    else dispatch({ type: "size", id: d.id, setting: s });
+  // A choice here is this file's alone, so the others of its kind are not made again; one button makes it theirs too.
+  const choose = (s: Setting) => dispatch({ type: "size", id: d.id, setting: s });
+  const ofKind = session.files.filter((f) => f.group === d.group);
+  const alike = ofKind.every((f) => sampleKey(settingOf(defaults, session.sizes, f)) === sampleKey(shown));
+  const forEvery = () => {
+    setDefaults({ ...defaults, [kind]: shown });
+    for (const f of ofKind) if (session.sizes.has(f.id)) dispatch({ type: "size", id: f.id, setting: null });
   };
   const sq = shrunk.get(d.id);
   return (
@@ -66,32 +67,15 @@ export function SizeTab({ d, kind }: { d: Dropped; kind: Squeezable }) {
         <span className="text-white/85">{LEVEL_LABEL[against.level]}:</span> {SAYS[kind][against.level]}
         {kind === "image" && against.level !== "original" && ". Where and when it was taken, and the camera's other notes, are left out"}
       </p>
-      {others > 0 && (
-        <div className="flex items-center gap-2 text-xs">
-          <span className="text-white/50">The choice is for</span>
-          <div className="inline-flex rounded-md bg-white/[0.06] p-0.5 ring-1 ring-white/10" role="group" aria-label="Who the choice is for">
-            {[
-              [true, `every ${NOUN[kind]}`],
-              [false, "this one only"],
-            ].map(([every, label]) => (
-              <button
-                key={String(every)}
-                type="button"
-                aria-pressed={everyOne === every}
-                className={cn("rounded px-2 py-0.5", everyOne === every ? "bg-white/15 text-white" : "text-white/55 hover:text-white")}
-                onClick={() => {
-                  if (every === everyOne) return;
-                  if (every) {
-                    setDefaults({ ...defaults, [kind]: shown });
-                    dispatch({ type: "size", id: d.id, setting: null });
-                  } else dispatch({ type: "size", id: d.id, setting: shown });
-                }}
-              >
-                {label as string}
-              </button>
-            ))}
-          </div>
-        </div>
+      {ofKind.length > 1 && (
+        <p className="flex items-center gap-2 text-xs text-white/50">
+          {alike ? `Every ${NOUN[kind]} here is sent this way.` : `For this ${NOUN[kind]} only.`}
+          {!alike && (
+            <button type="button" className="text-sky-300 hover:underline" onClick={forEvery}>
+              Use it for all {plural(ofKind.length, NOUN[kind])}
+            </button>
+          )}
+        </p>
       )}
       {sq?.state === "working" && (
         <p className="flex items-center gap-1.5 text-xs text-emerald-200">

@@ -4,7 +4,7 @@
 // while the page is open, so the panel opened again shows them at once.
 import { useEffect, useReducer } from "react";
 import type { Dropped } from "../read/sniff";
-import { shrinkQueue } from "./queue";
+import { SETTLE_MS, shrinkQueue } from "./queue";
 import { jobOf, type Setting, type Squeezable } from "./targets";
 
 /** How a choice's sample went, and, made, what it came to. */
@@ -42,34 +42,42 @@ export function useSamples(d: Dropped, kind: Squeezable | null, settings: Settin
     if (!samples) kept.set(d.file, (samples = new Map()));
     const queue = shrinkQueue();
     const started: string[] = [];
-    for (const key of wanted.split("\n")) {
-      const was = samples.get(key);
-      if (was && was.state !== "working") continue;
-      const job = jobOf(kind, JSON.parse(key) as Setting);
-      if (job.kind !== "image") job.clip = CLIP_SECONDS;
-      const name = `sample:${d.id}:${key}`;
-      started.push(name);
-      samples.set(key, { state: "working", progress: 0 });
-      void queue
-        .run(name, d.file, job, (progress) => {
-          samples.set(key, { state: "working", progress });
-          redraw();
-        })
-        .then((o) => {
-          if ("stopped" in o) samples.delete(key);
-          else if ("same" in o) samples.set(key, { state: "same", note: o.same });
-          else if ("failed" in o) samples.set(key, { state: "failed", note: o.failed });
-          else {
-            const share = o.done.share ?? 1;
-            const { blob, width, height, note } = o.done;
-            samples.set(key, { state: "done", blob, width, height, note, bytes: Math.round(blob.size / share), reckoned: share < 1 });
-          }
-          redraw();
-        });
-    }
-    redraw();
+    // Started once the choices settle, as the files to send are (queue.ts): a slider dragged across its range makes
+    // one sample, not one per step.
+    const settle = setTimeout(() => {
+      for (const key of wanted.split("\n")) {
+        const was = samples.get(key);
+        if (was && was.state !== "working") continue;
+        const job = jobOf(kind, JSON.parse(key) as Setting);
+        if (job.kind !== "image") job.clip = CLIP_SECONDS;
+        const name = `sample:${d.id}:${key}`;
+        started.push(name);
+        samples.set(key, { state: "working", progress: 0 });
+        void queue
+          .run(name, d.file, job, (progress) => {
+            samples.set(key, { state: "working", progress });
+            redraw();
+          })
+          .then((o) => {
+            // Stopped, it stays working, so the next time it is wanted it is made again.
+            if ("stopped" in o) return;
+            if ("same" in o) samples.set(key, { state: "same", note: o.same });
+            else if ("failed" in o) samples.set(key, { state: "failed", note: o.failed });
+            else {
+              const share = o.done.share ?? 1;
+              const { blob, width, height, note } = o.done;
+              samples.set(key, { state: "done", blob, width, height, note, bytes: Math.round(blob.size / share), reckoned: share < 1 });
+            }
+            redraw();
+          });
+      }
+      redraw();
+    }, SETTLE_MS);
     // Closed before they are made: they stop, and are made again next time.
-    return () => started.forEach((name) => queue.stop(name));
+    return () => {
+      clearTimeout(settle);
+      started.forEach((name) => queue.stop(name));
+    };
   }, [d.file, d.id, d.ready, kind, wanted]);
   const samples = kept.get(d.file);
   return new Map(keys.flatMap((k) => (samples?.has(k) ? [[k, samples.get(k)!] as const] : [])));

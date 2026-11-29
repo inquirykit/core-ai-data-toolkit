@@ -157,7 +157,7 @@ export class ShrinkQueue {
 }
 
 /** How long the choices must stay as they are before files are made smaller again. */
-const SETTLE_MS = 250;
+export const SETTLE_MS = 250;
 
 let shared: ShrinkQueue | null = null;
 

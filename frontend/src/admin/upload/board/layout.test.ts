@@ -31,9 +31,13 @@ describe("layout", () => {
     expect(data.y).toBe(text.y);
     expect(data.x).toBeGreaterThan(text.x + text.w);
     expect(at.box.get(empty.id)).toMatchObject({ w: CARD_W + 16 + 28, h: 168 });
-    // The new bucket, which may not be used, is a small place to drop on until a file goes in it.
-    const fresh: Place = { id: "new-bucket:w/uploads", kind: "new-bucket", workspace: "w", name: "uploads" };
-    expect(layout([fresh], new Map(), new Map(), 1.6).box.get(fresh.id)).toMatchObject({ w: NEW_W, h: NEW_H });
+    // A new bucket made empty is a box to drop into like the others; New bucket, a small button, comes after them all.
+    const fresh: Place = { id: "new-bucket:w/scans", kind: "new-bucket", workspace: "w", name: "scans" };
+    const made = layout([photos, fresh], groups, new Map(), 1.6);
+    expect(made.box.get(fresh.id)).toMatchObject({ w: CARD_W + 16 + 28, h: 168 });
+    const last = made.box.get(fresh.id)!;
+    expect(made.maker).toMatchObject({ w: NEW_W, h: NEW_H });
+    expect(made.maker.y > last.y || made.maker.x >= last.x + last.w).toBe(true);
   });
 
   it("lays boxes out in rows, but keeps one where the admin let it go", () => {

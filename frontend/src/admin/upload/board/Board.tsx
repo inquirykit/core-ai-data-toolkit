@@ -1,6 +1,7 @@
 // The upload board, on React Flow: a box per place files could go, inside it its files in groups by kind ("Images · 2"),
 // each a card, zoomed and panned. Anything can be dragged into another box: a card, a group (all its files), a whole
 // box (all of its files), or several picked with Shift-drag or ⌘-click; a box let go on empty board stays there.
+// After the boxes, New bucket opens the dialog that makes one (bucket.tsx): clicked, or with the files dropped on it.
 // Light only on events: a dropped file's points land on its card, a moved file's stream from where it was to where
 // it is, and the box it went into flashes.
 //
@@ -10,29 +11,35 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, useReactFlow, useStore, useStoreApi, type Node, type NodeChange, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./board.css";
-import { FolderPlus, GripVertical, X } from "lucide-react";
+import { FolderPlus, GripVertical, Pencil, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
 import { rgb } from "../light/gl";
 import type { BoardScene, Live, Rect } from "../light/scene";
 import { GROUP, grouped, type Dropped, type GroupKey } from "../read/sniff";
-import { choices, newBucket, takenBy, type Place, type Plan, type Route } from "../route/rules";
+import { choices, takenBy, type Place, type Plan, type Route } from "../route/rules";
 import { squeezable } from "../shrink/targets";
 import { BOX_COLOR, BoxHead, FileCard, Inspector, type Picked } from "./cards";
 import { useUpload } from "./context";
-import { boxId, CARD_H, CARD_W, cardId, groupId, layout, type XY } from "./layout";
+import { inDialog } from "./bucket";
+import { boxId, CARD_H, CARD_W, cardId, groupId, layout, type Box, type XY } from "./layout";
 import { GroupIcon } from "./parts";
 import { SqueezeChip } from "./sizes";
 
 type Drag = "none" | "takes" | "refuses";
-/** A new bucket's box has its name to type (``newName``, as typed or the first free one) and what holds it already. */
-type BoxNode = Node<{ place: Place; items: Dropped[]; drag: Drag; over: boolean; flash?: number; newName: string; taken: "bucket" | "table" | null; onRename(name: string): void }, "box">;
+/** A new place's box says what holds its name already (``taken``). */
+type BoxNode = Node<{ place: Place; items: Dropped[]; drag: Drag; over: boolean; flash?: number; taken: "bucket" | "table" | null }, "box">;
 /** ``remove`` takes files off the board: a card's, or a group's. */
 type GroupNode = Node<{ kind: GroupKey; items: Dropped[]; remove(ids: string[]): void }, "group">;
 type CardNode = Node<{ d: Dropped; route?: Route; remove(ids: string[]): void }, "card">;
-type AnyNode = BoxNode | GroupNode | CardNode;
+/** The New bucket button: lit while files are dragged, and while they are over it. */
+type MakerNode = Node<{ drag: Drag; over: boolean }, "maker">;
+type AnyNode = BoxNode | GroupNode | CardNode | MakerNode;
 
-const NODE_TYPES = { box: BoxView, group: GroupView, card: CardView };
+const NODE_TYPES = { box: BoxView, group: GroupView, card: CardView, maker: MakerView };
+/** The New bucket button's node. */
+const MAKER = "new";
+const CLICKABLE = { pointerEvents: "all" } as const;
 
 /** How much a card shows at the board's zoom: 0 far off, 1 at about its size, 2 close. */
 const useDetail = () => useStore((s) => (s.transform[2] < 0.6 ? 0 : s.transform[2] < 1.5 ? 1 : 2));
@@ -73,8 +80,6 @@ export interface BoardProps {
   scene: RefObject<BoardScene | null>;
   /** The scene's number for a file. */
   numOf(id: string): number;
-  /** The new bucket's name typed. */
-  onRename(name: string): void;
 }
 
 /**
@@ -166,10 +171,9 @@ const pickedOf = (id: string): Picked => {
 };
 const pickedId = (p: Picked) => ("file" in p ? cardId(p.file) : "group" in p ? groupId(p.group.place, p.group.kind) : boxId(p.place));
 
-export function Board({ live, scene, numOf, onRename }: BoardProps) {
-  const { session, plan, known, places, dispatch, sending } = useUpload();
+export function Board({ live, scene, numOf }: BoardProps) {
+  const { session, plan, known, places, dispatch, ask, sending } = useUpload();
   const items = session.files;
-  const newName = session.newName ?? newBucket(known).name;
   const onChoose = (ids: string[], place: string | null) => dispatch({ type: "choose", ids, place });
   const flow = useReactFlow<AnyNode>();
   const store = useStoreApi();
@@ -189,9 +193,6 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
   const [over, setOver] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const byId = useMemo(() => new Map(items.map((d) => [d.id, d])), [items]);
-  const renameRef = useRef(onRename);
-  renameRef.current = onRename;
-  const rename = useCallback((name: string) => renameRef.current(name), []);
 
   // The scene follows the board's pan and zoom without the board drawing again.
   useEffect(() => {
@@ -208,7 +209,7 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
   const moved = useRef(false);
   const shown = useRef(0);
   const fitUntil = useRef(0);
-  const boxes = [...at.box.values()];
+  const boxes = [...at.box.values(), at.maker];
   const bounds = boxes.length
     ? [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y)), Math.max(...boxes.map((b) => b.x + b.w)), Math.max(...boxes.map((b) => b.y + b.h))]
         .map((v) => Math.round(v / 40))
@@ -270,9 +271,24 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
         measured: { width: b.w, height: b.h },
         selected: selected.has(id),
         zIndex: carrying?.includes(id) ? 1000 : undefined,
-        data: { place: p, items: members.get(p.id) ?? [], drag: dragOf(p), over: over === id, flash: flash.get(p.id), newName, taken: takenBy(known, p), onRename: rename },
+        data: { place: p, items: members.get(p.id) ?? [], drag: dragOf(p), over: over === id, flash: flash.get(p.id), taken: takenBy(known, p) },
       });
     }
+    const m = at.maker;
+    fresh.push({
+      id: MAKER,
+      type: "maker",
+      position: { x: m.x, y: m.y },
+      width: m.w,
+      height: m.h,
+      measured: { width: m.w, height: m.h },
+      selectable: false,
+      draggable: false,
+      focusable: false,
+      // A node that can be neither picked nor dragged lets clicks through to the board: its button takes them.
+      style: CLICKABLE,
+      data: { drag: carrying ? "takes" : "none", over: over === MAKER },
+    });
     for (const p of places) {
       for (const g of groupsOf.get(p.id) ?? []) {
         const id = groupId(p.id, g.kind);
@@ -340,15 +356,21 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
   useMoves(items, plan, () => cards, scene, numOf, setFlash);
   cardsRef.current = cards;
 
+  /** Where the pointer is on the board. */
+  const pointer = (e: MouseEvent | TouchEvent) => {
+    const point = "clientX" in e ? e : e.changedTouches[0];
+    return flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
+  };
+  const inside = (f: XY, b: Box) => f.x >= b.x && f.x <= b.x + b.w && f.y >= b.y && f.y <= b.y + b.h;
   /** The box under the pointer, but not one being dragged. */
   const boxUnder = (e: MouseEvent | TouchEvent, dragged: string[]) => {
-    const point = "clientX" in e ? e : e.changedTouches[0];
-    const f = flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
+    const f = pointer(e);
     return places.find((p) => {
       const b = at.box.get(p.id);
-      return b && !dragged.includes(boxId(p.id)) && f.x >= b.x && f.x <= b.x + b.w && f.y >= b.y && f.y <= b.y + b.h;
+      return b && !dragged.includes(boxId(p.id)) && inside(f, b);
     });
   };
+  const onMaker = (e: MouseEvent | TouchEvent) => inside(pointer(e), at.maker);
 
   const onNodesChange = (changes: NodeChange<AnyNode>[]) => {
     let picks: Set<string> | null = null;
@@ -371,7 +393,7 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
   useEffect(() => {
     if (!selected.size) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.activeElement instanceof HTMLSelectElement) return;
+      if (e.key !== "Escape" || document.activeElement instanceof HTMLSelectElement || inDialog(e)) return;
       e.stopImmediatePropagation();
       setSelected(new Set());
     };
@@ -403,13 +425,17 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
         onNodeDragStart={(_, __, dragged) => setCarrying(dragged.map((n) => n.id))}
         onNodeDrag={(e, _, dragged) => {
           const p = boxUnder(e, dragged.map((n) => n.id));
-          const id = p && carried.some((d) => takes(d, p.id)) ? boxId(p.id) : null;
+          const id = onMaker(e) ? MAKER : p && carried.some((d) => takes(d, p.id)) ? boxId(p.id) : null;
           if (id !== over) setOver(id);
         }}
         onNodeDragStop={(e, _, dragged) => {
           const ids = dragged.map((n) => n.id);
           const target = boxUnder(e, ids);
-          if (target) {
+          // Let go on New bucket: the dialog names one for them, and they go in it once it is made.
+          if (onMaker(e)) {
+            const files = filesOf(ids, members);
+            if (files.length) ask({ ids: files });
+          } else if (target) {
             const files = filesOf(ids, members).filter((f) => plan.routes.get(f)?.place !== target.id && takes(byId.get(f), target.id));
             if (files.length) onChoose(files, target.id);
           } else {
@@ -431,7 +457,9 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
               pannable
               zoomable
               nodeBorderRadius={10}
-              nodeColor={(n) => (n.type === "box" ? `${BOX_COLOR[(n as BoxNode).data.place.kind]}44` : n.type === "group" ? "#ffffff10" : "#cbd5e1")}
+              nodeColor={(n) =>
+                n.type === "box" ? `${BOX_COLOR[(n as BoxNode).data.place.kind]}44` : n.type === "maker" ? `${BOX_COLOR["new-bucket"]}44` : n.type === "group" ? "#ffffff10" : "#cbd5e1"
+              }
             />
           </>
         )}
@@ -446,26 +474,12 @@ export function Board({ live, scene, numOf, onRename }: BoardProps) {
 // --- The nodes --------------------------------------------------------------------------------------------------------
 
 function BoxView({ data, selected }: NodeProps<BoxNode>) {
-  const { place, items, drag, over, flash, newName, taken, onRename } = data;
+  const { place, items, drag, over, flash, taken } = data;
+  const { ask, sending } = useUpload();
   const detail = useDetail();
   const color = BOX_COLOR[place.kind];
   const fresh = place.kind === "new-bucket";
   const ring = over ? `0 0 0 3px ${color}, 0 0 60px -8px ${color}` : selected ? "0 0 0 2px rgba(255,255,255,0.7)" : drag === "takes" ? `inset 0 0 0 2px ${color}aa` : `inset 0 0 0 1px ${color}44`;
-  // A new bucket may not be used: until a file goes in it, it is a small place to drop on.
-  if (fresh && !items.length) {
-    return (
-      <div
-        className={cn("relative flex size-full items-center gap-2.5 rounded-2xl border-2 border-dashed px-3 text-white transition-[box-shadow,opacity] duration-200", drag === "refuses" && "opacity-35")}
-        style={{ borderColor: `${color}66`, background: `${color}10`, boxShadow: ring }}
-      >
-        <FolderPlus className={detail === 0 ? "size-7 shrink-0" : "size-5 shrink-0"} style={{ color }} aria-hidden="true" />
-        <span className="grid min-w-0 leading-tight">
-          <span className={cn("font-medium", detail === 0 ? "text-xl" : "text-sm")}>New bucket</span>
-          {detail > 0 && <span className="truncate text-[11px] text-white/50">{drag === "takes" ? "Let go to make it" : "Drop files here to make one"}</span>}
-        </span>
-      </div>
-    );
-  }
   return (
     <div
       className={cn(
@@ -485,22 +499,29 @@ function BoxView({ data, selected }: NodeProps<BoxNode>) {
         big={detail === 0}
         says={
           taken === "bucket" ? (
-            <span className="text-amber-300">There is a bucket called this: the files go in it</span>
+            <span className="text-amber-300">There is a bucket called this now: the files go in it</span>
           ) : taken === "table" ? (
-            <span className="text-red-300">A table is called this: choose another name</span>
+            <span className="text-red-300">A table is called this: rename it</span>
           ) : undefined
         }
-      >
-        {fresh && detail > 0 ? (
-          <input
-            className="nodrag nopan w-full min-w-0 rounded-md bg-white/8 px-2 py-0.5 text-base font-semibold text-white ring-1 ring-white/15 outline-none focus:ring-purple-300/70"
-            value={newName}
-            aria-label="New bucket's name"
-            onChange={(e) => onRename(e.target.value)}
-            onClick={(e) => e.stopPropagation()}
-          />
-        ) : undefined}
-      </BoxHead>
+        action={
+          fresh && detail > 0 && !sending ? (
+            <button
+              type="button"
+              aria-label={`Rename ${place.workspace} / ${place.name}`}
+              title="Rename it, or move it to another workspace"
+              className="nodrag nopan shrink-0 rounded-md p-1 text-purple-200/80 hover:bg-white/10 hover:text-white"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                ask({ ids: [], from: place });
+              }}
+            >
+              <Pencil className="size-3" aria-hidden="true" />
+            </button>
+          ) : undefined
+        }
+      />
       {flash && <span key={flash} className="upload-flash pointer-events-none absolute inset-0 rounded-[26px]" style={{ ["--flash" as string]: color }} />}
       {!items.length && (
         <div className="absolute inset-x-4 top-[84px] bottom-4 grid place-content-center rounded-2xl border border-dashed border-white/12 text-center text-sm text-white/40">
@@ -508,6 +529,32 @@ function BoxView({ data, selected }: NodeProps<BoxNode>) {
         </div>
       )}
     </div>
+  );
+}
+
+/** New bucket, after the boxes: a click opens the dialog that makes one; files let go on it go in the one it makes. */
+function MakerView({ data }: NodeProps<MakerNode>) {
+  const { ask, sending } = useUpload();
+  const detail = useDetail();
+  const color = BOX_COLOR["new-bucket"];
+  return (
+    <button
+      type="button"
+      disabled={sending}
+      className="nodrag nopan flex size-full items-center gap-2.5 rounded-2xl border-2 border-dashed px-3 text-left text-white transition-[box-shadow,background-color] duration-200 hover:bg-white/5 disabled:opacity-40"
+      style={{
+        borderColor: `${color}66`,
+        backgroundColor: data.over ? `${color}30` : `${color}10`,
+        boxShadow: data.over ? `0 0 0 3px ${color}, 0 0 60px -8px ${color}` : data.drag === "takes" ? `inset 0 0 0 2px ${color}aa` : undefined,
+      }}
+      onClick={() => ask({ ids: [] })}
+    >
+      <FolderPlus className={detail === 0 ? "size-7 shrink-0" : "size-5 shrink-0"} style={{ color }} aria-hidden="true" />
+      <span className="grid min-w-0 leading-tight">
+        <span className={cn("font-medium", detail === 0 ? "text-xl" : "text-sm")}>New bucket…</span>
+        {detail > 0 && <span className="truncate text-[11px] text-white/50">{data.drag === "takes" ? "Let go to name one for them" : "Name one, in a workspace"}</span>}
+      </span>
+    </button>
   );
 }
 

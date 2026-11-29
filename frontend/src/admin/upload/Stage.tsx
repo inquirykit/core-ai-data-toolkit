@@ -11,6 +11,7 @@ import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { fmtBytes, plural } from "../../shared/format";
 import { Board, useSteadyOrder } from "./board/Board";
+import { inDialog, NewBucketDialog, type Ask } from "./board/bucket";
 import { concerns } from "./board/cards";
 import { UploadContext, useUpload, type Upload } from "./board/context";
 import { PickButtons } from "./board/parts";
@@ -19,7 +20,7 @@ import { makeLive, makeScene, type BoardScene } from "./light/scene";
 import { detail, limited } from "./read/facts";
 import { GROUP, grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
-import { bucketName, plan as makePlan, shownPlaces } from "./route/rules";
+import { plan as makePlan, shownPlaces } from "./route/rules";
 import { sendAll, type Part } from "./send/send";
 import { EMPTY, session as reduce, type Sent } from "./session";
 import { useShrink } from "./shrink/queue";
@@ -140,7 +141,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
   useEffect(() => () => previews.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
   const sentIds = useMemo(() => new Set([...session.sent].filter(([, s]) => s.state === "done").map(([id]) => id)), [session.sent]);
-  const { known, reading, error } = useKnown(true, session.files, session.newName === null ? "" : bucketName(session.newName), session.chosen, sentIds);
+  const { known, reading, error } = useKnown(true, session, sentIds);
   const plan = useMemo(() => makePlan(session.files, known, session.chosen), [session.files, known, session.chosen]);
   const listed = useMemo(() => shownPlaces(session.files, plan, known), [session.files, plan, known]);
   const places = useSteadyOrder(listed, [...plan.routes.values()].some((r) => r.chosen));
@@ -156,7 +157,8 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
   );
   const shrunk = useShrink(session.files, defaults, session.sizes, squeezed);
 
-  const onRename = (typed: string) => dispatch({ type: "rename", typed });
+  // What the New bucket dialog was opened for, while it is open.
+  const [asking, setAsking] = useState<Ask | null>(null);
 
   // Sending: each file's progress a few times a second, and its light rising once it is in; then what it changed is
   // loaded again wherever the page shows it. The parts of each file that are in are kept for a try again.
@@ -195,6 +197,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
       if (sending) return;
       if (unsent && !sure) return setConfirming(true);
       setConfirming(false);
+      setAsking(null);
       dispatch({ type: "clear" });
       nums.current.clear();
       parts.current.clear();
@@ -205,7 +208,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.activeElement instanceof HTMLSelectElement || document.activeElement instanceof HTMLInputElement) return;
+      if (e.key !== "Escape" || e.defaultPrevented || inDialog(e) || document.activeElement instanceof HTMLSelectElement || document.activeElement instanceof HTMLInputElement) return;
       if (confirming) setConfirming(false);
       else close();
     };
@@ -213,7 +216,7 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
     return () => removeEventListener("keydown", onKey);
   }, [close, confirming]);
 
-  const context: Upload = { session, dispatch, plan, known, places, defaults, setDefaults, shrunk, keep, sending };
+  const context: Upload = { session, dispatch, ask: setAsking, plan, known, places, defaults, setDefaults, shrunk, keep, sending };
   return (
     <UploadContext.Provider value={context}>
       <Overlay
@@ -232,10 +235,11 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
       >
         <ReactFlowProvider>
           <div className="absolute inset-0">
-            <Board live={live} scene={scene} numOf={numOf} onRename={onRename} />
+            <Board live={live} scene={scene} numOf={numOf} />
           </div>
         </ReactFlowProvider>
       </Overlay>
+      <NewBucketDialog ask={sending ? null : asking} onClose={() => setAsking(null)} />
     </UploadContext.Provider>
   );
 }

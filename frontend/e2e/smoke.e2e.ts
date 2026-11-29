@@ -353,7 +353,7 @@ test("a table's action is saved on its Actions page and run on a row", async ({ 
   });
 });
 
-test("files dropped on a page are sorted into boxes, made smaller and sent", async ({ page, request }) => {
+test("files dropped on a page are sorted into boxes, made smaller, given a new bucket and sent", async ({ page, request }) => {
   const headers = { "X-API-Key": ADMIN_KEY };
   await request.post("/db", { headers, data: { name: "smoke_upload" } });
   await request.post("/db/smoke_upload", { headers, data: { name: "photos", bucket: true } });
@@ -380,6 +380,7 @@ test("files dropped on a page are sorted into boxes, made smaller and sent", asy
       const png = Uint8Array.from(atob(canvas.toDataURL("image/png").split(",")[1]), (ch) => ch.charCodeAt(0));
       t.items.add(new File([png], "sun.png", { type: "image/png" }));
       t.items.add(new File(["name,email\nAnn,ann@example.com\nBob,bob@example.com\n"], "people-may.csv", { type: "text/csv" }));
+      t.items.add(new File(["Call Ann back on Monday.\n"], "notes.txt", { type: "text/plain" }));
       return t;
     });
     await page.dispatchEvent("body", "dragenter", { dataTransfer: files });
@@ -395,14 +396,29 @@ test("files dropped on a page are sorted into boxes, made smaller and sent", asy
     await expect(card("sun.png")).toContainText("→", { timeout: 30000 });
     await page.keyboard.press("Escape");
   });
+  await opens(seen, "Put the notes in a new bucket of the workspace", async () => {
+    await card("notes.txt").click();
+    await page.locator("aside select").first().selectOption({ label: "New bucket…" });
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Workspace").selectOption("smoke_upload");
+    // The workspace's own buckets are named, so a name another workspace has is not taken for this one's.
+    await expect(dialog).toContainText("Buckets in smoke_upload: photos");
+    await dialog.getByLabel("Name").fill("photos");
+    await expect(dialog.getByRole("button", { name: "Use smoke_upload / photos" })).toBeVisible();
+    await dialog.getByLabel("Name").fill("notes");
+    await dialog.getByRole("button", { name: "Make the bucket" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.react-flow__node-group[data-id="g:new-bucket:smoke_upload/notes|text"]')).toContainText("1 file");
+  });
   await opens(seen, "Send them", async () => {
-    await page.getByRole("button", { name: /^Upload 2 files/ }).click();
-    await expect(page.getByText("All 2 files sent")).toBeVisible({ timeout: 30000 });
+    await page.getByRole("button", { name: /^Upload 3 files/ }).click();
+    await expect(page.getByText("All 3 files sent")).toBeVisible({ timeout: 30000 });
   });
   const photo = (await (await request.get("/db/smoke_upload/photos", { headers })).json()).rows[0];
   expect(photo).toMatchObject({ name: "sun.webp", content_type: "image/webp" });
   expect(photo.original_sha256).toHaveLength(64);
   await expect.poll(async () => (await (await request.get("/db/smoke_upload/people/_count", { headers })).json()).count).toBe(2);
+  expect((await (await request.get("/db/smoke_upload/notes", { headers })).json()).rows[0]).toMatchObject({ name: "notes.txt" });
 });
 
 // A workspace's views and dashboards hold nothing until made: these are seeded through the API, as an admin would, and

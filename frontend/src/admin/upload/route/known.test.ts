@@ -11,7 +11,8 @@ const known: Known = {
   fields: new Map(),
   files: new Map(),
   catalog: {},
-  newBucket: "",
+  newBuckets: [],
+  fallback: null,
 };
 
 describe("lookupsOf", () => {
@@ -19,7 +20,7 @@ describe("lookupsOf", () => {
     const files = [file("a"), file("b"), file("c", { sha256: undefined }), file("d")];
     const chosen = new Map([
       ["b", "bucket:crm/inbox"],
-      ["d", "new-bucket:crm"],
+      ["d", "new-bucket:crm/scans"],
     ]);
     expect(lookupsOf(files, known, chosen, new Set(["a"]))).toEqual([
       { workspace: "crm", bucket: "photos", hashes: ["h-b", "h-d"] },

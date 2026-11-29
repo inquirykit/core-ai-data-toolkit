@@ -1612,8 +1612,11 @@ folder only by case (one folder on macOS's disks), is refused (`409`).
 
 In `/admin`, drag files onto any page, or press a bucket's Upload files: they are sorted into boxes, a box per
 place they will go (the bucket or table whose page you are on, a bucket whose name fits them, a table whose fields
-fit a CSV's columns, a new bucket or table), each card saying why. Drag a card, a group or a whole box into another
-box to change it, or onto New bucket to make one; a card's or a group's × (on hover) takes it off the upload. Click a group of images, videos or recordings to send them smaller (Smaller looks
+fit a CSV's columns, a new bucket or table), each card saying why. Each box names its workspace before its name, as
+two workspaces may each have a bucket of the same name. Drag a card, a group or a whole box into another box to change
+it; a card's or a group's × (on hover) takes it off the upload. New bucket (click it, drop files on it, or pick it in
+a file's or a group's list) asks for the workspace and the name: a name a bucket of that workspace has puts the files
+in that one, and the bucket is made only when you upload. Click a group of images, videos or recordings to send them smaller (Smaller looks
 the same; Smallest is for previews and speech; More settings picks the format, quality, frame and bitrate), with
 their originals too if you tick it; a file's own panel compares an image before and after. They are made smaller in
 the browser, so only the smaller bytes go up, and each is kept with `original_sha256` and `original_size`, as above

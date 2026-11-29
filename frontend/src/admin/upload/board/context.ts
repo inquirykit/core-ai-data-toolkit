@@ -1,14 +1,18 @@
 // What every part of the board reads: the upload's session and the plan made from it, what the service holds, the
-// size choices and what they came to, and the ways to change them. Given by Stage.tsx.
+// size choices and what they came to, and the ways to change them (the New bucket dialog among them). Given by
+// Stage.tsx.
 import { createContext, useContext, type Dispatch } from "react";
 import type { Dropped } from "../read/sniff";
 import type { Known, Place, Plan } from "../route/rules";
 import type { Action, Session } from "../session";
 import type { Defaults, Squeezed } from "../shrink/targets";
+import type { Ask } from "./bucket";
 
 export interface Upload {
   session: Session;
   dispatch: Dispatch<Action>;
+  /** Opens the New bucket dialog: for these files, or to rename a new bucket. */
+  ask(a: Ask): void;
   plan: Plan;
   known: Known;
   /** The boxes shown, in their order. */

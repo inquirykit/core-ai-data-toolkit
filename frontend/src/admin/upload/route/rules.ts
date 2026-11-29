@@ -2,17 +2,19 @@
 // tables, their fields, the files in a bucket, the models it lists) and the page the files were dropped on, and
 // answer a place for each file with a reason in a few words, what could run on it once it is there, and what to look
 // at before it is sent. Every file goes somewhere: one that should not go up is removed from the board by the admin.
-// An admin's own choice for a file wins over the rules.
+// An admin's own choice for a file wins over the rules, and the new buckets the admin makes (named, in a workspace)
+// are places like the others; none is made on the service before Upload.
 //
 // The rules, in order:
 //   rows (CSV, TSV, JSON Lines, a JSON list)   -> the table whose fields match its columns best, else the table
 //                                                 dropped on, else a new table
 //   anything else                              -> the bucket dropped on, else one whose name fits the kind, else the
 //                                                 workspace's, else one named for anything (inbox), else any, else a
-//                                                 new one; said when it is there already, or is a model's weights
+//                                                 new one (uploads, or the name the admin gave it); said when it is
+//                                                 there already, or is a model's weights
 import type { Schemas } from "../../../shared/api";
 import { fmtInt } from "../../../shared/format";
-import { DEFAULT_WORKSPACE } from "../../data/data";
+import { DEFAULT_WORKSPACE, MAX_NAME, NAME_PATTERN } from "../../data/data";
 import { GROUP, type Dropped, type GroupKey } from "../read/sniff";
 
 type WorkspaceEntry = Schemas["WorkspaceEntry"];
@@ -43,7 +45,7 @@ export interface Route {
   chosen?: boolean;
 }
 
-/** What the rules read of the service and the page. */
+/** What the rules read of the service and the page, and the new buckets the admin made on the board. */
 export interface Known {
   /** The page's workspace and table ("#/data/app/inbox"). */
   here: { workspace?: string; table?: string };
@@ -53,13 +55,13 @@ export interface Known {
   /** The files found in a bucket, by "workspace/bucket": SHA-256 (its own, or its original's) to the file's name. */
   files: Map<string, Map<string, string>>;
   catalog: Record<string, string[]>;
-  /** The name typed for the bucket the "New bucket" box would make; empty for the first free one (uploads...). */
-  newBucket: string;
+  /** The new buckets the admin made with the board's dialog, in the order made; each is made on Upload, before its first file. */
+  newBuckets: Place[];
+  /** The one of them the admin named for the new bucket files go to when there is no bucket (else it is uploads). */
+  fallback: string | null;
 }
 
-// The new bucket is one per workspace, its id not its name's: typing the name does not make it another place.
-const placeId = (kind: PlaceKind, workspace: string, name: string) => (kind === "new-bucket" ? `new-bucket:${workspace}` : `${kind}:${workspace}/${name}`);
-const place = (kind: PlaceKind, workspace: string, name: string): Place => ({ id: placeId(kind, workspace, name), kind, workspace, name });
+const place = (kind: PlaceKind, workspace: string, name: string): Place => ({ id: `${kind}:${workspace}/${name}`, kind, workspace, name });
 export const placeLabel = (p: Place) => `${p.workspace} / ${p.name}`;
 
 /** Words in a bucket's name that say it holds a kind of file. */
@@ -124,18 +126,21 @@ export function holdings(known: Known) {
   return { buckets, tables };
 }
 
-/** Where something new is made: the page's workspace, else the default one. */
 /** Where something new is made: the page's workspace, unless something else keeps it; else the default one. */
-const homeWorkspace = (known: Known) =>
+export const homeWorkspace = (known: Known) =>
   known.workspaces.some((w) => w.name === known.here.workspace && !w.managed) ? known.here.workspace! : DEFAULT_WORKSPACE;
 
-/** The names of a workspace's tables and buckets. */
-const namesIn = (known: Known, workspace: string) => new Set(known.workspaces.find((w) => w.name === workspace)?.tables.map((t) => t.name) ?? []);
+/** The table or bucket of a workspace with a name, as the database matches names: ignoring case. */
+const tableIn = (known: Known, workspace: string, name: string) =>
+  known.workspaces.find((w) => w.name === workspace)?.tables.find((t) => t.name.toLowerCase() === name.toLowerCase());
+
+/** The names of a workspace's tables and buckets, in lower case. */
+const namesIn = (known: Known, workspace: string) => new Set(known.workspaces.find((w) => w.name === workspace)?.tables.map((t) => t.name.toLowerCase()) ?? []);
 
 /** What holds a new place's name already: a bucket (a new bucket's files go into it) or a table (it cannot be made). */
 export function takenBy(known: Known, p: Place): "bucket" | "table" | null {
   if (p.kind !== "new-bucket" && p.kind !== "new-table") return null;
-  const t = known.workspaces.find((w) => w.name === p.workspace)?.tables.find((x) => x.name === p.name);
+  const t = tableIn(known, p.workspace, p.name);
   return t ? (t.bucket ? "bucket" : "table") : null;
 }
 
@@ -168,7 +173,7 @@ function bucketFor(group: GroupKey, known: Known, buckets: Place[]): { place: Pl
   const home = buckets.find((b) => b.workspace === DEFAULT_WORKSPACE);
   if (home) return { place: home, why: "The default workspace's bucket: no name fits better" };
   if (buckets.length) return { place: buckets[0], why: buckets.length === 1 ? "The only bucket" : "The first bucket: no name fits better" };
-  return { place: newBucket(known), why: "There is no bucket yet: one is made" };
+  return { place: fallbackBucket(known), why: "There is no bucket yet: one is made" };
 }
 
 function tableFor(d: Dropped, known: Known, tables: Place[]): { place: Place; why: string } {
@@ -219,36 +224,74 @@ export function suggest(d: Dropped, known: Known): { place: Place; route: Route 
   return { place: b.place, route: { place: b.place.id, why: b.why, next: nextFor(d.group, known), ...(warn && { warn }) } };
 }
 
-/** Every place a file could be sent instead: the buckets, the tables for rows, a new table, a new bucket. */
+/**
+ * Every place a file could be sent instead: the buckets, the tables for rows, a new table, the new buckets the admin
+ * made, and the one made when there is no bucket.
+ */
 export function choices(d: Dropped, known: Known): Place[] {
   const { buckets, tables } = holdings(known);
   const out = [...buckets];
   if (importable(d)) out.push(...tables, newTableFor(d, known));
-  return [...out, newBucket(known)];
+  out.push(...known.newBuckets);
+  if (!buckets.length) out.push(fallbackBucket(known));
+  return [...new Map(out.map((p) => [p.id, p])).values()];
 }
 
-/** A bucket's name from what was typed: letters, digits and single underscores, starting with a letter. */
-export function bucketName(typed: string): string {
-  let name = typed.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
+/** A bucket's name made from words: letters, digits and single underscores, starting with a letter. */
+export function bucketName(words: string): string {
+  let name = words.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, MAX_NAME);
   if (name && !/^[a-z]/.test(name)) name = `b_${name}`;
   return name || "uploads";
 }
 
-/** The bucket the "New bucket" box would make, in the page's workspace: named as typed, else the first free name. */
-export function newBucket(known: Known): Place {
+/** The first name past those a workspace has (its tables and buckets, and the new buckets made for it). */
+function freeName(known: Known, workspace: string, base: string): string {
+  const taken = namesIn(known, workspace);
+  for (const p of known.newBuckets) if (p.workspace === workspace) taken.add(p.name.toLowerCase());
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
+  return name;
+}
+
+/**
+ * The new bucket files go to when there is no bucket: the one the admin named for it, else uploads (the first free
+ * name) in the page's workspace.
+ */
+export function fallbackBucket(known: Known): Place {
+  const named = known.newBuckets.find((p) => p.id === known.fallback);
+  if (named) return named;
   const workspace = homeWorkspace(known);
-  let name = known.newBucket;
-  if (!name) {
-    const taken = namesIn(known, workspace);
-    name = "uploads";
-    for (let n = 2; taken.has(name); n++) name = `uploads_${n}`;
-  }
+  const taken = namesIn(known, workspace);
+  let name = "uploads";
+  for (let n = 2; taken.has(name); n++) name = `uploads_${n}`;
   return place("new-bucket", workspace, name);
+}
+
+/** The name the dialog offers for a new bucket: its files' kind ("images"), when they are of one, else uploads; free. */
+export function suggestName(known: Known, workspace: string, groups: GroupKey[]): string {
+  const kinds = [...new Set(groups)];
+  return freeName(known, workspace, kinds.length === 1 && kinds[0] !== "other" ? bucketName(GROUP[kinds[0]].label) : "uploads");
+}
+
+/** What a name typed for a new bucket comes to in a workspace: the bucket to make, one there already, or why not. */
+export type Naming = { make: Place } | { use: Place } | { refused: string };
+
+const NAME = new RegExp(`^(?:${NAME_PATTERN})$`);
+
+export function nameBucket(known: Known, workspace: string, typed: string): Naming {
+  const name = typed.trim();
+  if (!name) return { refused: "Give it a name" };
+  if (name.length > MAX_NAME || !NAME.test(name)) return { refused: `Up to ${MAX_NAME} letters, digits and single underscores, starting with a letter` };
+  const t = tableIn(known, workspace, name);
+  if (t?.bucket && !t.kept) return { use: place("bucket", workspace, t.name) };
+  if (t) return { refused: t.bucket ? `${workspace} / ${t.name} is kept by something else: choose another name` : `${workspace} has a table called ${t.name}: choose another name` };
+  const made = known.newBuckets.find((p) => p.workspace === workspace && p.name.toLowerCase() === name.toLowerCase());
+  return { make: made ?? place("new-bucket", workspace, name) };
 }
 
 /**
  * The boxes the board shows, in order: the places files go to, then the admin's other buckets (and tables, when rows
- * were dropped) to drag files into, and the new bucket last.
+ * were dropped) to drag files into, and the new buckets the admin made last.
  */
 export function shownPlaces(items: Dropped[], plan: Plan, known: Known): Place[] {
   const used = new Set([...plan.routes.values()].map((r) => r.place));
@@ -257,8 +300,7 @@ export function shownPlaces(items: Dropped[], plan: Plan, known: Known): Place[]
   const has = (p: Place) => shown.some((s) => s.id === p.id);
   shown.push(...buckets.filter((b) => !has(b)).slice(0, 6));
   if (items.some(importable)) shown.push(...tables.filter((t) => !has(t)).slice(0, 4));
-  const fresh = newBucket(known);
-  if (!has(fresh)) shown.push(fresh);
+  shown.push(...known.newBuckets.filter((p) => !has(p)));
   return shown;
 }
 

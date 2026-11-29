@@ -1,6 +1,6 @@
 // Where everything is on the upload board: a box per place, in rows about as wide as the window is for its height (or
-// where the admin let one go); in a box, its files in a group per kind, small groups side by side; in a group, its
-// cards. Plain numbers in the board's space, so the board, the light and a test share them.
+// where the admin let one go), and the New bucket button last; in a box, its files in a group per kind, small groups
+// side by side; in a group, its cards. Plain numbers in the board's space, so the board, the light and a test share them.
 import type { Dropped, GroupKey } from "../read/sniff";
 import type { Place } from "../route/rules";
 
@@ -18,7 +18,7 @@ const G_PAD = 8;
 const G_GAP = 10;
 const BOX_GAP = 34;
 const EMPTY_H = 168;
-/** The new bucket, until a file goes in it: a small place to drop on, as it may not be used. */
+/** The New bucket button, which opens the dialog that makes one: a small place to click, or to drop files on. */
 export const NEW_W = 220;
 export const NEW_H = 60;
 const MAX_COLS = 3;
@@ -40,13 +40,15 @@ export interface Box extends XY {
  */
 export interface Layout {
   box: Map<string, Box>;
+  /** The New bucket button's. */
+  maker: Box;
   group: Map<string, Box>;
   card: Map<string, XY>;
 }
 
 export function layout(places: Place[], groupsOf: Map<string, { kind: GroupKey; items: Dropped[] }[]>, put: ReadonlyMap<string, XY>, aspect: number): Layout {
-  const out: Layout = { box: new Map(), group: new Map(), card: new Map() };
-  const sized = places.map((p) => {
+  const out: Layout = { box: new Map(), maker: { x: 0, y: 0, w: NEW_W, h: NEW_H }, group: new Map(), card: new Map() };
+  const sized: { p: Place | null; w: number; h: number }[] = places.map((p) => {
     const groups = groupsOf.get(p.id) ?? [];
     const n = groups.reduce((s, g) => s + g.items.length, 0);
     // Room for ``cols`` cards side by side, each in a group of its own; a bigger group takes several of those slots.
@@ -71,9 +73,10 @@ export function layout(places: Place[], groupsOf: Map<string, { kind: GroupKey; 
       x += w + G_GAP;
       rowH = Math.max(rowH, h);
     }
-    if (!n) return { p, ...(p.kind === "new-bucket" ? { w: NEW_W, h: NEW_H } : { w: EMPTY_W, h: EMPTY_H }) };
+    if (!n) return { p, w: EMPTY_W, h: EMPTY_H };
     return { p, w: inner + 2 * PAD, h: y + rowH + PAD };
   });
+  sized.push({ p: null, w: NEW_W, h: NEW_H });
   const area = sized.reduce((s, b) => s + (b.w + BOX_GAP) * (b.h + BOX_GAP), 0);
   const rowW = Math.max(...sized.map((b) => b.w), Math.sqrt(area * aspect));
   let x = 0;
@@ -85,8 +88,9 @@ export function layout(places: Place[], groupsOf: Map<string, { kind: GroupKey; 
       y += rowH + BOX_GAP;
       rowH = 0;
     }
-    const at = put.get(b.p.id) ?? { x, y };
-    out.box.set(b.p.id, { x: at.x, y: at.y, w: b.w, h: b.h });
+    const at = (b.p && put.get(b.p.id)) || { x, y };
+    if (b.p) out.box.set(b.p.id, { x: at.x, y: at.y, w: b.w, h: b.h });
+    else out.maker = { x: at.x, y: at.y, w: b.w, h: b.h };
     x += b.w + BOX_GAP;
     rowH = Math.max(rowH, b.h);
   }

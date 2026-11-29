@@ -1,8 +1,9 @@
 // What the board draws of files and places: a file's card, a box's head in plain words, and the panel a click opens.
 // Written for someone who does not know what a bucket or a table is: a box says what happens to what is in it, and a
-// card what its file is, how small it is sent, and how its send went.
+// card what its file is, how small it is sent, and how its send went. Every place is named with its workspace, as a
+// tag before its name: two workspaces may each have a bucket of the same name.
 import type { ReactNode } from "react";
-import { Check, FolderOpen, FolderPlus, Sparkles, Table2, TableProperties, X } from "lucide-react";
+import { Check, FolderOpen, FolderPlus, Pencil, Sparkles, Table2, TableProperties, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
 import { factLine, flags, GROUP, type Dropped, type GroupKey } from "../read/sniff";
@@ -20,13 +21,25 @@ const KIND_WORD: Record<PlaceKind, string> = { bucket: "Bucket", "new-bucket": "
 /** What happens to a box's files, in words anyone can follow. */
 export const BOX_SAYS: Record<PlaceKind, string> = {
   bucket: "The files are kept as they are",
-  "new-bucket": "A new bucket is made for these files",
+  "new-bucket": "Made when you upload",
   table: "Each row is added to this table",
   "new-table": "A table is made from the rows",
 };
 
-export const boxTitle = (p: Place) => p.name;
-export const boxWhere = (p: Place) => `${KIND_WORD[p.kind]} in ${p.workspace}`;
+/** A text field or a list on the board's dark panels. */
+export const FIELD = "w-full rounded-lg bg-white/8 px-2 py-1.5 text-[13px] text-white ring-1 ring-white/15 outline-none focus:ring-sky-400/70 disabled:opacity-50";
+
+/** The workspace a place is in, as a tag before its name. */
+export function WorkspaceTag({ name, big }: { name: string; big?: boolean }) {
+  return (
+    <span
+      className={cn("max-w-[45%] shrink-0 truncate rounded-md bg-white/10 px-1.5 font-medium text-white/75 ring-1 ring-white/15", big ? "py-0.5 text-lg" : "py-px text-xs")}
+      title={`In the workspace ${name}`}
+    >
+      {name}
+    </span>
+  );
+}
 
 /** What to look at before a file is sent: its flags, and what the rules found (in its bucket already, weights). */
 export const concerns = (d: Dropped, route?: Route) => [...flags(d), ...(route?.warn ? [route.warn] : [])];
@@ -155,8 +168,11 @@ function amount(place: Place, items: Dropped[]): string {
   return plural(items.length, "file");
 }
 
-/** A box's head: what it is, where, what happens to its files, and how many there are. */
-export function BoxHead({ place, items, big, says, children }: { place: Place; items: Dropped[]; big?: boolean; says?: ReactNode; children?: ReactNode }) {
+/**
+ * A box's head: its workspace and name, the whole line theirs (a box is often as narrow as one card); under them what
+ * it is, how many files it has and ``action`` (a new bucket's Rename); then what happens to its files.
+ */
+export function BoxHead({ place, items, big, says, action }: { place: Place; items: Dropped[]; big?: boolean; says?: ReactNode; action?: ReactNode }) {
   const Icon = BOX_ICON[place.kind];
   const color = BOX_COLOR[place.kind];
   const bytes = items.reduce((s, d) => s + d.size, 0);
@@ -166,18 +182,23 @@ export function BoxHead({ place, items, big, says, children }: { place: Place; i
         <Icon className={big ? "size-8" : "size-5"} style={{ color }} aria-hidden="true" />
       </span>
       <div className="grid min-w-0 flex-1">
-        <div className="flex min-w-0 items-baseline gap-2">
-          {children ?? <span className={cn("truncate font-semibold tracking-tight", big ? "text-2xl" : "text-base")}>{boxTitle(place)}</span>}
-          {items.length > 0 && !big && (
-            <span className="ml-auto shrink-0 text-xs text-white/70 tabular-nums" title={fmtBytes(bytes)}>
-              {amount(place, items)}
-            </span>
-          )}
+        <div className="flex min-w-0 items-center gap-2">
+          <WorkspaceTag name={place.workspace} big={big} />
+          <span className={cn("min-w-0 truncate font-semibold tracking-tight", big ? "text-2xl" : "text-base")} title={placeLabel(place)}>
+            {place.name}
+          </span>
         </div>
-        {/* Far off, the box is as narrow as its cards: how much is in it goes under its name, not beside it. */}
-        <span className={cn("truncate text-white/55", big ? "text-base" : "text-xs")}>
-          {boxWhere(place)}
-          {big && items.length > 0 && <span className="text-white/75"> · {amount(place, items)}</span>}
+        <span className={cn("flex min-w-0 items-center gap-1 text-white/55", big ? "text-base" : "text-xs")}>
+          <span className="truncate">
+            {KIND_WORD[place.kind]}
+            {items.length > 0 && (
+              <span className="text-white/75 tabular-nums" title={fmtBytes(bytes)}>
+                {" "}
+                · {amount(place, items)}
+              </span>
+            )}
+          </span>
+          {action}
         </span>
         {!big && <span className="truncate text-[11px] text-white/40">{says ?? BOX_SAYS[place.kind]}</span>}
       </div>
@@ -204,13 +225,33 @@ export function nextLines(routes: Route[]) {
 
 // --- The panel a click opens -----------------------------------------------------------------------------------------
 
-// --- The panel a click opens -----------------------------------------------------------------------------------------
-
 /** What a click opened: a file, a box, or the files of one kind in a box. */
 export type Picked = { file: string } | { place: string } | { group: { place: string; kind: GroupKey } };
 
-const SELECT = "w-full rounded-lg bg-white/8 px-2 py-1.5 text-[13px] text-white ring-1 ring-white/15 outline-none focus:ring-sky-400/70 disabled:opacity-50";
-const optionWords = (p: Place) => `${boxTitle(p)} (${boxWhere(p).toLowerCase()})`;
+/** The list's value that opens the New bucket dialog, after the places. */
+const NEW_CHOICE = "new";
+
+/** Where files could go, a group per workspace, each named in full ("crm / photos"); then New bucket…. */
+function PlaceOptions({ places }: { places: Place[] }) {
+  const by = new Map<string, Place[]>();
+  for (const p of places) by.set(p.workspace, [...(by.get(p.workspace) ?? []), p]);
+  return (
+    <>
+      {[...by].map(([workspace, ps]) => (
+        <optgroup key={workspace} label={`Workspace ${workspace}`} className="bg-slate-900">
+          {ps.map((p) => (
+            <option key={p.id} value={p.id} className="bg-slate-900">
+              {placeLabel(p)} ({KIND_WORD[p.kind].toLowerCase()})
+            </option>
+          ))}
+        </optgroup>
+      ))}
+      <option value={NEW_CHOICE} className="bg-slate-900">
+        New bucket…
+      </option>
+    </>
+  );
+}
 
 export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked | null): void }) {
   const { session, plan, places } = useUpload();
@@ -233,7 +274,7 @@ export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked
 }
 
 function FilePanel({ d }: { d: Dropped }) {
-  const { known, plan, dispatch, defaults, session, shrunk, keep, sending } = useUpload();
+  const { known, plan, dispatch, ask, defaults, session, shrunk, keep, sending } = useUpload();
   const route = plan.routes.get(d.id);
   const warn = concerns(d, route);
   const kind = squeezable(d);
@@ -269,12 +310,8 @@ function FilePanel({ d }: { d: Dropped }) {
       <section className="grid gap-1.5 rounded-xl bg-white/5 p-3 ring-1 ring-white/8">
         <h4 className="text-[11px] font-medium tracking-wide text-white/50 uppercase">In the box</h4>
         {route && (
-          <select className={SELECT} value={route.place} disabled={sending} onChange={(e) => choose(e.target.value)}>
-            {choices(d, known).map((p) => (
-              <option key={p.id} value={p.id} className="bg-slate-900">
-                {optionWords(p)}
-              </option>
-            ))}
+          <select className={FIELD} value={route.place} disabled={sending} onChange={(e) => (e.target.value === NEW_CHOICE ? ask({ ids: [d.id] }) : choose(e.target.value))}>
+            <PlaceOptions places={choices(d, known)} />
           </select>
         )}
         {route && (
@@ -350,16 +387,37 @@ function Picture({ file }: { file: Blob }) {
 }
 
 function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; onPick(p: Picked | null): void }) {
-  const { plan } = useUpload();
+  const { plan, session, dispatch, ask, sending } = useUpload();
   const routes = items.map((d) => plan.routes.get(d.id)!);
+  const made = session.newBuckets.some((p) => p.id === place.id);
   return (
     <>
       <div className="pr-6">
         <BoxHead place={place} items={items} />
       </div>
       <p className="text-xs text-white/65">
-        {BOX_SAYS[place.kind]}. Its full name is {placeLabel(place)}.
+        {BOX_SAYS[place.kind]}. Its full name is {placeLabel(place)}: the bucket {place.name} in the workspace {place.workspace}.
       </p>
+      {place.kind === "new-bucket" && !sending && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="flex items-center gap-1.5 rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-white/15" onClick={() => ask({ ids: [], from: place })}>
+            <Pencil className="size-3" aria-hidden="true" /> Rename, or move to another workspace
+          </button>
+          {made && (
+            <button
+              type="button"
+              className="rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70"
+              title="Its files go back where they were suggested"
+              onClick={() => {
+                dispatch({ type: "unbucket", id: place.id });
+                onPick(null);
+              }}
+            >
+              Take it off the board
+            </button>
+          )}
+        </div>
+      )}
       {nextLines(routes).map((n) => (
         <p key={`${n.label}${n.model}`} className="text-xs text-white/65">
           Then {plural(n.n, "file")} can be {canBe(n.label)}
@@ -393,7 +451,7 @@ function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; 
 }
 
 function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Place; items: Dropped[]; onPick(p: Picked | null): void }) {
-  const { known, plan, dispatch, defaults, setDefaults, session, sending } = useUpload();
+  const { known, plan, dispatch, ask, defaults, setDefaults, session, sending } = useUpload();
   const g = GROUP[kind];
   // The boxes every one of them could go to.
   const common = choices(items[0], known).filter((p) => items.every((d) => choices(d, known).some((c) => c.id === p.id)));
@@ -407,7 +465,7 @@ function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Pl
         <h3 className="flex items-center gap-2 text-base font-semibold">
           <GroupIcon group={kind} color={g.color} />
           {g.label}
-          {place && <span className="font-normal text-white/55">in {boxTitle(place)}</span>}
+          {place && <span className="font-normal text-white/55">in {placeLabel(place)}</span>}
         </h3>
         <p className="text-xs text-white/55">
           {plural(items.length, "file")} · {fmtBytes(items.reduce((s, d) => s + d.size, 0))}. Drag the group to move them all.
@@ -415,12 +473,17 @@ function GroupPanel({ kind, place, items, onPick }: { kind: GroupKey; place?: Pl
       </header>
       <section className="grid gap-1.5 rounded-xl bg-white/5 p-3 ring-1 ring-white/8">
         <h4 className="text-[11px] font-medium tracking-wide text-white/50 uppercase">Move them all to</h4>
-        <select className={SELECT} value={place?.id ?? ""} disabled={sending} onChange={(e) => dispatch({ type: "choose", ids: items.map((d) => d.id), place: e.target.value })}>
-          {common.map((p) => (
-            <option key={p.id} value={p.id} className="bg-slate-900">
-              {optionWords(p)}
-            </option>
-          ))}
+        <select
+          className={FIELD}
+          value={place?.id ?? ""}
+          disabled={sending}
+          onChange={(e) => {
+            const ids = items.map((d) => d.id);
+            if (e.target.value === NEW_CHOICE) ask({ ids });
+            else dispatch({ type: "choose", ids, place: e.target.value });
+          }}
+        >
+          <PlaceOptions places={common} />
         </select>
       </section>
       {squeeze && <SizeChoices kind={squeeze} items={ofKind} value={defaults[squeeze] ?? ORIGINAL} onChange={(s) => setDefaults({ ...defaults, [squeeze]: s ?? ORIGINAL })} />}

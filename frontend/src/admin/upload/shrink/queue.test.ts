@@ -6,6 +6,7 @@ import type { Job } from "./targets";
 class FakeWorker implements WorkerLike {
   sent: ToWorker[] = [];
   onmessage: ((e: MessageEvent<FromWorker>) => void) | null = null;
+  onerror: ((e: Event) => void) | null = null;
   ended = false;
   postMessage(m: ToWorker) {
     this.sent.push(m);
@@ -81,6 +82,16 @@ describe("ShrinkQueue", () => {
     q.close();
     expect(await waiting).toEqual({ stopped: true });
     expect(worker.ended).toBe(true);
+  });
+
+  it("fails the jobs of a worker that stops, and starts another for the next", async () => {
+    const { q, worker, made } = queue();
+    const running = q.run("v", f("v"), VIDEO);
+    worker.onerror?.(new Event("error"));
+    expect(await running).toMatchObject({ failed: expect.stringContaining("The encoder stopped") });
+    expect(worker.ended).toBe(true);
+    void q.run("w", f("w"), VIDEO);
+    expect(made()).toBe(2);
   });
 
   it("passes a job's progress on, and asks what this browser can make", async () => {

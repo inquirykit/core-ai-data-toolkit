@@ -27,8 +27,12 @@ import type { Job } from "./targets";
 /** The worker's own scope, as much of it as is used (the page's types are the DOM's, not a worker's). */
 const scope = self as unknown as { postMessage(m: FromWorker): void; onmessage: ((e: MessageEvent<ToWorker>) => void) | null };
 const post = (m: FromWorker) => scope.postMessage(m);
-/** The conversions running, to stop by id. */
+/** The conversions running, to stop by id; and the jobs stopped, which each step looks at before going on. */
 const running = new Map<number, Conversion>();
+const stopped = new Set<number>();
+const STOPPED = { failed: "Stopped" };
+/** A video or recording larger than this is sent as it is: what is made is held in memory until it is whole. */
+const LARGEST = 2 * 1024 * 1024 * 1024;
 
 const WORD: Record<string, string> = { "image/webp": "WebP", "image/jpeg": "JPEG", "image/avif": "AVIF", avc: "H.264", vp9: "VP9", av1: "AV1", hevc: "HEVC", opus: "Opus", aac: "AAC" };
 const SAME = "Already as small as this would make it, so it is sent as it is";
@@ -36,12 +40,16 @@ const px = (n: number) => n.toLocaleString("en-US");
 
 type Answer = { done: Made } | { same: string } | { failed: string };
 
-async function image(file: File, job: Extract<Job, { kind: "image" }>): Promise<Answer> {
+async function image(id: number, file: File, job: Extract<Job, { kind: "image" }>): Promise<Answer> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
     return { failed: "This browser cannot read this kind of image, so it is sent as it is" };
+  }
+  if (stopped.has(id)) {
+    bitmap.close();
+    return STOPPED;
   }
   const long = Math.max(bitmap.width, bitmap.height);
   const scale = job.maxSide && long > job.maxSide ? job.maxSide / long : 1;
@@ -53,6 +61,7 @@ async function image(file: File, job: Extract<Job, { kind: "image" }>): Promise<
   bitmap.close();
   let mime: string = job.mime;
   let blob = await canvas.convertToBlob({ type: mime, quality: job.quality });
+  if (stopped.has(id)) return STOPPED;
   let said = "";
   // A browser that cannot make the format answers PNG: JPEG, which every browser makes, instead.
   if (blob.type !== mime) {
@@ -68,9 +77,11 @@ async function image(file: File, job: Extract<Job, { kind: "image" }>): Promise<
 const bitrateOf = (file: File, seconds: number) => (seconds > 0 ? (file.size * 8) / seconds : Infinity);
 
 async function media(id: number, file: File, job: Extract<Job, { kind: "video" | "audio" }>): Promise<Answer> {
+  if (file.size > LARGEST) return { failed: "Over 2 GB: too large to make smaller in the browser, so it is sent as it is" };
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const seconds = await input.computeDuration();
+    if (stopped.has(id)) return STOPPED;
     let output: Output;
     let conversion: Conversion;
     let note: string;
@@ -108,6 +119,7 @@ async function media(id: number, file: File, job: Extract<Job, { kind: "video" |
       codec = made;
       note = `${WORD[made]} · ${job.bitrate / 1000} kbit/s${job.channels === 1 ? " · one channel" : ""}`;
     }
+    if (stopped.has(id)) return STOPPED;
     if (!conversion.isValid) return { failed: `This browser cannot convert it (${conversion.discardedTracks.map((t) => t.reason.replace(/_/g, " ")).join(", ")})` };
     // Progress a few times a second, not every frame.
     let told = 0;
@@ -120,6 +132,7 @@ async function media(id: number, file: File, job: Extract<Job, { kind: "video" |
     };
     running.set(id, conversion);
     await conversion.execute();
+    if (stopped.has(id)) return STOPPED;
     const buffer = (output.target as BufferTarget).buffer;
     if (!buffer || buffer.byteLength >= file.size) return { same: SAME };
     return { done: { blob: new Blob([buffer], { type: output.format.mimeType }), kind: job.kind, codec, note } };
@@ -160,6 +173,8 @@ const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 scope.onmessage = (e) => {
   const m = e.data;
   if ("cancel" in m) {
+    // A job between two steps sees it at the next; a conversion running is stopped at once.
+    stopped.add(m.id);
     void running.get(m.id)?.cancel();
     return;
   }
@@ -167,9 +182,11 @@ scope.onmessage = (e) => {
     void probe().then((formats) => post({ id: m.id, formats }));
     return;
   }
-  const work = m.job.kind === "image" ? image(m.file, m.job) : media(m.id, m.file, m.job);
-  void work.then(
-    (answer) => post({ id: m.id, ...answer }),
-    (error: unknown) => post({ id: m.id, failed: `It could not be made smaller: ${words(error)}` }),
-  );
+  const work = m.job.kind === "image" ? image(m.id, m.file, m.job) : media(m.id, m.file, m.job);
+  void work
+    .then(
+      (answer) => post({ id: m.id, ...answer }),
+      (error: unknown) => post({ id: m.id, failed: stopped.has(m.id) ? "Stopped" : `It could not be made smaller: ${words(error)}` }),
+    )
+    .finally(() => stopped.delete(m.id));
 };

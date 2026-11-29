@@ -33,6 +33,7 @@ export type Outcome = { done: Made } | { same: string } | { failed: string } | {
 export interface WorkerLike {
   postMessage(message: ToWorker): void;
   onmessage: ((e: MessageEvent<FromWorker>) => void) | null;
+  onerror: ((e: Event) => void) | null;
   terminate(): void;
 }
 
@@ -102,8 +103,25 @@ export class ShrinkQueue {
     if (!this.worker) {
       this.worker = this.makeWorker();
       this.worker.onmessage = (e) => this.answer(e.data);
+      this.worker.onerror = () => this.died();
     }
     return this.worker;
+  }
+
+  /** The worker stopped (out of memory, say): its jobs fail, and the next job starts another. */
+  private died(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    for (const q of [...this.running.values()]) {
+      this.running.delete(q.id);
+      this.byKey.delete(q.key);
+      q.resolve({ failed: "The encoder stopped (too large for this browser's memory?), so it is sent as it is" });
+    }
+    for (const [id, resolve] of this.probes) {
+      resolve({});
+      this.probes.delete(id);
+    }
+    this.pump();
   }
 
   private pump(): void {
@@ -135,6 +153,9 @@ export class ShrinkQueue {
     this.pump();
   }
 }
+
+/** How long the choices must stay as they are before files are made smaller again. */
+const SETTLE_MS = 250;
 
 let shared: ShrinkQueue | null = null;
 
@@ -169,43 +190,54 @@ export function useShrink(files: Dropped[], defaults: Defaults, sizes: ReadonlyM
     });
   }, []);
 
+  // Acted on once the choices settle: a quality slider dragged across its range starts one job per file, not one per step.
   useEffect(() => {
-    const queue = shrinkQueue();
-    const present = new Set(files.map((d) => d.id));
-    for (const id of [...ran.current.keys()]) {
-      if (present.has(id)) continue;
-      ran.current.delete(id);
-      queue.stop(id);
-      put(id, null);
-    }
+    // Meanwhile a file whose choice changed shows as being made smaller, so it is not sent as it was.
     for (const d of files) {
       const kind = squeezable(d);
       if (!kind || !d.ready) continue;
       const s = settingOf(defaults, sizes, d);
-      const key = JSON.stringify(s);
-      if (ran.current.get(d.id) === key) continue;
-      const first = !ran.current.has(d.id);
-      ran.current.set(d.id, key);
-      if (s.level === "original") {
-        queue.stop(d.id);
-        if (!first) put(d.id, null);
-        continue;
-      }
-      put(d.id, { state: "working", progress: 0 });
-      void queue
-        .run(d.id, d.file, jobOf(kind, s), (progress) => {
-          if (ran.current.get(d.id) === key) put(d.id, { state: "working", progress });
-        })
-        .then((o) => {
-          if ("stopped" in o || ran.current.get(d.id) !== key) return;
-          if ("same" in o) return put(d.id, { state: "same", note: o.same });
-          if ("failed" in o) return put(d.id, { state: "failed", note: o.failed });
-          const { blob, width, height, note } = o.done;
-          const { ext, type } = containerOf(o.done);
-          put(d.id, { state: "done", blob, name: renamed(d.name, ext), type, width, height, note, preview: kind === "image" ? URL.createObjectURL(blob) : undefined });
-          doneRef.current?.(d.id);
-        });
+      if (s.level !== "original" && ran.current.get(d.id) !== JSON.stringify(s)) put(d.id, { state: "working", progress: 0 });
     }
+    const settle = setTimeout(() => {
+      const queue = shrinkQueue();
+      const present = new Set(files.map((d) => d.id));
+      for (const id of [...ran.current.keys()]) {
+        if (present.has(id)) continue;
+        ran.current.delete(id);
+        queue.stop(id);
+        put(id, null);
+      }
+      for (const d of files) {
+        const kind = squeezable(d);
+        if (!kind || !d.ready) continue;
+        const s = settingOf(defaults, sizes, d);
+        const key = JSON.stringify(s);
+        if (ran.current.get(d.id) === key) continue;
+        const first = !ran.current.has(d.id);
+        ran.current.set(d.id, key);
+        if (s.level === "original") {
+          queue.stop(d.id);
+          if (!first) put(d.id, null);
+          continue;
+        }
+        put(d.id, { state: "working", progress: 0 });
+        void queue
+          .run(d.id, d.file, jobOf(kind, s), (progress) => {
+            if (ran.current.get(d.id) === key) put(d.id, { state: "working", progress });
+          })
+          .then((o) => {
+            if ("stopped" in o || ran.current.get(d.id) !== key) return;
+            if ("same" in o) return put(d.id, { state: "same", note: o.same });
+            if ("failed" in o) return put(d.id, { state: "failed", note: o.failed });
+            const { blob, width, height, note } = o.done;
+            const { ext, type } = containerOf(o.done);
+            put(d.id, { state: "done", blob, name: renamed(d.name, ext), type, width, height, note, preview: kind === "image" ? URL.createObjectURL(blob) : undefined });
+            doneRef.current?.(d.id);
+          });
+      }
+    }, SETTLE_MS);
+    return () => clearTimeout(settle);
   }, [files, defaults, sizes, put]);
 
   // Leaving the page stops its jobs; what was made goes with it.

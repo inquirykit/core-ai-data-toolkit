@@ -111,11 +111,12 @@ export function settingWords(kind: Squeezable, s: Setting): string {
 
 // --- The worker's jobs --------------------------------------------------------------------------------------------
 
-/** What the worker makes of a file: an image drawn again, or a video or recording encoded again. */
+/** What the worker makes of a file: an image drawn again, or a video or recording encoded again (only its first
+ * ``clip`` seconds, for a sample of what a choice makes). */
 export type Job =
   | { kind: "image"; mime: "image/webp" | "image/jpeg" | "image/avif"; quality: number; maxSide: number }
-  | { kind: "video"; codec: "avc" | "vp9" | "av1"; height: number; bitrate: number; audioBitrate: number }
-  | { kind: "audio"; codec: "opus" | "aac"; bitrate: number; channels: number };
+  | { kind: "video"; codec: "avc" | "vp9" | "av1"; height: number; bitrate: number; audioBitrate: number; clip?: number }
+  | { kind: "audio"; codec: "opus" | "aac"; bitrate: number; channels: number; clip?: number };
 
 const IMAGE_MIME = { webp: "image/webp", jpeg: "image/jpeg", avif: "image/avif" } as const;
 const VIDEO_CODEC = { h264: "avc", vp9: "vp9", av1: "av1" } as const;

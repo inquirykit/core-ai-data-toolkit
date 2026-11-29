@@ -2,17 +2,18 @@
 // Written for someone who does not know what a bucket or a table is: a box says what happens to what is in it, and a
 // card what its file is, how small it is sent, and how its send went. Every place is named with its workspace, as a
 // tag before its name: two workspaces may each have a bucket of the same name.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, FolderOpen, FolderPlus, Pencil, Sparkles, Table2, TableProperties, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBytes, plural } from "../../../shared/format";
 import { factLine, flags, GROUP, type Dropped, type GroupKey } from "../read/sniff";
 import { choices, placeLabel, placeSummary, type Place, type PlaceKind, type Route } from "../route/rules";
-import { ORIGINAL, settingOf, squeezable, type Squeezed } from "../shrink/targets";
+import { ORIGINAL, squeezable, type Squeezed } from "../shrink/targets";
 import type { Sent } from "../session";
 import { useUpload } from "./context";
 import { GroupIcon } from "./parts";
-import { Compare, KeepOriginal, SizeChoices, useFileUrl } from "./sizes";
+import { SizeTab } from "./compare";
+import { KeepOriginal, SizeChoices, useFileUrl } from "./sizes";
 
 /** A box's colour by what it is: files kept, rows added, or something new. */
 export const BOX_COLOR: Record<PlaceKind, string> = { bucket: "#38bdf8", table: "#2dd4bf", "new-bucket": "#c084fc", "new-table": "#c084fc" };
@@ -253,8 +254,14 @@ export function PlaceOptions({ places }: { places: Place[] }) {
   );
 }
 
+/** A file's panel's tabs: where it goes, how small it is sent (images, videos, recordings), and what it is. */
+type Tab = "where" | "size" | "details";
+const TABS: Record<Tab, string> = { where: "Where it goes", size: "Size", details: "Details" };
+
 export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked | null): void }) {
   const { session, plan, places } = useUpload();
+  // The tab stays as it was from one file to the next.
+  const [tab, setTab] = useState<Tab>("where");
   const items = session.files;
   const d = "file" in picked ? items.find((i) => i.id === picked.file) : undefined;
   const place = "place" in picked ? places.find((p) => p.id === picked.place) : undefined;
@@ -262,35 +269,37 @@ export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked
   const groupFiles = group ? items.filter((i) => i.group === group.kind && plan.routes.get(i.id)?.place === group.place) : [];
   if (!d && !place && !groupFiles.length) return null;
   return (
-    <aside className="absolute top-4 right-4 bottom-28 z-20 grid w-[350px] content-start gap-3 overflow-y-auto rounded-xl bg-[#0a0f1f]/95 p-4 text-sm text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12 animate-in fade-in slide-in-from-right-4">
+    <aside className="absolute top-4 right-4 bottom-28 z-20 grid w-[400px] content-start gap-3 overflow-y-auto rounded-xl bg-[#0a0f1f]/95 p-4 text-sm text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12 animate-in fade-in slide-in-from-right-4">
       <button type="button" aria-label="Close" className="absolute top-3 right-3 z-10 rounded-full bg-black/55 p-1 text-white/70 hover:bg-white/15 hover:text-white" onClick={() => onPick(null)}>
         <X className="size-4" />
       </button>
-      {d && <FilePanel d={d} />}
+      {d && <FilePanel d={d} tab={tab} onTab={setTab} />}
       {place && <PlacePanel place={place} items={items.filter((i) => plan.routes.get(i.id)?.place === place.id)} onPick={onPick} />}
       {group && groupFiles.length > 0 && <GroupPanel kind={group.kind} place={places.find((p) => p.id === group.place)} items={groupFiles} onPick={onPick} />}
     </aside>
   );
 }
 
-function FilePanel({ d }: { d: Dropped }) {
-  const { known, plan, dispatch, ask, defaults, session, shrunk, keep, sending } = useUpload();
+/** A file: the file itself on top (but on Size, which compares it), what it is, how its send went, then its tabs. */
+function FilePanel({ d, tab, onTab }: { d: Dropped; tab: Tab; onTab(t: Tab): void }) {
+  const { plan, dispatch, session, sending } = useUpload();
   const route = plan.routes.get(d.id);
   const warn = concerns(d, route);
   const kind = squeezable(d);
-  const sq = shrunk.get(d.id);
   const sent = session.sent.get(d.id);
-  const choose = (place: string | null) => dispatch({ type: "choose", ids: [d.id], place });
+  const tabs: Tab[] = kind ? ["where", "size", "details"] : ["where", "details"];
+  const open = tabs.includes(tab) ? tab : "where";
   return (
     <>
-      {sq?.preview ? <Compare d={d} r={sq} /> : d.preview ? <Picture file={d.file} /> : (d.group === "video" || d.group === "audio") && <Player d={d} />}
+      {open !== "size" && (d.preview ? <Picture file={d.file} /> : (d.group === "video" || d.group === "audio") && <Player d={d} />)}
       <header className="grid gap-0.5 pr-6">
         <h3 className="flex items-center gap-1.5 text-base font-semibold break-all">
           <GroupIcon group={d.group} color={GROUP[d.group].color} />
           {d.name}
         </h3>
         <p className="text-xs text-white/55">
-          {d.kind} · {fmtBytes(d.size)} · known by its {d.told === "signature" ? "contents" : d.told === "extension" ? "name" : d.told === "browser" ? "type" : "text"}
+          {d.kind} · {fmtBytes(d.size)}
+          {d.media?.width && d.media.height ? ` · ${d.media.width.toLocaleString("en-US")} × ${d.media.height.toLocaleString("en-US")}` : ""}
         </p>
       </header>
       {sent && sent.state !== "waiting" && (
@@ -307,57 +316,88 @@ function FilePanel({ d }: { d: Dropped }) {
           ))}
         </ul>
       )}
-      <section className="grid gap-1.5 rounded-lg bg-white/5 p-3 ring-1 ring-white/8">
-        <h4 className="text-[11px] font-medium tracking-wide text-white/50 uppercase">In the box</h4>
-        {route && (
-          <select className={FIELD} value={route.place} disabled={sending} onChange={(e) => (e.target.value === NEW_CHOICE ? ask({ ids: [d.id] }) : choose(e.target.value))}>
-            <PlaceOptions places={choices(d, known)} />
-          </select>
-        )}
-        {route && (
-          <p className="flex gap-1.5 text-xs text-white/65">
-            <Sparkles className="mt-0.5 size-3 shrink-0 text-sky-300/80" aria-hidden="true" />
-            {route.why}
-          </p>
-        )}
-        {route?.next && (
-          <p className="text-xs text-white/65">
-            Then it can be {canBe(route.next.label)}
-            {route.next.model ? (
-              <>
-                {" "}
-                with <span className="font-mono text-white/85">{route.next.model}</span>
-              </>
-            ) : (
-              <span className="text-amber-300"> once a {route.next.task} model is added</span>
-            )}
-          </p>
-        )}
-        {route?.chosen && !sending && (
-          <button type="button" className="justify-self-start text-xs text-sky-300 hover:underline" onClick={() => choose(null)}>
-            Put it back where it was suggested
+      <div className="flex gap-1 border-b border-white/10" role="tablist" aria-label="About this file">
+        {tabs.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={open === t}
+            className={cn("-mb-px border-b-2 px-2.5 py-1.5 text-[13px]", open === t ? "border-sky-300 text-white" : "border-transparent text-white/55 hover:text-white")}
+            onClick={() => onTab(t)}
+          >
+            {TABS[t]}
           </button>
-        )}
-      </section>
-      {kind && route && (
-        <SizeChoices kind={kind} items={[d]} value={session.sizes.get(d.id) ?? null} inherit={defaults[kind] ?? ORIGINAL} onChange={(setting) => dispatch({ type: "size", id: d.id, setting })} />
+        ))}
+      </div>
+      {open === "where" && <WhereTab d={d} route={route} />}
+      {open === "size" && kind && <SizeTab d={d} kind={kind} />}
+      {open === "details" && <DetailsTab d={d} />}
+      {!sending && (
+        <button type="button" className="justify-self-start rounded-md bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70" onClick={() => dispatch({ type: "remove", id: d.id })}>
+          Remove it from the upload
+        </button>
       )}
-      {sq && (sq.state === "same" || sq.state === "failed") && <p className="text-xs text-white/55">{sq.note}</p>}
-      {kind && route && settingOf(defaults, session.sizes, d).level !== "original" && <KeepOriginal checked={keep(d)} onChange={(k) => dispatch({ type: "keep", id: d.id, keep: k })} />}
-      {d.ready ? (
-        d.facts.length > 0 && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs tabular-nums">
-            {d.facts.map(([k, v]) => (
-              <div key={k} className="contents">
-                <dt className="text-white/45">{k}</dt>
-                <dd className="text-white/90">{v}</dd>
-              </div>
-            ))}
-          </dl>
-        )
-      ) : (
-        <p className="text-xs text-white/50">Reading it…</p>
+    </>
+  );
+}
+
+/** Where the file goes: the place, why, what could run on it there; another place, or a new bucket. */
+function WhereTab({ d, route }: { d: Dropped; route?: Route }) {
+  const { known, dispatch, ask, sending } = useUpload();
+  const choose = (place: string | null) => dispatch({ type: "choose", ids: [d.id], place });
+  if (!route) return null;
+  return (
+    <section className="grid gap-2">
+      <select className={FIELD} value={route.place} disabled={sending} onChange={(e) => (e.target.value === NEW_CHOICE ? ask({ ids: [d.id] }) : choose(e.target.value))}>
+        <PlaceOptions places={choices(d, known)} />
+      </select>
+      <p className="flex gap-1.5 text-xs text-white/65">
+        <Sparkles className="mt-0.5 size-3 shrink-0 text-sky-300/80" aria-hidden="true" />
+        {route.why}
+      </p>
+      {route.next && (
+        <p className="text-xs text-white/65">
+          Then it can be {canBe(route.next.label)}
+          {route.next.model ? (
+            <>
+              {" "}
+              with <span className="font-mono text-white/85">{route.next.model}</span>
+            </>
+          ) : (
+            <span className="text-amber-300"> once a {route.next.task} model is added</span>
+          )}
+        </p>
       )}
+      {route.chosen && !sending && (
+        <button type="button" className="justify-self-start text-xs text-sky-300 hover:underline" onClick={() => choose(null)}>
+          Put it back where it was suggested
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** What the file is: how it was told, its facts, its columns or entries, its hash. */
+function DetailsTab({ d }: { d: Dropped }) {
+  if (!d.ready) return <p className="text-xs text-white/50">Reading it…</p>;
+  const told = d.told === "signature" ? "its contents" : d.told === "extension" ? "its name" : d.told === "browser" ? "the browser's type" : "a guess from its text";
+  return (
+    <section className="grid gap-2.5">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs tabular-nums">
+        <dt className="text-white/45">Known by</dt>
+        <dd className="text-white/90">{told}</dd>
+        <dt className="text-white/45">Size</dt>
+        <dd className="text-white/90">
+          {fmtBytes(d.size)} ({d.size.toLocaleString("en-US")} bytes)
+        </dd>
+        {d.facts.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-white/45">{k}</dt>
+            <dd className="text-white/90">{v}</dd>
+          </div>
+        ))}
+      </dl>
       {d.list && (
         <div className="grid gap-1">
           <span className="text-[11px] text-white/45">{d.list.label}</span>
@@ -370,13 +410,13 @@ function FilePanel({ d }: { d: Dropped }) {
           </div>
         </div>
       )}
-      {d.sha256 && <p className="font-mono text-[10px] break-all text-white/35">sha256 {d.sha256}</p>}
-      {!sending && (
-        <button type="button" className="justify-self-start rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70" onClick={() => dispatch({ type: "remove", id: d.id })}>
-          Remove it from the upload
-        </button>
+      {d.sha256 && (
+        <p className="grid gap-0.5">
+          <span className="text-[11px] text-white/45">SHA-256</span>
+          <span className="font-mono text-[10.5px] break-all text-white/60">{d.sha256}</span>
+        </p>
       )}
-    </>
+    </section>
   );
 }
 

@@ -1621,7 +1621,7 @@ when you upload, and while the board is open only the files you put in it go the
 has puts the files in that one. The bucket the board suggests when there is none (uploads) is made on Upload, unless
 you name it first. Click a group of images, videos or recordings to send them smaller (Smaller looks
 the same; Smallest is for previews and speech; More settings picks the format, quality, frame and bitrate), with
-their originals too if you tick it; a file's own panel compares an image before and after. They are made smaller in
+their originals too if you tick it. A file's panel has its own Size tab: what each choice makes of it, measured on a sample (a video's or a recording's first seconds, its whole size reckoned from them), and the original wiped against the choice under the pointer, a video's both playing together. They are made smaller in
 the browser, so only the smaller bytes go up, and each is kept with `original_sha256` and `original_size`, as above
 (what the browser says: the service does not check them).
 A file whose bytes (or whose original's) are in its bucket already, or a second copy in the drop, is marked: remove

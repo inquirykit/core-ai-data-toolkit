@@ -1,6 +1,6 @@
 // How making files smaller is shown and chosen on the board: a chip on a group's head saying how much smaller its
-// files are, the choices in the panel a click opens (for every file of a kind, or one file), sending the original
-// too, and an image before and after.
+// files are, the choices for a group's files in the panel a click opens, the settings underneath a choice, and
+// sending the original too. A single file's choices, measured and compared, are its Size tab (compare.tsx).
 import { useEffect, useState } from "react";
 import { Loader2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -77,11 +77,8 @@ const AUDIO_KBPS = [192, 160, 128, 96, 64, 32, 24, 16];
  */
 export function SizeChoices({ kind, items, value, inherit, onChange }: { kind: Squeezable; items: Dropped[]; value: Setting | null; inherit?: Setting; onChange(s: Setting | null): void }) {
   const { shrunk, sending } = useUpload();
-  const can = useEncodable();
   const shown = value ?? inherit ?? ORIGINAL;
   const t = tally(items, shrunk);
-  const base = shown.level === "original" ? PRESETS[kind].smaller : shown;
-  const tweak = (patch: Partial<Setting>) => onChange({ ...base, ...patch, level: "custom" });
   const noun = t.count === 1 ? `this ${NOUN[kind]}` : `these ${t.count} ${NOUN[kind]}s`;
   const mine = value !== null || !inherit;
   const option = (key: string, label: string, says: string, pressed: boolean, pick: () => void) => (
@@ -121,84 +118,94 @@ export function SizeChoices({ kind, items, value, inherit, onChange }: { kind: S
         )}
       </p>
       {kind === "image" && shown.level !== "original" && <p className="text-[11px] text-white/45">Where and when a photo was taken, and the camera's other notes, are left out.</p>}
-      <details>
-        <summary className="cursor-pointer text-xs text-sky-300 select-none hover:underline">More settings</summary>
-        <div className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 text-xs">
-          <span className="text-white/50">Format</span>
-          <select className={SELECT} value={base.format} onChange={(e) => tweak({ format: e.target.value })}>
-            {FORMATS[kind].map((f) => (
-              <option key={f} value={f} className="bg-slate-900" disabled={can !== null && !can[f]}>
-                {FORMAT_WORD[f]}: {FORMAT_HINT[f]}
-                {can !== null && !can[f] ? " (not in this browser)" : ""}
-              </option>
-            ))}
-          </select>
-          {kind === "image" && (
-            <>
-              <span className="text-white/50">Quality</span>
-              <span className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min={40}
-                  max={95}
-                  step={5}
-                  value={Math.round((base.quality ?? 0.85) * 100)}
-                  onChange={(e) => tweak({ quality: Number(e.target.value) / 100 })}
-                  className="min-w-0 flex-1 accent-emerald-400"
-                  aria-label="Quality"
-                />
-                <span className="w-6 text-right tabular-nums">{Math.round((base.quality ?? 0.85) * 100)}</span>
-              </span>
-              <span className="text-white/50">Longest side</span>
-              <select className={SELECT} value={base.maxSide ?? 0} onChange={(e) => tweak({ maxSide: Number(e.target.value) })}>
-                {SIDES.map((n) => (
-                  <option key={n} value={n} className="bg-slate-900">
-                    {n ? `${n.toLocaleString("en-US")} pixels at most` : "Keep its size"}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-          {kind === "video" && (
-            <>
-              <span className="text-white/50">Frame</span>
-              <select className={SELECT} value={base.height ?? 0} onChange={(e) => tweak({ height: Number(e.target.value) })}>
-                {HEIGHTS.map((n) => (
-                  <option key={n} value={n} className="bg-slate-900">
-                    {n ? `${n}p at most` : "Keep its frame"}
-                  </option>
-                ))}
-              </select>
-              <span className="text-white/50">Bitrate</span>
-              <select className={SELECT} value={base.kbps} onChange={(e) => tweak({ kbps: Number(e.target.value) })}>
-                {VIDEO_KBPS.map((n) => (
-                  <option key={n} value={n} className="bg-slate-900">
-                    {(n / 1000).toFixed(1)} Mbit/s
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-          {kind === "audio" && (
-            <>
-              <span className="text-white/50">Bitrate</span>
-              <select className={SELECT} value={base.kbps} onChange={(e) => tweak({ kbps: Number(e.target.value) })}>
-                {AUDIO_KBPS.map((n) => (
-                  <option key={n} value={n} className="bg-slate-900">
-                    {n} kbit/s
-                  </option>
-                ))}
-              </select>
-              <span className="text-white/50">Channels</span>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" className="accent-emerald-400" checked={Boolean(base.mono)} onChange={(e) => tweak({ mono: e.target.checked })} />
-                One (enough for speech)
-              </label>
-            </>
-          )}
-        </div>
-      </details>
+      <MoreSettings kind={kind} shown={shown} onChange={onChange} />
     </fieldset>
+  );
+}
+
+/** The settings underneath a choice, folded: changing one makes the choice Custom. */
+export function MoreSettings({ kind, shown, onChange }: { kind: Squeezable; shown: Setting; onChange(s: Setting): void }) {
+  const can = useEncodable();
+  const base = shown.level === "original" ? PRESETS[kind].smaller : shown;
+  const tweak = (patch: Partial<Setting>) => onChange({ ...base, ...patch, level: "custom" });
+  return (
+    <details>
+      <summary className="cursor-pointer text-xs text-sky-300 select-none hover:underline">More settings</summary>
+      <div className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 text-xs">
+        <span className="text-white/50">Format</span>
+        <select className={SELECT} value={base.format} onChange={(e) => tweak({ format: e.target.value })}>
+          {FORMATS[kind].map((f) => (
+            <option key={f} value={f} className="bg-slate-900" disabled={can !== null && !can[f]}>
+              {FORMAT_WORD[f]}: {FORMAT_HINT[f]}
+              {can !== null && !can[f] ? " (not in this browser)" : ""}
+            </option>
+          ))}
+        </select>
+        {kind === "image" && (
+          <>
+            <span className="text-white/50">Quality</span>
+            <span className="flex items-center gap-2">
+              <input
+                type="range"
+                min={40}
+                max={95}
+                step={5}
+                value={Math.round((base.quality ?? 0.85) * 100)}
+                onChange={(e) => tweak({ quality: Number(e.target.value) / 100 })}
+                className="min-w-0 flex-1 accent-emerald-400"
+                aria-label="Quality"
+              />
+              <span className="w-6 text-right tabular-nums">{Math.round((base.quality ?? 0.85) * 100)}</span>
+            </span>
+            <span className="text-white/50">Longest side</span>
+            <select className={SELECT} value={base.maxSide ?? 0} onChange={(e) => tweak({ maxSide: Number(e.target.value) })}>
+              {SIDES.map((n) => (
+                <option key={n} value={n} className="bg-slate-900">
+                  {n ? `${n.toLocaleString("en-US")} pixels at most` : "Keep its size"}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+        {kind === "video" && (
+          <>
+            <span className="text-white/50">Frame</span>
+            <select className={SELECT} value={base.height ?? 0} onChange={(e) => tweak({ height: Number(e.target.value) })}>
+              {HEIGHTS.map((n) => (
+                <option key={n} value={n} className="bg-slate-900">
+                  {n ? `${n}p at most` : "Keep its frame"}
+                </option>
+              ))}
+            </select>
+            <span className="text-white/50">Bitrate</span>
+            <select className={SELECT} value={base.kbps} onChange={(e) => tweak({ kbps: Number(e.target.value) })}>
+              {VIDEO_KBPS.map((n) => (
+                <option key={n} value={n} className="bg-slate-900">
+                  {(n / 1000).toFixed(1)} Mbit/s
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+        {kind === "audio" && (
+          <>
+            <span className="text-white/50">Bitrate</span>
+            <select className={SELECT} value={base.kbps} onChange={(e) => tweak({ kbps: Number(e.target.value) })}>
+              {AUDIO_KBPS.map((n) => (
+                <option key={n} value={n} className="bg-slate-900">
+                  {n} kbit/s
+                </option>
+              ))}
+            </select>
+            <span className="text-white/50">Channels</span>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" className="accent-emerald-400" checked={Boolean(base.mono)} onChange={(e) => tweak({ mono: e.target.checked })} />
+              One (enough for speech)
+            </label>
+          </>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -225,43 +232,4 @@ export function useFileUrl(file: Blob): string | undefined {
     return () => URL.revokeObjectURL(made);
   }, [file]);
   return url;
-}
-
-/** An image before and after: drag across it to compare, and look closer to see what was lost. */
-export function Compare({ d, r }: { d: Dropped; r: Squeezed }) {
-  const before = useFileUrl(d.file);
-  const [split, setSplit] = useState(50);
-  const [close, setClose] = useState(false);
-  const aspect = d.media?.width && d.media?.height ? d.media.width / d.media.height : 4 / 3;
-  const zoom = close ? { transform: "scale(4)" } : undefined;
-  return (
-    <div className="grid gap-1">
-      <div className="relative w-full overflow-hidden rounded-lg bg-black/40 ring-1 ring-white/10" style={{ aspectRatio: aspect }}>
-        <img src={before} alt="" draggable={false} className="absolute inset-0 size-full object-contain" style={zoom} />
-        <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 0 0 ${split}%)` }}>
-          <img src={r.preview} alt="" draggable={false} className="absolute inset-0 size-full object-contain" style={zoom} />
-        </div>
-        <span className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white/90 shadow-[0_0_8px_rgba(0,0,0,0.6)]" style={{ left: `${split}%` }} />
-        <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] tabular-nums">Before · {fmtBytes(d.size)}</span>
-        <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded bg-emerald-400/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-950 tabular-nums">
-          After · {fmtBytes(r.blob?.size ?? 0)}
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={split}
-          onChange={(e) => setSplit(Number(e.target.value))}
-          aria-label="Before and after"
-          className="absolute inset-0 size-full cursor-ew-resize opacity-0"
-        />
-      </div>
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <button type="button" className="shrink-0 text-sky-300 hover:underline" onClick={() => setClose(!close)}>
-          {close ? "See all of it" : "Look closer (4×)"}
-        </button>
-        <span className="truncate text-white/45">{r.note}</span>
-      </div>
-    </div>
-  );
 }

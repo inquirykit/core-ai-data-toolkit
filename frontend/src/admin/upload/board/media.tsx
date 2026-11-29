@@ -5,7 +5,7 @@
 // a table; an icon for the rest, and for what the browser cannot open (a HEIC photo in Chrome, say). The controls
 // neither drag the card nor pick it.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, Check, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
+import { AlertTriangle, Check, Loader2, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GROUP, type Dropped } from "../read/sniff";
 import type { Route } from "../route/rules";
@@ -45,6 +45,7 @@ export function MediaCard({ d, route, large, width, detail, selected, remove }: 
   const warn = sent?.state === "done" ? [] : concerns(d, route);
   const tip = [d.name, ...warn, route?.why, sq?.note, sent?.state === "failed" ? sent.why : undefined].filter(Boolean).join("\n");
   const tone = TONE[progress.tone];
+  const busy = progress.tone === "working" || progress.tone === "sending";
   return (
     <div
       className={cn(
@@ -54,6 +55,12 @@ export function MediaCard({ d, route, large, width, detail, selected, remove }: 
       title={tip}
     >
       <Media d={d} sq={sq} large={large} roomy={large && width >= 250} />
+      {/* Made smaller: the card says so over the file, not only in its line. */}
+      {progress.tone === "working" && (
+        <span className="pointer-events-none absolute top-1.5 left-1.5 flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-emerald-200 tabular-nums backdrop-blur-sm">
+          <Loader2 className="size-3 animate-spin" aria-hidden="true" /> {Math.round((progress.share ?? 0) * 100)}%
+        </span>
+      )}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
       <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
         {sent?.state === "done" ? (
@@ -82,9 +89,12 @@ export function MediaCard({ d, route, large, width, detail, selected, remove }: 
             {large && warn.length > 0 && <span className="truncate text-[11px] text-amber-200">{warn[0]}</span>}
             <div className={cn("flex items-baseline justify-between gap-3 font-mono text-white/75 tabular-nums", large ? "text-[11.5px]" : "text-[9.5px]")}>
               <span className="truncate">{d.ready ? measures(d, sq) : "Reading it…"}</span>
-              {progress.words && (large || width >= 170) && <span className={cn("shrink-0", tone.words)}>{progress.words}</span>}
+              {/* How far a file is made smaller or sent is always said: on a narrow card, its share alone. */}
+              {progress.words && (large || width >= 170 || busy) && (
+                <span className={cn("shrink-0", tone.words)}>{large || width >= 170 ? progress.words : `${Math.round((progress.share ?? 0) * 100)}%`}</span>
+              )}
             </div>
-            <span className="relative h-[2px] overflow-hidden rounded-full bg-white/15">
+            <span className={cn("relative overflow-hidden rounded-full bg-white/15", busy ? "h-1" : "h-[2px]")}>
               {progress.share !== undefined && (
                 <span className={cn("absolute inset-y-0 left-0 rounded-full transition-[width] duration-300", tone.bar)} style={{ width: `${Math.max(1.5, progress.share * 100)}%` }} />
               )}
@@ -197,10 +207,13 @@ function Video({ d, large, onBroken }: { d: Dropped; large: boolean; onBroken():
         className="absolute inset-0 size-full object-cover"
       />
       <PlayButton playing={playing} large={large} name={d.name} onToggle={() => toggle(video.current)} />
-      {/* Once started: its sound, where it is, and how long it runs. */}
-      {started && (
+      {/* Its sound, where it is and how long it runs: on a large card always, on a smaller one once started. */}
+      {(large || started) && (
         <div
-          className="nodrag nopan absolute top-1.5 right-8 left-1.5 flex items-center gap-1.5 rounded bg-black/65 px-1.5 py-1 font-mono text-[10px] text-white/85 tabular-nums backdrop-blur-sm"
+          className={cn(
+            "nodrag nopan absolute left-1.5 flex items-center gap-1.5 rounded bg-black/65 px-1.5 py-1 font-mono text-[10px] text-white/85 tabular-nums backdrop-blur-sm",
+            large ? "right-1.5 bottom-[64px]" : "top-1.5 right-8",
+          )}
           onClick={own}
           onDoubleClick={own}
         >

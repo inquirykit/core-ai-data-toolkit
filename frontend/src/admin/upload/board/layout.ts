@@ -15,17 +15,20 @@ export const cardId = (file: string) => `f:${file}`;
 export type Tier = "large" | "medium" | "small";
 export const tierOf = (files: number): Tier => (files <= 6 ? "large" : files <= 24 ? "medium" : "small");
 
-/** A card's height, and its least and most width (its file's shape decides between them). */
-const TIERS: Record<Tier, { h: number; minW: number; maxW: number }> = {
-  large: { h: 210, minW: 140, maxW: 420 },
-  medium: { h: 118, minW: 84, maxW: 236 },
-  small: { h: 44, minW: 200, maxW: 200 },
+/** A card's height, and its least and most width (its file's shape decides between them); a video's is wider, and
+ * taller, for its controls. */
+const TIERS: Record<Tier, { h: number; minW: number; maxW: number; videoH: number; videoMinW: number }> = {
+  large: { h: 210, minW: 140, maxW: 420, videoH: 240, videoMinW: 320 },
+  medium: { h: 118, minW: 84, maxW: 236, videoH: 150, videoMinW: 220 },
+  small: { h: 44, minW: 200, maxW: 200, videoH: 44, videoMinW: 200 },
 };
 
 /** A file's card size in a tier: a picture's at its shape, a one-line card always the same. */
 export function cardSize(tier: Tier, d: Dropped): { w: number; h: number } {
   const t = TIERS[tier];
-  return { w: Math.round(Math.min(t.maxW, Math.max(t.minW, aspectOf(d) * t.h))), h: t.h };
+  const video = d.group === "video";
+  const h = video ? t.videoH : t.h;
+  return { w: Math.round(Math.min(Math.max(t.maxW, video ? t.videoMinW : 0), Math.max(video ? t.videoMinW : t.minW, aspectOf(d) * h))), h };
 }
 
 const GAP = 6;
@@ -95,7 +98,7 @@ function cardsWide(tier: Tier, sizes: { w: number; h: number }[]): number {
       }
       x += k.w + GAP;
     }
-    const off = Math.abs(Math.log(wide / (rows * (TIERS[tier].h + GAP)) / BOX_SHAPE));
+    const off = Math.abs(Math.log(wide / (rows * (Math.max(...sizes.map((k) => k.h)) + GAP)) / BOX_SHAPE));
     if (off < nearest) [best, nearest] = [wide, off];
     if (run >= MOST_W[tier]) break;
   }

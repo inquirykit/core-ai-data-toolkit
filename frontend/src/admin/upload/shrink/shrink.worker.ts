@@ -82,6 +82,12 @@ async function media(id: number, file: File, job: Extract<Job, { kind: "video" |
   try {
     const seconds = await input.computeDuration();
     if (stopped.has(id)) return STOPPED;
+    // A sample is its first seconds: it is judged against the same share of the file.
+    const clip = job.clip && seconds > job.clip ? job.clip : undefined;
+    const share = clip ? clip / seconds : 1;
+    const trim = clip ? { start: 0, end: clip } : undefined;
+    let width: number | undefined;
+    let tallOut: number | undefined;
     let output: Output;
     let conversion: Conversion;
     let note: string;
@@ -91,6 +97,8 @@ async function media(id: number, file: File, job: Extract<Job, { kind: "video" |
       if (!track) return { failed: "It holds no video this browser can read" };
       const tall = await track.getDisplayHeight();
       const height = job.height && tall > job.height ? job.height : undefined;
+      tallOut = height ?? tall;
+      width = Math.round(((await track.getDisplayWidth()) * tallOut) / tall / 2) * 2;
       if (!height && bitrateOf(file, seconds) <= job.bitrate + job.audioBitrate) return { same: SAME };
       const made = await getFirstEncodableVideoCodec([...new Set<VideoCodec>([job.codec, "avc", "vp9", "av1"])], { height: height ?? tall });
       if (!made) return { failed: "This browser cannot encode video" };
@@ -102,6 +110,7 @@ async function media(id: number, file: File, job: Extract<Job, { kind: "video" |
         output,
         video: { codec: made, height, quality: new Quality({ bitrate: job.bitrate }), forceTranscode: true },
         audio: sound ? { codec: sound, quality: new Quality({ bitrate: job.audioBitrate }) } : { discard: true },
+        trim,
       });
       codec = made;
       note = `${WORD[made]} · ${height ?? tall}p · ${(job.bitrate / 1e6).toFixed(1)} Mbit/s`;
@@ -115,6 +124,7 @@ async function media(id: number, file: File, job: Extract<Job, { kind: "video" |
         output,
         video: { discard: true },
         audio: { codec: made, numberOfChannels: job.channels === 1 ? 1 : undefined, quality: new Quality({ bitrate: job.bitrate }), forceTranscode: true },
+        trim,
       });
       codec = made;
       note = `${WORD[made]} · ${job.bitrate / 1000} kbit/s${job.channels === 1 ? " · one channel" : ""}`;
@@ -134,8 +144,8 @@ async function media(id: number, file: File, job: Extract<Job, { kind: "video" |
     await conversion.execute();
     if (stopped.has(id)) return STOPPED;
     const buffer = (output.target as BufferTarget).buffer;
-    if (!buffer || buffer.byteLength >= file.size) return { same: SAME };
-    return { done: { blob: new Blob([buffer], { type: output.format.mimeType }), kind: job.kind, codec, note } };
+    if (!buffer || buffer.byteLength >= file.size * share) return { same: SAME };
+    return { done: { blob: new Blob([buffer], { type: output.format.mimeType }), kind: job.kind, codec, note, width, height: tallOut, share } };
   } finally {
     running.delete(id);
     input.dispose();

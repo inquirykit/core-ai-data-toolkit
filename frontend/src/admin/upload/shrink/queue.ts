@@ -17,6 +17,8 @@ export interface Made {
   width?: number;
   height?: number;
   note: string;
+  /** The share of the file it was made from: less than 1 for a sample of a video's or a recording's first seconds. */
+  share?: number;
 }
 
 export type ToWorker = { id: number; file: File; job: Job } | { id: number; cancel: true } | { id: number; probe: true };

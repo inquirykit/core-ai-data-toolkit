@@ -24,6 +24,10 @@ describe("layout", () => {
     expect(cardSize("large", tall).h).toBe(cardSize("large", wide).h);
     expect(cardSize("small", tall)).toEqual(cardSize("small", wide));
     expect(cardSize("medium", tall).h).toBeLessThan(cardSize("large", tall).h);
+    // A video's card is wider and taller, for its controls, even a tall video's.
+    const clip = files("video", 1, { width: 1080, height: 1920 })[0];
+    expect(cardSize("large", clip).w).toBeGreaterThanOrEqual(320);
+    expect(cardSize("large", clip).h).toBeGreaterThan(cardSize("large", tall).h);
   });
 
   it("puts a box's cards in a group under its head, in rows, apart", () => {

@@ -25,5 +25,8 @@ describe("names", () => {
     expect(patterned("{date} trip {n}", scan, 2, 120)).toBe("2026-01-05 trip 003.pdf");
     // From the name it was dropped with, so a pattern used twice does not grow it.
     expect(patterned("old {name}", { ...photo, name: "old IMG_2041.JPG" }, 0, 1)).toBe("old IMG_2041.JPG");
+    // Its folders, or none for a file dropped alone.
+    expect(patterned("{folder}/{name}", file("a.jpg", { folder: "trip/day1" }), 0, 1)).toBe("trip/day1/a.jpg");
+    expect(patterned("{folder}/{name}", file("a.jpg"), 0, 1)).toBe("a.jpg");
   });
 });

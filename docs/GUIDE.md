@@ -1630,7 +1630,9 @@ was, and it too is kept with `original_sha256` and `original_size`, so dropping 
 A file whose bytes (or whose original's) are in its bucket already, or a second copy in the drop, is marked: remove
 it, send it anyway, or leave all of them out at once with the button the board's header shows. Click a file's name at the top of its panel to rename it; a group's or a box's panel renames
 all of its files by a pattern, such as `{date} trip {n}` (the day a photo was taken, else the day the file last
-changed, and its number), each keeping its extension.
+changed, and its number), each keeping its extension. Files from a dropped or chosen folder remember the folders they
+were in (shown in Details): Keep their folders names them `{folder}/{name}`, so `trip/day1/a.jpg` stays apart from
+`trip/day2/a.jpg`.
 
 ### A bucket's remote: its files copied outside the service
 

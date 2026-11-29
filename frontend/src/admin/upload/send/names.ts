@@ -1,5 +1,5 @@
 // What a file is called in its bucket: the name it was dropped with, one the admin typed, or one a pattern made for
-// many files at once ("{date} {n}"). Its extension is always its own, so a name never says another kind than its
+// many files at once ("{date} {n}", "{folder}/{name}"). Its extension is always its own, so a name never says another kind than its
 // bytes. A name is one the service takes (buckets/files.py): 1 to 255 characters, not only spaces, no control characters.
 import type { Dropped } from "../read/sniff";
 
@@ -30,6 +30,7 @@ export const TOKENS: [string, string][] = [
   ["{name}", "its own name"],
   ["{n}", "its number: 01, 02…"],
   ["{date}", "the day it was taken, else last changed"],
+  ["{folder}", "the folders it was in: trip/day1"],
 ];
 
 /** A day as "2026-11-29", where the browser is. */
@@ -38,11 +39,16 @@ const day = (ms: number) => {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
 };
 
-/** The name ``pattern`` gives the ``i``th of ``count`` files: its own name, its number, the day it was taken. */
+/** The name ``pattern`` gives the ``i``th of ``count`` files: its own name, its number, the day it was taken, its
+ * folders (none for a file dropped alone, and no slash left over). */
 export function patterned(pattern: string, d: Dropped, i: number, count: number): string {
   const width = Math.max(2, String(count).length);
-  const stem = pattern.replace(/\{(name|n|date)\}/g, (_, k: string) =>
-    k === "name" ? stemOf(d.file.name) : k === "n" ? String(i + 1).padStart(width, "0") : (d.taken?.slice(0, 10) ?? day(d.file.lastModified)),
-  );
+  const value: Record<string, () => string> = {
+    name: () => stemOf(d.file.name),
+    n: () => String(i + 1).padStart(width, "0"),
+    date: () => d.taken?.slice(0, 10) ?? day(d.file.lastModified),
+    folder: () => d.folder ?? "",
+  };
+  const stem = pattern.replace(/\{(name|n|date|folder)\}/g, (_, k: string) => value[k]()).replace(/\/{2,}/g, "/").replace(/^\//, "");
   return named(d, stem);
 }

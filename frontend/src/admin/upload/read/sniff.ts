@@ -51,6 +51,8 @@ export interface Dropped {
   /** An image's or a video's size in pixels, and a recording's length in seconds: what making it smaller works from. */
   media?: { width?: number; height?: number; duration?: number };
   sha256?: string;
+  /** The folders it was in, from where it was dropped or picked: "trip/day1". */
+  folder?: string;
   /** When a photo was taken, and where, as its EXIF says (exif.ts). */
   taken?: string;
   at?: { lat: number; lon: number };

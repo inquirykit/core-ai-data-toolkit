@@ -24,8 +24,9 @@ const folder = (name: string, children: Entry[], batch = 2): Entry => ({
 
 describe("walk", () => {
   it("opens folders, batch after batch, and leaves their hidden files out", async () => {
-    const { files, skipped } = await walk([file("a.txt"), folder("photos", [file("b.jpg"), file(".DS_Store"), folder("raw", [file("c.cr2")]), file("d.jpg")])]);
+    const { files, folders, skipped } = await walk([file("a.txt"), folder("photos", [file("b.jpg"), file(".DS_Store"), folder("raw", [file("c.cr2")]), file("d.jpg")])]);
     expect(files.map((f) => f.name)).toEqual(["a.txt", "b.jpg", "c.cr2", "d.jpg"]);
+    expect(files.map((f) => folders.get(f))).toEqual([undefined, "photos", "photos/raw", "photos"]);
     expect(skipped).toEqual([]);
   });
 

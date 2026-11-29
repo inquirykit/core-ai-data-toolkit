@@ -16,6 +16,7 @@ import { concerns } from "./board/cards";
 import { UploadContext, useUpload, type Upload } from "./board/context";
 import { PickButtons } from "./board/parts";
 import { unlocated } from "./read/exif";
+import { folderOf } from "./read/dropped";
 import { detail, limited } from "./read/facts";
 import { grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
@@ -29,10 +30,11 @@ import { readDefaults, sentSize, writeDefaults, type Defaults } from "./shrink/t
  * and where the board looks for files already sent. */
 const SENT_CHANGES = [["db"], ["get", "/db"], ["get", "/db/{workspace}"], ["get", "/db/{workspace}/{table}"], ["get", "/queue"], ["upload", "there"]] as const;
 
-/** Files dropped, waiting for the board to take them, numbered. */
+/** Files dropped, waiting for the board to take them, numbered; the folders each was in, for those dropped in one. */
 export interface Drop {
   n: number;
   files: File[];
+  folders?: ReadonlyMap<File, string>;
 }
 
 interface StageProps {
@@ -60,9 +62,13 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
   const onBoard = useRef(new Set<string>());
   onBoard.current = new Set(session.files.map((d) => d.id));
   const take = useCallback(
-    async (files: File[]) => {
+    async (files: File[], folders?: ReadonlyMap<File, string>) => {
       const tried = await Promise.allSettled(files.map(sniff));
-      const sniffed = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
+      const sniffed = tried.flatMap((t, i) => {
+        if (t.status !== "fulfilled") return [];
+        const folder = folders?.get(files[i]) ?? folderOf(files[i]);
+        return [folder ? { ...t.value, folder } : t.value];
+      });
       const lost = files.filter((_, i) => tried[i].status === "rejected").map((f) => f.name);
       if (lost.length) toast.warning(lost.length === 1 ? `${lost[0]} could not be read` : `${lost.length} files could not be read`, { description: lost.join(", ") });
       if (!sniffed.length) return;
@@ -88,7 +94,7 @@ export function Stage({ dragging, drops, onTaken, holding, onClose }: StageProps
       if (taken.current.has(d.n)) continue;
       taken.current.add(d.n);
       onTaken(d.n);
-      void take(d.files);
+      void take(d.files, d.folders);
     }
   }, [drops, onTaken, take]);
 

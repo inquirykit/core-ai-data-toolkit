@@ -413,6 +413,12 @@ function DetailsTab({ d }: { d: Dropped }) {
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs tabular-nums">
         <dt className="text-white/45">Known by</dt>
         <dd className="text-white/90">{told}</dd>
+        {d.folder && (
+          <>
+            <dt className="text-white/45">Folder</dt>
+            <dd className="font-mono text-white/90">{d.folder}</dd>
+          </>
+        )}
         <dt className="text-white/45">Size</dt>
         <dd className="text-white/90">
           {fmtBytes(d.size)} ({d.size.toLocaleString("en-US")} bytes)

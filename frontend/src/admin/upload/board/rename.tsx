@@ -117,6 +117,11 @@ export function RenameMany({ items }: { items: Dropped[] }) {
             {token}
           </button>
         ))}
+        {open.some((d) => d.folder) && (
+          <button type="button" disabled={sending} className="rounded bg-sky-400/15 px-1.5 py-0.5 text-[11px] text-sky-200 hover:bg-sky-400/25" onClick={() => setPattern("{folder}/{name}")}>
+            Keep their folders
+          </button>
+        )}
         <span className="self-center text-[11px] text-white/40">each keeps its extension</span>
       </div>
       {names.length > 0 && (

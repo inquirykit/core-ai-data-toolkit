@@ -76,16 +76,16 @@ export function Upload({ onOpenChange }: { onOpenChange?(open: boolean): void })
       e.stopPropagation();
       stay();
       setDragging(false);
-      const take = (files: File[]) => {
-        if (files.length) setDrops((prev) => [...prev, { n: ++count.current, files }]);
+      const take = (files: File[], folders?: ReadonlyMap<File, string>) => {
+        if (files.length) setDrops((prev) => [...prev, { n: ++count.current, files, folders }]);
         else if (!holding.current) setOpen(false);
       };
       // A folder is walked for its files; its entries are only there while the event lasts.
       const entries = entriesOf(e.dataTransfer!);
       if (!entries) return take([...e.dataTransfer!.files]);
-      void walk(entries).then(({ files, skipped }) => {
+      void walk(entries).then(({ files, folders, skipped }) => {
         if (skipped.length) toast.warning("Some of what was dropped could not be read", { description: skipped.join(", ") });
-        take(files);
+        take(files, folders);
       });
     };
     const paste = (e: ClipboardEvent) => {

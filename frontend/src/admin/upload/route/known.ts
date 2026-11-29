@@ -8,20 +8,19 @@ import { ApiError, useApi, type ApiClient } from "../../../shared/api";
 import { useHash } from "../../../shared/browser";
 import { locationFromHash } from "../../data/data";
 import type { Dropped } from "../read/sniff";
-import { bucketOf, importable, type Known, type Place } from "./rules";
+import { bucketOf, importable, type Known } from "./rules";
 
 const NO_CATALOG: Record<string, string[]> = {};
 
-/** What the board holds that the rules read: the files, where the admin put them, the new buckets made. */
+/** What the board holds that the rules read: the files, where the admin put them, the buckets made on it. */
 export interface Board {
   files: Dropped[];
   chosen: ReadonlyMap<string, string>;
-  newBuckets: Place[];
-  fallback: string | null;
+  made: string[];
 }
 
 /** ``sent``: the files already sent, which are not looked for (they would be found where they were just sent). */
-export function useKnown(open: boolean, { files, chosen, newBuckets, fallback }: Board, sent: ReadonlySet<string>): { known: Known; reading: boolean; error: string | null } {
+export function useKnown(open: boolean, { files, chosen, made }: Board, sent: ReadonlySet<string>): { known: Known; reading: boolean; error: string | null } {
   const client = useApi();
   const hash = useHash(String);
   const here = useMemo(() => {
@@ -46,8 +45,8 @@ export function useKnown(open: boolean, { files, chosen, newBuckets, fallback }:
   }, [readsKey]);
 
   const base: Known = useMemo(
-    () => ({ here, workspaces, fields, files: new Map(), catalog: (catalog.data as Record<string, string[]> | undefined) ?? NO_CATALOG, newBuckets, fallback }),
-    [here, workspaces, fields, catalog.data, newBuckets, fallback],
+    () => ({ here, workspaces, fields, files: new Map(), catalog: (catalog.data as Record<string, string[]> | undefined) ?? NO_CATALOG, made }),
+    [here, workspaces, fields, catalog.data, made],
   );
 
   // Each file looked for, by its hash, in the bucket the rules pick and in the one the admin put it in: one read of

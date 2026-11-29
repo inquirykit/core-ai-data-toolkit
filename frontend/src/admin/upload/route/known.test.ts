@@ -11,8 +11,7 @@ const known: Known = {
   fields: new Map(),
   files: new Map(),
   catalog: {},
-  newBuckets: [],
-  fallback: null,
+  made: [],
 };
 
 describe("lookupsOf", () => {

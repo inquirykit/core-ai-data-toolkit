@@ -508,13 +508,13 @@ function BoxView({ data, selected }: NodeProps<BoxNode>) {
           fresh && detail > 0 && !sending ? (
             <button
               type="button"
-              aria-label={`Rename ${place.workspace} / ${place.name}`}
-              title="Rename it, or move it to another workspace"
+              aria-label={`Name ${place.workspace} / ${place.name}`}
+              title="Give it a name and a workspace, and make it now"
               className="nodrag nopan shrink-0 rounded-md p-1 text-purple-200/80 hover:bg-white/10 hover:text-white"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                ask({ ids: [], from: place });
+                ask({ ids: items.map((d) => d.id), from: place });
               }}
             >
               <Pencil className="size-3" aria-hidden="true" />

@@ -2,8 +2,8 @@
 // tables, their fields, the files in a bucket, the models it lists) and the page the files were dropped on, and
 // answer a place for each file with a reason in a few words, what could run on it once it is there, and what to look
 // at before it is sent. Every file goes somewhere: one that should not go up is removed from the board by the admin.
-// An admin's own choice for a file wins over the rules, and the new buckets the admin makes (named, in a workspace)
-// are places like the others; none is made on the service before Upload.
+// An admin's own choice for a file wins over the rules. A bucket the admin makes on the board (named, in a workspace)
+// is made at once, and takes only the files put in it while the board is open: no file moves on its own.
 //
 // The rules, in order:
 //   rows (CSV, TSV, JSON Lines, a JSON list)   -> the table whose fields match its columns best, else the table
@@ -45,7 +45,7 @@ export interface Route {
   chosen?: boolean;
 }
 
-/** What the rules read of the service and the page, and the new buckets the admin made on the board. */
+/** What the rules read of the service and the page, and the buckets the admin made on the board. */
 export interface Known {
   /** The page's workspace and table ("#/data/app/inbox"). */
   here: { workspace?: string; table?: string };
@@ -55,10 +55,8 @@ export interface Known {
   /** The files found in a bucket, by "workspace/bucket": SHA-256 (its own, or its original's) to the file's name. */
   files: Map<string, Map<string, string>>;
   catalog: Record<string, string[]>;
-  /** The new buckets the admin made with the board's dialog, in the order made; each is made on Upload, before its first file. */
-  newBuckets: Place[];
-  /** The one of them the admin named for the new bucket files go to when there is no bucket (else it is uploads). */
-  fallback: string | null;
+  /** The buckets made on this board, by place id: where the admin puts files, never the rules' pick while it is open. */
+  made: string[];
 }
 
 const place = (kind: PlaceKind, workspace: string, name: string): Place => ({ id: `${kind}:${workspace}/${name}`, kind, workspace, name });
@@ -125,6 +123,9 @@ export function holdings(known: Known) {
   }
   return { buckets, tables };
 }
+
+/** The buckets the rules pick from: the admin's, but those made on this board. */
+const ruled = (known: Known) => holdings(known).buckets.filter((b) => !known.made.includes(b.id));
 
 /** Where something new is made: the page's workspace, unless something else keeps it; else the default one. */
 export const homeWorkspace = (known: Known) =>
@@ -206,12 +207,13 @@ function nextFor(group: GroupKey, known: Known): Next | undefined {
 /** The bucket the rules would send a file to, were it not there already: where to look for it. None for rows. */
 export function bucketOf(d: Dropped, known: Known): Place | null {
   if (importable(d) && d.list?.items.length) return null;
-  return bucketFor(d.group, known, holdings(known).buckets).place;
+  return bucketFor(d.group, known, ruled(known)).place;
 }
 
 /** The rules' place for one file: the place, why, and what could run on it there. */
 export function suggest(d: Dropped, known: Known): { place: Place; route: Route } {
-  const { buckets, tables } = holdings(known);
+  const { tables } = holdings(known);
+  const buckets = ruled(known);
   // A bucket's page takes whatever is dropped on it (or picked with its Upload button), rows too.
   const onBucket = buckets.find((b) => b.workspace === known.here.workspace && b.name === known.here.table);
   if (importable(d) && d.list?.items.length && !onBucket) {
@@ -224,17 +226,13 @@ export function suggest(d: Dropped, known: Known): { place: Place; route: Route 
   return { place: b.place, route: { place: b.place.id, why: b.why, next: nextFor(d.group, known), ...(warn && { warn }) } };
 }
 
-/**
- * Every place a file could be sent instead: the buckets, the tables for rows, a new table, the new buckets the admin
- * made, and the one made when there is no bucket.
- */
+/** Every place a file could be sent instead: the buckets, the tables for rows, a new table, and the new bucket the rules make. */
 export function choices(d: Dropped, known: Known): Place[] {
   const { buckets, tables } = holdings(known);
   const out = [...buckets];
   if (importable(d)) out.push(...tables, newTableFor(d, known));
-  out.push(...known.newBuckets);
-  if (!buckets.length) out.push(fallbackBucket(known));
-  return [...new Map(out.map((p) => [p.id, p])).values()];
+  if (!ruled(known).length) out.push(fallbackBucket(known));
+  return out;
 }
 
 /** A bucket's name made from words: letters, digits and single underscores, starting with a letter. */
@@ -244,27 +242,18 @@ export function bucketName(words: string): string {
   return name || "uploads";
 }
 
-/** The first name past those a workspace has (its tables and buckets, and the new buckets made for it). */
+/** The first name past those a workspace has (its tables and buckets). */
 function freeName(known: Known, workspace: string, base: string): string {
   const taken = namesIn(known, workspace);
-  for (const p of known.newBuckets) if (p.workspace === workspace) taken.add(p.name.toLowerCase());
   let name = base;
   for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
   return name;
 }
 
-/**
- * The new bucket files go to when there is no bucket: the one the admin named for it, else uploads (the first free
- * name) in the page's workspace.
- */
+/** The new bucket files go to when there is none to pick: uploads (the first free name) in the page's workspace, made on Upload. */
 export function fallbackBucket(known: Known): Place {
-  const named = known.newBuckets.find((p) => p.id === known.fallback);
-  if (named) return named;
   const workspace = homeWorkspace(known);
-  const taken = namesIn(known, workspace);
-  let name = "uploads";
-  for (let n = 2; taken.has(name); n++) name = `uploads_${n}`;
-  return place("new-bucket", workspace, name);
+  return place("new-bucket", workspace, freeName(known, workspace, "uploads"));
 }
 
 /** The name the dialog offers for a new bucket: its files' kind ("images"), when they are of one, else uploads; free. */
@@ -273,7 +262,7 @@ export function suggestName(known: Known, workspace: string, groups: GroupKey[])
   return freeName(known, workspace, kinds.length === 1 && kinds[0] !== "other" ? bucketName(GROUP[kinds[0]].label) : "uploads");
 }
 
-/** What a name typed for a new bucket comes to in a workspace: the bucket to make, one there already, or why not. */
+/** What a name typed for a new bucket comes to in a workspace: the bucket to make (as it will be), one there already, or why not. */
 export type Naming = { make: Place } | { use: Place } | { refused: string };
 
 const NAME = new RegExp(`^(?:${NAME_PATTERN})$`);
@@ -285,22 +274,21 @@ export function nameBucket(known: Known, workspace: string, typed: string): Nami
   const t = tableIn(known, workspace, name);
   if (t?.bucket && !t.kept) return { use: place("bucket", workspace, t.name) };
   if (t) return { refused: t.bucket ? `${workspace} / ${t.name} is kept by something else: choose another name` : `${workspace} has a table called ${t.name}: choose another name` };
-  const made = known.newBuckets.find((p) => p.workspace === workspace && p.name.toLowerCase() === name.toLowerCase());
-  return { make: made ?? place("new-bucket", workspace, name) };
+  return { make: place("bucket", workspace, name) };
 }
 
 /**
- * The boxes the board shows, in order: the places files go to, then the admin's other buckets (and tables, when rows
- * were dropped) to drag files into, and the new buckets the admin made last.
+ * The boxes the board shows, in order: the places files go to, the buckets made on this board, then the admin's
+ * other buckets (and tables, when rows were dropped) to drag files into.
  */
 export function shownPlaces(items: Dropped[], plan: Plan, known: Known): Place[] {
   const used = new Set([...plan.routes.values()].map((r) => r.place));
   const { buckets, tables } = holdings(known);
   const shown = plan.places.filter((p) => used.has(p.id));
   const has = (p: Place) => shown.some((s) => s.id === p.id);
+  shown.push(...buckets.filter((b) => known.made.includes(b.id) && !has(b)));
   shown.push(...buckets.filter((b) => !has(b)).slice(0, 6));
   if (items.some(importable)) shown.push(...tables.filter((t) => !has(t)).slice(0, 4));
-  shown.push(...known.newBuckets.filter((p) => !has(p)));
   return shown;
 }
 

@@ -353,7 +353,7 @@ test("a table's action is saved on its Actions page and run on a row", async ({ 
   });
 });
 
-test("files dropped on a page are sorted into boxes, made smaller, given a new bucket and sent", async ({ page, request }) => {
+test("files dropped on a page are sorted into boxes, made smaller, one put in a bucket made for it, and sent", async ({ page, request }) => {
   const headers = { "X-API-Key": ADMIN_KEY };
   await request.post("/db", { headers, data: { name: "smoke_upload" } });
   await request.post("/db/smoke_upload", { headers, data: { name: "photos", bucket: true } });
@@ -408,7 +408,10 @@ test("files dropped on a page are sorted into boxes, made smaller, given a new b
     await dialog.getByLabel("Name").fill("notes");
     await dialog.getByRole("button", { name: "Make the bucket" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator('.react-flow__node-group[data-id="g:new-bucket:smoke_upload/notes|text"]')).toContainText("1 file");
+    // Made at once, empty: the file goes up into it with the others.
+    await expect(page.locator('.react-flow__node-group[data-id="g:bucket:smoke_upload/notes|text"]')).toContainText("1 file");
+    const made = (await (await request.get("/db/smoke_upload", { headers })).json()).tables.find((t: { name: string }) => t.name === "notes");
+    expect(made).toMatchObject({ bucket: true, count: 0 });
   });
   await opens(seen, "Send them", async () => {
     await page.getByRole("button", { name: /^Upload 3 files/ }).click();

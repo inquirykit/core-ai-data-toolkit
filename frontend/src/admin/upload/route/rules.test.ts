@@ -33,8 +33,7 @@ function known(over: Partial<Known> = {}): Known {
     ]),
     files: new Map(),
     catalog: { "vision-language": ["smolvlm"] },
-    newBuckets: [],
-    fallback: null,
+    made: [],
     ...over,
   };
 }
@@ -103,49 +102,45 @@ describe("plan", () => {
     expect(p.routes.get("sun.png")?.place).toBe("bucket:crm/photos");
   });
 
-  it("shows the places used, then other buckets, tables when rows were dropped, and the new buckets made last", () => {
+  it("shows the places used, the buckets made on the board, then other buckets, and tables when rows were dropped", () => {
     const items = [file("sun.png"), csv("may.csv", ["name", "email"])];
     const k = known();
     const ids = shownPlaces(items, plan(items, k, new Map()), k).map((p) => p.id);
     expect(ids).toEqual(["bucket:crm/photos", "table:crm/customers", "bucket:default/inbox", "table:default/people"]);
-    const made = known({ newBuckets: [fresh("default", "scans")] });
-    expect(shownPlaces(items, plan(items, made, new Map()), made).at(-1)?.id).toBe("new-bucket:default/scans");
+    const made = known({ made: ["bucket:default/inbox"] });
+    expect(shownPlaces(items, plan(items, made, new Map()), made).map((p) => p.id).slice(0, 3)).toEqual(["bucket:crm/photos", "table:crm/customers", "bucket:default/inbox"]);
   });
 });
 
 const fresh = (workspace: string, name: string): Place => ({ id: `new-bucket:${workspace}/${name}`, kind: "new-bucket", workspace, name });
+const bucket = (workspace: string, name: string): Place => ({ id: `bucket:${workspace}/${name}`, kind: "bucket", workspace, name });
 
 describe("new buckets", () => {
-  it("are made for files when there is no bucket: uploads, the first free name, or the name the admin gave it", () => {
+  it("are made on Upload for files when there is no bucket: uploads, the first free name as the database matches names", () => {
     const k = known({ workspaces: [workspace("default", [table("Uploads"), table("uploads_2")])] });
     expect(fallbackBucket(k)).toEqual(fresh("default", "uploads_3"));
-    const named = { ...k, newBuckets: [fresh("default", "scans"), fresh("crm", "photos")], fallback: "new-bucket:crm/photos" };
-    expect(suggest(file("a.png"), named).place).toEqual(fresh("crm", "photos"));
-    // Once there is a bucket, the rules send files to it; the new ones made are where the admin puts files.
-    expect(suggest(file("a.png"), { ...known(), newBuckets: named.newBuckets }).place.id).toBe("bucket:crm/photos");
+    expect(suggest(file("a.png"), k).place).toEqual(fresh("default", "uploads_3"));
   });
 
-  it("are offered for any file, rows too; the one made when there is no bucket only then", () => {
-    const k = known({ newBuckets: [fresh("default", "scans")] });
-    expect(choices(csv("may.csv", ["name"]), k).map((p) => p.id)).toContain("new-bucket:default/scans");
-    expect(choices(file("a.png"), k).map((p) => p.id).filter((id) => id.startsWith("new-bucket:"))).toEqual(["new-bucket:default/scans"]);
-    const none = known({ workspaces: [workspace("default", [])], newBuckets: [fresh("default", "uploads")] });
-    expect(choices(file("a.png"), none).map((p) => p.id)).toEqual(["new-bucket:default/uploads"]);
+  it("made on the board take only the files put in them: none moves there on its own", () => {
+    const k = known({ workspaces: [workspace("default", [table("photos", true)])], made: ["bucket:default/photos"] });
+    expect(suggest(file("a.png"), k).place).toEqual(fresh("default", "uploads"));
+    expect(choices(file("a.png"), k).map((p) => p.id)).toEqual(["bucket:default/photos", "new-bucket:default/uploads"]);
+    expect(plan([file("a.png")], k, new Map([["a.png", "bucket:default/photos"]])).routes.get("a.png")?.place).toBe("bucket:default/photos");
   });
 
   it("are named in a workspace: a name another workspace has is free here; a bucket's of this one takes the files; a table's is refused", () => {
-    const k = known({ newBuckets: [fresh("default", "scans")] });
+    const k = known();
     // crm has photos; default has not.
-    expect(nameBucket(k, "default", "photos")).toEqual({ make: fresh("default", "photos") });
-    expect(nameBucket(k, "crm", "Photos")).toEqual({ use: { id: "bucket:crm/photos", kind: "bucket", workspace: "crm", name: "photos" } });
+    expect(nameBucket(k, "default", "photos")).toEqual({ make: bucket("default", "photos") });
+    expect(nameBucket(k, "crm", "Photos")).toEqual({ use: bucket("crm", "photos") });
     expect(nameBucket(k, "default", "People")).toEqual({ refused: "default has a table called people: choose another name" });
-    expect(nameBucket(k, "default", "SCANS")).toEqual({ make: fresh("default", "scans") });
     expect(nameBucket(k, "default", "2026 scans")).toHaveProperty("refused");
     expect(nameBucket(k, "default", "  ")).toEqual({ refused: "Give it a name" });
   });
 
   it("are offered a name from their files' kind, past the names the workspace has", () => {
-    const k = known({ workspaces: [workspace("default", [table("Images", true)])], newBuckets: [fresh("default", "images_2")] });
+    const k = known({ workspaces: [workspace("default", [table("Images", true), table("images_2")])] });
     expect(suggestName(k, "default", ["image", "image"])).toBe("images_3");
     expect(suggestName(k, "crm", ["image"])).toBe("images");
     expect(suggestName(k, "default", ["image", "audio"])).toBe("uploads");

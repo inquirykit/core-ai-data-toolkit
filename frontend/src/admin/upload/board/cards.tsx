@@ -387,9 +387,8 @@ function Picture({ file }: { file: Blob }) {
 }
 
 function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; onPick(p: Picked | null): void }) {
-  const { plan, session, dispatch, ask, sending } = useUpload();
+  const { plan, ask, sending } = useUpload();
   const routes = items.map((d) => plan.routes.get(d.id)!);
-  const made = session.newBuckets.some((p) => p.id === place.id);
   return (
     <>
       <div className="pr-6">
@@ -399,24 +398,13 @@ function PlacePanel({ place, items, onPick }: { place: Place; items: Dropped[]; 
         {BOX_SAYS[place.kind]}. Its full name is {placeLabel(place)}: the bucket {place.name} in the workspace {place.workspace}.
       </p>
       {place.kind === "new-bucket" && !sending && (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="flex items-center gap-1.5 rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-white/15" onClick={() => ask({ ids: [], from: place })}>
-            <Pencil className="size-3" aria-hidden="true" /> Rename, or move to another workspace
-          </button>
-          {made && (
-            <button
-              type="button"
-              className="rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-red-500/70"
-              title="Its files go back where they were suggested"
-              onClick={() => {
-                dispatch({ type: "unbucket", id: place.id });
-                onPick(null);
-              }}
-            >
-              Take it off the board
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          className="flex items-center gap-1.5 justify-self-start rounded-lg bg-white/8 px-2.5 py-1 text-xs hover:bg-white/15"
+          onClick={() => ask({ ids: items.map((d) => d.id), from: place })}
+        >
+          <Pencil className="size-3" aria-hidden="true" /> Name it, or choose its workspace
+        </button>
       )}
       {nextLines(routes).map((n) => (
         <p key={`${n.label}${n.model}`} className="text-xs text-white/65">

@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Dropped } from "./read/sniff";
-import type { Place } from "./route/rules";
 import { EMPTY, session, type Action, type Session } from "./session";
 import { PRESETS } from "./shrink/targets";
 
 const file = (id: string): Dropped => ({ id, file: new File(["x"], id), name: id, ext: "", size: 1, group: "image", kind: "PNG image", told: "signature", facts: [], ready: false });
 const run = (...actions: Action[]): Session => actions.reduce(session, EMPTY);
-const bucket = (workspace: string, name: string): Place => ({ id: `new-bucket:${workspace}/${name}`, kind: "new-bucket", workspace, name });
 
 describe("session", () => {
   it("adds files, then their facts; a file with an earlier one's bytes is marked", () => {
@@ -30,30 +28,13 @@ describe("session", () => {
     expect([...s.chosen]).toEqual([["a", "bucket:w/x"]]);
   });
 
-  it("makes new buckets with the files put in them, each once", () => {
-    const scans = bucket("default", "scans");
-    const s = run({ type: "add", files: [file("a"), file("b")] }, { type: "bucket", place: scans, ids: ["a"] }, { type: "bucket", place: scans, ids: ["b"] });
-    expect(s.newBuckets).toEqual([scans]);
-    expect([...s.chosen]).toEqual([["a", scans.id], ["b", scans.id]]);
-    // A bucket there already takes the files, and is not a new one.
-    const inbox: Place = { id: "bucket:default/inbox", kind: "bucket", workspace: "default", name: "inbox" };
-    expect(session(s, { type: "bucket", place: inbox, ids: ["a"] }).newBuckets).toEqual([scans]);
-  });
-
-  it("renames a new bucket in its place, with its files; renaming the one made when there is no bucket names it", () => {
-    const [scans, other, papers] = [bucket("default", "scans"), bucket("crm", "other"), bucket("crm", "papers")];
-    let s = run({ type: "add", files: [file("a")] }, { type: "bucket", place: scans, ids: ["a"] }, { type: "bucket", place: other, ids: [] });
-    s = session(s, { type: "bucket", place: papers, ids: [], from: scans.id });
-    expect([s.newBuckets, s.chosen.get("a"), s.fallback]).toEqual([[papers, other], papers.id, null]);
-    s = session(s, { type: "bucket", place: bucket("default", "photos"), ids: [], from: "new-bucket:default/uploads" });
-    expect(s.fallback).toBe("new-bucket:default/photos");
-    expect(session(s, { type: "bucket", place: bucket("default", "pics"), ids: [], from: s.fallback! }).fallback).toBe("new-bucket:default/pics");
-  });
-
-  it("takes a new bucket off the board, its files back to the rules", () => {
-    const scans = bucket("default", "scans");
-    const s = run({ type: "add", files: [file("a")] }, { type: "bucket", place: scans, ids: ["a"], from: "new-bucket:default/uploads" }, { type: "unbucket", id: scans.id });
-    expect([s.newBuckets, s.chosen.size, s.fallback]).toEqual([[], 0, null]);
+  it("keeps the buckets made on the board, each once, with the files put in them", () => {
+    const s = run({ type: "add", files: [file("a"), file("b")] }, { type: "made", place: "bucket:default/scans", ids: ["a"] }, { type: "made", place: "bucket:default/scans", ids: ["b"] });
+    expect(s.made).toEqual(["bucket:default/scans"]);
+    expect([...s.chosen]).toEqual([
+      ["a", "bucket:default/scans"],
+      ["b", "bucket:default/scans"],
+    ]);
   });
 
   it("forgets everything of a file it removes, and everything when it clears", () => {
@@ -66,7 +47,7 @@ describe("session", () => {
     );
     const gone = session(s, { type: "remove", id: "a" });
     expect([gone.files.length, gone.chosen.size, gone.sizes.size, gone.keep.size, gone.sent.size]).toEqual([0, 0, 0, 0, 0]);
-    expect(session({ ...s, newBuckets: [bucket("default", "scans")] }, { type: "clear" })).toEqual(EMPTY);
+    expect(session({ ...s, made: ["bucket:default/scans"] }, { type: "clear" })).toEqual(EMPTY);
   });
 
   it("sets a file's own size and keeping, and takes them back with null", () => {

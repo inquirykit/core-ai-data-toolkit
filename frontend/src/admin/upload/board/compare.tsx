@@ -213,7 +213,7 @@ function Comparison({ d, kind, against, sample }: { d: Dropped; kind: Squeezable
     <div className="grid gap-1">
       <div
         className="relative w-full overflow-hidden rounded-md bg-black ring-1 ring-white/10"
-        style={{ aspectRatio: aspect, maxHeight: 300 }}
+        style={{ aspectRatio: aspect, maxHeight: "55vh" }}
         onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
           if (!close) return;
           const r = e.currentTarget.getBoundingClientRect();

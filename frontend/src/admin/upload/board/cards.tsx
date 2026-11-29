@@ -16,6 +16,7 @@ import { AfterUpload } from "./after";
 import { FieldsFor } from "./fields";
 import { NameField, RenameMany } from "./rename";
 import { SizeTab } from "./compare";
+import { BOARD_LEFT, PanelEdge, usePanelWidth } from "./edge";
 import { KeepOriginal, LeaveOutWhere, SizeChoices, useFileUrl } from "./sizes";
 
 /** A box's colour by what it is: files kept, rows added, or something new. */
@@ -261,8 +262,8 @@ type Tab = "overview" | "size" | "details";
 const TABS: Record<Tab, string> = { overview: "Overview", size: "Size", details: "Details" };
 
 /**
- * The panel a click opens, at the board's right. A file's has its name and tabs pinned at the top, the tab's content
- * scrolling under them; a box's and a group's scroll whole.
+ * The panel a click opens, at the board's right, its left edge dragged to make it wider. A file's has its name and tabs
+ * pinned at the top, the tab's content scrolling under them; a box's and a group's scroll whole.
  */
 export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked | null): void }) {
   const { session, plan, places } = useUpload();
@@ -273,9 +274,14 @@ export function Inspector({ picked, onPick }: { picked: Picked; onPick(p: Picked
   const place = "place" in picked ? places.find((p) => p.id === picked.place) : undefined;
   const group = "group" in picked ? picked.group : undefined;
   const groupFiles = group ? items.filter((i) => i.group === group.kind && plan.routes.get(i.id)?.place === group.place) : [];
+  const panel = usePanelWidth();
   if (!d && !place && !groupFiles.length) return null;
   return (
-    <aside className="absolute top-4 right-4 bottom-28 z-20 flex w-[400px] flex-col overflow-hidden rounded-xl bg-[#0a0f1f]/95 text-sm text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12 animate-in fade-in slide-in-from-right-4">
+    <aside
+      style={{ width: panel.width, maxWidth: `calc(100% - ${BOARD_LEFT}px)` }}
+      className="absolute top-4 right-4 bottom-28 z-20 flex flex-col overflow-hidden rounded-xl bg-[#0a0f1f]/95 text-sm text-white shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12 animate-in fade-in slide-in-from-right-4"
+    >
+      <PanelEdge {...panel} />
       <button type="button" aria-label="Close" className="absolute top-3 right-3 z-10 rounded-full bg-black/55 p-1 text-white/70 hover:bg-white/15 hover:text-white" onClick={() => onPick(null)}>
         <X className="size-4" />
       </button>

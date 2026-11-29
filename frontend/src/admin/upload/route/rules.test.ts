@@ -76,7 +76,7 @@ describe("suggest", () => {
 
   it("sends every file somewhere, saying when one is in its bucket already or is a model's weights", () => {
     const there = known({ files: new Map([["crm/photos", new Map([["abc", "sun-old.png"]])]]) });
-    expect(suggest(file("sun.png", { sha256: "abc" }), there).route).toMatchObject({ place: "bucket:crm/photos", warn: "Already in photos as sun-old.png" });
+    expect(suggest(file("sun.png", { sha256: "abc" }), there).route).toMatchObject({ place: "bucket:crm/photos", warn: "Already in photos as sun-old.png", there: true });
     expect(suggest(file("sun.png", { sha256: "abd" }), there).route.warn).toBeUndefined();
     const weights = suggest(file("m.safetensors", { group: "model", kind: "Safetensors weights" }), known());
     expect(weights.route).toMatchObject({ place: "bucket:default/inbox", warn: "Weights load from a model folder or the Hub, not a bucket" });
@@ -94,7 +94,7 @@ describe("plan", () => {
   it("says a file is in the bucket the admin put it in already", () => {
     const k = known({ files: new Map([["default/inbox", new Map([["abc", "old.png"]])]]) });
     const p = plan([file("sun.png", { sha256: "abc" })], k, new Map([["sun.png", "bucket:default/inbox"]]));
-    expect(p.routes.get("sun.png")).toMatchObject({ place: "bucket:default/inbox", why: "You put it here", warn: "Already in inbox as old.png" });
+    expect(p.routes.get("sun.png")).toMatchObject({ place: "bucket:default/inbox", why: "You put it here", warn: "Already in inbox as old.png", there: true });
   });
 
   it("ignores a choice the file cannot take (an image into a table)", () => {

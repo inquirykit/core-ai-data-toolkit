@@ -1627,7 +1627,7 @@ the browser, so only the smaller bytes go up, and each is kept with `original_sh
 its panel) goes up without it, unless you untick Leave out where photos were taken: the rest of the photo is as it
 was, and it too is kept with `original_sha256` and `original_size`, so dropping it again finds it.
 A file whose bytes (or whose original's) are in its bucket already, or a second copy in the drop, is marked: remove
-it, or send it anyway. Click a file's name at the top of its panel to rename it; a group's or a box's panel renames
+it, send it anyway, or leave all of them out at once with the button the board's header shows. Click a file's name at the top of its panel to rename it; a group's or a box's panel renames
 all of its files by a pattern, such as `{date} trip {n}` (the day a photo was taken, else the day the file last
 changed, and its number), each keeping its extension.
 

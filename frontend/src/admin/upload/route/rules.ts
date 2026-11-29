@@ -41,6 +41,8 @@ export interface Route {
   next?: Next;
   /** What to look at before it is sent: it is in its bucket already, or is a model's weights. */
   warn?: string;
+  /** It is in its bucket already (``warn`` says as what). */
+  there?: boolean;
   /** The admin chose it, not the rules. */
   chosen?: boolean;
 }
@@ -222,8 +224,9 @@ export function suggest(d: Dropped, known: Known): { place: Place; route: Route 
     return { place: t.place, route: { place: t.place.id, why: rows ? `${t.why}; ${rows} rows` : t.why } };
   }
   const b = bucketFor(d.group, known, buckets);
-  const warn = alreadyIn(d, b.place, known) ?? (d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined);
-  return { place: b.place, route: { place: b.place.id, why: b.why, next: nextFor(d.group, known), ...(warn && { warn }) } };
+  const there = alreadyIn(d, b.place, known);
+  const warn = there ?? (d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined);
+  return { place: b.place, route: { place: b.place.id, why: b.why, next: nextFor(d.group, known), ...(warn && { warn }), ...(there && { there: true }) } };
 }
 
 /** Every place a file could be sent instead: the buckets, the tables for rows, a new table, and the new bucket the rules make. */
@@ -310,7 +313,7 @@ export function plan(items: Dropped[], known: Known, chosen: ReadonlyMap<string,
         places.set(p.id, p);
         const warn = p.kind === "bucket" ? alreadyIn(d, p, known) : undefined;
         const next = p.kind === "bucket" || p.kind === "new-bucket" ? nextFor(d.group, known) : undefined;
-        routes.set(d.id, { place: p.id, why: "You put it here", chosen: true, next, ...(warn && { warn }) });
+        routes.set(d.id, { place: p.id, why: "You put it here", chosen: true, next, ...(warn && { warn, there: true }) });
         continue;
       }
     }

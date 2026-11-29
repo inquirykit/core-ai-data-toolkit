@@ -214,7 +214,7 @@ interface OverlayProps {
 
 /** The window-filling stage: the board and the bars. */
 function Overlay({ dragging, reading, readError, onAdd, onClose, confirming, onKeep, onDiscard, onUpload, onStop, children }: OverlayProps) {
-  const { session, plan, shrunk, sending } = useUpload();
+  const { session, plan, shrunk, sending, dispatch } = useUpload();
   const items = session.files;
   const empty = items.length === 0;
   const sendable = items;
@@ -223,6 +223,8 @@ function Overlay({ dragging, reading, readError, onAdd, onClose, confirming, onK
   const left = sendable.length - done.length;
   const used = plan.places.filter((p) => sendable.some((d) => plan.routes.get(d.id)?.place === p.id)).length;
   const toLook = items.filter((d) => session.sent.get(d.id)?.state !== "done" && concerns(d, plan.routes.get(d.id)).length).length;
+  // In their bucket already, or a second copy in the drop: left out at once.
+  const there = items.filter((d) => session.sent.get(d.id)?.state !== "done" && (d.duplicate || plan.routes.get(d.id)?.there));
   const [before, after] = [sendable.reduce((s, d) => s + d.size, 0), sendable.reduce((s, d) => s + sentSize(d, shrunk.get(d.id)), 0)];
   const shrinking = [...shrunk.values()].filter((s) => s.state === "working").length;
   const reads = items.filter((d) => !d.ready).length;
@@ -265,6 +267,18 @@ function Overlay({ dragging, reading, readError, onAdd, onClose, confirming, onK
           <p className="text-sm text-white/70 tabular-nums">
             {plural(items.length, "file")} · {fmtBytes(items.reduce((s, d) => s + d.size, 0))} · {plural(grouped(items).length, "kind")} → {boxes}
           </p>
+          {there.length > 0 && !sending && (
+            <p className="pointer-events-auto flex items-center gap-2 text-xs text-amber-200">
+              {there.length === 1 ? "1 file is there already" : `${there.length} files are there already`}: in {there.length === 1 ? "its" : "their"} bucket, or dropped twice.
+              <button
+                type="button"
+                className="rounded-md bg-amber-400/15 px-2 py-0.5 ring-1 ring-amber-300/40 hover:bg-amber-400/25"
+                onClick={() => there.forEach((d) => dispatch({ type: "remove", id: d.id }))}
+              >
+                Leave {there.length === 1 ? "it" : "them"} out
+              </button>
+            </p>
+          )}
           <p className="text-xs text-white/45">
             {reading
               ? "Reading the service's buckets and tables…"

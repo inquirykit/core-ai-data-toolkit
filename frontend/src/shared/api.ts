@@ -195,7 +195,7 @@ function sendFile(
       onProgress?.(file.size, file.size);
       resolve(body);
     };
-    xhr.onerror = () => reject(new ApiError("The upload could not reach the service", 0));
+    xhr.onerror = () => reject(new ApiError("The connection was lost before the service answered: it may or may not have arrived", 0));
     xhr.onabort = () => reject(new DOMException("The upload was stopped", "AbortError"));
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(file);

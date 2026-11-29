@@ -3,11 +3,11 @@
 // draws the boxes and the light (board/, light/), and sends what the admin settled (send/). One session reducer holds
 // the upload; the board's parts read it through UploadContext.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ReactFlowProvider } from "@xyflow/react";
 import { Loader2, Square, Upload as UploadIcon, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { fmtBytes, plural } from "../../shared/format";
 import { Board, useSteadyOrder } from "./board/Board";
@@ -20,10 +20,14 @@ import { detail, limited } from "./read/facts";
 import { GROUP, grouped, sniff, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
 import { bucketName, plan as makePlan, shownPlaces } from "./route/rules";
-import { sendAll } from "./send/send";
+import { sendAll, type Part } from "./send/send";
 import { EMPTY, session as reduce, type Sent } from "./session";
 import { useShrink } from "./shrink/queue";
 import { readDefaults, sentSize, writeDefaults, type Defaults } from "./shrink/targets";
+
+/** What a send changes, loaded again after it: the rows of buckets and tables, the workspaces, the queue (imports),
+ * and where the board looks for files already sent. */
+const SENT_CHANGES = [["db"], ["get", "/db"], ["get", "/db/{workspace}"], ["get", "/db/{workspace}/{table}"], ["get", "/queue"], ["upload", "there"]] as const;
 
 /** Files dropped, waiting for the board to take them: where they were let go, numbered. */
 export interface Drop {
@@ -53,7 +57,6 @@ interface StageProps {
 
 export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: StageProps) {
   const client = useApi();
-  const queries = useQueryClient();
   const [session, dispatch] = useReducer(reduce, EMPTY);
   const [defaults, setDefaultsState] = useState<Defaults>(readDefaults);
   const setDefaults = useCallback((d: Defaults) => {
@@ -155,10 +158,11 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
 
   const onRename = (typed: string) => dispatch({ type: "rename", typed });
 
-  // Sending: each file's progress a few times a second, and its light rising once it is in.
-  const [sending, setSending] = useState(false);
+  // Sending: each file's progress a few times a second, and its light rising once it is in; then what it changed is
+  // loaded again wherever the page shows it. The parts of each file that are in are kept for a try again.
   const stop = useRef<AbortController | null>(null);
-  const upload = async () => {
+  const parts = useRef(new Map<string, Set<Part>>());
+  const send = useAction(async () => {
     const done = new Set([...session.sent].filter(([, s]) => s.state === "done").map(([id]) => id));
     const byId = new Map(session.files.map((d) => [d.id, d]));
     const told = new Map<string, number>();
@@ -175,31 +179,39 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
     };
     const ctrl = new AbortController();
     stop.current = ctrl;
-    setSending(true);
     try {
-      await sendAll(session.files, { client, plan, shrunk, keep, report, signal: ctrl.signal }, done);
+      await sendAll(session.files, { client, plan, shrunk, keep, report, parts: parts.current, signal: ctrl.signal }, done);
     } finally {
       stop.current = null;
-      setSending(false);
-      // What was sent shows wherever the page reads buckets, tables and the queue.
-      void queries.invalidateQueries();
     }
-  };
+  }, { invalidates: SENT_CHANGES, failed: "The upload stopped" });
+  const sending = send.busy;
 
-  const close = useCallback(() => {
-    if (sending) return;
-    dispatch({ type: "clear" });
-    nums.current.clear();
-    onClose();
-  }, [sending, onClose]);
+  // Closing a board that holds files not sent asks first: Cancel or Escape would otherwise drop them all.
+  const [confirming, setConfirming] = useState(false);
+  const unsent = session.files.filter((d) => session.sent.get(d.id)?.state !== "done").length;
+  const close = useCallback(
+    (sure = false) => {
+      if (sending) return;
+      if (unsent && !sure) return setConfirming(true);
+      setConfirming(false);
+      dispatch({ type: "clear" });
+      nums.current.clear();
+      parts.current.clear();
+      onClose();
+    },
+    [sending, unsent, onClose],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !(document.activeElement instanceof HTMLSelectElement) && !(document.activeElement instanceof HTMLInputElement)) close();
+      if (e.key !== "Escape" || document.activeElement instanceof HTMLSelectElement || document.activeElement instanceof HTMLInputElement) return;
+      if (confirming) setConfirming(false);
+      else close();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [close]);
+  }, [close, confirming]);
 
   const context: Upload = { session, dispatch, plan, known, places, defaults, setDefaults, shrunk, keep, sending };
   return (
@@ -211,8 +223,11 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
         reading={reading}
         readError={error}
         onAdd={(files) => void take(files, innerWidth / 2, innerHeight / 2)}
-        onClose={close}
-        onUpload={() => void upload()}
+        onClose={() => close()}
+        confirming={confirming ? unsent : 0}
+        onKeep={() => setConfirming(false)}
+        onDiscard={() => close(true)}
+        onUpload={() => void send.run()}
         onStop={() => stop.current?.abort()}
       >
         <ReactFlowProvider>
@@ -225,6 +240,8 @@ export function Stage({ dragging, drops, onTaken, pointer, holding, onClose }: S
   );
 }
 
+const BAR = "absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-[#0a0f1f]/90 p-2 pl-3 text-sm shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12";
+
 interface OverlayProps {
   dragging: boolean;
   live: ReturnType<typeof makeLive>;
@@ -233,13 +250,17 @@ interface OverlayProps {
   readError: string | null;
   onAdd(files: File[]): void;
   onClose(): void;
+  /** How many files not sent closing would drop, while it asks; 0 otherwise. */
+  confirming: number;
+  onKeep(): void;
+  onDiscard(): void;
   onUpload(): void;
   onStop(): void;
   children: React.ReactNode;
 }
 
 /** The window-filling stage: the board, the light over it, and the bars. */
-function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, onUpload, onStop, children }: OverlayProps) {
+function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, confirming, onKeep, onDiscard, onUpload, onStop, children }: OverlayProps) {
   const { session, plan, shrunk, sending } = useUpload();
   const canvas = useRef<HTMLCanvasElement>(null);
   // At one pixel per CSS pixel: the light is soft, and a full window at 2× costs four times the fill.
@@ -312,8 +333,22 @@ function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, on
         </div>
       )}
 
-      {!empty && (
-        <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-[#0a0f1f]/90 p-2 pl-3 text-sm shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/12">
+      {!empty && confirming > 0 && (
+        <div className={BAR} role="alertdialog" aria-label="Discard the files not sent?">
+          <span className="whitespace-nowrap text-white/85">
+            Discard {confirming === 1 ? "the file" : `the ${confirming} files`} not sent?
+          </span>
+          <Button type="button" size="sm" variant="ghost" className="text-white/70 hover:bg-white/10 hover:text-white" onClick={onKeep} autoFocus>
+            Keep {confirming === 1 ? "it" : "them"}
+          </Button>
+          <Button type="button" size="sm" className="bg-red-500 text-white hover:bg-red-400" onClick={onDiscard}>
+            <X aria-hidden="true" /> Discard
+          </Button>
+        </div>
+      )}
+
+      {!empty && !confirming && (
+        <div className={BAR}>
           <span className="whitespace-nowrap text-white/70 tabular-nums">
             {sending ? (
               <>
@@ -341,12 +376,14 @@ function Overlay({ dragging, live, scene, reading, readError, onAdd, onClose, on
             </Button>
           )}
           {!(done.length && !left) && (
-            <Button type="button" size="sm" className="bg-sky-400 text-slate-950 hover:bg-sky-300" disabled={sending || left === 0 || shrinking > 0 || reads > 0} onClick={onUpload}>
-              {shrinking > 0 || reads > 0 ? <Loader2 className="animate-spin" aria-hidden="true" /> : <UploadIcon aria-hidden="true" />}
+            <Button type="button" size="sm" className="bg-sky-400 text-slate-950 hover:bg-sky-300" disabled={sending || left === 0 || shrinking > 0 || reads > 0 || reading} onClick={onUpload}>
+              {shrinking > 0 || reads > 0 || reading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <UploadIcon aria-hidden="true" />}
               {shrinking > 0
                 ? `Making ${plural(shrinking, "file")} smaller…`
                 : reads > 0
                   ? `Reading ${plural(reads, "file")}…`
+                  : reading
+                    ? "Reading the service's buckets…"
                   : failedSends.length && !sending
                     ? `Try ${plural(left, "file")} again`
                     : `Upload ${plural(left, "file")} into ${boxes}`}

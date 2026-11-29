@@ -6,7 +6,12 @@ import type { Dropped } from "./read/sniff";
 import type { Setting } from "./shrink/targets";
 
 /** How a file's send went: waiting its turn, going up, in, or refused. */
-export type Sent = { state: "waiting" } | { state: "sending"; sent: number; total: number } | { state: "done"; note: string } | { state: "failed"; why: string };
+export type Sent =
+  | { state: "waiting" }
+  /** Going up, or (``note``) what follows once it is up: an import's rows being added. */
+  | { state: "sending"; sent: number; total: number; note?: string }
+  | { state: "done"; note: string }
+  | { state: "failed"; why: string };
 
 export interface Session {
   files: Dropped[];

@@ -76,7 +76,7 @@ const AUDIO_KBPS = [192, 160, 128, 96, 64, 32, 24, 16];
  * follows while ``value`` is null), with what they come to and, folded, the settings underneath.
  */
 export function SizeChoices({ kind, items, value, inherit, onChange }: { kind: Squeezable; items: Dropped[]; value: Setting | null; inherit?: Setting; onChange(s: Setting | null): void }) {
-  const { shrunk } = useUpload();
+  const { shrunk, sending } = useUpload();
   const can = useEncodable();
   const shown = value ?? inherit ?? ORIGINAL;
   const t = tally(items, shrunk);
@@ -96,8 +96,9 @@ export function SizeChoices({ kind, items, value, inherit, onChange }: { kind: S
       <span className="text-[11px] text-white/55">{says}</span>
     </button>
   );
+  // Not to be changed while files go up: what is sent is what the card says.
   return (
-    <section className="grid gap-1.5 rounded-xl bg-white/5 p-3 ring-1 ring-white/8">
+    <fieldset disabled={sending} className="grid gap-1.5 rounded-xl bg-white/5 p-3 ring-1 ring-white/8 disabled:opacity-60">
       <h4 className="text-[11px] font-medium tracking-wide text-white/50 uppercase">Size before sending</h4>
       {inherit && option("same", `Same as the other ${NOUN[kind]}s`, `${LEVEL_LABEL[inherit.level]}: ${settingWords(kind, inherit)}`, value === null, () => onChange(null))}
       {(["original", "smaller", "smallest"] as const).map((level) =>
@@ -197,15 +198,16 @@ export function SizeChoices({ kind, items, value, inherit, onChange }: { kind: S
           )}
         </div>
       </details>
-    </section>
+    </fieldset>
   );
 }
 
 /** Whether the original goes too, beside the smaller file, which then says what it was made from. */
 export function KeepOriginal({ checked, onChange }: { checked: boolean; onChange(keep: boolean): void }) {
+  const { sending } = useUpload();
   return (
     <label className="flex items-start gap-2 rounded-xl bg-white/5 p-3 text-xs ring-1 ring-white/8">
-      <input type="checkbox" className="mt-0.5 accent-emerald-400" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="mt-0.5 accent-emerald-400" checked={checked} disabled={sending} onChange={(e) => onChange(e.target.checked)} />
       <span className="grid gap-0.5">
         <span className="text-[13px] font-medium">Send the original too</span>
         <span className="text-white/55">Both go to the bucket; the smaller one names the file it was made from.</span>

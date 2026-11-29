@@ -93,7 +93,7 @@ export function FileCard({ d, route, detail, selected, className, remove }: { d:
               {sent?.state === "failed" ? (
                 <span className="text-red-300">{sent.why}</span>
               ) : sent?.state === "sending" ? (
-                <span className="text-sky-200">Sending… {Math.round(bar ? bar.share * 100 : 0)}%</span>
+                <span className="text-sky-200">{sent.note ?? `Sending… ${Math.round(bar ? bar.share * 100 : 0)}%`}</span>
               ) : sent?.state === "done" ? (
                 <span className="text-emerald-300">{sent.note}</span>
               ) : warn.length ? (
@@ -254,7 +254,7 @@ function FilePanel({ d }: { d: Dropped }) {
       </header>
       {sent && sent.state !== "waiting" && (
         <p className={cn("rounded-md px-2 py-1 text-xs", sent.state === "failed" ? "bg-red-400/12 text-red-200" : sent.state === "done" ? "bg-emerald-400/12 text-emerald-200" : "bg-sky-400/12 text-sky-100")}>
-          {sent.state === "failed" ? `Not sent: ${sent.why}` : sent.state === "done" ? sent.note : `Sending… ${Math.round((sent.sent / Math.max(1, sent.total)) * 100)}%`}
+          {sent.state === "failed" ? `Not sent: ${sent.why}` : sent.state === "done" ? sent.note : (sent.note ?? `Sending… ${Math.round((sent.sent / Math.max(1, sent.total)) * 100)}%`)}
         </p>
       )}
       {warn.length > 0 && (

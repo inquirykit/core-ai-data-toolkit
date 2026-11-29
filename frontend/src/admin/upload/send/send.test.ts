@@ -4,7 +4,7 @@ import type { Dropped } from "../read/sniff";
 import type { Place, Plan } from "../route/rules";
 import type { Sent } from "../session";
 import type { Squeezed } from "../shrink/targets";
-import { sendAll, type Sender } from "./send";
+import { sendAll, type Part, type Sender } from "./send";
 
 const file = (id: string, over: Partial<Dropped> = {}): Dropped => ({ id, file: new File(["0123456789"], id, { type: "image/png" }), name: id, ext: "", size: 10, group: "image", kind: "PNG image", told: "signature", facts: [], ready: true, sha256: `sha-${id}`, ...over });
 const place = (kind: Place["kind"], workspace: string, name: string): Place => ({ id: `${kind}:${workspace}/${name}`, kind, workspace, name });
@@ -13,10 +13,14 @@ function planOf(routes: [string, Place][]): Plan {
   return { places: [...new Map(routes.map(([, p]) => [p.id, p])).values()], routes: new Map(routes.map(([id, p]) => [id, { place: p.id, why: "" }])) };
 }
 
-/** A client that keeps what it was asked and answers as ``answer`` says. */
-function client(answer: (path: string, query: Record<string, unknown>) => unknown = () => ({})) {
+/** A client that keeps what it was asked and answers as ``answer`` says; the queue says each import ran as ``task`` says. */
+function client(answer: (path: string, query: Record<string, unknown>) => unknown = () => ({ id: "t1" }), task: Record<string, unknown> = { status: "succeeded", result: { written: 40, skipped: 0, errors: [] } }) {
   const calls: string[] = [];
   const sender: Sender = {
+    get: (async (path: string, init: { params: { query: Record<string, unknown> } }) => {
+      calls.push(`get ${path} ${JSON.stringify(init.params.query)}`);
+      return { tasks: [{ id: "t1", error: null, ...task }] };
+    }) as Sender["get"],
     upload: (async (path: string, s: { params: { path: Record<string, string>; query: Record<string, unknown> }; file: Blob; contentType?: string; onProgress?: (a: number, b: number) => void }) => {
       calls.push(`upload ${path.replace(/\{(\w+)\}/g, (_, k: string) => s.params.path[k])} ${JSON.stringify(s.params.query)} ${s.file.size}B ${s.contentType}`);
       s.onProgress?.(s.file.size, s.file.size);
@@ -34,9 +38,10 @@ function client(answer: (path: string, query: Record<string, unknown>) => unknow
   return { sender, calls };
 }
 
-async function send(files: Dropped[], plan: Plan, sender: Sender, extra: { shrunk?: Map<string, Squeezed>; keep?: boolean; done?: Set<string> } = {}) {
+async function send(files: Dropped[], plan: Plan, sender: Sender, extra: { shrunk?: Map<string, Squeezed>; keep?: boolean; done?: Set<string>; parts?: Map<string, Set<Part>> } = {}) {
   const outcomes = new Map<string, Sent>();
-  await sendAll(files, { client: sender, plan, shrunk: extra.shrunk ?? new Map(), keep: () => extra.keep ?? false, report: (id, s) => outcomes.set(id, s), pause: async () => {} }, extra.done);
+  const sending = { client: sender, plan, shrunk: extra.shrunk ?? new Map(), keep: () => extra.keep ?? false, report: (id: string, s: Sent) => outcomes.set(id, s), parts: extra.parts ?? new Map(), pause: async () => {} };
+  await sendAll(files, sending, extra.done);
   return outcomes;
 }
 
@@ -64,12 +69,42 @@ describe("sendAll", () => {
     ]);
   });
 
-  it("imports rows into their table, new or not, as their format", async () => {
+  it("imports rows into their table as their format, and follows the import until they are in", async () => {
     const { sender, calls } = client();
     const rows = (id: string, kind: string) => file(id, { group: "data", kind });
-    const out = await send([rows("may.csv", "CSV table"), rows("ev.jsonl", "JSON Lines")], planOf([["may.csv", place("table", "crm", "customers")], ["ev.jsonl", place("new-table", "default", "ev")]]), sender);
-    expect(calls).toEqual(['upload /db/crm/customers/_import {"_format":"csv"} 10B text/csv', 'upload /db/default/ev/_import {"_format":"jsonl"} 10B application/jsonl']);
-    expect(out.get("ev.jsonl")).toEqual({ state: "done", note: "The table is made from its rows" });
+    const out = await send([rows("may.csv", "CSV table")], planOf([["may.csv", place("table", "crm", "customers")]]), sender);
+    expect(calls).toEqual(['upload /db/crm/customers/_import {"_format":"csv"} 10B text/csv', 'get /queue {"kind":"import","ref":"crm/customers","limit":20}']);
+    expect(out.get("may.csv")).toEqual({ state: "done", note: "40 rows added" });
+
+    const skipped = client(undefined, { status: "succeeded", result: { written: 3, skipped: 1, errors: ["line 4: price: not a number"] } });
+    expect((await send([rows("ev.jsonl", "JSON Lines")], planOf([["ev.jsonl", place("new-table", "default", "ev")]]), skipped.sender)).get("ev.jsonl")).toEqual({
+      state: "done",
+      note: "3 rows in the new table, 1 skipped: line 4: price: not a number",
+    });
+    const failed = client(undefined, { status: "failed", error: "Two columns are the field name" });
+    expect((await send([rows("a.csv", "CSV table")], planOf([["a.csv", place("table", "crm", "customers")]]), failed.sender)).get("a.csv")).toEqual({ state: "failed", why: "Two columns are the field name" });
+  });
+
+  it("never sends an import again by itself, nor a file whose connection was lost: either may be in", async () => {
+    const inbox = place("bucket", "demo", "inbox");
+    const lost = client(() => new ApiError("The connection was lost", 0));
+    await send([file("a.png")], planOf([["a.png", inbox]]), lost.sender);
+    expect(lost.calls).toHaveLength(1);
+    const busy = client(() => new ApiError("Bad gateway", 502));
+    await send([file("a.csv", { group: "data", kind: "CSV table" })], planOf([["a.csv", place("table", "crm", "customers")]]), busy.sender);
+    expect(busy.calls).toHaveLength(1);
+  });
+
+  it("does not send the original again when only its smaller copy failed", async () => {
+    let refuse = true;
+    const { sender, calls } = client((_, q) => (q.name === "a.webp" && refuse ? new ApiError("The file is larger than MAX_FILE_BYTES", 413) : { id: "f" }));
+    const shrunk = new Map<string, Squeezed>([["a.png", { state: "done", blob: new Blob(["abc"]), name: "a.webp", type: "image/webp" }]]);
+    const plan = planOf([["a.png", place("bucket", "demo", "inbox")]]);
+    const parts = new Map<string, Set<Part>>();
+    expect((await send([file("a.png")], plan, sender, { shrunk, keep: true, parts })).get("a.png")?.state).toBe("failed");
+    refuse = false;
+    expect((await send([file("a.png")], plan, sender, { shrunk, keep: true, parts })).get("a.png")).toEqual({ state: "done", note: "Sent smaller, with its original" });
+    expect(calls.filter((c) => c.includes('"name":"a.png"'))).toHaveLength(1);
   });
 
   it("makes a new bucket once, before its files, and takes one already made", async () => {
@@ -80,7 +115,7 @@ describe("sendAll", () => {
     expect(calls.filter((c) => c.startsWith("upload"))).toHaveLength(2);
   });
 
-  it("tries a failing service again, not a refusal; a failure is the file's alone; signed out stops the rest", async () => {
+  it("sends again a file the service failed to keep, not a refused one; a failure is the file's alone; signed out stops the rest", async () => {
     let tries = 0;
     const { sender } = client((_, q) => {
       if (q.name === "flaky.png") return ++tries < 3 ? new ApiError("Bad gateway", 502) : {};

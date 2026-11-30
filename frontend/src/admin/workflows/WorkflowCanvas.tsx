@@ -15,8 +15,6 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
-  applyEdgeChanges,
-  applyNodeChanges,
   useReactFlow,
   useUpdateNodeInternals,
   type NodeProps,
@@ -147,8 +145,8 @@ function Canvas({ types, nodes, edges, setNodes, setEdges, counts, countsOf, tas
               nodes={nodes}
               edges={shownEdges}
               nodeTypes={NODE_TYPES}
-              onNodesChange={(changes) => setNodes((ns) => applyNodeChanges(changes, ns))}
-              onEdgesChange={(changes) => setEdges((es) => applyEdgeChanges(changes, es))}
+              onNodesChange={(changes) => setNodes((ns) => changes.applyTo(ns))}
+              onEdgesChange={(changes) => setEdges((es) => changes.applyTo(es))}
               onConnect={(c) => setEdges((es) => [...es, flowEdge(c.source, c.sourceHandle ?? "out", c.target)])}
               isValidConnection={(c) => linkProblem(c, nodes, edges, byType) === null}
               deleteKeyCode={["Backspace", "Delete"]}

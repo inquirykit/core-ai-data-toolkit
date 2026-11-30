@@ -4,4 +4,4 @@
 # without it the node refuses to run. Create it with the setup-env job, or:
 # scripts/setup_job_env.sh scripts
 nono-py==0.16.0
-polars==2.1.0
+polars==2.2.0

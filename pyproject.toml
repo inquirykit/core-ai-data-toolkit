@@ -10,15 +10,15 @@ description = "A self-hosted service for small AI models and the data work aroun
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi==0.143.0",
-    "uvicorn[standard]==0.54.0",
+    "fastapi==0.165.0",
+    "uvicorn[standard]==0.55.0",
     "transformers>=4.56.0",
     # torch and torchvision: the cpu and cuda groups below
     "psutil==7.2.2",
-    "pydantic==2.14.1",
-    "accelerate==1.15.0",
+    "pydantic==2.14.4",
+    "accelerate==1.16.0",
     "protobuf>=3.20.0",
-    "python-multipart==0.0.32",
+    "python-multipart==0.0.34",
     "Pillow>=9.0.0",
     # Audio decoding for speech-to-text (WAV, MP3, FLAC, OGG; no ffmpeg needed)
     "soundfile>=0.13",
@@ -30,7 +30,7 @@ dependencies = [
     # FastVLM's Hub code (trust_remote_code) imports timm
     "timm>=1.0.30",
     # /db and everything the service stores: embedded DuckDB, with its full-text extension (fts, downloaded once)
-    "duckdb==2.0.0",
+    "duckdb==2.0.1",
     "jsonschema>=4.26.0",
     # /enrich: calling the enrichers' HTTP APIs, and mapping their JSON replies (JMESPath)
     "httpx>=0.25",
@@ -58,7 +58,9 @@ strands = ["strands-decider>=0.4.0"]
 
 [dependency-groups]
 dev = [
-    "pytest>=7.4",
+    # Not 9.2: its monkeypatch.setattr takes the old value from __dict__, which Starlette's app.state does not keep
+    # its values in, so undoing a swap of app.state.client_keys deletes the attribute from the app every test shares
+    "pytest>=7.4,<9.2",
     "httpx>=0.25",
     "ruff>=0.17.2",
     "schemathesis>=4.32.4",

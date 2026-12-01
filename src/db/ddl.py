@@ -30,7 +30,7 @@ import duckdb
 
 from core.errors import TooLarge, Unavailable
 
-from .actions import ActionSpec, check_actions
+from .actions import ActionSpec, check_actions, saved
 from .engine import Clash, Conn, Gate, conflicted, db_message, on_pool, quote, retried
 from .schema import (column_type, edges_of, fts_schema, row_type, row_type_name,
     BUCKET, check_name, Conflict, EMPTY, INDEXABLE, NotFound, observe, TableError, TABLES, TableSchema)
@@ -120,7 +120,7 @@ class Ddl:
                    "fields = excluded.fields, actions = excluded.actions",
                    {"n": workspace, "t": table, "strict": schema.strict, "bucket": schema.bucket, "graph": schema.graph,
                     "fields": json.dumps([f.to_dict() for f in schema.fields.values()]),
-                    "actions": json.dumps(schema.actions) if schema.actions else None})
+                    "actions": json.dumps(saved(schema.actions)) if schema.actions else None})
 
     @contextmanager
     def _making(self, workspace: str, tables: Sequence[str], edge_types: Sequence[str],
@@ -388,6 +388,7 @@ class Ddl:
             old = self._schema(workspace, table)
             # Whether a table is a graph table is settled when it is made; its actions change on their own.
             new = replace(new, graph=old.graph, actions=old.actions)
+            check_actions(new.actions, new)
             if new.bucket and not old.bucket and (old != replace(EMPTY, graph=old.graph)
                                                   or self._count(workspace, table)):
                 raise TableError(f"{workspace}/{table} is a table already: only a new table is made a bucket")
@@ -452,13 +453,12 @@ class Ddl:
             check_actions(actions, self._schema(workspace, table))
             self._ensure(workspace, [table])
             schema = self._schema(workspace, table)
-            saved = {name: a.model_dump(by_alias=True, exclude_defaults=True) for name, a in actions.items()}
-            new = replace(schema, actions=saved)
+            new = replace(schema, actions=dict(actions))
             db = self._db()
             with db.transaction():
                 self._save_schema(db, workspace, table, new)
             self._schemas[workspace][table] = new
-            return saved
+            return saved(actions)
 
     set_actions = on_pool(_set_actions)
 

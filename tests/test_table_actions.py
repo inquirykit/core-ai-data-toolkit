@@ -189,3 +189,9 @@ def test_a_refused_put_makes_no_table(client):
     r = client.put(f"/db/{WS}/newt/_actions", json={"actions": {"view": {"inc": {"views": 1}}}})
     assert r.status_code == 400
     assert "newt" not in [t["name"] for t in client.get(f"/db/{WS}").json()["tables"]]
+
+
+def test_a_schema_put_cannot_drop_a_field_an_action_adds_to(client):
+    fields = [f for f in client.get(f"/db/{WS}/posts/_schema").json()["fields"] if f["name"] != "views"]
+    r = client.put(f"/db/{WS}/posts/_schema", json={"fields": fields})
+    assert r.status_code == 400 and "view" in r.json()["detail"]

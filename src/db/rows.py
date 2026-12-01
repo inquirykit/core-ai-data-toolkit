@@ -44,7 +44,6 @@ twentieth of the time at most.
 import functools
 import json
 import logging
-import math
 import re
 import threading
 import time
@@ -56,7 +55,7 @@ import duckdb
 
 from core.errors import Refused
 
-from .actions import ActionSpec, check_inc, resolved
+from .actions import check_inc, resolved, saved
 from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
 from .refs import expand_tree
 from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
@@ -676,7 +675,7 @@ class Rows:
     async def actions(self, workspace: str, table: str) -> dict[str, dict[str, Any]]:
         """The table's actions by name, as saved (actions.py): none for a table not made yet."""
         await self._loaded_now()
-        return self._schema(workspace, table).actions
+        return saved(self._schema(workspace, table).actions)
 
     async def act(self, workspace: str, table: str, row_id: str, name: str, given: dict[str, Any]) -> dict[str, Any]:
         """Run the table's action ``name`` on the row, with the parameters ``given``, and return the row: NotFound
@@ -685,10 +684,10 @@ class Rows:
         rows or to the full-text index; one that sets fields writes the row as a patch does. A table's actions run
         one at a time, so none undoes another's count."""
         await self._loaded_now()
-        raw = self._schema(workspace, table).actions.get(name) if self._has(workspace, table) else None
-        if raw is None:
+        action = self._schema(workspace, table).actions.get(name) if self._has(workspace, table) else None
+        if action is None:
             raise NotFound(f"{workspace}/{table} has no action {name!r}")
-        when, patch, inc = resolved(ActionSpec.model_validate(raw), given)
+        when, patch, inc = resolved(action, given)
         if patch:
             patch = (await self._embedded(workspace, {table: [patch]}, None, patch=True))[table][0]
         return await self._run(functools.partial(self._act, workspace, table, row_id, when, patch, inc))
@@ -717,26 +716,16 @@ class Rows:
                                    {**params, "id": row_id}, db):
                     raise Conflict(f"Row {row_id!r} does not meet the action's condition "
                                    f"({', '.join(f'{k}={v!r}' for k, v in when)})")
-            if not patch:
-                if not inc:  # its only values were parameters not given
-                    return current
-                sets = ", ".join(f"{quote(f)} = coalesce({quote(f)}, 0) + $i{n}" for n, f in enumerate(inc))
-                try:
-                    db.execute(f"UPDATE {t} SET {sets} WHERE id = $id",
-                               {**{f"i{n}": v for n, v in enumerate(inc.values())}, "id": row_id})
-                except (duckdb.OutOfRangeException, duckdb.ConversionException):
-                    raise TableError(f"inc {', '.join(inc)}: past the largest integer a field holds") from None
-                row = self._get(workspace, table, row_id, db)
-                # A sum past the largest number is infinite: refused, so the update goes back.
-                bad = [f for f in inc if not math.isfinite(row.get(f) or 0)]
-                if bad:
-                    raise TableError(f"inc {bad[0]}: past the largest number a field holds")
-                return row
             row = merge_patch(current, patch)
             row.update({f: (row.get(f) or 0) + v for f, v in inc.items()})
             row = check_row({**row, "id": row_id}, schema)
-            self._put(db, workspace, table, [row])
-            self._settle_refs(db, workspace, {table: [row_id]}, {})
+            if patch:
+                self._put(db, workspace, table, [row])
+                self._settle_refs(db, workspace, {table: [row_id]}, {})
+            elif inc:
+                # Only counts: their columns updated in place, so the row keeps its write number, and its vector.
+                db.execute(f"UPDATE {t} SET {', '.join(f'{quote(f)} = $i{n}' for n, f in enumerate(inc))} WHERE id = $id",
+                           {**{f"i{n}": row[f] for n, f in enumerate(inc)}, "id": row_id})
         return ordered(row)
 
     @retried

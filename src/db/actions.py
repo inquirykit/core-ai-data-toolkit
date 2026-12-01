@@ -40,7 +40,6 @@ def _param(value: Any) -> bool:
 class ActionSpec(NoExtra):
     """One action, as the admin declares it."""
 
-    description: str = Field("", max_length=2000)
     params: dict[str, Any] = Field(default_factory=lambda: dict(EMPTY_PARAMS),
                                    description="A JSON Schema of an object: what a run may give, as a view's params")
     if_: dict[Annotated[str, Field(pattern=FILTER.pattern)], Any] = Field(
@@ -99,6 +98,11 @@ def check_inc(schema: TableSchema, inc: dict[str, Any]) -> None:
             raise TableError(f"inc adds to declared integer or number fields: {name} is not one")
         if f.type == "integer" and not _param(value) and not (isinstance(value, int) and abs(value) < 2 ** 63):
             raise TableError(f"inc {name}: {name} is an integer field, so a whole number (64 bits), not {value!r}")
+
+
+def saved(actions: dict[str, ActionSpec]) -> dict[str, dict[str, Any]]:
+    """The actions as they are saved and shown: what each leaves out is its default."""
+    return {name: a.model_dump(by_alias=True, exclude_defaults=True) for name, a in actions.items()}
 
 
 def resolved(action: ActionSpec, given: dict[str, Any]) -> tuple[list[tuple[str, Any]], dict[str, Any], dict[str, Any]]:

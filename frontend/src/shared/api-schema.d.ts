@@ -1569,8 +1569,8 @@ export interface paths {
          * @description Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a
          *     PATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its
          *     ``if`` (filters as the list takes them). ``{"$param": name}`` is a value of its ``params`` (a JSON Schema of an
-         *     object, as a view's), ``{"$now": true}`` the time of the run in seconds. A schema put keeps them; one that
-         *     removes a field an action adds to makes the action fail as it runs (400). A bucket has none (400).
+         *     object, as a view's), ``{"$now": true}`` the time of the run in seconds. A schema put keeps them, and is refused
+         *     (400) when it would take away or change a field one adds to. A bucket has none (400).
          */
         put: operations["put_actions_db__workspace___table___actions_put"];
         post?: never;
@@ -3794,11 +3794,6 @@ export interface components {
          * @description One action, as the admin declares it.
          */
         ActionSpec: {
-            /**
-             * Description
-             * @default
-             */
-            description?: string;
             /**
              * If
              * @description Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not

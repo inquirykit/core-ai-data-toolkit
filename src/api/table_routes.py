@@ -501,8 +501,8 @@ async def put_actions(store: deps.Tables, workspace: str, table: str, body: Acti
     """Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a
     PATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its
     ``if`` (filters as the list takes them). ``{"$param": name}`` is a value of its ``params`` (a JSON Schema of an
-    object, as a view's), ``{"$now": true}`` the time of the run in seconds. A schema put keeps them; one that
-    removes a field an action adds to makes the action fail as it runs (400). A bucket has none (400)."""
+    object, as a view's), ``{"$now": true}`` the time of the run in seconds. A schema put keeps them, and is refused
+    (400) when it would take away or change a field one adds to. A bucket has none (400)."""
     return {"actions": await store.set_actions(workspace, table, body.actions)}
 
 

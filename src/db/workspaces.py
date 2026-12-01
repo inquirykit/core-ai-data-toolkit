@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 
 from core.errors import Forbidden
 
+from .actions import ActionSpec
 from .engine import on_pool, quote
 from .schema import (edges_of, row_type,
     check_name, check_workspace_name, Conflict, EDGES, EMPTY,
@@ -252,7 +253,8 @@ class Workspaces:
                     fields = [Field.from_dict(f) for f in r["fields"] or []]
                     self._schemas[workspace][name] = TableSchema({f.name: f for f in fields}, bool(r["strict"]),
                                                                  bool(r["graph"]), bool(r["bucket"]),
-                                                                 r["actions"] or {})
+                                                                 {n: ActionSpec.model_validate(a)
+                                                                  for n, a in (r["actions"] or {}).items()})
                     self._fulltext_seq[(workspace, name)] = r["fts_seq"]
                 # The service's workspaces exist from the start, so /db lists them before their stores are used.
                 for workspace in self.managed:

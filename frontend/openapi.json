@@ -5,12 +5,6 @@
         "additionalProperties": false,
         "description": "One action, as the admin declares it.",
         "properties": {
-          "description": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Description",
-            "type": "string"
-          },
           "if": {
             "description": "Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not",
             "maxProperties": 64,
@@ -25636,7 +25630,7 @@
         ]
       },
       "put": {
-        "description": "Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a\nPATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its\n``if`` (filters as the list takes them). ``{\"$param\": name}`` is a value of its ``params`` (a JSON Schema of an\nobject, as a view's), ``{\"$now\": true}`` the time of the run in seconds. A schema put keeps them; one that\nremoves a field an action adds to makes the action fail as it runs (400). A bucket has none (400).",
+        "description": "Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a\nPATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its\n``if`` (filters as the list takes them). ``{\"$param\": name}`` is a value of its ``params`` (a JSON Schema of an\nobject, as a view's), ``{\"$now\": true}`` the time of the run in seconds. A schema put keeps them, and is refused\n(400) when it would take away or change a field one adds to. A bucket has none (400).",
         "operationId": "put_actions_db__workspace___table___actions_put",
         "parameters": [
           {

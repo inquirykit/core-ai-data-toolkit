@@ -1259,7 +1259,8 @@ curl -X POST localhost:8000/db/blog/posts/p1/_actions/publish
   again. A table's actions run one at a time, so no count is lost.
 - A client key runs them when granted `act` on the table (and `read`, as the
   row is answered): a key may count views without being able to write the
-  rows. `GET .../_actions` lists them. A schema put keeps them.
+  rows. `GET .../_actions` lists them. A schema put keeps them, and is refused
+  while one adds to a field it would take away.
 - **In /admin.** A table's **Actions** tab edits them as JSON, and tries one
   on a row.
 

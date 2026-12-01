@@ -45,7 +45,7 @@ export function newKeyBody(
   return { name: trimmed, ...(expiry ? { expires_in_days: Number(expiry) } : {}), grants };
 }
 
-const ACTION_LABELS: Record<GrantAction, string> = { read: "Read", write: "Write", delete: "Delete" };
+const ACTION_LABELS: Record<GrantAction, string> = { read: "Read", write: "Write", delete: "Delete", act: "Act" };
 /** The actions, in the order the editor shows them, with their labels. */
 export const ACTIONS = (Object.keys(ACTION_LABELS) as GrantAction[]).map((value) => ({ value, label: ACTION_LABELS[value] }));
 

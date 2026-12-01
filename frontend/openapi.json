@@ -1,6 +1,78 @@
 {
   "components": {
     "schemas": {
+      "ActionSpec": {
+        "additionalProperties": false,
+        "description": "One action, as the admin declares it.",
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Description",
+            "type": "string"
+          },
+          "if": {
+            "description": "Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not",
+            "maxProperties": 64,
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z0-9_]{0,127}(:(gt|gte|lt|lte|ne))?$": {}
+            },
+            "title": "If",
+            "type": "object"
+          },
+          "inc": {
+            "description": "Added to declared integer or number fields (no value counts as 0)",
+            "maxProperties": 64,
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z0-9_]{0,127}$": {}
+            },
+            "title": "Inc",
+            "type": "object"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "A JSON Schema of an object: what a run may give, as a view's params",
+            "title": "Params",
+            "type": "object"
+          },
+          "set": {
+            "description": "Merged into the row as a PATCH is (null removes a field)",
+            "maxProperties": 200,
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z0-9_]{0,127}$": {}
+            },
+            "title": "Set",
+            "type": "object"
+          }
+        },
+        "title": "ActionSpec",
+        "type": "object"
+      },
+      "Actions": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "Each action by name: letters, digits and single _",
+            "maxProperties": 50,
+            "patternProperties": {
+              "^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$": {
+                "$ref": "#/components/schemas/ActionSpec"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 48,
+              "minLength": 1
+            },
+            "title": "Actions",
+            "type": "object"
+          }
+        },
+        "required": [
+          "actions"
+        ],
+        "title": "Actions",
+        "type": "object"
+      },
       "AddExamples": {
         "additionalProperties": false,
         "properties": {
@@ -6400,7 +6472,8 @@
                     "enum": [
                       "read",
                       "write",
-                      "delete"
+                      "delete",
+                      "act"
                     ],
                     "type": "string"
                   },
@@ -10929,6 +11002,19 @@
         "title": "Run",
         "type": "object"
       },
+      "RunAction": {
+        "additionalProperties": false,
+        "properties": {
+          "params": {
+            "additionalProperties": true,
+            "description": "The action's parameters by name; one it does not declare is refused, defaults fill the rest",
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "title": "RunAction",
+        "type": "object"
+      },
       "RunActivity": {
         "description": "What is happening to a run while more will: queued, running, or being judged, and how far.",
         "properties": {
@@ -13234,6 +13320,23 @@
           "job"
         ],
         "title": "SubmitJob",
+        "type": "object"
+      },
+      "TableActions": {
+        "description": "A table's actions by name, as saved: what each leaves out is its default.",
+        "properties": {
+          "actions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ActionSpec"
+            },
+            "title": "Actions",
+            "type": "object"
+          }
+        },
+        "required": [
+          "actions"
+        ],
+        "title": "TableActions",
         "type": "object"
       },
       "TableDisplay": {
@@ -25464,6 +25567,154 @@
         ]
       }
     },
+    "/db/{workspace}/{table}/_actions": {
+      "get": {
+        "description": "The table's actions by name (POST .../{row_id}/_actions/{name} runs one): the ``params`` each takes, the\n``if`` a row must meet, the fields it sets and those it adds to (``inc``).",
+        "operationId": "get_actions_db__workspace___table___actions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableActions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "ClientKey": []
+          },
+          {
+            "ClientBearer": []
+          }
+        ],
+        "summary": "Get Actions",
+        "tags": [
+          "tables"
+        ]
+      },
+      "put": {
+        "description": "Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a\nPATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its\n``if`` (filters as the list takes them). ``{\"$param\": name}`` is a value of its ``params`` (a JSON Schema of an\nobject, as a view's), ``{\"$now\": true}`` the time of the run in seconds. A schema put keeps them; one that\nremoves a field an action adds to makes the action fail as it runs (400). A bucket has none (400).",
+        "operationId": "put_actions_db__workspace___table___actions_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Actions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableActions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Put Actions",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
     "/db/{workspace}/{table}/_bulk": {
       "put": {
         "description": "Upsert every row (each replaces the row with its id), all or none. A vector field with a model is embedded\nfrom the rows' texts first, in one batch; 413 if the table would pass VECTOR_MAX_ROWS.",
@@ -27003,6 +27254,111 @@
           }
         ],
         "summary": "Put Row",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/db/{workspace}/{table}/{row_id}/_actions/{name}": {
+      "post": {
+        "description": "Run the table's action ``name`` on the row and answer the row as it left it. 404 for no row or no such action,\n409 when the row does not meet the action's ``if``, 400 for a parameter it does not declare, a required one\nmissing or one of the wrong type, naming it. An action that only adds (``inc``) keeps the row's write number, so\na workflow reading new rows does not take a counted row again. A table's actions run one at a time.",
+        "operationId": "run_action_db__workspace___table___row_id___actions__name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "title": "Row Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Row"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "ClientKey": []
+          },
+          {
+            "ClientBearer": []
+          }
+        ],
+        "summary": "Run Action",
         "tags": [
           "tables"
         ]

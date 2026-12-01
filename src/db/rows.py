@@ -55,6 +55,7 @@ import duckdb
 
 from core.errors import Refused
 
+from .actions import ActionSpec, check_inc, resolved
 from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
 from .refs import expand_tree
 from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
@@ -669,6 +670,66 @@ class Rows:
         """``_patch``; a patch that sets the text a vector field is embedded from gets that text's vector."""
         patch = (await self._embedded(workspace, {table: [patch]}, owner, patch=True))[table][0]
         return await self._run(functools.partial(self._patch, workspace, table, row_id, patch, owner=owner))
+
+    # ---------------------------------------------------------------- actions
+    async def actions(self, workspace: str, table: str) -> dict[str, dict[str, Any]]:
+        """The table's actions by name, as saved (actions.py): none for a table not made yet."""
+        await self._loaded_now()
+        return self._schema(workspace, table).actions
+
+    async def act(self, workspace: str, table: str, row_id: str, name: str, given: dict[str, Any], *,
+                  owner: str | None = None) -> dict[str, Any]:
+        """Run the table's action ``name`` on the row, with the parameters ``given``, and return the row: NotFound
+        for no row or action, Conflict when the row does not meet its ``if``. One that only adds (``inc``) is one
+        UPDATE in place, which keeps the row's write number, so a counter is no change to a workflow reading new
+        rows or to the full-text index; one that sets fields writes the row as a patch does. A table's actions run
+        one at a time, so none undoes another's count."""
+        await self._loaded_now()
+        raw = self._schema(workspace, table).actions.get(name) if self._has(workspace, table) else None
+        if raw is None:
+            raise NotFound(f"{workspace}/{table} has no action {name!r}")
+        when, patch, inc = resolved(ActionSpec.model_validate(raw), given)
+        if patch:
+            patch = (await self._embedded(workspace, {table: [patch]}, owner, patch=True))[table][0]
+        return await self._run(functools.partial(self._act, workspace, table, row_id, when, patch, inc, owner=owner))
+
+    def _act(self, workspace: str, table: str, row_id: str, when: Filters, patch: dict[str, Any],
+             inc: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
+        self._check_owner(workspace, [table], owner)
+        with self._acting.setdefault((workspace, table), threading.Lock()):
+            return self._acted(workspace, table, row_id, when, patch, inc)
+
+    @retried
+    def _acted(self, workspace: str, table: str, row_id: str, when: Filters, patch: dict[str, Any],
+               inc: dict[str, Any]) -> dict[str, Any]:
+        with self._writing(workspace, [table]) as db:
+            if not self._has(workspace, table):
+                raise NotFound(f"{workspace}/{table} was dropped while the action waited for it")
+            schema = self._schema(workspace, table)
+            check_inc(schema, inc)
+            current = self._get(workspace, table, row_id, db)
+            if current is None:
+                raise NotFound(f"No row {row_id!r} in {workspace}/{table}")
+            t = row_type(workspace, table)
+            if when:
+                terms, params = self._where(when, schema)
+                if not self._query(f"SELECT 1 FROM {t} WHERE id = $id AND {' AND '.join(terms)}",
+                                   {**params, "id": row_id}, db):
+                    raise Conflict(f"Row {row_id!r} does not meet the action's condition "
+                                   f"({', '.join(f'{k}={v!r}' for k, v in when)})")
+            if not patch:
+                if not inc:  # its only values were parameters not given
+                    return current
+                sets = ", ".join(f"{quote(f)} = coalesce({quote(f)}, 0) + $i{n}" for n, f in enumerate(inc))
+                db.execute(f"UPDATE {t} SET {sets} WHERE id = $id",
+                           {**{f"i{n}": v for n, v in enumerate(inc.values())}, "id": row_id})
+                return self._get(workspace, table, row_id, db) or current
+            row = merge_patch(current, patch)
+            row.update({f: (row.get(f) or 0) + v for f, v in inc.items()})
+            row = check_row({**row, "id": row_id}, schema)
+            self._put(db, workspace, table, [row])
+            self._settle_refs(db, workspace, {table: [row_id]}, {})
+        return ordered(row)
 
     @retried
     def _transaction(self, workspace: str, puts: dict[str, builtins.list[dict[str, Any]]] | None = None,

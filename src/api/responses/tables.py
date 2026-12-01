@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from db.tables import ON_DELETE, SIMILARITIES, TYPES
+from db.tables import ON_DELETE, SIMILARITIES, TYPES, ActionSpec
 
 from .common import OPEN, Json, Out
 from .tasks import Task
@@ -135,6 +135,11 @@ class TableSchemaOut(Out):
     graph: bool
     bucket: bool
     fields: list[FieldInfo]
+
+
+class TableActions(Out):
+    """A table's actions by name, as saved: what each leaves out is its default."""
+    actions: dict[str, ActionSpec]
 
 
 class RowsPage(Out):

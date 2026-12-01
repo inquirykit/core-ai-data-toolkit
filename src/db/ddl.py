@@ -30,6 +30,7 @@ import duckdb
 
 from core.errors import TooLarge, Unavailable
 
+from .actions import ActionSpec, check_actions
 from .engine import Clash, Conn, Gate, conflicted, db_message, on_pool, quote, retried
 from .schema import (column_type, edges_of, fts_schema, row_type, row_type_name,
     BUCKET, check_name, Conflict, EMPTY, INDEXABLE, NotFound, observe, TableError, TABLES, TableSchema)
@@ -113,11 +114,13 @@ class Ddl:
 
     @staticmethod
     def _save_schema(db: Conn, workspace: str, table: str, schema: TableSchema) -> None:
-        db.execute(f"INSERT INTO {TABLES} (workspace, name, kind, strict, bucket, graph, fields) VALUES "
-                   "($n, $t, 'table', $strict, $bucket, $graph, $fields) ON CONFLICT (workspace, name) DO UPDATE SET "
-                   "strict = excluded.strict, bucket = excluded.bucket, graph = excluded.graph, fields = excluded.fields",
+        db.execute(f"INSERT INTO {TABLES} (workspace, name, kind, strict, bucket, graph, fields, actions) VALUES "
+                   "($n, $t, 'table', $strict, $bucket, $graph, $fields, $actions) ON CONFLICT (workspace, name) DO "
+                   "UPDATE SET strict = excluded.strict, bucket = excluded.bucket, graph = excluded.graph, "
+                   "fields = excluded.fields, actions = excluded.actions",
                    {"n": workspace, "t": table, "strict": schema.strict, "bucket": schema.bucket, "graph": schema.graph,
-                    "fields": json.dumps([f.to_dict() for f in schema.fields.values()])})
+                    "fields": json.dumps([f.to_dict() for f in schema.fields.values()]),
+                    "actions": json.dumps(schema.actions) if schema.actions else None})
 
     @contextmanager
     def _making(self, workspace: str, tables: Sequence[str], edge_types: Sequence[str],
@@ -383,8 +386,8 @@ class Ddl:
             # A table made here (a schema put before any row) is of the workspace's kind: graph says nothing yet.
             self._ensure(workspace, [table])
             old = self._schema(workspace, table)
-            # Whether a table is a graph table is settled when it is made.
-            new = replace(new, graph=old.graph)
+            # Whether a table is a graph table is settled when it is made; its actions change on their own.
+            new = replace(new, graph=old.graph, actions=old.actions)
             if new.bucket and not old.bucket and (old != replace(EMPTY, graph=old.graph)
                                                   or self._count(workspace, table)):
                 raise TableError(f"{workspace}/{table} is a table already: only a new table is made a bucket")
@@ -438,6 +441,27 @@ class Ddl:
                 except Exception:
                     logger.exception("Could not tell that %s/%s has a new vector field", workspace, table)
         return made
+
+    def _set_actions(self, workspace: str, table: str, actions: dict[str, ActionSpec], *,
+                     owner: str | None = None) -> dict[str, dict[str, Any]]:
+        """Replace the table's actions (making the table if needed), checked against its schema (actions.py). A
+        bucket has none: its rows are its files."""
+        self._check_owner(workspace, [table], owner, rows=False)
+        with self._schema_lock, self._gate(workspace, table).alone():
+            if self._has(workspace, table) and self._schema(workspace, table).bucket:
+                raise TableError(f"{workspace}/{table} is a bucket: only its file routes write its rows")
+            self._ensure(workspace, [table])
+            schema = self._schema(workspace, table)
+            check_actions(actions, schema)
+            saved = {name: a.model_dump(by_alias=True, exclude_defaults=True) for name, a in actions.items()}
+            new = replace(schema, actions=saved)
+            db = self._db()
+            with db.transaction():
+                self._save_schema(db, workspace, table, new)
+            self._schemas[workspace][table] = new
+            return saved
+
+    set_actions = on_pool(_set_actions)
 
     @on_pool
     def schema(self, workspace: str, table: str, sample: int = 500) -> dict[str, Any]:

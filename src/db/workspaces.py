@@ -231,7 +231,9 @@ class Workspaces:
                 # to (rows.py).
                 db.execute(f"CREATE TABLE IF NOT EXISTS {TABLES} (workspace VARCHAR, name VARCHAR, kind VARCHAR, "
                            "strict BOOLEAN DEFAULT false, bucket BOOLEAN DEFAULT false, graph BOOLEAN DEFAULT false, "
-                           "fields JSON, fts_seq BIGINT, PRIMARY KEY (workspace, name))")
+                           "fields JSON, fts_seq BIGINT, actions JSON, PRIMARY KEY (workspace, name))")
+                # A database made before tables had actions lacks their column.
+                db.execute(f"ALTER TABLE {TABLES} ADD COLUMN IF NOT EXISTS actions JSON")
                 names = self._query(f"SELECT name, managed FROM {WORKSPACES}")
                 self._schemas = {r["name"]: {} for r in names}
                 self._marked = {r["name"] for r in names if r.get("managed")}
@@ -239,7 +241,8 @@ class Workspaces:
                 # The default workspace, on a database that has none yet.
                 if DEFAULT not in self._schemas:
                     self._make_workspace(DEFAULT)
-                for r in self._query(f"SELECT workspace, name, kind, strict, bucket, graph, fields, fts_seq FROM {TABLES}"):
+                for r in self._query(f"SELECT workspace, name, kind, strict, bucket, graph, fields, fts_seq, actions "
+                                     f"FROM {TABLES}"):
                     workspace, name = r["workspace"], r["name"]
                     if workspace not in self._schemas:
                         continue
@@ -248,7 +251,8 @@ class Workspaces:
                         continue
                     fields = [Field.from_dict(f) for f in r["fields"] or []]
                     self._schemas[workspace][name] = TableSchema({f.name: f for f in fields}, bool(r["strict"]),
-                                                                 bool(r["graph"]), bool(r["bucket"]))
+                                                                 bool(r["graph"]), bool(r["bucket"]),
+                                                                 r["actions"] or {})
                     self._fulltext_seq[(workspace, name)] = r["fts_seq"]
                 # The service's workspaces exist from the start, so /db lists them before their stores are used.
                 for workspace in self.managed:

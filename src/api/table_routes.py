@@ -42,7 +42,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from core.bodies import NoExtra
 from db.tables import (
     BACK_LIMIT, DIRECTIONS, EXPAND_DEPTH, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS,
-    MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, SIMILARITIES, TYPES, Field as SchemaField, TableSchema,
+    MAX_ACTIONS, MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, SIMILARITIES, TYPES, ActionName, ActionSpec,
+    Field as SchemaField, TableSchema,
     Filters, QueryText, check_id, decode_cursor, make_schema, sort_keys,
 )
 from core.config import Config
@@ -192,6 +193,16 @@ class Ids(NoExtra):
 
 class Rows(NoExtra):
     rows: list[Row] = Field(..., max_length=MAX_BATCH, description="Each with its id")
+
+
+class Actions(NoExtra):
+    actions: dict[ActionName, ActionSpec] = Field(..., max_length=MAX_ACTIONS,
+                                                  description="Each action by name: letters, digits and single _")
+
+
+class RunAction(NoExtra):
+    params: dict[str, Any] = Field(default_factory=dict, description="The action's parameters by name; one it does "
+                                                                     "not declare is refused, defaults fill the rest")
 
 
 class Transaction(NoExtra):
@@ -477,6 +488,23 @@ async def put_schema(store: deps.Tables, workspace: str, table: str, body: Schem
     added to a table with rows queues the fill of their vectors (GET .../_vectors says how it stands). Adding one
     to a table past VECTOR_MAX_ROWS rows is refused (413). A bucket's fields are fixed (400)."""
     return (await store.set_schema(workspace, table, body.schema())).to_dict()
+
+
+@router.get("/{workspace}/{table}/_actions", **responses.answering(responses.TableActions))
+async def get_actions(store: deps.Tables, workspace: str, table: str):
+    """The table's actions by name (POST .../{row_id}/_actions/{name} runs one): the ``params`` each takes, the
+    ``if`` a row must meet, the fields it sets and those it adds to (``inc``)."""
+    return {"actions": await store.actions(workspace, table)}
+
+
+@admin_router.put("/{workspace}/{table}/_actions", **responses.answering(responses.TableActions))
+async def put_actions(store: deps.Tables, workspace: str, table: str, body: Actions):
+    """Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a
+    PATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its
+    ``if`` (filters as the list takes them). ``{"$param": name}`` is a value of its ``params`` (a JSON Schema of an
+    object, as a view's), ``{"$now": true}`` the time of the run in seconds. A schema put keeps them; one that
+    removes a field an action adds to makes the action fail as it runs (400). A bucket has none (400)."""
+    return {"actions": await store.set_actions(workspace, table, body.actions)}
 
 
 @admin_router.get("/{workspace}/{table}/_vectors", **responses.answering(responses.VectorFillState))
@@ -771,6 +799,17 @@ async def patch_row(store: deps.Tables, workspace: str, table: str, row_id: str,
     patch that sets the text a vector field is embedded from gets that text's vector."""
     check_id(row_id)
     return await store.patch(workspace, table, row_id, patch)
+
+
+@router.post("/{workspace}/{table}/{row_id}/_actions/{name}", **responses.answering(responses.Row))
+async def run_action(store: deps.Tables, workspace: str, table: str, row_id: str, name: str,
+                     body: RunAction | None = None):
+    """Run the table's action ``name`` on the row and answer the row as it left it. 404 for no row or no such action,
+    409 when the row does not meet the action's ``if``, 400 for a parameter it does not declare, a required one
+    missing or one of the wrong type, naming it. An action that only adds (``inc``) keeps the row's write number, so
+    a workflow reading new rows does not take a counted row again. A table's actions run one at a time."""
+    check_id(row_id)
+    return await store.act(workspace, table, row_id, name, body.params if body else {})
 
 
 @router.delete("/{workspace}/{table}/{row_id}", status_code=204)

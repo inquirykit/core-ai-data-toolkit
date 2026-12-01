@@ -1,0 +1,152 @@
+"""A table's actions: named changes of one row, declared beside its CRUD and run by a client (db/actions.py)."""
+
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api import app as app_module
+
+WS = "blog_actions"
+ACTIONS = {
+    "view": {"inc": {"views": 1}},
+    "like": {"inc": {"likes": 1}, "set": {"liked_at": {"$now": True}}},
+    "publish": {"if": {"status": "draft"}, "set": {"status": "published", "published_at": {"$now": True}}},
+    "rename": {"params": {"type": "object", "properties": {"title": {"type": "string", "minLength": 1}},
+                          "required": ["title"]},
+               "set": {"title": {"$param": "title"}}},
+    "rate": {"params": {"type": "object", "properties": {"by": {"type": "number"}}},
+             "if": {"status:ne": "archived"}, "inc": {"score": {"$param": "by"}}},
+}
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app_module.app) as c:
+        assert c.post("/db", json={"name": WS}).status_code == 201
+        fields = [{"name": "title", "type": "string"}, {"name": "status", "type": "string"},
+                  {"name": "views", "type": "integer"}, {"name": "likes", "type": "integer"},
+                  {"name": "score", "type": "number"}, {"name": "published_at", "type": "number"}]
+        assert c.post(f"/db/{WS}", json={"name": "posts", "fields": fields}).status_code == 201
+        r = c.put(f"/db/{WS}/posts/_actions", json={"actions": ACTIONS})
+        assert r.status_code == 200, r.text
+        yield c
+
+
+def post(client, id, **row):
+    assert client.put(f"/db/{WS}/posts/{id}", json={"title": "Hello", "status": "draft", **row}).status_code in (200, 201)
+
+
+def act(client, id, name, **params):
+    return client.post(f"/db/{WS}/posts/{id}/_actions/{name}", json={"params": params} if params else None)
+
+
+def test_the_actions_are_kept_as_saved(client):
+    r = client.get(f"/db/{WS}/posts/_actions")
+    assert r.status_code == 200
+    assert r.json()["actions"]["view"] == {"inc": {"views": 1}}
+    assert r.json()["actions"]["publish"]["if"] == {"status": "draft"}
+    assert client.get(f"/db/{WS}/nothing/_actions").json() == {"actions": {}}
+
+
+def test_a_counter_counts_from_nothing_and_keeps_the_rows_write_number(client):
+    post(client, "p1", views=None)
+    tables = app_module.app.state.tables
+    before = tables._last_write(WS, "posts")
+    for n in (1, 2, 3):
+        r = act(client, "p1", "view")
+        assert r.status_code == 200, r.text
+        assert r.json()["views"] == n
+    assert tables._last_write(WS, "posts") == before
+    assert client.get(f"/db/{WS}/posts/p1").json()["views"] == 3
+
+
+def test_counts_at_once_are_all_kept(client):
+    post(client, "p2")
+    errors = []
+
+    def run(name):
+        for _ in range(25):
+            r = act(client, "p2", name)
+            if r.status_code != 200:
+                errors.append(r.text)
+
+    # An UPDATE in place (view) and a whole row written (like) on one row: without the table's action lock, some
+    # clash every time they are tried.
+    threads = [threading.Thread(target=run, args=("view" if i % 2 else "like",)) for i in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    row = client.get(f"/db/{WS}/posts/p2").json()
+    assert (row["views"], row["likes"]) == (150, 150)
+
+
+def test_an_action_sets_fields_from_its_params_and_the_time(client):
+    post(client, "p3")
+    r = act(client, "p3", "rename", title="New title")
+    assert r.status_code == 200 and r.json()["title"] == "New title"
+    r = act(client, "p3", "like")
+    assert r.json()["likes"] == 1 and abs(r.json()["liked_at"] - time.time()) < 60
+    assert client.get(f"/db/{WS}/posts/p3").json()["likes"] == 1
+
+
+def test_a_row_that_does_not_meet_the_condition_is_a_conflict(client):
+    post(client, "p4")
+    r = act(client, "p4", "publish")
+    assert r.status_code == 200 and r.json()["status"] == "published" and "published_at" in r.json()
+    assert act(client, "p4", "publish").status_code == 409
+    post(client, "p5", status="archived")
+    assert act(client, "p5", "rate", by=2).status_code == 409
+
+
+def test_an_optional_parameter_left_out_leaves_out_what_holds_it(client):
+    post(client, "p6", score=1.5)
+    assert act(client, "p6", "rate", by=2).json()["score"] == 3.5
+    assert act(client, "p6", "rate").json()["score"] == 3.5
+
+
+@pytest.mark.parametrize("params, says", [
+    ({"title": ""}, "title"), ({}, "title"), ({"title": "x", "other": 1}, "other"), ({"title": 3}, "title")])
+def test_bad_parameters_are_refused_by_name(client, params, says):
+    post(client, "p7")
+    r = client.post(f"/db/{WS}/posts/p7/_actions/rename", json={"params": params})
+    assert r.status_code == 400 and says in r.json()["detail"]
+
+
+def test_no_row_or_no_action_is_not_found(client):
+    assert act(client, "nobody", "view").status_code == 404
+    post(client, "p8")
+    assert act(client, "p8", "nothing").status_code == 404
+
+
+@pytest.mark.parametrize("action", [
+    {"inc": {"title": 1}},           # not a number field
+    {"inc": {"nobody": 1}},          # not declared
+    {"inc": {"views": 1.5}},         # not whole, for an integer field
+])
+def test_inc_adds_to_declared_number_fields_only(client, action):
+    r = client.put(f"/db/{WS}/posts/_actions", json={"actions": {**ACTIONS, "bad": action}})
+    assert r.status_code == 400, r.text
+    assert "bad" not in client.get(f"/db/{WS}/posts/_actions").json()["actions"]
+
+
+@pytest.mark.parametrize("action", [
+    {},                                                  # changes nothing
+    {"set": {"id": "x"}},                                # an id never changes
+    {"set": {"title": {"$param": "title"}}},             # a param not declared
+    {"inc": {"views": "1"}},                             # not a number
+    {"set": {"title": "x"}, "inc": {"title": 1}},        # set and added to
+    {"if": {"status": ["a"]}, "set": {"title": "x"}},    # a condition on a list
+])
+def test_a_bad_action_is_refused_whole(client, action):
+    assert client.put(f"/db/{WS}/posts/_actions", json={"actions": {"bad": action}}).status_code == 422
+
+
+def test_a_schema_put_keeps_the_actions(client):
+    schema = client.get(f"/db/{WS}/posts/_schema").json()
+    fields = schema["fields"] + [{"name": "tags", "type": "string", "list": True}]
+    assert client.put(f"/db/{WS}/posts/_schema", json={"fields": fields}).status_code == 200
+    assert set(client.get(f"/db/{WS}/posts/_actions").json()["actions"]) == set(ACTIONS)

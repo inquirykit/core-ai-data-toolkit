@@ -1551,6 +1551,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/db/{workspace}/{table}/_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Actions
+         * @description The table's actions by name (POST .../{row_id}/_actions/{name} runs one): the ``params`` each takes, the
+         *     ``if`` a row must meet, the fields it sets and those it adds to (``inc``).
+         */
+        get: operations["get_actions_db__workspace___table___actions_get"];
+        /**
+         * Put Actions
+         * @description Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a
+         *     PATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its
+         *     ``if`` (filters as the list takes them). ``{"$param": name}`` is a value of its ``params`` (a JSON Schema of an
+         *     object, as a view's), ``{"$now": true}`` the time of the run in seconds. A schema put keeps them; one that
+         *     removes a field an action adds to makes the action fail as it runs (400). A bucket has none (400).
+         */
+        put: operations["put_actions_db__workspace___table___actions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/db/{workspace}/{table}/_bulk": {
         parameters: {
             query?: never;
@@ -1885,6 +1914,29 @@ export interface paths {
          *     patch that sets the text a vector field is embedded from gets that text's vector.
          */
         patch: operations["patch_row_db__workspace___table___row_id__patch"];
+        trace?: never;
+    };
+    "/db/{workspace}/{table}/{row_id}/_actions/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Action
+         * @description Run the table's action ``name`` on the row and answer the row as it left it. 404 for no row or no such action,
+         *     409 when the row does not meet the action's ``if``, 400 for a parameter it does not declare, a required one
+         *     missing or one of the wrong type, naming it. An action that only adds (``inc``) keeps the row's write number, so
+         *     a workflow reading new rows does not take a counted row again. A table's actions run one at a time.
+         */
+        post: operations["run_action_db__workspace___table___row_id___actions__name__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/db/{workspace}/{table}/{row_id}/_edges": {
@@ -3737,6 +3789,55 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ActionSpec
+         * @description One action, as the admin declares it.
+         */
+        ActionSpec: {
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /**
+             * If
+             * @description Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not
+             */
+            if?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Inc
+             * @description Added to declared integer or number fields (no value counts as 0)
+             */
+            inc?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Params
+             * @description A JSON Schema of an object: what a run may give, as a view's params
+             */
+            params?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Set
+             * @description Merged into the row as a PATCH is (null removes a field)
+             */
+            set?: {
+                [key: string]: unknown;
+            };
+        };
+        /** Actions */
+        Actions: {
+            /**
+             * Actions
+             * @description Each action by name: letters, digits and single _
+             */
+            actions: {
+                [key: string]: components["schemas"]["ActionSpec"];
+            };
+        };
         /** AddExamples */
         AddExamples: {
             /** Examples */
@@ -6259,7 +6360,7 @@ export interface components {
              * @description workspace.table, workspace.* or *.* (workspace._evidence for its evidence) to the actions the key may take there; entries add up, and a table no entry names is shut. Null: every table
              */
             tables?: {
-                [key: string]: ("read" | "write" | "delete")[];
+                [key: string]: ("read" | "write" | "delete" | "act")[];
             } | null;
         };
         /**
@@ -8119,6 +8220,16 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** RunAction */
+        RunAction: {
+            /**
+             * Params
+             * @description The action's parameters by name; one it does not declare is refused, defaults fill the rest
+             */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
         /**
          * RunActivity
          * @description What is happening to a run while more will: queued, running, or being judged, and how far.
@@ -9054,6 +9165,16 @@ export interface components {
              * @description POSTed to when the job finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE
              */
             webhook_url?: string | null;
+        };
+        /**
+         * TableActions
+         * @description A table's actions by name, as saved: what each leaves out is its default.
+         */
+        TableActions: {
+            /** Actions */
+            actions: {
+                [key: string]: components["schemas"]["ActionSpec"];
+            };
         };
         /**
          * TableDisplay
@@ -15221,6 +15342,92 @@ export interface operations {
             };
         };
     };
+    get_actions_db__workspace___table___actions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableActions"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    put_actions_db__workspace___table___actions_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Actions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableActions"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     bulk_put_db__workspace___table___bulk_put: {
         parameters: {
             query?: never;
@@ -16004,6 +16211,53 @@ export interface operations {
                 "application/json": {
                     [key: string]: unknown;
                 };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Row"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    run_action_db__workspace___table___row_id___actions__name__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+                row_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunAction"] | null;
             };
         };
         responses: {

@@ -252,6 +252,9 @@ class TableSchema:
     graph: bool = False
     # A bucket: a table of files, its fields BUCKET's; set when the table is made.
     bucket: bool = False
+    # The table's actions by name, as saved (actions.py); changed on their own (ddl.py's set_actions), never by a
+    # schema put, and not in ``to_dict``.
+    actions: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def check(self, row: dict[str, Any]) -> None:
         for f in self.fields.values():

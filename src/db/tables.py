@@ -64,7 +64,9 @@ Some fields and tables do more, each told in its own module:
 - a table may have one ``vector`` field, embedded by a model from a text field
   and searched for the nearest rows: vectors.py;
 - the rows of a *graph* table (``graph``, chosen when it is made) can be joined
-  by edges: graph.py.
+  by edges: graph.py;
+- a table's *actions* are named changes of one row a client runs (a counter
+  added to, fields set on a row that meets a condition): actions.py.
 
 What is kept beside a workspace rather than in it (views/'s views and
 dashboards) goes when the workspace is dropped. ``on_drop`` holds whom to tell,
@@ -80,6 +82,7 @@ from .ddl import SCAN_BATCH, Ddl  # noqa: F401
 from .engine import Database, Gate, Store
 from .refs import BACK_LIMIT, EXPAND_DEPTH, Refs  # noqa: F401
 from .rows import Filters, Rows, decoded, words_held  # noqa: F401
+from .actions import MAX_ACTIONS, ActionName, ActionSpec  # noqa: F401
 from .schema import TableSchema  # noqa: F401
 from .vectors import PROBE, VECTOR_MAX_ROWS, Embed, Prompts, Rerank, Vectors  # noqa: F401
 from .workspaces import (DEFAULT, FILES, KEPT_PREFIX, UNDECLARED, FileKeeper, Managed, Schemas,  # noqa: F401
@@ -132,6 +135,8 @@ class TableStore(Workspaces, Ddl, Refs, Rows, Vectors, Store):
         self._fulltext_seq: dict[tuple[str, str], int | None] = {}
         self._fulltext_built: dict[tuple[str, str], tuple[float, float]] = {}
         self._rebuild_locks: dict[tuple[str, str], threading.Lock] = {}
+        # (workspace, table) -> the lock its actions run under, one at a time (rows.py).
+        self._acting: dict[tuple[str, str], threading.Lock] = {}
         self._schema_lock = threading.RLock()
         # (workspace, table) of tables a write made and dropped again as it failed (ddl.py's _making), until one is
         # made again: a write that found one there before the drop runs again to make it (rows.py's _fits), where

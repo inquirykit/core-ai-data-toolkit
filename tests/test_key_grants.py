@@ -201,3 +201,18 @@ def test_bad_grants_are_refused(client, keys, grants):
     assert r.status_code == 422
     if "tables" in grants and "drop" not in repr(grants):
         assert "is not workspace.table, workspace.* or *.*" in r.text
+
+
+def test_a_key_runs_a_tables_actions_only_when_granted_act(client, keys):
+    reader, actor = key(keys, tables={"acts.posts": ["read"]}), key(keys, tables={"acts.posts": ["read", "act"]})
+    assert client.post("/db", json={"name": "acts"}, headers=ADMIN).status_code == 201
+    fields = [{"name": "views", "type": "integer"}]
+    assert client.post("/db/acts", json={"name": "posts", "fields": fields}, headers=ADMIN).status_code == 201
+    actions = {"actions": {"view": {"inc": {"views": 1}}}}
+    assert client.put("/db/acts/posts/_actions", json=actions, headers=ADMIN).status_code == 200
+    assert client.put("/db/acts/posts/p1", json={"views": 0}, headers=ADMIN).status_code == 201
+    assert client.get("/db/acts/posts/_actions", headers=reader).status_code == 200
+    assert client.post("/db/acts/posts/p1/_actions/view", headers=reader).status_code == 403
+    r = client.post("/db/acts/posts/p1/_actions/view", headers=actor)
+    assert r.status_code == 200 and r.json()["views"] == 1
+    assert client.patch("/db/acts/posts/p1", json={"views": 9}, headers=actor).status_code == 403

@@ -21,7 +21,7 @@ saved only when every item names a view of its workspace, and a view a
 dashboard shows is not deleted (Conflict, naming the dashboards). One lock
 holds both, so neither slips past the other.
 
-Running a view (``run``) checks its parameters (spec.values), then reads at
+Running a view (``run``) checks its parameters (core/params.py), then reads at
 most its row cap, and one more to say ``truncated``. SQL goes through
 GraphStore.timed_read, within the view's time limit, past which the query is
 stopped: ViewTimedOut, a 503, since the service declined to spend longer and
@@ -55,12 +55,13 @@ from collections.abc import Callable
 from pydantic import ValidationError
 
 from core.errors import Conflict, NotFound, Refused, Unavailable
+from core.params import declared, substitute, values
 from db import Database
 from db.specs import SpecStore
 from db.graph import GraphStore, QueryTimedOut, sql_parameters
 from db.tables import sort_keys
 
-from .spec import DashboardSpec, RowsQuery, RowsSource, SearchQuery, SqlSource, ViewSpec, declared, substitute, values
+from .spec import DashboardSpec, RowsQuery, RowsSource, SearchQuery, SqlSource, ViewSpec
 
 VIEW = "tk_view"
 VIEW_KIND = "view"
@@ -315,7 +316,7 @@ class Views(SpecStore):
 
     @staticmethod
     def _resolved(model: Any, source: Any, params: dict[str, Any]) -> Any:
-        """A search or rows source with its params in (spec.substitute), checked as what the table store takes:
+        """A search or rows source with its params in (core/params.py), checked as what the table store takes:
         Refused, saying what is wrong, for a value that does not fit there."""
         raw = substitute(source.model_dump(by_alias=True, exclude={"kind", "table"}), params)
         # Unset options are left out, so their defaults hold.

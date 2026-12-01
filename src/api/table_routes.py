@@ -42,7 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from core.bodies import NoExtra
 from db.tables import (
     BACK_LIMIT, DIRECTIONS, EXPAND_DEPTH, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS,
-    MAX_ACTIONS, MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, SIMILARITIES, TYPES, ActionName, ActionSpec,
+    MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, SIMILARITIES, TYPES, ActionName, ActionSpec,
     Field as SchemaField, TableSchema,
     Filters, QueryText, check_id, decode_cursor, make_schema, sort_keys,
 )
@@ -196,8 +196,7 @@ class Rows(NoExtra):
 
 
 class Actions(NoExtra):
-    actions: dict[ActionName, ActionSpec] = Field(..., max_length=MAX_ACTIONS,
-                                                  description="Each action by name: letters, digits and single _")
+    actions: dict[ActionName, ActionSpec] = Field(..., description="Each action by name: letters, digits and single _")
 
 
 class RunAction(NoExtra):

@@ -9,6 +9,7 @@ and ``inc`` (added to declared integer or number fields, a field with no value c
 parameter as ``{"$param": "<name>"}``, and ``{"$now": true}`` is the time of the run in seconds. rows.py runs them.
 """
 
+import math
 import time
 from typing import Annotated, Any
 
@@ -29,11 +30,11 @@ ActionName = Annotated[str, Field(min_length=1, max_length=MAX_NAME, pattern=NAM
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _param(value: Any) -> bool:
-    return isinstance(value, dict) and set(value) == {"$param"}
+    return isinstance(value, dict) and set(value) == {"$param"} and isinstance(value["$param"], str)
 
 
 class ActionSpec(NoExtra):
@@ -52,10 +53,7 @@ class ActionSpec(NoExtra):
 
     @model_validator(mode="after")
     def _checked(self) -> "ActionSpec":
-        try:
-            check_params_schema(self.params)
-        except ValueError as e:
-            raise ValueError(str(e)) from None
+        check_params_schema(self.params)
         if not self.set and not self.inc:
             raise ValueError("An action sets fields or adds to them: give set or inc")
         if "id" in self.set or "id" in self.inc:
@@ -69,6 +67,11 @@ class ActionSpec(NoExtra):
         bad = [key for key, v in self.if_.items() if isinstance(v, (dict, list)) and not _param(v) and v != NOW]
         if bad:
             raise ValueError(f"if {bad[0]}: a text, number, true, false or null, a parameter's or the time's")
+        # A condition left out when its parameter is not given would let a run past it.
+        properties, required = self.params.get("properties", {}), self.params.get("required", [])
+        optional = [p for p in param_refs(self.if_) if p not in required and "default" not in properties.get(p, {})]
+        if optional:
+            raise ValueError(f"if takes {optional[0]!r}: make it required, or give it a default")
         missing = [p for p in param_refs([self.if_, self.set, self.inc]) if p not in declared(self.params)]
         if missing:
             raise ValueError(f"{{\"$param\": {missing[0]!r}}} names no parameter of params")
@@ -94,16 +97,15 @@ def check_inc(schema: TableSchema, inc: dict[str, Any]) -> None:
         f = schema.fields.get(name)
         if f is None or f.list or f.type not in NUMBERS:
             raise TableError(f"inc adds to declared integer or number fields: {name} is not one")
-        if f.type == "integer" and not _param(value) and not isinstance(value, int):
-            raise TableError(f"inc {name}: {name} is an integer field, so a whole number, not {value!r}")
+        if f.type == "integer" and not _param(value) and not (isinstance(value, int) and abs(value) < 2 ** 63):
+            raise TableError(f"inc {name}: {name} is an integer field, so a whole number (64 bits), not {value!r}")
 
 
-def resolved(action: ActionSpec, given: dict[str, Any], now: float | None = None
-             ) -> tuple[list[tuple[str, Any]], dict[str, Any], dict[str, Any]]:
+def resolved(action: ActionSpec, given: dict[str, Any]) -> tuple[list[tuple[str, Any]], dict[str, Any], dict[str, Any]]:
     """A run's filters, patch and additions: its parameters checked against ``params`` (Refused naming one), put
     where the action takes them (one with no value leaves out what holds it), and ``{"$now": true}`` the time."""
     params = values(action.params, given)
-    at = time.time() if now is None else now
+    at = time.time()
 
     def timed(value: Any) -> Any:
         if value == NOW:
@@ -119,5 +121,5 @@ def resolved(action: ActionSpec, given: dict[str, Any], now: float | None = None
     inc = substitute(action.inc, params)
     bad = [name for name, v in inc.items() if not _number(v)]
     if bad:
-        raise Refused(f"inc {bad[0]}: a number, not {inc[bad[0]]!r}")
+        raise Refused(f"inc {bad[0]}: a finite number, not {inc[bad[0]]!r}")
     return list(when.items()), patch, inc

@@ -1252,7 +1252,8 @@ curl -X POST localhost:8000/db/blog/posts/p1/_actions/publish
 - Its `params` are a JSON Schema of an object, as a view's: a run gives them
   as `{"params": {...}}`, checked (`400` naming a bad one), and each
   `{"$param": "name"}` takes its value; an optional one not given leaves out
-  what holds it. `{"$now": true}` is the time of the run, in seconds.
+  what holds it, so a parameter an `if` takes must be required or have a
+  default. `{"$now": true}` is the time of the run, in seconds.
 - An action that only adds is one update in place: the row keeps its write
   number, so a workflow that reads only new rows does not take a counted row
   again. A table's actions run one at a time, so no count is lost.

@@ -53,7 +53,6 @@
         "properties": {
           "actions": {
             "description": "Each action by name: letters, digits and single _",
-            "maxProperties": 50,
             "patternProperties": {
               "^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$": {
                 "$ref": "#/components/schemas/ActionSpec"

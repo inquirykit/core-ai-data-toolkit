@@ -442,17 +442,16 @@ class Ddl:
                     logger.exception("Could not tell that %s/%s has a new vector field", workspace, table)
         return made
 
-    def _set_actions(self, workspace: str, table: str, actions: dict[str, ActionSpec], *,
-                     owner: str | None = None) -> dict[str, dict[str, Any]]:
+    def _set_actions(self, workspace: str, table: str, actions: dict[str, ActionSpec]) -> dict[str, dict[str, Any]]:
         """Replace the table's actions (making the table if needed), checked against its schema (actions.py). A
         bucket has none: its rows are its files."""
-        self._check_owner(workspace, [table], owner, rows=False)
+        self._check_owner(workspace, [table], None, rows=False)
         with self._schema_lock, self._gate(workspace, table).alone():
-            if self._has(workspace, table) and self._schema(workspace, table).bucket:
+            if self._schema(workspace, table).bucket:
                 raise TableError(f"{workspace}/{table} is a bucket: only its file routes write its rows")
+            check_actions(actions, self._schema(workspace, table))
             self._ensure(workspace, [table])
             schema = self._schema(workspace, table)
-            check_actions(actions, schema)
             saved = {name: a.model_dump(by_alias=True, exclude_defaults=True) for name, a in actions.items()}
             new = replace(schema, actions=saved)
             db = self._db()

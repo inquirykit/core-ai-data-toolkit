@@ -150,3 +150,42 @@ def test_a_schema_put_keeps_the_actions(client):
     fields = schema["fields"] + [{"name": "tags", "type": "string", "list": True}]
     assert client.put(f"/db/{WS}/posts/_schema", json={"fields": fields}).status_code == 200
     assert set(client.get(f"/db/{WS}/posts/_actions").json()["actions"]) == set(ACTIONS)
+
+
+@pytest.mark.parametrize("body, start", [
+    ('{"params": {"by": 1e999}}', 0),        # an infinite parameter
+    ('{"params": {"by": 1e308}}', 1e308),    # a sum past the largest number
+])
+def test_a_sum_that_is_no_number_is_refused_and_changes_nothing(client, body, start):
+    post(client, "p9", score=start)
+    r = client.post(f"/db/{WS}/posts/p9/_actions/rate", content=body, headers={"Content-Type": "application/json"})
+    assert r.status_code == 400, r.text
+    assert client.get(f"/db/{WS}/posts/p9").json()["score"] == start
+
+
+def test_a_count_past_the_largest_integer_is_refused(client):
+    post(client, "p10", views=2 ** 63 - 1)
+    assert act(client, "p10", "view").status_code == 400
+    assert client.get(f"/db/{WS}/posts/p10").json()["views"] == 2 ** 63 - 1
+
+
+def test_a_condition_takes_only_a_parameter_it_always_has():
+    from db.tables import ActionSpec
+    from pydantic import ValidationError
+
+    def spec(**prop):
+        return {"params": {"type": "object", "properties": {"owner": {"type": "string", **prop}}},
+                "if": {"owner": {"$param": "owner"}}, "set": {"status": "taken"}}
+
+    with pytest.raises(ValidationError, match="required"):
+        ActionSpec.model_validate(spec())
+    ActionSpec.model_validate(spec(default="nobody"))
+    ActionSpec.model_validate({**spec(), "params": {**spec()["params"], "required": ["owner"]}})
+    with pytest.raises(ValidationError):
+        ActionSpec.model_validate({"inc": {"views": {"$param": 5}}})
+
+
+def test_a_refused_put_makes_no_table(client):
+    r = client.put(f"/db/{WS}/newt/_actions", json={"actions": {"view": {"inc": {"views": 1}}}})
+    assert r.status_code == 400
+    assert "newt" not in [t["name"] for t in client.get(f"/db/{WS}").json()["tables"]]

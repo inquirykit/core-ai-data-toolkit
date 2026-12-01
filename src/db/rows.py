@@ -44,6 +44,7 @@ twentieth of the time at most.
 import functools
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -677,8 +678,7 @@ class Rows:
         await self._loaded_now()
         return self._schema(workspace, table).actions
 
-    async def act(self, workspace: str, table: str, row_id: str, name: str, given: dict[str, Any], *,
-                  owner: str | None = None) -> dict[str, Any]:
+    async def act(self, workspace: str, table: str, row_id: str, name: str, given: dict[str, Any]) -> dict[str, Any]:
         """Run the table's action ``name`` on the row, with the parameters ``given``, and return the row: NotFound
         for no row or action, Conflict when the row does not meet its ``if``. One that only adds (``inc``) is one
         UPDATE in place, which keeps the row's write number, so a counter is no change to a workflow reading new
@@ -690,12 +690,12 @@ class Rows:
             raise NotFound(f"{workspace}/{table} has no action {name!r}")
         when, patch, inc = resolved(ActionSpec.model_validate(raw), given)
         if patch:
-            patch = (await self._embedded(workspace, {table: [patch]}, owner, patch=True))[table][0]
-        return await self._run(functools.partial(self._act, workspace, table, row_id, when, patch, inc, owner=owner))
+            patch = (await self._embedded(workspace, {table: [patch]}, None, patch=True))[table][0]
+        return await self._run(functools.partial(self._act, workspace, table, row_id, when, patch, inc))
 
     def _act(self, workspace: str, table: str, row_id: str, when: Filters, patch: dict[str, Any],
-             inc: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
-        self._check_owner(workspace, [table], owner)
+             inc: dict[str, Any]) -> dict[str, Any]:
+        self._check_owner(workspace, [table], None)
         with self._acting.setdefault((workspace, table), threading.Lock()):
             return self._acted(workspace, table, row_id, when, patch, inc)
 
@@ -721,9 +721,17 @@ class Rows:
                 if not inc:  # its only values were parameters not given
                     return current
                 sets = ", ".join(f"{quote(f)} = coalesce({quote(f)}, 0) + $i{n}" for n, f in enumerate(inc))
-                db.execute(f"UPDATE {t} SET {sets} WHERE id = $id",
-                           {**{f"i{n}": v for n, v in enumerate(inc.values())}, "id": row_id})
-                return self._get(workspace, table, row_id, db) or current
+                try:
+                    db.execute(f"UPDATE {t} SET {sets} WHERE id = $id",
+                               {**{f"i{n}": v for n, v in enumerate(inc.values())}, "id": row_id})
+                except (duckdb.OutOfRangeException, duckdb.ConversionException):
+                    raise TableError(f"inc {', '.join(inc)}: past the largest integer a field holds") from None
+                row = self._get(workspace, table, row_id, db)
+                # A sum past the largest number is infinite: refused, so the update goes back.
+                bad = [f for f in inc if not math.isfinite(row.get(f) or 0)]
+                if bad:
+                    raise TableError(f"inc {bad[0]}: past the largest number a field holds")
+                return row
             row = merge_patch(current, patch)
             row.update({f: (row.get(f) or 0) + v for f, v in inc.items()})
             row = check_row({**row, "id": row_id}, schema)

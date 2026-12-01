@@ -336,13 +336,18 @@ def conflicted(e: BaseException) -> bool:
 
 
 def retry_concurrent(work: Callable[[], Any], attempts: int = 8) -> Any:
-    """Run ``work``, again after a concurrent change to the same rows undid it."""
+    """Run ``work``, again after a concurrent change to the same rows undid it: a Conflict when it does every time."""
     for attempt in range(attempts):
         try:
             return work()
         except Exception as e:
-            if not conflicted(e) or attempt == attempts - 1:
+            if not conflicted(e):
                 raise
+            if attempt == attempts - 1:
+                if isinstance(e, Conflict):
+                    raise
+                raise Conflict("Other writes changed the same rows at the same time, every time this was tried: "
+                               "send it again") from None
             # Spread the retries, so writers that clashed do not clash again in step.
             time.sleep(random.uniform(0.01, 0.03) * (attempt + 1))
 

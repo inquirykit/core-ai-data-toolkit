@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 
+import duckdb
 import pytest
 
 
@@ -230,3 +231,16 @@ def test_saves_of_one_new_spec_at_once_leave_one(own_db):
         with ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda n: things._save("w", f"n{round}", {"name": f"n{round}", "by": n}), range(4)))
     assert len(things._all("w")) == 20
+
+
+def test_a_write_that_conflicts_every_time_is_a_conflict(monkeypatch):
+    from core.errors import Conflict
+    from db import engine
+
+    monkeypatch.setattr(engine.time, "sleep", lambda s: None)
+
+    def clashing():
+        raise duckdb.TransactionException("TransactionContext Error: Conflict on update!")
+
+    with pytest.raises(Conflict):
+        engine.retry_concurrent(clashing)

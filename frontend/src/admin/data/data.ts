@@ -122,9 +122,9 @@ export type WorkspaceEntry = Schemas["WorkspaceEntry"];
 /** GET /db/{workspace}: a workspace with its tables' and edge types' counts, sizes and schemas. */
 export type Workspace = Schemas["Workspace"];
 
-/** What a table's page shows: its rows (a graph table's rows) or its schema. */
-export type TableView = "rows" | "schema";
-const TABLE_VIEWS: TableView[] = ["schema"];
+/** What a table's page shows: its rows (a graph table's rows), its schema or its actions. */
+export type TableView = "rows" | "schema" | "actions";
+const TABLE_VIEWS: TableView[] = ["schema", "actions"];
 
 export interface DataLocation {
   workspace?: string;
@@ -197,12 +197,16 @@ export interface SampleNames {
 
 /**
  * A location of each page, given a workspace's names: keyed by DataPage, so a new page has one, and the smoke test
- * (e2e/smoke.e2e.ts) opens every one. The table's schema is a page of its own to open, though the same kind.
+ * (e2e/smoke.e2e.ts) opens every one. The table's schema and actions are pages of their own to open, though the same kind.
  */
 export const PAGE_SAMPLES: Record<DataPage, (n: SampleNames) => DataLocation[]> = {
   workspaces: () => [{}],
   workspace: (n) => [{ workspace: n.workspace }],
-  table: (n) => [{ workspace: n.workspace, table: n.table }, { workspace: n.workspace, table: n.table, view: "schema" }],
+  table: (n) => [
+    { workspace: n.workspace, table: n.table },
+    { workspace: n.workspace, table: n.table, view: "schema" },
+    { workspace: n.workspace, table: n.table, view: "actions" },
+  ],
   edge: (n) => [{ workspace: n.workspace, edge: n.edge }],
   query: (n) => [{ workspace: n.workspace, query: true, queryTable: n.table }],
   graph: (n) => [{ workspace: n.workspace, graph: true, graphTable: n.table }],

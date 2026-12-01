@@ -274,6 +274,24 @@ test("a CSV is imported on a table's page, filtered and exported", async ({ page
   });
 });
 
+test("a table's action is saved on its Actions page and run on a row", async ({ page, request }) => {
+  const headers = { "X-API-Key": ADMIN_KEY };
+  await request.post("/db", { headers, data: { name: "smoke_actions" } });
+  await request.post("/db/smoke_actions", { headers, data: { name: "posts", fields: [{ name: "views", type: "integer" }] } });
+  await request.put("/db/smoke_actions/posts/p1", { headers, data: { views: 4 } });
+  await signIn(page);
+  const seen = watch(page);
+  await opens(seen, "Save an action and run it", async () => {
+    await page.goto(`/admin${dataHash({ workspace: "smoke_actions", table: "posts", view: "actions" })}`);
+    await page.getByLabel("Actions", { exact: true }).fill('{"view": {"inc": {"views": 1}}}');
+    await page.getByRole("button", { name: "Save actions" }).click();
+    await expect(page.getByText("Saved the actions of posts.")).toBeVisible();
+    await page.getByLabel("Row id").fill("p1");
+    await page.getByRole("button", { name: "Run on the row" }).click();
+    await expect(page.getByText('"views": 5')).toBeVisible();
+  });
+});
+
 // A workspace's views and dashboards hold nothing until made: these are seeded through the API, as an admin would, and
 // opened as a reader would: the dashboard, then each of its views.
 test("a dashboard of views and its views open", async ({ page, request }) => {

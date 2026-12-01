@@ -1,5 +1,5 @@
 // A table of the Data section: a page of its rows, filtered and sorted by the
-// server, or its schema (DataSchema.tsx). A table with full-text fields has a
+// server, its schema (DataSchema.tsx) or its actions (DataActions.tsx). A table with full-text fields has a
 // search box, whose results are a page of the list (GET ?_search=); one with a
 // vector field has a search for its nearest rows (DataNearest.tsx), shown in
 // place of its rows. Every table's rows, a graph table's too, are the list's; a
@@ -48,6 +48,7 @@ import { useRefCells } from "../DataRefs";
 import { RowEditor } from "../DataRowEditor";
 import { RowsGrid } from "../DataRows";
 import { BucketBadge, KeptBadge, NoRelationships } from "../DataWorkspace";
+import { ActionsEditor } from "./DataActions";
 import { SchemaEditor } from "./DataSchema";
 import { PAGE_SIZES, Pager, useCursorPages } from "../../layout";
 
@@ -95,6 +96,7 @@ export function TableBrowser(props: {
   const tabs: [TableView, string][] = [
     ["rows", "Rows"],
     ["schema", fields.length ? `Schema · ${fields.length}` : "Schema"],
+    ["actions", "Actions"],
   ];
   const wordy = fields.filter((f) => f.fulltext).map((f) => f.name);
   const [search, setSearch] = useState("");
@@ -184,6 +186,8 @@ export function TableBrowser(props: {
           <BucketFiles workspace={workspace} bucket={table} readOnly={readOnly} />
         ) : view === "schema" ? (
           <SchemaEditor workspace={workspace} table={table} readOnly={readOnly} />
+        ) : view === "actions" ? (
+          <ActionsEditor workspace={workspace} table={table} readOnly={readOnly} />
         ) : nearest && vector ? (
           <NearestRows
             workspace={workspace}

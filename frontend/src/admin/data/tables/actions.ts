@@ -1,4 +1,4 @@
-// A table's actions (DataActions.tsx): the editor's JSON as PUT _actions takes it, and a run's params.
+// A table's actions (DataActions.tsx): the editor's JSON as PUT _actions takes it.
 
 import type { Schemas } from "../../../shared/api";
 
@@ -29,16 +29,4 @@ export function actionsBody(text: string): { actions: TableActions } | { error: 
   const bad = Object.entries(parsed).find(([, a]) => !isObject(a));
   if (bad) return { error: `${bad[0]} is an object: its if, params, set and inc` };
   return { actions: parsed as TableActions };
-}
-
-/** A run's params for the text (empty: none), or what is wrong with it. */
-export function paramsBody(text: string): { params: Record<string, unknown> } | { error: string } {
-  if (!text.trim()) return { params: {} };
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (isObject(parsed)) return { params: parsed };
-  } catch {
-    // told below
-  }
-  return { error: 'The params are a JSON object: {"name": value}' };
 }

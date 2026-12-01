@@ -7,8 +7,8 @@
 // display's fields, a preview of what is typed (POST .../_views/_try, never
 // kept), save and delete. Runs go through POST /db/{ws}/_views/{name}, as a
 // client's do; the editor's writes need the admin key the page holds.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Eye, LayoutDashboard, Pencil, Play, RotateCw, Save, X } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Eye, LayoutDashboard, Pencil, RotateCw, Save, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,11 +18,10 @@ import { useAction } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
 import { CodeEditor } from "../../../shared/code-editor";
 import { ConfirmButton, Field, Notice, Segmented, SelectField, SubmitButton } from "../../../shared/components";
-import { valueKey } from "../../../shared/form-schema";
 import { fmtAgo, fmtInt, fmtTime, plural } from "../../../shared/format";
 import { errorText } from "../../../shared/query";
-import { SchemaForm, type SchemaFormHandle } from "../../../shared/schema-form";
 import { DetailSkeleton } from "../../layout";
+import { ParamsForm } from "../ParamsForm";
 import { dataHash, NAME_INPUT, NEW_ENTRY, type Workspace } from "../data";
 import { ResultView } from "./ViewDisplay";
 import {
@@ -31,8 +30,6 @@ import {
   draftOf,
   guessDisplay,
   newDraft,
-  paramNames,
-  paramsForm,
   SOURCES,
   sourceExample,
   specOf,
@@ -40,7 +37,6 @@ import {
   valuesToHash,
   type DisplayDraft,
   type DisplayType,
-  type ParamsSchema,
   type ParamValues,
   type SourceKind,
   type ViewDraft,
@@ -91,47 +87,6 @@ export function RanAt({ result, fetching }: { result: ViewResult; fetching?: boo
       )}
       {fetching && <RotateCw className="size-3 animate-spin" aria-label="Running" />}
     </span>
-  );
-}
-
-/**
- * The params of a view or a dashboard as a form made from their JSON Schema, starting from ``values`` (the hash's)
- * and again whenever they change; ``onRun`` gets what is typed once it validates.
- */
-export function ParamsForm(props: { schema: ParamsSchema | undefined; values: ParamValues; busy?: boolean; label?: string; onRun(values: ParamValues): void }) {
-  const form = useRef<SchemaFormHandle>(null);
-  const [draft, setDraft] = useState<ParamValues>(props.values);
-  const key = valueKey(props.values);
-  useEffect(() => setDraft(props.values), [key]);
-  const schema = useMemo(() => paramsForm(props.schema), [props.schema]);
-  if (!paramNames(props.schema).length) {
-    return (
-      <div>
-        <SubmitButton type="button" size="sm" busy={props.busy} icon={<Play aria-hidden="true" />} onClick={() => props.onRun({})}>
-          {props.label ?? "Run"}
-        </SubmitButton>
-      </div>
-    );
-  }
-  return (
-    <form
-      noValidate
-      className="grid gap-3 rounded-lg border bg-muted/30 p-3"
-      aria-label="Params"
-      onSubmit={(event) => {
-        event.preventDefault();
-        // A form still loading has said nothing yet: the server checks the values, and fills in the defaults.
-        if (form.current && !form.current.validate()) return;
-        props.onRun(draft);
-      }}
-    >
-      <SchemaForm ref={form} schema={schema} value={draft} onChange={(v) => setDraft((v ?? {}) as ParamValues)} />
-      <div>
-        <SubmitButton size="sm" busy={props.busy} icon={<Play aria-hidden="true" />}>
-          {props.label ?? "Run"}
-        </SubmitButton>
-      </div>
-    </form>
   );
 }
 

@@ -19,7 +19,8 @@ import { ConfirmButton, EmptyState, Field, Notice, SelectInput, SubmitButton } f
 import { errorText, poll } from "../../../shared/query";
 import { DetailSkeleton } from "../../layout";
 import { dataHash, NAME_INPUT, NEW_ENTRY, type Workspace } from "../data";
-import { ParamsForm, RanAt, useWorkspaceViews, VIEWS_CHANGED } from "./DataViews";
+import { ParamsForm } from "../ParamsForm";
+import { RanAt, useWorkspaceViews, VIEWS_CHANGED } from "./DataViews";
 import { ResultView } from "./ViewDisplay";
 import {
   clampWidth,

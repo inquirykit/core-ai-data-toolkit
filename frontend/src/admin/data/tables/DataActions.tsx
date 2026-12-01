@@ -1,7 +1,7 @@
 // A table's actions in the Data section, the "Actions" view of a table (TableBrowser.tsx): its named changes of
 // one row as JSON to edit (PUT _actions replaces them), and one to try on a row, as a client runs it.
 import { useState } from "react";
-import { Play, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,7 +10,10 @@ import { useApi } from "../../../shared/api";
 import { CodeEditor } from "../../../shared/code-editor";
 import { Notice, SelectInput, SubmitButton } from "../../../shared/components";
 import { errorText } from "../../../shared/query";
-import { actionsBody, EXAMPLE, paramsBody } from "./actions";
+import { ParamsForm } from "../ParamsForm";
+import { actionsBody, EXAMPLE, type TableActions } from "./actions";
+
+const NO_VALUES = {};
 
 export function ActionsEditor(props: { workspace: string; table: string; readOnly?: boolean }) {
   const client = useApi();
@@ -71,57 +74,45 @@ export function ActionsEditor(props: { workspace: string; table: string; readOnl
           </div>
         )}
       </form>
-      {Object.keys(saved).length > 0 && <TryAction workspace={props.workspace} table={props.table} names={Object.keys(saved)} />}
+      {Object.keys(saved).length > 0 && <TryAction workspace={props.workspace} table={props.table} actions={saved} />}
     </div>
   );
 }
 
-/** Run a saved action on a row, as a client would, and show the row it left. */
-function TryAction(props: { workspace: string; table: string; names: string[] }) {
+/** Run a saved action on a row, as a client would (its params a form from their schema), and show the row it left. */
+function TryAction(props: { workspace: string; table: string; actions: TableActions }) {
   const client = useApi();
-  const [name, setName] = useState(props.names[0]);
+  const names = Object.keys(props.actions);
+  const [name, setName] = useState(names[0]);
   const [rowId, setRowId] = useState("");
-  const [params, setParams] = useState("");
   const [row, setRow] = useState<unknown>(null);
-  const chosen = props.names.includes(name) ? name : props.names[0];
+  const chosen = names.includes(name) ? name : names[0];
 
   const run = useAction(
-    async () => {
-      const body = paramsBody(params);
-      if ("error" in body) throw new Error(body.error);
+    async (params: Record<string, unknown>) => {
+      if (!rowId.trim()) throw new Error("Give the id of the row to run it on");
       const path = { workspace: props.workspace, table: props.table, row_id: rowId.trim(), name: chosen };
-      setRow(await client.post("/db/{workspace}/{table}/{row_id}/_actions/{name}", { params: { path }, body }));
+      setRow(await client.post("/db/{workspace}/{table}/{row_id}/_actions/{name}", { params: { path }, body: { params } }));
     },
     { notice: true, invalidates: [["db", "rows", props.workspace, props.table]] },
   );
 
   return (
-    <form
-      className="grid gap-2 border-t pt-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void run.run();
-      }}
-    >
+    <div className="grid gap-2 border-t pt-4">
       <h3 className="text-sm font-medium">Try one</h3>
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-1">
           <Label>Action</Label>
-          <SelectInput value={chosen} onChange={setName} options={props.names.map((n) => ({ value: n, label: n }))} />
+          <SelectInput value={chosen} onChange={setName} options={names.map((n) => ({ value: n, label: n }))} />
         </div>
         <div className="grid gap-1">
           <Label htmlFor="action-row">Row id</Label>
-          <Input id="action-row" className="w-56 font-mono" value={rowId} onChange={(e) => setRowId(e.target.value)} required />
+          <Input id="action-row" className="w-56 font-mono" value={rowId} onChange={(e) => setRowId(e.target.value)} />
         </div>
       </div>
-      <CodeEditor aria-label="Params" language="json" value={params} onChange={setParams} placeholder='{"title": "New title"}' />
-      <div className="flex items-center gap-3">
-        <SubmitButton size="sm" variant="outline" busy={run.busy} icon={<Play aria-hidden="true" />}>
-          Run on the row
-        </SubmitButton>
-        <Notice notice={run.notice} />
-      </div>
+      <ParamsForm key={chosen} schema={props.actions[chosen]?.params} values={NO_VALUES} busy={run.busy} label="Run on the row" onRun={(v) => void run.run(v)} />
+      <Notice notice={run.notice} />
       {row !== null && <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-xs">{JSON.stringify(row, null, 2)}</pre>}
-    </form>
+    </div>
   );
 }

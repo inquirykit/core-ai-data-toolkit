@@ -161,7 +161,7 @@ export function ModelDetails(props: {
             Load
           </Button>
         )}
-        {!server && model?.on_disk_gb != null && (
+        {!server && model?.in_hub_cache && model.on_disk_gb != null && (
           <ConfirmButton
             label="Delete weights"
             title={`Delete ${picked.id}'s weights?`}

@@ -271,7 +271,7 @@ async def list_available_models(manager: deps.Manager):
 async def model_catalog(manager: deps.Manager):
     """Every task with its models, cards, status and what is on disk: what the model browser shows. Tasks come in the
     order they were defined, with their category and label; only ALLOWED_MODELS when it is set. What is on disk is read
-    from the local Hub cache only."""
+    from the local Hub cache, or a model's folder of its own."""
     return {"tasks": await manager.get_catalog(Config.ALLOWED_MODELS)}
 
 

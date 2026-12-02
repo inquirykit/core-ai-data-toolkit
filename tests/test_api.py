@@ -8,7 +8,7 @@ from api import app as app_module
 from core.config import Config
 from core.priorities import HIGH, LOW
 from models.families.generic.transformers_model import TransformersModel
-from models import hub
+from models import hub, memory
 from models.families.vision.fastvlm import FastVLMModel
 from tests.fakes import FakeModel, swapped, write_repo
 
@@ -358,6 +358,10 @@ def test_downloaded_weights_can_be_deleted(client, monkeypatch, tmp_path):
     monkeypatch.setattr(hub, "cache_dir", lambda: tmp_path)
     write_repo(tmp_path, "disk/model", {"config.json": 10, "model.safetensors": 1000})
     params = {"model_id": "disk/model", "task": "text-generation"}
+    # The catalog says which weights are the Hub cache's, which the pages offer to delete.
+    manager, on_disk = client.app.state.manager, memory.cached_weights(tmp_path)
+    assert manager._catalog_model("disk/model", "text-generation", None, on_disk)["in_hub_cache"] is True
+    assert manager._catalog_model(str(tmp_path), "text-generation", None, on_disk)["in_hub_cache"] is False
     # Not while a model reads them.
     assert client.post("/models/load", json=params).status_code == 200
     assert client.delete("/models/weights", params=params).status_code == 409

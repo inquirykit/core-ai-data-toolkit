@@ -490,7 +490,8 @@ class ModelManager:
     ) -> dict[str, Any]:
         entry = self._entry(model_id, task)
         source = entry.cls.weights_source(model_id) if entry is not None else model_id
-        disk = (on_disk.get(source) or memory.local_weights(source)) if source else 0
+        cached = on_disk.get(source, 0) if source else 0
+        disk = cached or (memory.local_weights(source) if source else 0)
         return {
             "id": model_id,
             "description": card.description if card else "",
@@ -500,6 +501,7 @@ class ModelManager:
             "generic": bool(entry and entry.fallback),
             "status": self.model_state(model_id, task),
             "on_disk_gb": disk / memory.GB if disk else None,
+            "in_hub_cache": bool(cached),
         }
 
     async def plan_load(self, model_id: str, task: str, **options) -> dict[str, Any]:

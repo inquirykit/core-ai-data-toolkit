@@ -2850,7 +2850,7 @@ export interface paths {
          * Model Catalog
          * @description Every task with its models, cards, status and what is on disk: what the model browser shows. Tasks come in the
          *     order they were defined, with their category and label; only ALLOWED_MODELS when it is set. What is on disk is read
-         *     from the local Hub cache only.
+         *     from the local Hub cache, or a model's folder of its own.
          */
         get: operations["model_catalog_models_catalog_get"];
         put?: never;
@@ -4485,13 +4485,19 @@ export interface components {
             /** Id */
             id: string;
             /**
+             * In Hub Cache
+             * @description Its weights are in the Hub cache, which DELETE /models/weights deletes them from
+             * @default false
+             */
+            in_hub_cache?: boolean;
+            /**
              * Kind
              * @description "in-process", or "server" for a model with its own server
              */
             kind?: string | null;
             /**
              * On Disk Gb
-             * @description Weights in the local Hub cache; null if not downloaded
+             * @description Weights on this machine (the Hub cache's, or a folder of their own); null if not downloaded
              */
             on_disk_gb?: number | null;
             /**

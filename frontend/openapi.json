@@ -1627,6 +1627,12 @@
             "title": "Id",
             "type": "string"
           },
+          "in_hub_cache": {
+            "default": false,
+            "description": "Its weights are in the Hub cache, which DELETE /models/weights deletes them from",
+            "title": "In Hub Cache",
+            "type": "boolean"
+          },
           "kind": {
             "anyOf": [
               {
@@ -1648,7 +1654,7 @@
                 "type": "null"
               }
             ],
-            "description": "Weights in the local Hub cache; null if not downloaded",
+            "description": "Weights on this machine (the Hub cache's, or a folder of their own); null if not downloaded",
             "title": "On Disk Gb"
           },
           "served_by": {
@@ -31795,7 +31801,7 @@
     },
     "/models/catalog": {
       "get": {
-        "description": "Every task with its models, cards, status and what is on disk: what the model browser shows. Tasks come in the\norder they were defined, with their category and label; only ALLOWED_MODELS when it is set. What is on disk is read\nfrom the local Hub cache only.",
+        "description": "Every task with its models, cards, status and what is on disk: what the model browser shows. Tasks come in the\norder they were defined, with their category and label; only ALLOWED_MODELS when it is set. What is on disk is read\nfrom the local Hub cache, or a model's folder of its own.",
         "operationId": "model_catalog_models_catalog_get",
         "responses": {
           "200": {

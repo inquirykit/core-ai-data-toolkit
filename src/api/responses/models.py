@@ -145,7 +145,10 @@ class CatalogModel(Out):
     kind: str | None = Field(None, description='"in-process", or "server" for a model with its own server')
     generic: bool = Field(False, description="Served by a generic class that takes any ID for the task")
     status: ModelStatus
-    on_disk_gb: float | None = Field(None, description="Weights in the local Hub cache; null if not downloaded")
+    on_disk_gb: float | None = Field(None, description="Weights on this machine (the Hub cache's, or a folder of "
+                                                       "their own); null if not downloaded")
+    in_hub_cache: bool = Field(False, description="Its weights are in the Hub cache, which DELETE /models/weights "
+                                                  "deletes them from")
 
 
 class CatalogTask(Out):

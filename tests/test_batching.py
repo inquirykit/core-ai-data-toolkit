@@ -366,8 +366,10 @@ def test_a_request_going_alone_is_its_passes_to_wait_for():
 
 def test_a_running_batch_is_one_pass_to_wait_for_not_a_pass_per_request():
     async def scenario():
-        model = Passes(batch_size=32)
-        line = Line(model, batch_wait_s=0.005)
+        # The pass starts once all 16 have joined, the batch full: a window of 5 ms could close, on a busy machine, with
+        # some still to join, which would then wait for a pass the gate holds.
+        model = Passes(batch_size=16)
+        line = Line(model, batch_wait_s=5)
         line.avg_ms = 100.0
         model.gate.clear()
         batch = [await started(line, [f"r{i}"], grouped=True) for i in range(16)]

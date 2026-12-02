@@ -2026,10 +2026,12 @@ write when it started, and takes each page through the graph in memory. A
 Task node sends each row as its own request, as many at once as the model
 takes, so the rows share batches and a row that fails fails alone, to the
 node's `error` output with `_error` saying why. With nothing on that output
-the run fails, after the pages it finished. The run's requests are low
-priority: a client's request for the same model goes first. After each page
-the run stores how far it read, so a run the service stopped under goes on
-from there. A page cut short is done again whole: a Table write into the table
+the run fails, after the pages it finished. A model with no room, or one that
+does not load, is no row's fault: the run stops after the pages it finished
+and is tried again later, a minute on, then two, then four. The run's
+requests are low priority: a client's request for the same model goes first.
+After each page the run stores how far it read, so a run the service stopped
+under goes on from there. A page cut short is done again whole: a Table write into the table
 read goes last in its page, so a row marked there as done was done. A row
 written while a run reads, an edit too, is left for the next
 run. With `only_new`, each run reads only the rows written since the last one,
@@ -2436,6 +2438,9 @@ the compose files therefore leave it empty unless the host sets it.
 - The memory is taken by models with requests in progress; raise `MAX_MEMORY_GB`, or retry after `Retry-After` (seconds, from the busy models' recent request times). `GET /models/status` shows `loads_pending` and each model's `queued` and `estimated_wait_ms`
 
 ### Model Loading Failures
+- A load that fails answers 503, "`<model>` could not be loaded for `<task>`", naming the error by its type (its text
+  too with `DEBUG`); its traceback is in the log. A workflow run, an import or a vector fill it stopped is tried again
+  later; an eval run goes on when you resume it
 - Check internet connection for model downloads
 - Verify model IDs are correct
 - Check available disk space

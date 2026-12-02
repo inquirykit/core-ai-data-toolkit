@@ -27,10 +27,10 @@ workflow never overlap (``one_per_ref``).
 
 A row a Task or Enrich node could not do goes to the node's ``error`` output,
 with ``_error`` saying why; with no edge from there, the run fails at its last
-page. A refusal for want of room for the model (Unavailable), or of a model no
-longer allowed (Forbidden), is no row's fault: the run fails, saying so. Of
-these only a busy model is worth a retry: the run is tried again later
-(tasks/runner.py's ON_BUSY), from its last page.
+page. A refusal for want of room for the model or a model that did not load
+(Unavailable), or a model no longer allowed (Forbidden), is no row's fault: the
+run fails, saying so. Of these only the first two are worth a retry: the run is
+tried again later (tasks/runner.py's ON_BUSY), from its last page.
 
 A trigger is a schedule of the "workflow" kind (tasks/schedule.py), which this
 runner keeps as the workflow is saved. A finished run, a task, is kept

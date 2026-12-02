@@ -9,7 +9,7 @@ import uuid
 from typing import Any
 from collections.abc import Awaitable, Callable, Sequence
 from core.config import Config
-from core.errors import Forbidden, NotFound
+from core.errors import Forbidden, NotFound, ServiceError, Unavailable, describe
 from core.priorities import HIGH
 from . import device as devices, memory, registry, contracts
 from .base import BaseModel, NullMonitor, Resolved, TryNextBackend
@@ -25,6 +25,13 @@ MAX_BACKEND_TRIES = 8
 # The tasks ``embed`` and ``rerank`` run.
 EMBEDDING = "embedding"
 RERANK = "rerank"
+
+
+class LoadFailed(Unavailable):
+    """A model did not load (its weights out of reach, its server would not start): no request's fault, so a
+    workflow's page, an eval run or an import stops and is tried again later, rather than fail each row in turn. Named
+    by the load's error type only, as any error nobody expected is, unless DEBUG; the error itself is its cause, and
+    its traceback is in the log."""
 
 
 def _ms_since(started: float) -> float:
@@ -114,7 +121,7 @@ class ModelManager:
             )
 
         # A model server entry's backend that fails to start is skipped when it is resolved again, so each try uses
-        # another backend; the last one's error is raised.
+        # another backend; the last one's error is raised, as LoadFailed unless it is a refusal saying what is wrong.
         tries = 0
         while True:
             started = time.perf_counter()
@@ -128,9 +135,13 @@ class ModelManager:
                     kind="load_failed", model_key=model_key, duration_ms=_ms_since(started), detail=type(e).__name__
                 )
                 tries += 1
-                if not isinstance(e, TryNextBackend) or tries == MAX_BACKEND_TRIES:
+                if isinstance(e, TryNextBackend) and tries < MAX_BACKEND_TRIES:
+                    logger.warning("%s", e)
+                elif isinstance(e, (ServiceError, ValueError)):
                     raise
-                logger.warning("%s", e)
+                else:
+                    logger.exception("Loading %s for %s failed", model_id, task)
+                    raise LoadFailed(describe(e, f"{model_id} could not be loaded for {task}", Config.DEBUG)) from e
 
     def check_allowed(self, model_id: str) -> None:
         """Forbidden (403) unless ``allowed`` lets clients use ``model_id``. Every load, run and estimate asked for
@@ -175,8 +186,8 @@ class ModelManager:
             try:
                 await self._load(model_id, task, pin=pin)
                 logger.info("Preloaded %s for %s%s", model_id, task, " (pinned)" if pin else "")
-            except Exception:
-                logger.exception("Could not preload %s for %s", model_id, task)
+            except Exception as e:  # a refusal says why; a load that failed (LoadFailed) logged its traceback
+                logger.warning("Could not preload %s for %s: %s", model_id, task, e)
 
     async def run_inference(
         self, model_id: str, task: str, request: Any, on_text: Callable[[str], Any] | None = None

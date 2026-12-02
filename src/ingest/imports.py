@@ -37,9 +37,9 @@ file that cannot be read (core/datafiles.py, which reads it as the trainers
 and a data file's summary do: not UTF-8, JSON cut short, two columns that
 are one field), a table it may not write (a bucket, a kept table, the
 service's own, past VECTOR_MAX_ROWS), or the service. A model with no room
-for a batch's embeddings (Unavailable) does not: the import is tried again
-later (tasks/runner.py's ON_BUSY), its file kept, and goes on from its last
-batch.
+for a batch's embeddings, or one that did not load (Unavailable), does not:
+the import is tried again later (tasks/runner.py's ON_BUSY), its file kept,
+and goes on from its last batch.
 
 Each batch written is checkpointed (the rows of the file done, and the
 counts), so an import the service stopped under resumes after its last batch.

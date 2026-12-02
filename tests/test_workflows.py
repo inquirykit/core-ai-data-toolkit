@@ -199,6 +199,31 @@ def test_a_page_cut_short_is_done_again_when_the_run_marks_its_rows_in_the_table
     assert all(r["done"] for r in client.get("/db/wf/tickets").json()["rows"])
 
 
+def test_a_model_that_cannot_load_stops_the_run_rather_than_fail_each_row(client, tickets, monkeypatch):
+    """A load that fails (the Hub out of reach) is no row's fault: the run stops and is tried again, rather than send
+    every row the error way and read past them."""
+    loads = []
+
+    async def load(self):
+        loads.append(self.model_id)
+        if len(loads) == 1:
+            raise OSError("We couldn't connect to 'https://huggingface.co' to load this file")
+        self.weights = object()
+
+    monkeypatch.setattr(Classifier, "load", load)
+    monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 1)
+    body = spec([read(only_new=True), CLASSIFY, write("K", "tagged"), write("F", "failed")],
+                [edge("A", "B"), edge("B", "K"), edge("B", "F", "error")])
+    workflow = client.post("/workflows", json=body).json()
+    run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    done = finished(client, run["id"])
+    assert done["status"] == "succeeded", done
+    assert client.portal.call(client.app.state.tasks.lookup, run["id"])["retried"] == 1
+    # Only the row the model cannot do went the error way.
+    assert [r["id"] for r in client.get("/db/wf/failed").json()["rows"]] == ["2"]
+    assert len(client.get("/db/wf/tagged").json()["rows"]) == len(TICKETS) - 1
+
+
 def test_a_model_outside_the_allow_list_and_a_missing_workspace_are_refused(client, tickets, monkeypatch):
     monkeypatch.setattr(Config, "ALLOWED_MODELS", ["allowed/model"])
     for path in ("/workflows", "/workflows/dry-run"):

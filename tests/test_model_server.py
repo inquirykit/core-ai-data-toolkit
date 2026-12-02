@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from models import memory, registry, servers
-from models.manager import ModelManager
+from models.manager import LoadFailed, ModelManager
 from models.servers import ServerModel, parse_specs
 from models.servers.entries import Provider, parse_entry
 from tests.fakes import FakeModel, registered
@@ -156,12 +156,14 @@ def test_server_that_fails_to_start_is_reported():
 
     async def scenario():
         mgr = ModelManager(device="cpu")
-        with pytest.raises(RuntimeError, match="exited with code 7"):
+        with pytest.raises(LoadFailed) as failed:
             await mgr.run_inference("local/broken", "text-generation", chat("hi"))
+        assert "exited with code 7" in str(failed.value.__cause__)
         assert mgr.get_cache_status()["cache_size"] == 0
         # Its only backend is not skipped afterwards: the next request tries it again.
-        with pytest.raises(RuntimeError, match="exited with code 7"):
+        with pytest.raises(LoadFailed) as failed:
             await mgr.run_inference("local/broken", "text-generation", chat("hi"))
+        assert "exited with code 7" in str(failed.value.__cause__)
 
     run(scenario)
 
@@ -760,8 +762,9 @@ def test_a_hub_backend_that_fails_to_load_moves_the_entry_on_to_the_next():
             probes, chosen = await servers.probe(servers.specs()["local/chat"])
             assert chosen == 1 and "failed to start" in probes[0].detail and "no weights" in probes[0].detail
             # With no other backend, the load's own error.
-            with pytest.raises(RuntimeError, match="no weights"):
+            with pytest.raises(LoadFailed) as failed:
                 await mgr.run_inference("alone", "text-generation", chat("hi"))
+            assert "no weights" in str(failed.value.__cause__)
 
         run(scenario)
 

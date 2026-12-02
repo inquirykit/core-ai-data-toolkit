@@ -220,7 +220,8 @@ def on_thread(work: Callable[[Step, list[Row]], Outputs]) -> Callable[[Step, lis
 
 async def each(step: Step, items: list[Row], work: Callable[[Row], Awaitable[Any]]) -> Outputs:
     """``work`` on every row at once, its result under the node's id; a row it fails goes to ``error``.
-    Unavailable and a refused model are the run's, not a row's: they stop the rest."""
+    Unavailable (no room for the model, or it did not load) and a refused model are the run's, not a row's: they stop
+    the rest."""
     failed: list[bool] = [False] * len(items)
 
     async def one(i: int, row: Row) -> None:

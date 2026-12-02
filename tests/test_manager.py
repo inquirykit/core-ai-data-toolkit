@@ -4,7 +4,7 @@ import pytest
 
 from core.errors import NotFound
 from models import UnsupportedModel, memory
-from models.manager import ModelManager
+from models.manager import LoadFailed, ModelManager
 from tests.fakes import FakeModel, registered
 
 
@@ -96,8 +96,11 @@ def test_failed_load_is_not_cached():
 
     async def scenario():
         mgr = make_manager()
-        with pytest.raises(RuntimeError):
+        # Unavailable (503): no request's fault, so the work asking for it stops and is tried again later.
+        with pytest.raises(LoadFailed) as failed:
             await mgr.load_model("z", "boom")
+        assert failed.value.status == 503 and str(failed.value) == "z could not be loaded for boom (RuntimeError)"
+        assert str(failed.value.__cause__) == "no weights"
         assert mgr.get_cache_status()["cache_size"] == 0
         model = FakeModel.instances[0]
         assert model.unload_calls == 1

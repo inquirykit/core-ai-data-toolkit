@@ -208,8 +208,9 @@ def test_stream_arrives_piece_by_piece_and_stops_at_the_next_turn(client):
 def test_stream_load_failure_is_an_http_error(client):
     with registered(BrokenModel, task="text-generation", match="broken:*"):
         r = chat(client, model="broken:a", stream=True)
-    assert r.status_code == 500
-    assert r.json()["detail"] == "Internal error (RuntimeError)"
+    # A load that failed may work later (the Hub back, a server restarted): 503, its error named by type only.
+    assert r.status_code == 503
+    assert r.json()["detail"] == "broken:a could not be loaded for text-generation (RuntimeError)"
 
 
 def test_stream_failure_mid_reply_is_an_error_event(client, monkeypatch):

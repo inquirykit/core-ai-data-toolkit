@@ -12,8 +12,9 @@ long for the model is left without, and counted. A fill is queued when a schema
 change adds a vector field with a model to a table that holds rows
 (``vector_added``, which api/app.py hands the table store), and by an admin
 (``fill``). Its requests are of low priority, as a workflow run's: a client's
-for the same model go first. They leave no traces. A fill a model with no
-room stopped (Unavailable) is tried again later (tasks/runner.py's ON_BUSY).
+for the same model go first. They leave no traces. A fill stopped by a model
+with no room, or one that did not load (Unavailable), is tried again later
+(tasks/runner.py's ON_BUSY).
 """
 
 from typing import Any

@@ -15,9 +15,9 @@ and timing, and a page's are recorded in one transaction. The store walks the
 dataset (EvalStore.every_example), so an example deleted meanwhile does not
 make the run skip another, and counts what the run answered from its items.
 
-A request the service refuses for want of room (errors.Unavailable), or for a
-model no longer allowed (errors.Forbidden), is no answer: the run stops there,
-failed, and resumes like one.
+A request the service refuses for want of room or for a model that did not
+load (errors.Unavailable), or for a model no longer allowed (errors.Forbidden),
+is no answer: the run stops there, failed, and resumes like one.
 
 A run's status, when it started and ended, and why it failed are those of its
 newest task: the run's row keeps only what it is and its total. A run resumes
@@ -313,7 +313,7 @@ class RunExecutor:
             raise  # the service is stopping (the run resumes later), or a cancel stopped it
         except Exception as e:
             if isinstance(e, Unavailable):
-                error = f"The service was too busy for the model ({e}); resume the run to go on from here"
+                error = f"The model could not take the run's requests ({e}); resume the run to go on from here"
                 logger.warning("Run %s stopped: %s", run_id, error)
             elif isinstance(e, Forbidden):
                 error = f"The model is refused ({e}); allow it again and resume the run to go on from here"
@@ -400,9 +400,9 @@ class RunExecutor:
     async def _answer(self, run: dict[str, Any], example: dict[str, Any]) -> dict[str, Any]:
         """One example sent to the run's model: its output, or its error, and how long it took (its batch's time).
 
-        Unavailable (no room for the model, or more waiting for it than it gets through) and Forbidden (the model
-        taken out of ALLOWED_MODELS since) are the run's, not the example's: they are raised, and stop the run (see
-        _run), as they stop a workflow's.
+        Unavailable (no room for the model, more waiting for it than it gets through, or it did not load) and Forbidden
+        (the model taken out of ALLOWED_MODELS since) are the run's, not the example's: they are raised, and stop the
+        run (see _run), as they stop a workflow's.
         """
         # The run's task when it names one, else the example's (a copied trace knows its task), else text.
         task = run.get("task") or example.get("task") or "text-generation"

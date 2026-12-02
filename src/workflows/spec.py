@@ -8,7 +8,7 @@ several edges in gets the rows of all of them. The node types, what each one
 takes, gives and does, are in nodes.py. A spec's ``ui`` (each node's place on
 the canvas) is the editor's: nothing here reads it.
 
-``check`` is what can be told without running: ids, settings, edges and their
+``Graph`` checks what can be told without running: ids, settings, edges and their
 outputs, one source, no cycle, every node reached from the source, every
 JMESPath compiled, no run reading back its own writes; a trigger is a
 Cadence, checked as the spec is read. What needs the service (a task's model,
@@ -175,9 +175,4 @@ def _first_error(e: ValidationError) -> str:
     return f"{where}: {error['msg']}" if where else error["msg"]
 
 
-def check(spec: WorkflowSpec) -> Graph:
-    """The spec as a graph to run; Refused, saying what, for what is wrong with it."""
-    return Graph(spec)
-
-
-__all__ = ["Edge", "Graph", "Node", "Trigger", "WorkflowSpec", "check"]
+__all__ = ["Edge", "Graph", "Node", "Trigger", "WorkflowSpec"]

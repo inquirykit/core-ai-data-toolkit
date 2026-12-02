@@ -56,7 +56,6 @@ from core.priorities import PRIORITIES
 from tasks.runner import Kind, TaskFailed, TaskRunner
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
-from . import spec as specs
 from .nodes import NODE_TYPES, NodeFailed, Scope, Step
 from .scripts import ScriptHost
 from .spec import Graph, WorkflowSpec
@@ -112,7 +111,7 @@ class WorkflowRunner:
         """The spec as a graph, checked against the service too, by each node's type (nodes.py): a task is known and
         its model allowed (Forbidden otherwise, as for any request), the enrichers are on, the workspaces are there; then
         what each expression reads of a node's result (``Graph.check_wiring``). Refused or NotFound, saying what."""
-        graph = specs.check(spec)
+        graph = Graph(spec)
         for id, node in graph.nodes.items():
             await NODE_TYPES[node.type].check(Step(id, graph.settings[id], graph, self))
         graph.check_wiring()
@@ -200,7 +199,7 @@ class WorkflowRunner:
         came since the last run. A workflow gone, or one a check now refuses, raises, and the scheduler logs it and
         skips this time."""
         saved = await self.store.get(name)
-        graph = specs.check(_spec_of(saved))
+        graph = Graph(_spec_of(saved))
         read = graph.settings[graph.source]
         if read.only_new and await self.tables.last_write(read.workspace, read.table) <= saved["last_read"]:
             return None
@@ -246,7 +245,7 @@ class WorkflowRunner:
         state = task["state"]
         if state is None:  # not a run resumed: it starts, with the workflow as saved now (NotFound: deleted)
             saved = await self.store.get(workflow_id)
-            graph = specs.check(_spec_of(saved))
+            graph = Graph(_spec_of(saved))
             source = graph.settings[graph.source]
             state = {"spec": graph.spec.model_dump(mode="json"), "cursor": saved["last_read"] if source.only_new else 0,
                      "rows": 0, "pages": 0, "edges": [], "nodes": {},
@@ -254,7 +253,7 @@ class WorkflowRunner:
                      "found": [saved["last_read"], saved["updated"]]}
             await self.tasks.checkpoint(run_id, state)
         else:
-            graph = specs.check(WorkflowSpec.model_validate(state["spec"]))
+            graph = Graph(WorkflowSpec.model_validate(state["spec"]))
             source = graph.settings[graph.source]
         # What its nodes keep from page to page (a Script node's process), ended with the run however it ends.
         scope = Scope()
@@ -349,11 +348,12 @@ class WorkflowRunner:
         edges: list[dict[str, Any]] = []
         for id in graph.order:
             items = inbox[id]
-            outputs, more = await self._node(graph, id, items, write, run, client, scope)
+            step = Step(id, graph.settings[id], graph, self, write, run=run, client=client, scope=scope)
+            outputs = await NODE_TYPES[graph.nodes[id].type].run(step, items)
             failed = outputs.get("error", [])
             stats = {"rows_in": len(items), "rows_out": sum(len(v) for k, v in outputs.items() if k != "error"),
                      "failed": len(failed), "error": failed[0]["_error"]["message"] if failed else None}
-            stats.update(more)
+            stats.update(step.stats)  # a Table write's rows written, a Task's model revisions
             if failed and write and not any(e.output == "error" for e in graph.out_of[id]):
                 raise NodeFailed(id, stats["error"])
             if ended is not None:
@@ -372,14 +372,6 @@ class WorkflowRunner:
                 inbox[edge.target].extend(along)
                 edges.append({"source": edge.source, "output": edge.output, "target": edge.target, "rows": len(along)})
         return {"edges": edges, "nodes": nodes}
-
-    async def _node(self, graph: Graph, id: str, items: builtins.list[dict[str, Any]], write: bool, run: str | None,
-                    client: bool, scope: Scope) -> tuple[dict[str, builtins.list[dict[str, Any]]], dict[str, Any]]:
-        """What node ``id`` makes of ``items``: its rows by output, and the counts its type keeps (a Table write's rows
-        written, or that a dry run would write; a Task's model revisions)."""
-        step = Step(id, graph.settings[id], graph, self, write, run=run, client=client, scope=scope)
-        outputs = await NODE_TYPES[graph.nodes[id].type].run(step, items)
-        return outputs, step.stats
 
 
 def _spec_of(workflow: dict[str, Any]) -> WorkflowSpec:

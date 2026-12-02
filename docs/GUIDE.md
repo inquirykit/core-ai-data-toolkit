@@ -1158,14 +1158,12 @@ no row twice. Files are at most `MAX_FILE_BYTES`. The table's page in **Data**
 has Import, and CSV, JSON Lines and Parquet to export the rows its filters
 show.
 
-A Parquet file's rows are taken as JSON rows are: its columns by their names,
-each value as its column's type gives it (a list or a struct as JSON, a column
-of the JSON type as the JSON it holds, a date or a time as its ISO text, a
-decimal as a number, binary as its UTF-8 text), a null as no value, and an id
-that is a number as its text. A Parquet export has the CSV's columns, each of
-one type: a declared field's by the schema (a list or an object as JSON),
-another's by the values the rows hold (JSON when they differ). It is made
-whole before it is sent, in the system's temporary folder.
+A Parquet file's rows are taken as JSON rows are, each value as its column's
+type gives it (the import route's docs say how each type reads). A Parquet
+export has the CSV's columns, each of one type, and is made whole in the
+system's temporary folder before it is sent; a table with two fields whose
+names differ only in case (`Name` and `name`) exports as JSON Lines, not
+Parquet.
 
 ```bash
 # Import (admin key): the format from the Content-Type, or _format=csv|tsv|jsonl|json|parquet

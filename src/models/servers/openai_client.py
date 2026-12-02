@@ -108,7 +108,12 @@ class OpenAIClient:
         if request.timestamps:
             segments = [{"start": s["start"], "end": s["end"], "text": s.get("text", "").strip()}
                         for s in body.get("segments") or []]
-        return Transcript(text=body.get("text", "").strip(), language=body.get("language") or request.language,
+        heard = body.get("language")
+        if heard and len(heard) > 3:  # OpenAI's verbose_json names it (english); the contract's is its code (en)
+            from transformers.models.whisper.tokenization_whisper import TO_LANGUAGE_CODE
+
+            heard = TO_LANGUAGE_CODE.get(heard.lower())
+        return Transcript(text=body.get("text", "").strip(), language=heard or request.language,
                           duration=body.get("duration"), segments=segments)
 
     async def complete(self, request: Any) -> GeneratedText:

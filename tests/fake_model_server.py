@@ -187,7 +187,9 @@ class Handler(BaseHTTPRequestHandler):
         language = fields["language"].get_content() if "language" in fields else None
         reply = {"text": f" {text} ", "language": language}
         if fields["response_format"].get_content() == "verbose_json":
-            reply.update(duration=1.5, segments=[{"id": 0, "start": 0.0, "end": 1.5, "text": f" {text} "}])
+            # OpenAI's verbose_json names the language it heard (english), not its code.
+            reply.update(duration=1.5, language=language or "english",
+                         segments=[{"id": 0, "start": 0.0, "end": 1.5, "text": f" {text} "}])
         self._json(200, reply)
 
 

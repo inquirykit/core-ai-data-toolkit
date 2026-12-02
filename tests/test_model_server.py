@@ -341,7 +341,7 @@ def test_embeddings_and_transcriptions_go_to_their_server():
         out = await mgr.run_inference("local/stt", "speech-to-text", {
             "audio": base64.b64encode(b"RIFF1234").decode(), "filename": "a.wav", "timestamps": True,
         })
-        assert out["result"].duration == 1.5
+        assert (out["result"].duration, out["result"].language) == (1.5, "en")
         assert [s.model_dump() for s in out["result"].segments] == [
             {"start": 0.0, "end": 1.5, "text": "8 bytes of a.wav for whisper-1"}]
 

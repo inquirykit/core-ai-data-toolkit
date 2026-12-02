@@ -21,7 +21,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from core.priorities import PRIORITIES
 from db import Database, DocumentStore, Where, on_pool
@@ -223,13 +223,30 @@ class TaskStore(DocumentStore):
 
     @on_pool
     def put_schedule(self, row: dict[str, Any]) -> dict[str, Any]:
-        """Insert or replace a schedule (every column of SCHEDULE_COLUMNS given)."""
-        doc = {k: row.get(k) for k in SCHEDULE_COLUMNS}
-        doc["params"] = doc["params"] or {}
-        doc["enabled"] = bool(doc["enabled"])
+        """Insert a schedule (every column of SCHEDULE_COLUMNS given)."""
+        return self._put_schedule(lambda: row)
+
+    @on_pool
+    def change_schedule(self, id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
+        """Change some of a schedule's columns, the others as they are then: read and written under the write lock, so
+        a tick's mark of its run (``mark_schedule_run``) is never written over. None when it is not there."""
+        return self._put_schedule(lambda: (row := self._get_schedule(id)) and {**row, **changes})
+
+    def _put_schedule(self, made: Callable[[], dict[str, Any] | None]) -> dict[str, Any] | None:
         db = self._db()
-        self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "schedules", doc))
-        return self._get_schedule(row["id"])
+
+        def write() -> dict[str, Any] | None:
+            row = made()
+            if row is None:
+                return None
+            doc = {k: row.get(k) for k in SCHEDULE_COLUMNS}
+            doc["params"] = doc["params"] or {}
+            doc["enabled"] = bool(doc["enabled"])
+            self._t.write_row(db, WORKSPACE, "schedules", doc)
+            return self._get_schedule(row["id"])
+
+        with self._writes:
+            return self._commit(db, write)
 
     @on_pool
     def mark_schedule_run(self, id: str, now: float, task_id: str | None, next_run: float | None) -> None:

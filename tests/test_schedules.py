@@ -241,6 +241,41 @@ def test_any_kind_that_declares_itself_is_scheduled_and_one_undeclared_is_left_a
     asyncio.run(go())
 
 
+def test_a_schedule_saved_as_a_tick_marks_its_run_keeps_the_mark(own_db):
+    """A save reads the schedule, then writes it: a tick between the two must not have its run put back as due, or
+    the next tick submits that run again."""
+    from db.tables import TableStore
+    from tasks.store import TaskStore
+
+    store = TaskStore(own_db, TableStore(own_db))
+    submitted = []
+
+    async def submit(name, params, **fields):
+        submitted.append(name)
+        return await store.insert(f"t{time.time_ns()}", name, params, schedule_id=fields["schedule_id"], kind="echo")
+
+    async def go():
+        scheduler = schedule.Scheduler(TaskRunner(store))
+        scheduler.add(schedule.Schedulable("echo", check=lambda name, params: (name, params), submit=submit))
+        made = await scheduler.create(schedule.ScheduleSpec(job="x", interval_s=3600, name="before"), "echo")
+        due, read = made["next_run"], scheduler.get
+
+        async def read_then_tick(id, kind=None):
+            row = await read(id, kind)
+            if not submitted:
+                [task] = await scheduler.tick(now=due + 1)
+                assert await store.claim(task["id"])
+                await store.settle(task["id"], Ended("succeeded"))  # ended: the next tick would submit again
+            return row
+
+        scheduler.get = read_then_tick
+        saved = await scheduler.update(made["id"], schedule.ScheduleSpec(job="x", interval_s=3600, name="after"))
+        assert saved["name"] == "after" and saved["next_run"] == due + 3600 and saved["last_task_id"] is not None
+        assert await scheduler.tick(now=due + 16) == [] and len(submitted) == 1
+
+    asyncio.run(go())
+
+
 def test_a_schedule_whose_submit_fails_does_not_hold_up_the_others(own_db):
     from core.errors import NotFound
     from db.tables import TableStore

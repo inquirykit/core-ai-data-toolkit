@@ -278,10 +278,14 @@ class Scheduler:
         current = await self.get(id)
         fields = self.check(current["kind"], spec)
         now = time.time()
-        same = all(fields[k] == current[k] for k in ("cron", "interval_s", "enabled"))
-        next_run = current["next_run"] if same and current["next_run"] is not None else self._next(fields, now)
-        return await self._with_status(await self.store.put_schedule({**current, **fields, "updated": now,
-                                                                      "next_run": next_run}))
+        changes = {**fields, "updated": now}
+        # Its run as a tick marks it (next_run, last_run, last_task_id) is the tick's to write, unless the cadence moved.
+        if not all(fields[k] == current[k] for k in ("cron", "interval_s", "enabled")) or current["next_run"] is None:
+            changes["next_run"] = self._next(fields, now)
+        row = await self.store.change_schedule(id, changes)
+        if row is None:
+            raise NotFound("No such schedule")
+        return await self._with_status(row)
 
     async def delete(self, id: str) -> None:
         await self.get(id)

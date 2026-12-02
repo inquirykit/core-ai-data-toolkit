@@ -134,7 +134,7 @@ class WorkflowRunner:
         saved = spec.model_dump(mode="json")
         await self.store.update(id, saved)
         if _source_of(saved) != _source_of(current):
-            await self.store.set_last_read(id, 0)
+            await self.store.reset(id)
         await self._schedule(id, spec)
         return await self.store.get(id)
 
@@ -153,7 +153,7 @@ class WorkflowRunner:
     async def reset(self, id: str) -> dict[str, Any]:
         """Forget what runs with ``only_new`` read: the next one reads the whole table again."""
         await self.store.get(id)
-        await self.store.set_last_read(id, 0)
+        await self.store.reset(id)
         return await self.store.get(id)
 
     async def _schedule(self, id: str, spec: WorkflowSpec) -> None:
@@ -239,7 +239,8 @@ class WorkflowRunner:
             source = graph.settings[graph.source]
             state = {"spec": graph.spec.model_dump(mode="json"), "cursor": saved["last_read"] if source.only_new else 0,
                      "rows": 0, "pages": 0, "edges": [], "nodes": {},
-                     "upto": await self.tables.last_write(source.workspace, source.table)}
+                     "upto": await self.tables.last_write(source.workspace, source.table),
+                     "found": [saved["last_read"], saved["updated"]]}
             await self.tasks.checkpoint(run_id, state)
         else:
             graph = specs.check(WorkflowSpec.model_validate(state["spec"]))
@@ -267,7 +268,7 @@ class WorkflowRunner:
         finally:
             await scope.close()
         if source.only_new:
-            await self.store.set_last_read(workflow_id, state["upto"])
+            await self.store.advance(workflow_id, state["upto"], state["found"])
         return {"rows": state["rows"], "pages": state["pages"]}
 
     # ------------------------------------------------------------ dry run

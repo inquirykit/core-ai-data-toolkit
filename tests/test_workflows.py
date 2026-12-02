@@ -254,6 +254,41 @@ def test_only_new_reads_what_came_since_the_last_run_and_reset_reads_all_again(c
     assert start()["rows"] == 6
 
 
+def _held(gate):
+    """A classifier's answer once ``gate`` is set: a run waits on its first page until the test lets it go."""
+    async def predict(self, request):
+        while not gate.is_set():
+            await asyncio.sleep(0.01)
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+    return predict
+
+
+def test_a_run_that_ends_leaves_a_change_of_table_or_a_reset_made_while_it_ran(client, tickets, monkeypatch):
+    for i in range(3):
+        assert client.put(f"/db/wf/other/{i}", json={"body": f"other {i}"}).status_code == 201
+    assert client.put("/db/wf/tickets/9", json={"body": "the newest"}).status_code == 201
+    gate = threading.Event()
+    monkeypatch.setattr(Classifier, "predict", _held(gate))
+    body = spec([read(only_new=True), CLASSIFY, write("K", "seen")], [edge("A", "B"), edge("B", "K")], page_size=1)
+    workflow = client.post("/workflows", json=body).json()
+    start = lambda: client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    going = start()
+    until(lambda: client.get(f"/workflows/runs/{going['id']}").json()["status"] == "running")
+    other = {**body, "nodes": [read(only_new=True, table="other"), *body["nodes"][1:]]}
+    assert client.put(f"/workflows/{workflow['id']}", json=other).json()["last_read"] == 0
+    gate.set()
+    assert finished(client, going["id"])["status"] == "succeeded"
+    assert finished(client, start()["id"])["rows"] == 3
+    assert client.put("/db/wf/other/3", json={"body": "other 3"}).status_code == 201
+    gate.clear()
+    going = start()
+    until(lambda: client.get(f"/workflows/runs/{going['id']}").json()["status"] == "running")
+    assert client.post(f"/workflows/{workflow['id']}/reset").json()["last_read"] == 0
+    gate.set()
+    assert finished(client, going["id"])["status"] == "succeeded"
+    assert finished(client, start()["id"])["rows"] == 4
+
+
 async def _slowly(self, request):
     """A classifier's answer, a tenth of a second late: a run of the five tickets a page at a time takes half a second."""
     await asyncio.sleep(0.1)

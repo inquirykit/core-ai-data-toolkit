@@ -9,8 +9,10 @@ as its state: the spec it runs (the workflow as saved when it started), the
 write number it has read up to, the one it stops at, and its counts.
 """
 
+import time
 import uuid
 from typing import Any
+from collections.abc import Sequence
 
 from core.errors import NotFound
 from db import on_pool
@@ -54,8 +56,18 @@ class WorkflowStore(SpecStore):
         return saved
 
     @on_pool
-    def set_last_read(self, id: str, last_read: int) -> None:
-        self._set("", id, last_read=last_read)
+    def reset(self, id: str) -> None:
+        """Runs with only_new read the table from its start again: ``last_read`` 0, and the workflow marked changed,
+        so a run under way leaves it so (``advance``)."""
+        self._set("", id, last_read=0, updated=time.time())
+
+    @on_pool
+    def advance(self, id: str, last_read: int, found: Sequence[Any]) -> bool:
+        """Set ``last_read`` if the workflow is as a run found it as it started (``found``: its last_read and
+        updated), so a reset, a change of it, or a later run's end meanwhile is not undone; whether it was set."""
+        return bool(self._command(f"UPDATE {self.TABLE} SET last_read = $v WHERE scope = '' AND name = $n AND "
+                                  "coalesce(last_read, 0) = $last AND updated = $updated",
+                                  {"v": last_read, "n": id, "last": found[0], "updated": found[1]}))
 
     @on_pool
     def delete(self, id: str) -> None:

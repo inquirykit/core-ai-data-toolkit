@@ -1,6 +1,6 @@
 """
-Importing a file of rows into a /db table: CSV (or TSV), JSON Lines, or a JSON
-array of objects.
+Importing a file of rows into a /db table: CSV (or TSV), JSON Lines, a JSON
+array of objects, or Parquet.
 
 An import is a task of the kind "import" (tasks/runner.py), on the ref
 ``<workspace>/<table>``. Its file is streamed to disk as it arrives
@@ -20,7 +20,9 @@ whose CSV gave n 3. In a file whose numbers are written with a decimal comma
 (core/datafiles.py guesses it, for a ";" file), a cell written so ("-12,5") is
 a number, for a number field or an undeclared one, as a data file's summary and
 AutoGluon read it. An empty cell is no value. A JSON Lines or JSON row is an
-object, taken as written.
+object, taken as written. A Parquet row is too: its columns by their names,
+their values as their types give them (parquet.py), a null no value, and an id
+that is a number as its text.
 
 A row without an id gets one made from the task's start and the row's place in
 the file: a UUIDv7, as the routes make, so the rows sort after those made
@@ -67,15 +69,17 @@ from db.tables import TableStore
 from tasks.runner import FINISHED, ON_BUSY, Kind, TaskFailed, TaskRunner
 
 from . import cells
+from .parquet import MEDIA_TYPE, ParquetRows
 
 logger = logging.getLogger(__name__)
 
 KIND = "import"
-# The formats a file may be in: a CSV, the same with tabs, a JSON object a line, or a JSON array of objects.
-FORMATS = ("csv", "tsv", "jsonl", "json")
+# The formats a file may be in: a CSV, the same with tabs, a JSON object a line, a JSON array of objects, or Parquet.
+FORMATS = ("csv", "tsv", "jsonl", "json", "parquet")
 # What a file's media type says its format is.
 MEDIA_TYPES = {"text/csv": "csv", "text/tab-separated-values": "tsv", "application/jsonl": "jsonl",
-               "application/x-ndjson": "jsonl", "application/x-jsonlines": "jsonl", "application/json": "json"}
+               "application/x-ndjson": "jsonl", "application/x-jsonlines": "jsonl", "application/json": "json",
+               MEDIA_TYPE: "parquet"}
 # Rows a write takes: one statement.
 BATCH = 1000
 # Rows that did not fit kept on the task, with their line: the first ones.
@@ -110,9 +114,14 @@ def row_id(started_ms: int, salt: int, n: int) -> str:
     return f"{value:032x}"
 
 
-def _columns(rows: Rows) -> dict[str, str] | None:
-    """A CSV's columns, each with the field it fills (``field_name``); None for JSON, whose keys are the fields.
-    Unreadable when two columns would fill one field."""
+def _reader(path: Path, format: str) -> Rows | ParquetRows:
+    """The file's rows, read as its format. Blocking."""
+    return ParquetRows(path) if format == "parquet" else Rows(path, format)
+
+
+def _columns(rows: Rows | ParquetRows) -> dict[str, str] | None:
+    """A CSV's columns, each with the field it fills (``field_name``); None for JSON and Parquet, whose names are the
+    fields. Unreadable when two columns would fill one field."""
     if rows.format not in ("csv", "tsv"):
         return None
     fields = [field_name(column) for column in rows.names]
@@ -122,13 +131,15 @@ def _columns(rows: Rows) -> dict[str, str] | None:
     return dict(zip(rows.names, fields))
 
 
-def _batch(rows: Rows, columns: dict[str, str] | None, fields: dict[str, dict[str, Any]],
+def _batch(rows: Rows | ParquetRows, columns: dict[str, str] | None, fields: dict[str, dict[str, Any]],
            size: int) -> list[tuple[str, Row | str]]:
     """The next ``size`` rows of the file as the table's rows, each ``(where, row)``: a CSV's columns as their fields,
-    each cell of its field's type and an empty one no value; or why it does not fit (a text). None at the end.
-    Blocking."""
+    each cell of its field's type and an empty one no value; a Parquet row's id as text; or why it does not fit (a
+    text). None at the end. Blocking."""
     out = []
     for where, row in rows.batch(size):
+        if rows.format == "parquet" and isinstance(row, dict) and "id" in row:
+            row["id"] = str(row["id"])
         if columns is not None and isinstance(row, dict):
             try:
                 row = {columns[c]: (cell if columns[c] == "id" else cells.read(cell, fields.get(columns[c]), rows.number))
@@ -205,7 +216,7 @@ class Imports:
         started_ms = int(task["created"] * 1000)
         salt = int(hashlib.sha256(task["id"].encode()).hexdigest()[:9], 16)
         try:
-            reader = await asyncio.to_thread(Rows, path, params["format"])
+            reader = await asyncio.to_thread(_reader, path, params["format"])
         except Unreadable as e:
             raise TaskFailed(str(e), retry=False) from None
         try:

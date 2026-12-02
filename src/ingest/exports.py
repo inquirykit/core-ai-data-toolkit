@@ -1,6 +1,6 @@
 """
-A /db table's rows as a file to save, a page at a time: CSV or JSON Lines,
-either of which imports.py reads back.
+A /db table's rows as a file to save, a page at a time: CSV, JSON Lines or
+Parquet, each of which imports.py reads back.
 
 Imported into a table of the same schema, an export is the same rows again
 (cells.py writes each CSV cell as the import reads it back), but for:
@@ -19,25 +19,35 @@ Imported into a table of the same schema, an export is the same rows again
   become one (x and x_, a b and a_b, a and " a") is not imported at all: the
   import refuses a file two of whose columns are one field.
 
-JSON Lines brings every row back as it was, but for its vector. Cells are
-written as they are: one that looks like a spreadsheet's formula (=SUM(A1))
-is that text, which a spreadsheet opening the file may run.
+JSON Lines brings every row back as it was, but for its vector, and Parquet
+too, but that an undeclared field holding both whole numbers and fractions has
+its whole numbers back as 2.0 (parquet.py types the file's columns). A Parquet
+file cannot be written as its rows are read: the rows are written to a JSON
+Lines file first, made a Parquet file once they all are, and that is sent, both
+files in a folder of their own in the system's temporary folder, deleted after.
+Cells are written as they are: one that looks like a spreadsheet's formula
+(=SUM(A1)) is that text, which a spreadsheet opening the file may run.
 """
 
 import asyncio
 import csv
 import io
 import json
-from typing import Literal
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Any, Literal
 from collections.abc import AsyncIterator
 
 from core.errors import NotFound
 from db.tables import Filters, TableStore
 
-from . import cells
+from . import cells, parquet
 
 # Rows read for each part of the file sent.
 PAGE = 1000
+# Bytes of a Parquet file sent at a time.
+CHUNK = 1 << 20
 
 
 def _csv(lines: list[list[str]]) -> str:
@@ -54,14 +64,54 @@ def _text(page: list[dict], columns: list[str], fields: dict[str, dict]) -> str:
     return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in page)
 
 
-async def exported(tables: TableStore, workspace: str, table: str, format: Literal["csv", "jsonl"],
-                   filters: Filters, search: str | None) -> AsyncIterator[str]:
-    """The text of the file of the rows ``filters`` and ``search`` select, by id, as it is to be sent: CSV (a header
-    of id, the declared fields, then the others by name) or JSON Lines. The first page is read before this returns,
-    so a bad filter is refused before any of the file is sent; NotFound for a table that is not there."""
+def _append(path: Path, page: list[dict], seen: dict[str, str]) -> None:
+    """Add a page of rows to the JSON Lines file at ``path``, and their fields' types to ``seen`` (parquet.kinds).
+    Blocking."""
+    parquet.kinds(seen, page)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(_text(page, [], {}))
+
+
+async def exported(tables: TableStore, workspace: str, table: str, format: Literal["csv", "jsonl", "parquet"],
+                   filters: Filters, search: str | None) -> AsyncIterator[str | bytes]:
+    """The file of the rows ``filters`` and ``search`` select, by id, as it is to be sent: CSV (a header of id, the
+    declared fields, then the others by name), JSON Lines, or Parquet (its columns in the CSV's order). The first page
+    is read before this returns, so a bad filter is refused before any of the file is sent; NotFound for a table that
+    is not there."""
     if not await tables.table_there(workspace, table):
         raise NotFound(f"No table {workspace}/{table}")
     first = await tables.page_after(workspace, table, filters, search, None, PAGE)
+
+    async def pages() -> AsyncIterator[list[dict[str, Any]]]:
+        page = first
+        while page:
+            yield page
+            if len(page) < PAGE:
+                break
+            page = await tables.page_after(workspace, table, filters, search, page[-1]["id"], PAGE)
+
+    if format == "parquet":
+        schema = await tables.schema(workspace, table, 0)
+
+        async def made() -> AsyncIterator[bytes]:
+            folder = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix="export-"))
+            try:
+                lines, out, seen = folder / "rows.jsonl", folder / "rows.parquet", {}
+                await asyncio.to_thread(lines.touch)
+                async for page in pages():
+                    await asyncio.to_thread(_append, lines, page, seen)
+                await asyncio.to_thread(parquet.write, lines, parquet.columns(schema["fields"], seen), out)
+                f = await asyncio.to_thread(open, out, "rb")
+                try:
+                    while chunk := await asyncio.to_thread(f.read, CHUNK):
+                        yield chunk
+                finally:
+                    await asyncio.to_thread(f.close)
+            finally:
+                await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
+
+        return made()
+
     columns: list[str] = []
     fields: dict[str, dict] = {}
     if format == "csv":
@@ -73,13 +123,9 @@ async def exported(tables: TableStore, workspace: str, table: str, format: Liter
         fields.update({"id": {"name": "id", "type": "string"}, **{f["name"]: f for f in schema["fields"]}})
 
     async def lines() -> AsyncIterator[str]:
-        page = first
         if columns:
             yield _csv([columns])
-        while page:
+        async for page in pages():
             yield await asyncio.to_thread(_text, page, columns, fields)
-            if len(page) < PAGE:
-                break
-            page = await tables.page_after(workspace, table, filters, search, page[-1]["id"], PAGE)
 
     return lines()

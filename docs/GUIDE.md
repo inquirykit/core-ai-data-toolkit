@@ -1016,8 +1016,8 @@ curl 'localhost:8000/db?all=true'
 | `POST /db/{ws}/_transaction` | `{puts?: {table: rows}, deletes?: {table: ids}, edges?, delete_edges?}` | `204`; all applied, or none |
 | `GET /db/{ws}/{table}` | | `{rows, next?}`; see the parameters below |
 | `GET /db/{ws}/{table}/_count` | | `{count}`; takes the same filters and `_search` |
-| `GET /db/{ws}/{table}/_export?_format=csv` | | every row the filters and `_search` select, as a CSV or (`jsonl`) JSON Lines file (below) |
-| `POST /db/{ws}/{table}/_import` (admin) | a CSV, TSV, JSON Lines or JSON file | `202` + the import's task (below) |
+| `GET /db/{ws}/{table}/_export?_format=csv` | | every row the filters and `_search` select, as a CSV, (`jsonl`) JSON Lines or (`parquet`) Parquet file (below) |
+| `POST /db/{ws}/{table}/_import` (admin) | a CSV, TSV, JSON Lines, JSON or Parquet file | `202` + the import's task (below) |
 | `POST /db/{ws}/{table}` | row | `201` + the row, with `Location`; a missing id is made (UUIDv7); `409` if taken |
 | `DELETE /db/{ws}/{table}` (admin) | | `204`; drops the table (a bucket with its files) |
 | `GET /db/{ws}/{table}/_schema?_sample=500` | | `{fields, strict, observed}` |
@@ -1135,8 +1135,8 @@ the others.
 ### Importing and exporting rows
 
 An admin imports a file of rows into a table: a CSV (or TSV) whose first line
-names its columns, JSON Lines (an object a line) or a JSON array of objects.
-It is UTF-8 text (a byte order mark before it, as Excel's "CSV UTF-8" writes,
+names its columns, JSON Lines (an object a line), a JSON array of objects, or
+Parquet. A text file is UTF-8 (a byte order mark before it, as Excel's "CSV UTF-8" writes,
 is left out), read as a training job and a data file's summary read it: the
 same delimiter, a header's names trimmed (one with a column of no name, or two
 of one name, is refused), and a JSON file either an array or an object a line.
@@ -1155,10 +1155,20 @@ order. A row that does not fit is skipped, and the task's result counts the
 rows `written` and `skipped`, with the first `errors` by line. An import the
 service stopped under goes on from its last batch at the next start, writing
 no row twice. Files are at most `MAX_FILE_BYTES`. The table's page in **Data**
-has Import, and CSV and JSON Lines to export the rows its filters show.
+has Import, and CSV, JSON Lines and Parquet to export the rows its filters
+show.
+
+A Parquet file's rows are taken as JSON rows are: its columns by their names,
+each value as its column's type gives it (a list or a struct as JSON, a column
+of the JSON type as the JSON it holds, a date or a time as its ISO text, a
+decimal as a number, binary as its UTF-8 text), a null as no value, and an id
+that is a number as its text. A Parquet export has the CSV's columns, each of
+one type: a declared field's by the schema (a list or an object as JSON),
+another's by the values the rows hold (JSON when they differ). It is made
+whole before it is sent, in the system's temporary folder.
 
 ```bash
-# Import (admin key): the format from the Content-Type, or _format=csv|tsv|jsonl|json
+# Import (admin key): the format from the Content-Type, or _format=csv|tsv|jsonl|json|parquet
 curl -X POST localhost:8000/db/shop/products/_import -H 'Content-Type: text/csv' --data-binary @products.csv
 # Its task: status, progress, then {written, skipped, errors}
 curl 'localhost:8000/queue?kind=import&ref=shop/products&limit=1'
@@ -1166,6 +1176,7 @@ curl 'localhost:8000/queue?kind=import&ref=shop/products&limit=1'
 # Export (a client key that reads the table may): every row the filters select, by id, a page at a time
 curl -o cheap.csv 'localhost:8000/db/shop/products/_export?price:lt=5'
 curl -o all.jsonl 'localhost:8000/db/shop/products/_export?_format=jsonl'
+curl -o all.parquet 'localhost:8000/db/shop/products/_export?_format=parquet'
 
 # An export imports back as its rows into a table of the same schema: give the copy products' fields first
 # (here name and price), then import the export into it
@@ -1191,7 +1202,9 @@ written). A name comes back as it is only when it is ASCII letters, digits and
 any other is renamed as the import names columns (`First Name` is `First_Name`,
 `x_` is `x`, `2024` is `f_2024`, `é` is `f_`), and an export with two names that
 become one (`x` and `x_`, `a b` and `a_b`) is refused whole by the import. JSON
-Lines brings every row back as it was, whatever its names.
+Lines brings every row back as it was, whatever its names, and so does Parquet,
+but that an undeclared field holding both whole numbers and fractions has its
+whole numbers back as `2.0`.
 
 An export is data: a cell that looks like a spreadsheet's formula (`=SUM(A1)`)
 is written as it is, and a spreadsheet that opens the file may run it.

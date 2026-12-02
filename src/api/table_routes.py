@@ -48,7 +48,7 @@ from db.tables import (
 )
 from core.config import Config
 from core.errors import Refused
-from ingest import FORMATS, format_of
+from ingest import FORMATS, PARQUET, format_of
 from ingest.exports import exported
 from tasks.runner import public
 from . import audit, deps
@@ -606,53 +606,61 @@ async def bulk_delete(store: deps.Tables, workspace: str, table: str, body: Ids)
     "/{workspace}/{table}/_import", status_code=202, **responses.answering(responses.Task),
     openapi_extra={"requestBody": {"required": True, "description": "The file's bytes, as they are",
                                    "content": {t: {"schema": {"type": "string", "format": "binary"}}
-                                               for t in ("text/csv", "application/jsonl", "application/json")}}},
+                                               for t in ("text/csv", "application/jsonl", "application/json",
+                                                         PARQUET)}}},
 )
 async def import_rows(
     imports: deps.Imports, request: Request, workspace: str, table: str,
     format: Literal[FORMATS] | None = Query(None, alias="_format",
-                                            description="csv, tsv, jsonl or json (an array of objects); without it, "
-                                                        "the Content-Type's: text/csv, text/tab-separated-values, "
-                                                        "application/jsonl or application/json"),
+                                            description="csv, tsv, jsonl, json (an array of objects) or parquet; "
+                                                        "without it, the Content-Type's: text/csv, "
+                                                        "text/tab-separated-values, application/jsonl, "
+                                                        f"application/json or {PARQUET}"),
 ):
-    """Queue the import of the request's body, a file of rows, into the table (made by its first rows if it is not
-    there): the task (GET /queue?kind=import&ref=<workspace>/<table> follows it). The file is streamed to disk, then
-    written a batch of rows at a time as PUT .../_bulk writes them, each row checked against the table's schema. A
-    CSV's first line names its columns (``id`` the row's id), each cell read as its declared field's type, else as a
-    filter reads it (a JSON list or object as one); a JSON row is an object. A row with an id replaces the row of that id; one without gets a new
-    one. A row that does not fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the
-    first ``errors`` and their lines. An import the service stopped under goes on after its last batch, writing no
-    row twice. 413 past MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not
-    there; 403 for a kept table, the service's own or a bucket, as a write of its rows is; 400 for a bad name, or no
-    format."""
+    """Queue the import of the request's body, a file of rows (CSV, TSV, JSON Lines, a JSON array or Parquet), into the
+    table (made by its first rows if it is not there): the task (GET /queue?kind=import&ref=<workspace>/<table>
+    follows it). The file is streamed to disk, then written a batch of rows at a time as PUT .../_bulk writes them,
+    each row checked against the table's schema. A CSV's first line names its columns (``id`` the row's id), each
+    cell read as its declared field's type, else as a filter reads it (a JSON list or object as one); a JSON row is
+    an object; a Parquet row's values are its columns' types (a list or a struct as JSON, a date as its ISO text, a
+    null no value). A row with an id replaces the row of that id; one without gets a new one. A row that does not
+    fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the first ``errors`` and
+    their lines. An import the service stopped under goes on after its last batch, writing no row twice. 413 past
+    MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not there; 403 for a kept
+    table, the service's own or a bucket, as a write of its rows is; 400 for a bad name, or no format."""
     format = format or format_of(request.headers.get("content-type"))
     if format is None:
-        raise Refused("Say the file's format: _format=csv, tsv, jsonl or json, or its Content-Type")
+        raise Refused("Say the file's format: _format=csv, tsv, jsonl, json or parquet, or its Content-Type")
     return public(await imports.submit(workspace, table, format, streamed_body(request), said_length(request)))
 
 
 @router.get(
     "/{workspace}/{table}/_export", response_class=StreamingResponse,
-    responses={200: {"description": "The rows, as CSV or JSON Lines",
+    responses={200: {"description": "The rows, as CSV, JSON Lines or Parquet",
                      "content": {"text/csv": {"schema": {"type": "string"}},
-                                 "application/jsonl": {"schema": {"type": "string"}}}}},
+                                 "application/jsonl": {"schema": {"type": "string"}},
+                                 PARQUET: {"schema": {"type": "string", "format": "binary"}}}}},
 )
 async def export_rows(
     store: deps.Tables, request: Request, workspace: str, table: str,
-    format: Literal["csv", "jsonl"] = Query("csv", alias="_format", description="csv, or jsonl: a row a line"),
+    format: Literal["csv", "jsonl", "parquet"] = Query("csv", alias="_format",
+                                                       description="csv, jsonl (a row a line) or parquet"),
     search: str | None = SEARCH,
 ):
     """Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as
-    a file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its JSON,
-    a field with no value empty, an undeclared text that would read back as something else as its JSON) or JSON Lines
-    (each row as the list gives it). POST .../_import reads either back as the same rows, but that a CSV brings back
-    an empty text as no value, and a field name the import changes (First Name as First_Name). Rows come without their
-    vector field, and an import replaces rows whole, so importing an export again drops the vectors that were given
-    rather than made by the field's model (those are made again). Read a page at a time as it is sent, so any number
-    of rows takes little memory; rows written meanwhile may or may not be in it. 404 for a table that is not there."""
+    a file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its
+    JSON, a field with no value empty, an undeclared text that would read back as something else as its JSON),
+    JSON Lines (each row as the list gives it), or Parquet (the CSV's columns, each of one type: a declared field's
+    by the schema, another's by the values it holds, JSON when they differ; made whole before it is sent). POST
+    .../_import reads each back as the same rows, but that a CSV brings back an empty text as no value, and a field
+    name the import changes (First Name as First_Name), and Parquet an undeclared field's whole number as 2.0 when
+    the field holds fractions too. Rows come without their vector field, and an import replaces rows whole, so
+    importing an export again drops the vectors that were given rather than made by the field's model (those are
+    made again). Read a page at a time as it is sent, so any number of rows takes little memory; rows written
+    meanwhile may or may not be in it. 404 for a table that is not there."""
     # Its first page read before the answer starts, so a bad filter is a 400, not a cut file.
     lines = await exported(store, workspace, table, format, _filters(request, {"_format", "_search"}), search)
-    media = "text/csv; charset=utf-8" if format == "csv" else "application/jsonl"
+    media = {"csv": "text/csv; charset=utf-8", "jsonl": "application/jsonl", "parquet": PARQUET}[format]
     return StreamingResponse(lines, media_type=media,
                              headers={"Content-Disposition": f'attachment; filename="{table}.{format}"'})
 

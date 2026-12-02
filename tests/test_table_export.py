@@ -1,9 +1,11 @@
-"""GET /db/{workspace}/{table}/_export: every row the filters select, as CSV or JSON Lines, read a page at a time."""
+"""GET /db/{workspace}/{table}/_export: every row the filters select, as CSV, JSON Lines or Parquet, read a page at a
+time."""
 
 import csv
 import io
 import json
 
+import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
@@ -54,6 +56,37 @@ def test_jsonl_has_the_rows_as_the_list_gives_them_filtered(client, small_pages)
     lines = [json.loads(line) for line in r.text.splitlines()]
     assert [row["id"] for row in lines] == ["r011", "r013", "r015", "r017", "r019"]
     assert lines[0] == {"id": "r011", "n": 11, "title": 'row, "11"', "tags": ["a"]}
+
+
+def parquet_rows(content: bytes, tmp_path) -> tuple[list[tuple[str, str]], list[dict]]:
+    """A Parquet file's columns, each with its type, and its rows."""
+    path = tmp_path / "rows.parquet"
+    path.write_bytes(content)
+    con = duckdb.connect(":memory:")
+    try:
+        columns = [(name, kind) for name, kind, *_ in con.execute("DESCRIBE SELECT * FROM read_parquet($p)",
+                                                                  {"p": str(path)}).fetchall()]
+        records = con.execute("SELECT * FROM read_parquet($p)", {"p": str(path)}).fetchall()
+    finally:
+        con.close()
+    return columns, [dict(zip([name for name, _ in columns], record)) for record in records]
+
+
+def test_parquet_is_typed_by_the_schema_and_by_the_values_filtered(client, small_pages, tmp_path):
+    r = client.get("/db/out/items/_export?_format=parquet")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/vnd.apache.parquet"
+    assert 'filename="items.parquet"' in r.headers["content-disposition"]
+    columns, rows = parquet_rows(r.content, tmp_path)
+    # The id, the declared fields (a list as JSON), then the others by name: an object JSON, a boolean BOOLEAN.
+    assert columns == [("id", "VARCHAR"), ("n", "BIGINT"), ("tags", "JSON"), ("title", "VARCHAR"), ("extra", "JSON"),
+                       ("flag", "BOOLEAN")]
+    assert [row["id"] for row in rows] == [f"r{i:03}" for i in range(25)]
+    assert rows[3] == {"id": "r003", "n": 3, "tags": '["a"]', "title": 'row, "3"', "extra": '{"deep":3}', "flag": None}
+    some = client.get("/db/out/items/_export?_format=parquet&n:gte=10&n:lt=20&tags=a")
+    assert [row["id"] for row in parquet_rows(some.content, tmp_path)[1]] == ["r011", "r013", "r015", "r017", "r019"]
+    none = client.get("/db/out/items/_export?_format=parquet&n:gt=100")
+    assert parquet_rows(none.content, tmp_path) == ([("id", "VARCHAR"), ("n", "BIGINT"), ("tags", "JSON"),
+                                                     ("title", "VARCHAR")], [])
 
 
 def test_a_bad_filter_is_refused_before_the_file_starts(client):
@@ -131,6 +164,12 @@ def test_a_csv_export_imports_back_as_its_rows(client):
 def test_a_json_lines_export_imports_back_exactly(client):
     before, after = trip(client, "jsonl")
     assert after == before
+
+
+def test_a_parquet_export_imports_back_as_its_rows(client):
+    before, after = trip(client, "parquet")
+    # But that a null is no value, as Parquet has no field missing from a row.
+    assert after == {id: {k: v for k, v in row.items() if v is not None} for id, row in before.items()}
 
 
 def test_a_csv_export_whose_names_become_one_field_is_not_imported(client):

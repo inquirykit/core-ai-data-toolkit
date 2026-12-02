@@ -32,7 +32,7 @@ ai_toolkit/
 │   ├── monitoring/           # The request log with its traces, model events, the audit log, host and GPU figures
 │   ├── playground/           # The playground's saved conversations and prompt presets
 │   ├── buckets/              # The files of the /db buckets, and their copies at remotes outside the service
-│   ├── ingest/               # Rows brought into /db tables and what they lack, each a kind of task: files of rows imported (imports.py), the vectors of rows written before their vector field (vectors.py)
+│   ├── ingest/               # Rows brought into /db tables and what they lack, each a kind of task: files of rows imported (imports.py, Parquet's in parquet.py), the vectors of rows written before their vector field (vectors.py)
 │   ├── workflows/            # A table's rows through a graph of nodes, a kind of task (nodes.py: the node types)
 │   ├── access/               # The client keys an admin makes, one per server or machine, what each may reach (grants.py), how much each may send (limits.py) and sends (usage.py)
 │   ├── views/                # Views and dashboards: saved reads over a workspace, run within limits

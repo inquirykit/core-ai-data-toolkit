@@ -1,10 +1,12 @@
-"""POST /db/{workspace}/{table}/_import: a file of rows (CSV, TSV, JSON Lines, a JSON array) imported by a task, a
-batch at a time, the rows that do not fit skipped and counted; and an import resumed writes no row twice."""
+"""POST /db/{workspace}/{table}/_import: a file of rows (CSV, TSV, JSON Lines, a JSON array, Parquet) imported by a
+task, a batch at a time, the rows that do not fit skipped and counted; and an import resumed writes no row twice."""
 
 import asyncio
 import json
 import re
+from pathlib import Path
 
+import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
@@ -49,6 +51,16 @@ def imported(client, table, body, query="", content_type="text/csv", status="suc
 
 def rows(client, table, query=""):
     return client.get(f"/db/inn/{table}?_limit=1000{query}").json()["rows"]
+
+
+def parquet(path: Path, select: str) -> Path:
+    """The Parquet file ``path`` of the rows ``select`` gives, as DuckDB writes one."""
+    con = duckdb.connect(":memory:")
+    try:
+        con.sql(select).write_parquet(str(path))
+    finally:
+        con.close()
+    return path
 
 
 def test_a_csv_is_read_as_the_declared_types_and_the_rows_that_do_not_fit_are_skipped(client):
@@ -113,8 +125,31 @@ def test_a_csv_split_by_semicolons_and_one_of_a_column(client):
     assert imported(client, "said", quoted)["result"]["written"] == 20
 
 
+def test_a_parquet_file_is_read_by_its_columns_types(client, tmp_path):
+    schema = {"fields": [{"name": "n", "type": "integer"}, {"name": "price", "type": "number"},
+                         {"name": "tags", "type": "string", "list": True}]}
+    assert client.put("/db/inn/pq/_schema", json=schema).status_code == 200
+    body = parquet(tmp_path / "rows.parquet", """
+        SELECT * FROM (VALUES
+          (1, 7, 1.5::DECIMAL(4, 2), ['a', 'b'], {'k': [1]}, DATE '2024-01-02', '{"j": 1}'::JSON, 'hi'::BLOB, NULL),
+          (2, NULL, 2.0::DECIMAL(4, 2), [], NULL, NULL, NULL, 'ok'::BLOB, NULL),
+          (3, 9, 3.0::DECIMAL(4, 2), ['c'], NULL, NULL, NULL, '\\xFF'::BLOB, 'x')
+        ) t(id, n, price, tags, deep, day, j, raw, note)""").read_bytes()
+    # Its format from the Content-Type; a null is no value, a struct an object, a JSON column the JSON it holds, a
+    # date its ISO text, binary its text, and an id that is a number its text.
+    task = imported(client, "pq", body, content_type="application/vnd.apache.parquet")
+    assert (task["result"]["written"], task["result"]["skipped"]) == (2, 1)
+    assert task["result"]["errors"] == ["row 3: binary that is not UTF-8 text"]
+    assert {r["id"]: r for r in rows(client, "pq")} == {
+        "1": {"id": "1", "n": 7, "price": 1.5, "tags": ["a", "b"], "deep": {"k": [1]}, "day": "2024-01-02",
+              "j": {"j": 1}, "raw": "hi"},
+        "2": {"id": "2", "price": 2.0, "tags": [], "raw": "ok"},
+    }
+
+
 @pytest.mark.parametrize("body,fmt,error", [
     (b'[{"n": 1}, oops]', "json", "cannot be read"),
+    (b"id,n\n1,2\n", "parquet", "cannot be read as Parquet"),
     (b"a,a\n1,2\n", "csv", "Two columns"),
     ("n\n1\n".encode("utf-16"), "csv", "not UTF-8"),
 ])
@@ -180,13 +215,17 @@ class Tasks:
         self.state = state
 
 
-def test_an_import_resumed_writes_no_row_twice(own_db, tmp_path, monkeypatch):
+@pytest.mark.parametrize("format", ["csv", "parquet"])
+def test_an_import_resumed_writes_no_row_twice(own_db, tmp_path, monkeypatch, format):
     monkeypatch.setattr(imports_module, "BATCH", 2)
     tables = TableStore(own_db)
     (tmp_path / "imports").mkdir()
-    (tmp_path / "imports" / "t1").write_text("word\n" + "".join(f"w{i}\n" for i in range(5)))
+    if format == "csv":
+        (tmp_path / "imports" / "t1").write_text("word\n" + "".join(f"w{i}\n" for i in range(5)))
+    else:
+        parquet(tmp_path / "imports" / "t1", "SELECT 'w' || range AS word FROM range(5)")
     task = {"id": "t1", "created": 1_700_000_000.0, "params": {"workspace": "default", "table": "words",
-                                                               "format": "csv"}}
+                                                               "format": format}}
 
     async def scenario():
         # Stopped after its second batch was written, before it was noted: the checkpoint says one batch is done.

@@ -89,6 +89,8 @@ conflicts = [[{ group = "cpu" }, { group = "cuda" }]]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Every run lists its slowest tests that took over a second, so a new slow one is seen when it comes.
+addopts = "--durations=10 --durations-min=1"
 markers = [
     "schemathesis: the API against its OpenAPI schema (tests/test_schemathesis.py); skip with -m 'not schemathesis'",
 ]

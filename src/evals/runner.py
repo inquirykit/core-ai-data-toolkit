@@ -66,7 +66,7 @@ from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
 from . import scoring
 from .scoring import Judge, Threshold
-from .store import EvalStore
+from .store import SPLITS, EvalStore
 
 logger = logging.getLogger(__name__)
 
@@ -344,7 +344,7 @@ class RunExecutor:
         run = await self.store.run(run_id)
         dataset = await self.store.dataset(run["dataset_id"])
         # One side of the split, or every example (a run made before runs had a split too).
-        side = run.get("split") if run.get("split") in ("test", "train") and dataset["test_share"] else None
+        side = run.get("split") if run.get("split") in SPLITS and dataset["test_share"] else None
         tested = dataset["test_examples"]
         await self.store.start_run(run_id, {None: dataset["examples"], "test": tested,
                                             "train": dataset["examples"] - tested}[side])

@@ -134,6 +134,12 @@ def _spans(entities: Any, text: str) -> list[dict[str, Any]]:
             and type(s.get("start")) is int and type(s.get("end")) is int and 0 <= s["start"] < s["end"] <= len(text)]
 
 
+def _referenced(example: dict[str, Any], reference: Any) -> dict[str, Any]:
+    """The example's row as written with ``reference``: its declared fields, the reference, and the text searched."""
+    doc = {k: v for k, v in example.items() if k in TABLES["examples"].fields or k == "id"}
+    return {**doc, "reference": _json(reference), "text": text_of([doc.get("input"), reference])}
+
+
 def _suggested(output: Any, text: Any, choices: dict[str, str]) -> tuple[Any, float | None]:
     """The reference a suggestion (a model's output for an example) labels it with, as the labeler saves one, and how
     sure the model was: a classifier's label (the dataset's choice it is, ignoring case, when it has ``choices``,
@@ -223,10 +229,15 @@ class EvalStore(DocumentStore):
         """Set the choices the dataset's references are picked from when labeling, the share of its examples held out
         for testing, or both; what is not given stays."""
         db = self._db()
-        dataset = self._dataset(dataset_id)
-        doc = {k: dataset[k] for k in ("id", "name", "description", "created", "labels", "test_share")}
-        doc.update({k: v for k, v in (("labels", labels), ("test_share", test_share)) if v is not None})
-        self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "datasets", doc))
+
+        def update() -> None:
+            # Read in the transaction: a save of the labels and one of the share at once keep each other's.
+            dataset = self._dataset(dataset_id)
+            doc = {k: dataset[k] for k in ("id", "name", "description", "created", "labels", "test_share")}
+            doc.update({k: v for k, v in (("labels", labels), ("test_share", test_share)) if v is not None})
+            self._t.write_row(db, WORKSPACE, "datasets", doc)
+
+        self._commit(db, update)
         return self._dataset(dataset_id)
 
     @on_pool
@@ -351,8 +362,7 @@ class EvalStore(DocumentStore):
         row = self._one(f"SELECT * FROM {EXAMPLE} WHERE id = $id AND dataset_id = $d", {"id": example_id, "d": dataset_id})
         if row is None:
             raise NotFound(f"No example {example_id!r}")
-        doc = {k: v for k, v in decoded(row).items() if k in TABLES["examples"].fields or k == "id"}
-        doc.update(reference=_json(reference), text=text_of([doc.get("input"), reference]))
+        doc = _referenced(decoded(row), reference)
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "examples", doc))
         return self._example_rows([decoded(self._one(f"SELECT * FROM {EXAMPLE} WHERE id = $id", {"id": example_id}))])[0]
 
@@ -403,8 +413,7 @@ class EvalStore(DocumentStore):
                 reference, sure = _suggested(suggestion, (doc.get("input") or {}).get("text"), choices)
                 if reference is None or (min_confidence is not None and (sure is None or sure < min_confidence)):
                     continue
-                doc = {k: v for k, v in doc.items() if k in TABLES["examples"].fields or k == "id"}
-                docs.append({**doc, "reference": _json(reference), "text": text_of([doc.get("input"), reference])})
+                docs.append(_referenced(doc, reference))
             self._t.write_rows(db, WORKSPACE, "examples", docs)
             return len(docs)
 

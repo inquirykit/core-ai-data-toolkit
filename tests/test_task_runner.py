@@ -636,6 +636,32 @@ def test_a_retry_is_queued_without_a_word_to_the_kind_which_hears_only_the_last_
     assert ended == ["succeeded"] and events == [("thing.finished", "succeeded")]
 
 
+@pytest.mark.parametrize("resume", [True, False])
+def test_a_cancelled_error_of_the_runs_own_is_a_failure_not_a_stop_of_the_service(store, monkeypatch, resume):
+    """Work a run awaits may be cancelled by something else: the run fails as for any error, and is retried, rather
+    than taken for the service stopping under it (which a resumable kind would resume at once, without end)."""
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.01)
+    starts = []
+
+    async def run(task):
+        starts.append(task["id"])
+        gone = asyncio.get_running_loop().create_future()
+        gone.cancel()
+        await gone
+
+    async def scenario():
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run, on_interrupt="resume" if resume else "fail"))
+        await tasks.start()
+        task = await tasks.submit("thing", ref="x", retries=1)
+        await until_async(lambda: _status(store, task["id"], FAILED))
+        await tasks.stop()
+        return await tasks.get(task["id"])
+
+    failed = asyncio.run(scenario())
+    assert len(starts) == 2 and failed["retried"] == 1 and failed["error"].startswith("CancelledError")
+
+
 def test_a_run_whose_result_is_not_json_fails_and_its_kind_hears_it(store):
     async def scenario():
         heard = []

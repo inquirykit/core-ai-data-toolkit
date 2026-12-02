@@ -460,15 +460,14 @@ class TaskRunner:
             if row["timeout_s"]:
                 watchdog = asyncio.create_task(self._watch(kind, row, running), name=f"timeout-{id}")
             result = await kind.run(row)
-        except asyncio.CancelledError:
-            if not running.timed_out:  # the service is stopping
-                await asyncio.shield(self._interrupted(id, kind.name, died=False))
-                raise
-            # It ran past its timeout and did not stop when asked: the watchdog cancelled it.
-            this.uncancel()
-            self._ending.add(this)
-            ended = await self._settle(kind, id, Ended("failed", error=self._timeout_error(row)))
-        except Exception as e:
+        except (Exception, asyncio.CancelledError) as e:
+            if isinstance(e, asyncio.CancelledError):
+                if this.cancelling() and not running.timed_out:  # the service is stopping
+                    await asyncio.shield(self._interrupted(id, kind.name, died=False))
+                    raise
+                # The watchdog cancelled it (it ran past its timeout and did not stop when asked), or work it awaited
+                # was cancelled by something else: a failure, as any other.
+                this.uncancel()
             self._ending.add(this)
             ended = await self._settle(kind, id, self._outcome(row, running, e))
             # A failure of its own (not one it said, nor a timeout) is logged with its traceback, once the store has
@@ -491,7 +490,7 @@ class TaskRunner:
         if ended is not None and ended["status"] in FINISHED:
             await self._finished(ended)
 
-    def _outcome(self, row: dict[str, Any], running: Running, e: Exception) -> Ended:
+    def _outcome(self, row: dict[str, Any], running: Running, e: BaseException) -> Ended:
         """How a run that raised ``e`` ended: stopped for a cancel, or failed (by a timeout, or as it says)."""
         if isinstance(e, TaskCancelled) and not running.timed_out:
             return Ended("cancelled")

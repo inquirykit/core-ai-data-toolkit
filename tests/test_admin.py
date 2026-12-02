@@ -154,7 +154,7 @@ def test_warns_of_cpu_torch_beside_a_gpu(monkeypatch):
 
 ADMIN_ROUTES = [
     ("get", "/admin/stats"),
-    ("get", f"/admin/timeline?since={time.time() - 60}"),
+    ("get", "/admin/timeline?since={a_minute_ago}"),
     ("get", "/admin/events"),
     ("get", "/admin/requests"),
     ("get", "/admin/logs"),
@@ -166,6 +166,8 @@ ADMIN_ROUTES = [
 
 @pytest.mark.parametrize("method, path", ADMIN_ROUTES)
 def test_admin_routes_need_the_admin_key(client, monkeypatch, method, path):
+    # The time is filled in here, not in the test's name, which must be the same in every process that collects it.
+    path = path.format(a_minute_ago=time.time() - 60)
     monkeypatch.setattr(Config, "API_KEY", "client-key")
     monkeypatch.setattr(Config, "ADMIN_API_KEY", "admin-key")
     call = getattr(client, method)

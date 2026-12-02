@@ -190,13 +190,20 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
         )}
       </div>
       {/* Keyed by whether there is a split, so its side starts at the train side once a share is set. */}
-      {left ? <AcceptSuggestions key={dataset.test_share > 0 ? "split" : "whole"} dataset={dataset} runId={runId} /> : null}
+      {left ? (
+        <AcceptSuggestions
+          key={dataset.test_share > 0 ? "split" : "whole"}
+          dataset={dataset}
+          runId={runId}
+          runSplit={props.runs.find((r) => r.id === runId)?.split ?? null}
+        />
+      ) : null}
     </div>
   );
 }
 
 /** Every suggestion at least so sure taken as its example's reference at once (of one side of the split, or all). */
-function AcceptSuggestions(props: { dataset: Dataset; runId: string }) {
+function AcceptSuggestions(props: { dataset: Dataset; runId: string; runSplit: Run["split"] }) {
   const client = useApi();
   const { dataset } = props;
   const [least, setLeast] = useState("0.9");
@@ -238,6 +245,11 @@ function AcceptSuggestions(props: { dataset: Dataset; runId: string }) {
         onConfirm={accept.run}
       />
       <Notice notice={accept.notice} />
+      {side && props.runSplit && props.runSplit !== "all" && props.runSplit !== side && (
+        <p className="basis-full text-xs text-muted-foreground">
+          This run answered the {props.runSplit} side only, so it suggests nothing for the {side} side: run the model on the {side} side (or all) to accept its labels there.
+        </p>
+      )}
     </div>
   );
 }

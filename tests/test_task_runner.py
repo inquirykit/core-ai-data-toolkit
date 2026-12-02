@@ -636,20 +636,24 @@ def test_a_retry_is_queued_without_a_word_to_the_kind_which_hears_only_the_last_
 
 
 @pytest.mark.parametrize("resume", [True, False])
-def test_a_cancelled_error_of_the_runs_own_is_a_failure_not_a_stop_of_the_service(store, monkeypatch, resume):
+@pytest.mark.parametrize("through_stoppable", [True, False])
+def test_a_cancelled_error_of_the_runs_own_is_a_failure_not_a_stop_of_the_service(store, monkeypatch, resume,
+                                                                                    through_stoppable):
     """Work a run awaits may be cancelled by something else: the run fails as for any error, and is retried, rather
-    than taken for the service stopping under it (which a resumable kind would resume at once, without end)."""
+    than taken for the service stopping under it (which a resumable kind would resume at once, without end), or, through
+    stoppable, for a cancel."""
     monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.01)
     starts = []
 
-    async def run(task):
-        starts.append(task["id"])
-        gone = asyncio.get_running_loop().create_future()
-        gone.cancel()
-        await gone
-
     async def scenario():
         tasks = TaskRunner(store)
+
+        async def run(task):
+            starts.append(task["id"])
+            gone = asyncio.get_running_loop().create_future()
+            gone.cancel()
+            await (tasks.stoppable(task, gone) if through_stoppable else gone)
+
         tasks.add(Kind("thing", run=run, on_interrupt="resume" if resume else "fail"))
         await tasks.start()
         task = await tasks.submit("thing", ref="x", retries=1)

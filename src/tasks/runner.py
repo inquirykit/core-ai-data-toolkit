@@ -372,7 +372,8 @@ class TaskRunner:
         """Await ``work`` for ``task``'s run, so that a stop of the task (a cancel, its timeout) cancels ``work`` alone
         and raises TaskCancelled. What the run does in its ``finally`` (record what is done, keep a checkpoint) still
         runs. A task asked to stop before ``work`` starts gets TaskCancelled at once. The service stopping cancels
-        ``work`` too, but that goes on as a CancelledError, not TaskCancelled."""
+        ``work`` too, but that goes on as a CancelledError, not TaskCancelled, as does a cancel of ``work`` by anything
+        else."""
         running = self._running[task["id"]]
         if running.stopped:
             if asyncio.iscoroutine(work):
@@ -382,9 +383,9 @@ class TaskRunner:
         try:
             return await child
         except asyncio.CancelledError:
-            if asyncio.current_task().cancelling():
-                raise  # the service is stopping
-            raise TaskCancelled() from None
+            if running.stopped and not asyncio.current_task().cancelling():
+                raise TaskCancelled() from None
+            raise  # the service is stopping, or something else cancelled the work: a failure (_execute)
         finally:
             if running.work is child:
                 running.work = None

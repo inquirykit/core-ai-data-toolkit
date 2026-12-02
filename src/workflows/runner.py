@@ -175,15 +175,18 @@ class WorkflowRunner:
     async def start(self, id: str, priority: str = "low", schedule_id: str | None = None,
                     webhook_url: str | None = None) -> dict[str, Any]:
         """Queue a run of the workflow; the one queued already, if one is. A run takes the workflow as it is saved
-        when it starts, and keeps that copy. Checked again first: a model may have left ALLOWED_MODELS since it was
-        saved. ``webhook_url`` hears of the run as it ends (workflow.finished); Conflict when the run queued
-        already was asked for with another, rather than lose it."""
+        when it starts, and keeps that copy; a run queued already that started before (it waits for its retry) forgets
+        its copy, and starts as soon as there is room, not at its retry's time. Checked again first: a model may have
+        left ALLOWED_MODELS since it was saved. ``webhook_url`` hears of the run as it ends (workflow.finished);
+        Conflict when the run queued already was asked for with another, rather than lose it."""
         await self.check(await self._saved(id))
         task = await self.tasks.submit(KIND, ref=id, params={}, priority=priority, schedule_id=schedule_id,
                                        webhook_url=webhook_url, **ON_BUSY)
         if webhook_url and task["webhook_url"] != webhook_url:
             raise Conflict(f"A run of this workflow is queued already (run {task['id']}), with another webhook_url: "
                            "ask again once it has started")
+        if task["not_before"] is not None:
+            await self.tasks.due_now(task["id"])
         return await self.run(task["id"])
 
     async def _saved(self, id: str) -> WorkflowSpec:

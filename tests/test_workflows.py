@@ -154,6 +154,26 @@ def test_a_run_a_busy_model_stopped_is_tried_again_from_its_last_page(client, ti
     assert len(client.get("/db/wf/busy").json()["rows"]) == len(TICKETS)
 
 
+def test_a_run_asked_for_while_one_waits_for_its_retry_goes_now_with_the_spec_as_saved(client, tickets):
+    """A Run asked for while the last one waits for its retry is that run, but it forgets the spec it started with: it
+    starts at once, with the workflow as saved now (here, fixed), not minutes later with the one that failed."""
+    assert client.put("/db/wf/tickets/n", json={"id": "n", "body": 5}).status_code == 201
+    broken = {"id": "S", "type": "set", "settings": {"fields": {"n": "length(body)"}}}  # fails on a number
+    edges = [edge("A", "S"), edge("S", "K")]
+    workflow = client.post("/workflows", json=spec([read(), broken, write("K", "fixed")], edges)).json()
+    run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    tasks = client.app.state.tasks
+    until(lambda: client.portal.call(tasks.lookup, run["id"])["retried"] == 1, what="its retry to be queued")
+    fixed = {"id": "S", "type": "set", "settings": {"fields": {"n": "`1`"}}}
+    saved = client.put(f"/workflows/{workflow['id']}", json=spec([read(), fixed, write("K", "fixed")], edges))
+    assert saved.status_code == 200, saved.text
+    again = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    done = finished(client, again["id"])
+    assert again["id"] == run["id"] and done["status"] == "succeeded", done
+    assert done["spec"]["nodes"][1]["settings"]["fields"]["n"] == "`1`"
+    assert len(client.get("/db/wf/fixed").json()["rows"]) == len(TICKETS) + 1
+
+
 def test_a_model_outside_the_allow_list_and_a_missing_workspace_are_refused(client, tickets, monkeypatch):
     monkeypatch.setattr(Config, "ALLOWED_MODELS", ["allowed/model"])
     for path in ("/workflows", "/workflows/dry-run"):

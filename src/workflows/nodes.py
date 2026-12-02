@@ -759,19 +759,26 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
 
 
 def _docs(step: Step, items: list[Row]) -> tuple[list[Row], list[Row]]:
-    """The rows a Table write writes, and those it cannot: with no id, or the id of a row before them in the page,
-    which they would be written over (a Split's chunks, written by their parent's id rather than their own)."""
+    """The rows a Table write writes, and those it cannot: with no id, or another chunk of a Split by the id of one
+    before it in the page, which it would be written over (chunks written by their row's id, not their own). Rows of
+    one id otherwise are merged, as two ways of one row, or many rows kept as one, are meant to be."""
     s = step.settings
-    docs, failed, seen = [], [], set()
+    splits = [id for id, node in step.graph.nodes.items() if node.type == "split"]
+    docs, failed, first = [], [], {}
     for row in items:
         row_id = search(s.id, row)
-        if row_id is None or row_id == "" or str(row_id) in seen:
-            message = (f"{s.id} is empty on this row: it is the row's id" if row_id is None or row_id == "" else
-                       f"another row of the page has the id {row_id!r}: give each its own (a Split's chunks: <Split>.id)")
-            row["_error"] = {"node": step.id, "message": message}
+        if row_id is None or row_id == "":
+            row["_error"] = {"node": step.id, "message": f"{s.id} is empty on this row: it is the row's id"}
             failed.append(row)
             continue
-        seen.add(str(row_id))
+        before = first.setdefault(str(row_id), row)
+        split = next((id for id in splits if isinstance(row.get(id), dict) and isinstance(before.get(id), dict)
+                      and row[id].get("id") != before[id].get("id")), None)
+        if split is not None:
+            row["_error"] = {"node": step.id, "message": f"another chunk of {split!r} has the id {row_id!r}: write the "
+                                                         f"chunks by their own ({split}.id)"}
+            failed.append(row)
+            continue
         doc = {name: search(path, row) for name, path in s.fields.items()} if s.fields else fields_of(row)
         if s.stamp and step.run:
             doc["_run"] = step.run

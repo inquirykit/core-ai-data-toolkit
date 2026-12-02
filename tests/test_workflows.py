@@ -705,23 +705,34 @@ def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(clie
     assert "is empty on this row" in whys[0] and "is not a text" in whys[1]
 
 
-def test_rows_of_one_page_with_one_id_are_not_written_over_each_other(client, tickets):
-    """A Split's chunks keep their row's id: written by it, each would be written over the one before."""
+def test_a_splits_chunks_are_not_written_over_each_other_by_their_rows_id(client, tickets):
+    """A Split's chunks keep their row's id: written by it, each would be written over the one before. Other rows of
+    one id are merged: a row that came two ways, or many rows kept as one."""
     assert client.put("/db/wf/tickets/9", json={"body": " ".join(f"Sentence number {i}." for i in range(30))}).status_code == 201
     split = {"id": "S", "type": "split", "settings": {"text": "body", "size": 100, "overlap": 20}}
     by_row = spec([read(), split, write("K", "chunks", fields={"text": "S.text"})], [edge("A", "S"), edge("S", "K")])
     out = client.post("/workflows/dry-run", json={"spec": by_row}).json()
     assert out["nodes"]["K"]["failed"] == out["nodes"]["K"]["rows_in"] - len(TICKETS) - 1 > 0, out["nodes"]["K"]
-    assert "another row of the page has the id '9'" in out["nodes"]["K"]["error"]
+    assert "another chunk of 'S' has the id '9'" in out["nodes"]["K"]["error"]
     workflow = client.post("/workflows", json=by_row).json()
     run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
-    assert run["status"] == "failed" and "another row of the page" in run["error"], run
+    assert run["status"] == "failed" and "S.id" in run["error"], run
     by_chunk = {**by_row, "nodes": [read(), split, write("K", "by_chunk", fields={"text": "S.text"})]}
     by_chunk["nodes"][2]["settings"]["id"] = "S.id"
     assert client.put(f"/workflows/{workflow['id']}", json=by_chunk).status_code == 200
     run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
     assert run["status"] == "succeeded" and len(client.get("/db/wf/by_chunk?_limit=100").json()["rows"]) == \
         out["nodes"]["K"]["rows_in"], run
+    # A row that comes two ways, and many rows written by one id, are merged.
+    marks = [{"id": id, "type": "set", "settings": {"fields": {id: "`true`"}}} for id in ("B", "C")]
+    two_ways = spec([read(), *marks, write("K", "two_ways")], [edge("A", "B"), edge("A", "C"), edge("B", "K"),
+                                                              edge("C", "K")])
+    one_id = spec([read(), write("K", "one_id")], [edge("A", "K")])
+    one_id["nodes"][1]["settings"]["id"] = "'all'"
+    for body, table, rows in ((two_ways, "two_ways", len(TICKETS) + 1), (one_id, "one_id", 1)):
+        made = client.post("/workflows", json=body).json()
+        run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
+        assert run["status"] == "succeeded" and len(client.get(f"/db/wf/{table}").json()["rows"]) == rows, run
 
 
 def test_a_split_breaks_at_a_blank_line_as_windows_ends_lines_too():

@@ -232,9 +232,8 @@ class Imports:
                 for line in refused:
                     _note(errors, line)
                 done += len(batch)
-                await self.tasks.checkpoint(task["id"], {"done": done, **counts, "errors": errors})
-                await self.tasks.progress(task["id"], reader.fraction(),
-                                          f"{counts['written']} rows written, {counts['skipped']} skipped")
+                await self.tasks.checkpoint(task["id"], {"done": done, **counts, "errors": errors}, reader.fraction(),
+                                            f"{counts['written']} rows written, {counts['skipped']} skipped")
         except (Unreadable, Forbidden, NotFound, Refused) as e:
             raise TaskFailed(f"{e} ({counts['written']} rows written before)", retry=False) from None
         except Unavailable as e:

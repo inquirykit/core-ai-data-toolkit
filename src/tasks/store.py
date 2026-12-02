@@ -354,8 +354,13 @@ class TaskStore(DocumentStore):
                       {"fraction": fraction, "message": message, "id": id, "running": RUNNING})
 
     @on_pool
-    def checkpoint(self, id: str, state: Any) -> None:
-        self._command(f"UPDATE {TASK} SET state = $state::JSON WHERE id = $id", {"state": json.dumps(state), "id": id})
+    def checkpoint(self, id: str, state: Any, fraction: float | None = None, message: str | None = None) -> None:
+        params = {"state": json.dumps(state), "id": id}
+        noted = ""
+        if message is not None:
+            noted, params = ", progress = $fraction, message = $message", {**params, "fraction": fraction,
+                                                                          "message": message}
+        self._command(f"UPDATE {TASK} SET state = $state::JSON{noted} WHERE id = $id", params)
 
     @on_pool
     def cancel(self, id: str) -> dict[str, Any] | None:

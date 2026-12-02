@@ -81,10 +81,9 @@ class VectorFill:
                     break
                 done = {"after": page["last"], "filled": done["filled"] + page["filled"],
                         "too_long": done["too_long"] + page["too_long"]}
-                await self.tasks.checkpoint(task["id"], done)
                 read = done["filled"] + done["too_long"]
-                await self.tasks.progress(task["id"], min(read / total, 1.0) if total else None,
-                                          f"{done['filled']} rows embedded")
+                await self.tasks.checkpoint(task["id"], done, min(read / total, 1.0) if total else None,
+                                            f"{done['filled']} rows embedded")
         except (NotFound, Forbidden, Refused) as e:
             raise TaskFailed(str(e), retry=False) from None
         except Unavailable as e:

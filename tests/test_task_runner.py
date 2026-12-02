@@ -949,6 +949,26 @@ def test_a_tasks_state_survives_a_restart_and_a_retry(store):
     assert seen == [None, {"page": 1}, {"page": 2}] and ended["state"] == {"page": 3}
 
 
+def test_a_checkpoint_notes_how_far_the_run_got_in_the_same_write(store):
+    async def scenario():
+        noted = []
+
+        async def run(task):
+            await tasks.checkpoint(task["id"], {"page": 1}, 0.5, "1 page")
+            noted.append(await tasks.get(task["id"]))
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run))
+        await tasks.submit("thing", ref="t")
+        await tasks.start()
+        await until_async(lambda: asyncio.sleep(0, noted))
+        await tasks.stop()
+        return noted[0]
+
+    row = asyncio.run(scenario())
+    assert (row["state"], row["progress"], row["message"]) == ({"page": 1}, 0.5, "1 page")
+
+
 def test_a_stop_waits_for_a_task_still_telling_its_kind_it_ended(store):
     """A task whose run ended is out of the running ones while it tells its kind: a stop then must still wait, or the
     kind never hears it (a job's webhook, at shutdown)."""

@@ -173,14 +173,11 @@ class Tasks:
     async def stoppable(self, task, work):
         return await work
 
-    async def checkpoint(self, id, state):
+    async def checkpoint(self, id, state, fraction=None, message=None):
         self.checkpoints += 1
         if self.checkpoints == self.fail_at:
             raise RuntimeError("the service stopped")
         self.state = state
-
-    async def progress(self, id, fraction, message):
-        pass
 
 
 def test_an_import_resumed_writes_no_row_twice(own_db, tmp_path, monkeypatch):

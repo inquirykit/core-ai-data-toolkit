@@ -273,10 +273,11 @@ class TaskRunner:
         """Note how far a running task has got: ``fraction`` 0..1 or None, and what it is doing."""
         await self.store.progress(id, fraction, message)
 
-    async def checkpoint(self, id: str, state: Any) -> None:
+    async def checkpoint(self, id: str, state: Any, fraction: float | None = None, message: str | None = None) -> None:
         """Keep a task's ``state`` (any JSON) on its row, which its run reads again as ``task["state"]`` when it
-        resumes or is retried: how far it got, so it goes on from there. Kept as long as the task."""
-        await self.store.checkpoint(id, state)
+        resumes or is retried: how far it got, so it goes on from there. Kept as long as the task. With ``message``,
+        also note how far it has got, as ``progress`` does, in the same write."""
+        await self.store.checkpoint(id, state, fraction, message)
 
     async def delete(self, id: str) -> None:
         """Forget a task: the owner says when (a job deleted)."""

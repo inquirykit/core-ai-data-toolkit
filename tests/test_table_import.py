@@ -206,6 +206,49 @@ def test_an_import_resumed_writes_no_row_twice(own_db, tmp_path, monkeypatch):
     assert count == 5 and result == {"written": 5, "skipped": 0, "errors": []}
 
 
+def test_an_import_that_meets_a_busy_model_goes_on_from_its_last_batch(own_db, tmp_path, monkeypatch):
+    """A model with no room for a batch's embeddings (Unavailable) is no fault of the file: the import is tried again
+    later, its file kept, and goes on from its last batch, writing no row twice."""
+    from core.errors import Unavailable
+    from tasks import store as store_module
+    from tasks.runner import TaskRunner
+    from tasks.store import TaskStore
+    from tests.waits import until_async
+
+    monkeypatch.setattr(imports_module, "BATCH", 2)
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.01)
+    tables = TableStore(own_db)
+
+    async def body():
+        yield ("word\n" + "".join(f"w{i}\n" for i in range(5))).encode()
+
+    async def scenario():
+        tasks = TaskRunner(TaskStore(own_db, tables))
+        imports = Imports(tables, tasks, tmp_path / "imports", 10_000)
+        put, calls = tables.put_fitting, []
+
+        async def busy_once(*args, **more):
+            calls.append(1)
+            if len(calls) == 2:
+                raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+            return await put(*args, **more)
+
+        tables.put_fitting = busy_once
+        await tasks.start()
+        task = await imports.submit("default", "busy", "csv", body())
+        done = await until_async(lambda: _ended(tasks, task["id"]), 10)
+        await tasks.stop()
+        return done, await tables.count("default", "busy")
+
+    done, count = asyncio.run(scenario())
+    assert done["status"] == "succeeded" and done["retried"] == 1 and count == 5
+
+
+async def _ended(tasks, id):
+    row = await tasks.get(id)
+    return row if row["status"] not in ("queued", "running") else None
+
+
 def test_a_csv_cell_longer_than_pythons_default_limit_is_read(client):
     text = "y" * 200_000
     task = imported(client, "long", f"word\n{text}\n")

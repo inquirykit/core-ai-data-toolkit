@@ -12,12 +12,13 @@ long for the model is left without, and counted. A fill is queued when a schema
 change adds a vector field with a model to a table that holds rows
 (``vector_added``, which api/app.py hands the table store), and by an admin
 (``fill``). Its requests are of low priority, as a workflow run's: a client's
-for the same model go first. They leave no traces.
+for the same model go first. They leave no traces. A fill a model with no
+room stopped (Unavailable) is tried again later, RETRIES times.
 """
 
 from typing import Any
 
-from core.errors import Forbidden, NotFound, Refused
+from core.errors import Forbidden, NotFound, Refused, Unavailable
 from db.tables import TableStore
 from tasks.runner import Kind, TaskFailed, TaskRunner, public
 
@@ -27,6 +28,9 @@ KIND = "vectors"
 PAGE = 64
 # Days an ended fill is kept (TaskRunner.prune deletes it then).
 KEEP_DAYS = 7
+# Times a fill a busy model stopped is tried again, the first after RETRY_DELAY_S (the wait doubles each time).
+RETRIES = 3
+RETRY_DELAY_S = 60.0
 
 
 def _ref(workspace: str, table: str) -> str:
@@ -48,7 +52,7 @@ class VectorFill:
         there, Forbidden for one the service keeps, Refused for one without a vector field with a model."""
         await self.tables.without_vectors(workspace, table)
         await self.tasks.submit(KIND, ref=_ref(workspace, table), params={"workspace": workspace, "table": table},
-                                priority="low")
+                                priority="low", retries=RETRIES, retry_delay_s=RETRY_DELAY_S)
         return await self.state(workspace, table)
 
     async def vector_added(self, workspace: str, table: str) -> None:
@@ -87,4 +91,6 @@ class VectorFill:
                                           f"{done['filled']} rows embedded")
         except (NotFound, Forbidden, Refused) as e:
             raise TaskFailed(str(e), retry=False) from None
+        except Unavailable as e:
+            raise TaskFailed(str(e)) from None
         return {"filled": done["filled"], "too_long": done["too_long"]}

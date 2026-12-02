@@ -36,7 +36,9 @@ refuses are found, so the others are written, its vectors embedded once
 file that cannot be read (core/datafiles.py, which reads it as the trainers
 and a data file's summary do: not UTF-8, JSON cut short, two columns that
 are one field), a table it may not write (a bucket, a kept table, the
-service's own, past VECTOR_MAX_ROWS), or the service.
+service's own, past VECTOR_MAX_ROWS), or the service. A model with no room
+for a batch's embeddings (Unavailable) does not: the import is tried again
+later (RETRIES times), its file kept, and goes on from its last batch.
 
 Each batch written is checkpointed (the rows of the file done, and the
 counts), so an import the service stopped under resumes after its last batch.
@@ -58,7 +60,7 @@ from typing import Any
 from collections.abc import AsyncIterator
 
 from core.datafiles import Rows, Unreadable
-from core.errors import Forbidden, NotFound, Refused, TooLarge
+from core.errors import Forbidden, NotFound, Refused, TooLarge, Unavailable
 from core.uploads import receive
 from db.tables import TableStore
 from tasks.runner import FINISHED, Kind, TaskFailed, TaskRunner
@@ -81,6 +83,9 @@ MAX_ERRORS = 10
 CONCURRENCY = 2
 # Days an ended import is kept (TaskRunner.prune deletes it then).
 KEEP_DAYS = 30
+# Times an import a busy model stopped is tried again, the first after RETRY_DELAY_S (the wait doubles each time).
+RETRIES = 3
+RETRY_DELAY_S = 60.0
 # Seconds after which an upload's partial file, left by a service that stopped during it, is deleted.
 PARTIAL_S = 86400.0
 NOT_NAME = re.compile(r"[^A-Za-z0-9_]+")
@@ -167,7 +172,8 @@ class Imports:
         try:
             return await self.tasks.submit(KIND, id=task_id, ref=f"{workspace}/{table}",
                                            params={"workspace": workspace, "table": table, "format": format,
-                                                   "bytes": size}, priority="low")
+                                                   "bytes": size}, priority="low", retries=RETRIES,
+                                           retry_delay_s=RETRY_DELAY_S)
         except BaseException:
             await asyncio.to_thread(self._path(task_id).unlink, missing_ok=True)
             raise
@@ -229,8 +235,10 @@ class Imports:
                 await self.tasks.checkpoint(task["id"], {"done": done, **counts, "errors": errors})
                 await self.tasks.progress(task["id"], reader.fraction(),
                                           f"{counts['written']} rows written, {counts['skipped']} skipped")
-        except Unreadable as e:
+        except (Unreadable, Forbidden, NotFound, Refused) as e:
             raise TaskFailed(f"{e} ({counts['written']} rows written before)", retry=False) from None
+        except Unavailable as e:
+            raise TaskFailed(f"{e} ({counts['written']} rows written before)") from None
         finally:
             await asyncio.to_thread(reader.close)
         return {**counts, "errors": errors}

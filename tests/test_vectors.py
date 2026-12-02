@@ -755,6 +755,32 @@ def test_a_row_written_while_its_vector_is_made_keeps_the_one_its_write_made(cli
     assert client.get("/db/vectors/race/a").json()["v"] == pytest.approx(keyword_vector("stocks"))
 
 
+def test_a_fill_that_meets_a_busy_model_is_tried_again(client, docs, monkeypatch):
+    from core.errors import Unavailable
+    from tasks import store as store_module
+
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.01)
+    fields = [{"name": "text", "type": "string"}]
+    assert client.put("/db/vectors/busy/_schema", json={"fields": fields}).status_code == 200
+    assert client.put("/db/vectors/busy/_bulk", json={"rows": [{"id": "a", "text": "a cat"},
+                                                              {"id": "b", "text": "a dog"}]}).status_code == 204
+    store, refused = client.app.state.tables, []
+    embed = store.embed
+
+    async def busy_once(model, texts):
+        if len(texts) == 2 and not refused:
+            refused.append(texts)
+            raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+        return await embed(model, texts)
+
+    monkeypatch.setattr(store, "embed", busy_once)
+    fields.append({"name": "v", "type": "vector", "model": "kw:embed", "from": "text"})
+    assert client.put("/db/vectors/busy/_schema", json={"fields": fields}).status_code == 200
+    state = fill_ended(client, "busy")
+    assert refused and state["task"]["status"] == "succeeded" and state["task"]["retried"] == 1
+    assert state["task"]["result"] == {"filled": 2, "too_long": 0}
+
+
 def test_fill_rules(client, docs):
     assert client.put("/db/vectors/plain/x", json={"text": "a cat"}).status_code == 201
     assert client.get("/db/vectors/plain/_vectors").status_code == 400

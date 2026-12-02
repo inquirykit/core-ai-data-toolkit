@@ -44,8 +44,10 @@ def test_apply_reads_the_named_settings_again(monkeypatch):
     monkeypatch.setattr(Config, "MAX_MEMORY_GB", Config.MAX_MEMORY_GB)
     monkeypatch.setattr(Config, "ALLOWED_MODELS", Config.ALLOWED_MODELS)
     monkeypatch.setattr("core.config._FROM_FILE", set())
-    monkeypatch.delenv("MAX_MEMORY_GB", raising=False)
-    monkeypatch.delenv("ALLOWED_MODELS", raising=False)
+    # Empty, which reads as unset, rather than deleted: a delenv of a variable not set has nothing to undo, so what
+    # apply() writes would stay in the environment for every later test.
+    monkeypatch.setenv("MAX_MEMORY_GB", "")
+    monkeypatch.setenv("ALLOWED_MODELS", "")
     Config.apply({"MAX_MEMORY_GB": "9", "ALLOWED_MODELS": "a/b, c/d"})
     assert Config.MAX_MEMORY_GB == 9 and Config.ALLOWED_MODELS == ["a/b", "c/d"]
 

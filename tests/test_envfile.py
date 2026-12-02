@@ -28,7 +28,7 @@ def test_load_fills_only_unset_or_empty_variables(tmp_path, monkeypatch):
     assert sorted(envfile.load(path)) == ["TK_EMPTY", "TK_NEW"]
     assert os.environ["TK_SET"] == "from-env"
     assert os.environ["TK_EMPTY"] == "from-file"
-    monkeypatch.delenv("TK_NEW")
+    del os.environ["TK_NEW"]  # set by load(): monkeypatch's delenv would note its value and put it back after
 
 
 def test_load_ignores_a_missing_file(tmp_path):

@@ -42,6 +42,23 @@ os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
 import pytest
 
 
+# Set by pytest for each test, and by torch when a model first loads: not a test's to put back.
+NOT_THE_TESTS = {"PYTEST_CURRENT_TEST", "TORCHINDUCTOR_CACHE_DIR"}
+
+
+@pytest.fixture(autouse=True)
+def environment_left_as_found():
+    """A test leaves os.environ as it found it: a variable left set (Config.apply() writes them) stays for every later
+    test of the process, which then passes or fails by which files ran before it in the same process. Empty is as
+    unset, as it is to the service, which removes a key by setting it empty."""
+    before = dict(os.environ)
+    yield
+    after = dict(os.environ)
+    changed = sorted(name for name in (before.keys() | after.keys()) - NOT_THE_TESTS
+                     if (before.get(name) or None) != (after.get(name) or None))
+    assert not changed, f"The test left these environment variables changed: {changed}"
+
+
 @pytest.fixture(autouse=True)
 def host_memory_is_unknown(monkeypatch):
     """The memory free on the host never limits a load: what this machine has free (models/device.py) would make a

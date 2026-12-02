@@ -3,6 +3,7 @@ words, left out of lists."""
 
 import json
 import math
+import threading
 import time
 
 import pytest
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from api import app as app_module  # noqa: E402
 from core.config import Config  # noqa: E402
+from db import vectors as vectors_module  # noqa: E402
 from tests.fakes import FakeModel, registered  # noqa: E402
 from tests.waits import until  # noqa: E402
 
@@ -215,6 +217,19 @@ def test_a_table_without_a_model_takes_and_searches_vectors(client):
     nodes = client.get("/db/vectors/_graph?_table=points").json()["nodes"]
     assert len(nodes) == 4 and not any("v" in n["row"] for n in nodes)
     assert client.get("/db/vectors/points/a").json()["v"] == pytest.approx([1, 0, 0])
+
+
+def test_a_search_of_a_large_table_is_a_long_call(client, monkeypatch):
+    client.post("/db/vectors", json={"name": "pooled", "fields": [{"name": "v", "type": "vector", "dimensions": 2}]})
+    client.put("/db/vectors/pooled/_bulk", json={"rows": [{"id": f"r{i}", "v": [1, i]} for i in range(3)]})
+    tables, long = type(client.app.state.tables), []
+    searched = tables._search
+    monkeypatch.setattr(tables, "_search", lambda self, *args: long.append(
+        threading.current_thread().name.startswith("duckdb-long")) or searched(self, *args))
+    assert found(client, table="pooled", vector=[1, 0], k=1) == ["r0"]
+    monkeypatch.setattr(vectors_module, "LONG_SEARCH_NUMBERS", 5)
+    assert found(client, table="pooled", vector=[1, 0], k=1) == ["r0"]
+    assert long == [False, True]
 
 
 def test_distances_are_the_similarity_s_lower_nearer(client):

@@ -52,6 +52,9 @@ logger = logging.getLogger(__name__)
 
 # The rows a table with a vector field holds at most unless told otherwise (VECTOR_MAX_ROWS is the service's).
 VECTOR_MAX_ROWS = 100_000
+# A search reads every vector of its table, about 2 ns a number: past this many (some 4 ms) it is a long call, so a
+# large table's searches never hold the threads quick reads need, and a small table's never wait behind a long query.
+LONG_SEARCH_NUMBERS = 2_000_000
 
 # A vector field's distance to the search's vector ($_tk_vector), lower nearer, by its similarity: 1 minus the cosine,
 # the squared distance, and -(1 + the dot product) / 2 (-1 to 0 for unit vectors).
@@ -181,9 +184,13 @@ class Vectors:
         field.check({field.name: vector})
         depth = min(MAX_K, DEPTH * k) if hybrid or rerank is not None else k
         keep = depth if rerank is not None else k
-        # With words to find, the full-text index may be rebuilt first: a long call (db/engine.py, Database).
+        # With words to find, the full-text index may be rebuilt first: a long call too (db/engine.py, Database).
+        long = words is not None or ranking is not None
+        if not long:
+            rows = await self._run(lambda: self._query(f"SELECT count(*) AS n FROM {row_type(workspace, table)}")[0]["n"])
+            long = rows * len(vector) > LONG_SEARCH_NUMBERS
         results = await self._run(self._search, workspace, table, field, vector, keep, depth, filters, words, ranking,
-                                  long=words is not None or ranking is not None)
+                                  long=long)
         if rerank is not None:
             results, read = await self._reranked(rerank, asked, field, results, k)
             tokens += read

@@ -684,6 +684,13 @@ def test_an_endpoints_body_template_shapes_its_deliveries_and_its_test(client, r
     assert r.status_code == 400 and "{evnt}, {secret}" in r.json()["detail"]
     r = client.put("/queue/webhooks/endpoints/slack", json={**body, "body": {"text": "x" * 10_001}})
     assert r.status_code == 400 and "longer" in r.json()["detail"]
+    deep: dict = {"text": "{event}"}
+    for _ in range(16):
+        deep = {"a": deep}
+    r = client.put("/queue/webhooks/endpoints/slack", json={**body, "body": deep})
+    assert r.status_code == 400 and "deeper" in r.json()["detail"]
+    r = client.put("/queue/webhooks/endpoints/slack", json={**body, "body": {}})
+    assert r.status_code == 400 and "empty" in r.json()["detail"]
     r = client.put("/queue/webhooks/endpoints/slack", json=body)
     assert r.status_code == 200 and r.json()["body"] == body["body"], r.text
     try:

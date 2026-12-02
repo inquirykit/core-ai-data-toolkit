@@ -85,8 +85,9 @@ ENDPOINT = "tk_webhook_endpoint"
 # path ({data.state}, {data.value}). Text in braces that is not one is left as it is.
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_-]+)*)\}")
 ROOTS = ("event", "time", "data")
-# The most characters a body template may have, as JSON.
+# The most characters a body template may have, as JSON, and the most objects and lists deep it may go.
 TEMPLATE_MAX = 10_000
+TEMPLATE_DEPTH = 16
 
 
 class Endpoint(NoExtra):
@@ -105,6 +106,15 @@ class Endpoint(NoExtra):
                           "placeholder becomes its value as it is; in other text an object is put as its JSON, "
                           "nothing as empty. None: {event, time, data}")
     description: str = Field("", max_length=500)
+
+
+def depth(template: Any) -> int:
+    """How many objects and lists deep a body template goes."""
+    if isinstance(template, dict):
+        return 1 + max(map(depth, template.values()), default=0)
+    if isinstance(template, list):
+        return 1 + max(map(depth, template), default=0)
+    return 0
 
 
 def placeholders(template: Any) -> list[str]:
@@ -210,14 +220,18 @@ class Webhooks:
 
     async def save_endpoint(self, endpoint: Endpoint) -> dict[str, Any]:
         """Create or replace a saved endpoint, as the API shows it. Refused for an event this service never sends, a
-        body template that names something other than the message's event, time and data (or is too long), or, unless
+        body template that is empty, names something other than the message's event, time and data, or is too long
+        or deep, or, unless
         WEBHOOK_ALLOW_PRIVATE, a URL that is not a public address."""
         unknown = sorted(set(endpoint.events) - set(self.events))
         if unknown:
             raise Refused(f"No such event: {', '.join(unknown)} (the events are {', '.join(self.events)})")
         if endpoint.body is not None:
-            if len(json.dumps(endpoint.body)) > TEMPLATE_MAX:
-                raise Refused(f"The body template is longer than {TEMPLATE_MAX} characters")
+            if not endpoint.body:
+                raise Refused("The body template is empty: leave it out to send {event, time, data}")
+            if len(json.dumps(endpoint.body)) > TEMPLATE_MAX or depth(endpoint.body) > TEMPLATE_DEPTH:
+                raise Refused(f"The body template is longer than {TEMPLATE_MAX} characters, or deeper than "
+                              f"{TEMPLATE_DEPTH} objects and lists")
             wrong = sorted({f"{{{name}}}" for name in placeholders(endpoint.body) if name.split(".")[0] not in ROOTS})
             if wrong:
                 raise Refused(f"The body template names {', '.join(wrong)}: a placeholder is {{event}}, {{time}}, "

@@ -276,6 +276,25 @@ def test_a_schedule_saved_as_a_tick_marks_its_run_keeps_the_mark(own_db):
     asyncio.run(go())
 
 
+def test_a_schedule_run_now_with_nothing_to_do_is_refused(own_db):
+    from core.errors import Refused
+    from db.tables import TableStore
+    from tasks.store import TaskStore
+
+    async def nothing(name, params, **fields):
+        return None
+
+    async def go():
+        scheduler = schedule.Scheduler(TaskRunner(TaskStore(own_db, TableStore(own_db))))
+        scheduler.add(schedule.Schedulable("idle", check=lambda name, params: (name, params), submit=nothing))
+        made = await scheduler.create(schedule.ScheduleSpec(job="x", interval_s=3600), "idle")
+        with pytest.raises(Refused):
+            await scheduler.run(made["id"])
+        assert (await scheduler.get(made["id"]))["last_run"] is None
+
+    asyncio.run(go())
+
+
 def test_a_schedule_whose_submit_fails_does_not_hold_up_the_others(own_db):
     from core.errors import NotFound
     from db.tables import TableStore

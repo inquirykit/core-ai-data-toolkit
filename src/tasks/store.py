@@ -21,7 +21,7 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from typing import Any, Literal, get_args
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 from core.priorities import PRIORITIES
 from db import Database, DocumentStore, Where, on_pool
@@ -226,29 +226,24 @@ class TaskStore(DocumentStore):
     @on_pool
     def put_schedule(self, row: dict[str, Any]) -> dict[str, Any]:
         """Insert a schedule (every column of SCHEDULE_COLUMNS given)."""
-        return self._put_schedule(lambda: row)
+        doc = {k: row.get(k) for k in SCHEDULE_COLUMNS}
+        doc["params"] = doc["params"] or {}
+        doc["enabled"] = bool(doc["enabled"])
+        db = self._db()
+        self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "schedules", doc))
+        return self._get_schedule(row["id"])
 
     @on_pool
     def change_schedule(self, id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
-        """Change some of a schedule's columns, the others as they are then: read and written under the write lock, so
-        a tick's mark of its run (``mark_schedule_run``) is never written over. None when it is not there."""
-        return self._put_schedule(lambda: (row := self._get_schedule(id)) and {**row, **changes})
-
-    def _put_schedule(self, made: Callable[[], dict[str, Any] | None]) -> dict[str, Any] | None:
-        db = self._db()
-
-        def write() -> dict[str, Any] | None:
-            row = made()
-            if row is None:
-                return None
-            doc = {k: row.get(k) for k in SCHEDULE_COLUMNS}
-            doc["params"] = doc["params"] or {}
-            doc["enabled"] = bool(doc["enabled"])
-            self._t.write_row(db, WORKSPACE, "schedules", doc)
-            return self._get_schedule(row["id"])
-
-        with self._writes:
-            return self._commit(db, write)
+        """Change only the given columns of a schedule, in one write: a tick's mark of its run (``mark_schedule_run``)
+        is never written over. None when it is not there."""
+        columns = ", ".join(f"{c} = ${c}::JSON" if c == "params" else f"{c} = ${c}" for c in changes)
+        params = {**changes, "id": id}
+        if "params" in changes:
+            params["params"] = json.dumps(changes["params"] or {})
+        if not self._command(f"UPDATE {SCHEDULE} SET {columns} WHERE id = $id", params):
+            return None
+        return self._get_schedule(id)
 
     @on_pool
     def mark_schedule_run(self, id: str, now: float, task_id: str | None, next_run: float | None) -> None:

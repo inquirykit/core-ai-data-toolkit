@@ -311,7 +311,9 @@ class Scheduler:
         if row["kind"] not in self.kinds:
             raise Refused(f"Tasks of kind {row['kind']!r} cannot be scheduled here")
         task = await self._submit(row)
-        await self.store.mark_schedule_run(id, time.time(), task["id"], row["next_run"])
+        if task is None:
+            raise Refused("Nothing to run now (no new rows for a workflow that reads only new ones)")
+        await self.store.change_schedule(id, {"last_run": time.time(), "last_task_id": task["id"]})
         return task
 
     async def _ended(self, task: dict[str, Any]) -> None:

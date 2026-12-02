@@ -93,6 +93,8 @@ class ModelManager:
         self.device = devices.resolve(device)
         self.cache = ModelCache(max_memory_gb, monitor=self.monitor, device=self.device,
                                 wait_timeout=wait_timeout, batch_wait_s=batch_wait_s, keep_s=keep_s, turn_s=turn_s)
+        # The weights (their sources) being deleted from the Hub cache now, which no load may read meanwhile.
+        self._deleting: set[str] = set()
         logger.info("Using device: %s", self.device)
 
     @staticmethod
@@ -112,6 +114,8 @@ class ModelManager:
         model_key = self._create_model_key(model_id, task)
 
         async def create() -> Resolved:
+            if self._weights_source(model_id, task) in self._deleting:
+                raise Conflict(f"{model_id}'s weights are being deleted: load it again once they are")
             resolved = await self._resolve(model_id, task, options)
             logger.info("Loading %s for %s with %s", model_id, task, type(resolved.model).__name__)
             return resolved
@@ -474,12 +478,19 @@ class ModelManager:
         source = self._weights_source(model_id, task)
         if not source:
             raise NotFound(f"{model_id} loads no weights on this machine")
-        if Path(source).expanduser().is_dir():
+        if Path(source).is_dir():
             raise Refused(f"{model_id}'s weights are the folder {source}, not the Hub cache's: delete them there")
-        held = [key.rsplit(":", 1) for key in self.cache.held()]
-        if any(self._weights_source(m, t) == source for m, t in held):
-            raise Conflict(f"A model reading {source}'s weights is loaded or loading: unload it first")
-        freed = await asyncio.to_thread(hub.delete_repo, source)
+        if source in self._deleting:
+            raise Conflict(f"{source}'s weights are being deleted already")
+        # Marked before the check, so a load that starts while the files go is refused (create in _checkout).
+        self._deleting.add(source)
+        try:
+            held = [key.rsplit(":", 1) for key in self.cache.held()]
+            if any(self._weights_source(m, t) == source for m, t in held):
+                raise Conflict(f"A model reading {source}'s weights is loaded or loading: unload it first")
+            freed = await asyncio.to_thread(hub.delete_repo, source)
+        finally:
+            self._deleting.discard(source)
         if freed is None:
             raise NotFound(f"{source}'s weights are not in the Hub cache")
         logger.info("Deleted %s's weights from the Hub cache (%.2f GB)", source, freed / memory.GB)

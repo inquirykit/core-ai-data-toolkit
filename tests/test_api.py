@@ -377,6 +377,44 @@ def test_downloaded_weights_can_be_deleted(client, monkeypatch, tmp_path):
     assert folder.exists()
 
 
+def test_no_model_loads_weights_while_they_are_deleted(client, monkeypatch, tmp_path):
+    import asyncio
+    import threading
+
+    from core.errors import Conflict
+    from tests.waits import until_async
+
+    manager, gate = client.app.state.manager, threading.Event()
+
+    def slow_delete(source):
+        gate.wait(10)  # the files going, on their thread
+        return 10
+
+    monkeypatch.setattr(hub, "delete_repo", slow_delete)
+
+    async def scenario():
+        deleting = asyncio.create_task(manager.delete_weights("disk/model", "text-generation"))
+        await until_async(lambda: manager._deleting, 5, "the delete never started")
+        with pytest.raises(Conflict, match="being deleted"):
+            await manager.load_model("disk/model", "text-generation")
+        with pytest.raises(Conflict, match="already"):
+            await manager.delete_weights("disk/model", "text-generation")
+        gate.set()
+        return await deleting
+
+    assert client.portal.call(scenario) == 10
+    assert not manager._deleting
+    # A repo folder that links to another disk is deleted there, not followed from here.
+    monkeypatch.undo()
+    monkeypatch.setattr(hub, "cache_dir", lambda: tmp_path / "cache")
+    write_repo(tmp_path / "elsewhere", "link/model", {"model.safetensors": 10})
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "models--link--model").symlink_to(tmp_path / "elsewhere" / "models--link--model")
+    r = client.delete("/models/weights", params={"model_id": "link/model", "task": "text-generation"})
+    assert r.status_code == 400 and (tmp_path / "elsewhere" / "models--link--model").exists()
+    assert client.delete("/models/weights", params={"model_id": "~nobody-here/x", "task": "text-generation"}).status_code == 404
+
+
 def test_models_can_be_pinned(client):
     r = client.post("/models/load", json={"model_id": "pin/me", "task": "text-generation", "pin": True})
     assert r.status_code == 200, r.text

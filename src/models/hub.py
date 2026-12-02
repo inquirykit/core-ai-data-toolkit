@@ -9,6 +9,8 @@ import re
 import shutil
 from pathlib import Path
 
+from core.errors import Refused
+
 
 def cache_dir() -> Path:
     from huggingface_hub import constants
@@ -47,6 +49,9 @@ def delete_repo(repo_id: str) -> int | None:
         return None
     for repo in scan_cache_dir(cache_dir()).repos:
         if repo.repo_type == "model" and repo.repo_id == repo_id:
+            if repo.repo_path.is_symlink():
+                raise Refused(f"{repo_id}'s folder in the Hub cache is a link to {repo.repo_path.resolve()}: "
+                              f"delete it there")
             shutil.rmtree(repo.repo_path)
             return repo.size_on_disk
     return None

@@ -190,11 +190,7 @@ class Copies:
         remote = await self.namings.remote_of(workspace, bucket)
         count = await self.tables.count(workspace, bucket)
         waiting = await self.tables.count(workspace, bucket, [("copied", None)]) if remote is not None else None
-        ref = _ref(workspace, bucket)
-        running = self.tasks.running_on(KIND, ref)
-        task = await self.tasks.lookup(running) if running is not None else None
-        if task is None:
-            task = await self.tasks.find(KIND, ref)
+        task = await self.tasks.current(KIND, _ref(workspace, bucket))
         return {"remote": remote, "count": count, "copied": None if waiting is None else max(count - waiting, 0),
                 "waiting": waiting, "task": public(task) if task is not None else None}
 

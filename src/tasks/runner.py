@@ -290,6 +290,13 @@ class TaskRunner:
         """The id of a task of ``kind`` running here on ``ref``, if one is."""
         return next((id for id, r in self._running.items() if r.kind == kind and r.ref == ref), None)
 
+    async def current(self, kind: str, ref: str) -> dict[str, Any] | None:
+        """The task of ``kind`` running here on ``ref``, else its newest (of a one_per_ref kind, one may wait behind the
+        one running); None before the first."""
+        running = self.running_on(kind, ref)
+        task = await self.store.get(running) if running is not None else None
+        return task or await self.store.latest(kind, ref)
+
     async def prune(self) -> int:
         """Delete the tasks that ended longer ago than their kind keeps them (``keep_s``); how many. Hourly, in
         api/app.py's lifespan."""
@@ -352,6 +359,13 @@ class TaskRunner:
             await asyncio.wait({running.task}, timeout=STOP_WAIT)
         # A task claimed but not started yet sees the cancel as it starts.
         return await self.get(id)
+
+    async def cancel_of(self, kind: str, ref: str) -> None:
+        """Cancel the tasks of ``kind`` on ``ref`` that are queued or running, waiting for a running one to end
+        (``cancel``): the queued first, so none starts as the running one ends."""
+        rows = await self.store.list(100, (QUEUED, RUNNING), kind, ref)
+        for row in sorted(rows, key=lambda row: row["status"] != QUEUED):
+            await self.cancel(row["id"])
 
     async def stoppable(self, task: dict[str, Any], work: Awaitable[Any]) -> Any:
         """Await ``work`` for ``task``'s run, so that a stop of the task (a cancel, its timeout) cancels ``work`` alone

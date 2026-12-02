@@ -87,7 +87,7 @@ def all_copied(client, workspace, count, bucket="docs"):
 def copy_tasks(client, workspace, bucket="docs", statuses=("queued", "running")):
     """The bucket's copies with one of these statuses."""
     tasks = app_module.app.state.tasks
-    return [t for status in statuses for t in client.portal.call(lambda status=status: tasks.list(200, kind="copy", status=status))
+    return [t for status in statuses for t in client.portal.call(lambda status=status: tasks.list(200, kind="copy", statuses=[status]))
             if t["ref"] == f"{workspace}/{bucket}"]
 
 
@@ -490,7 +490,7 @@ def test_one_copy_per_bucket_is_queued_at_a_time(client, workspace, tmp_path, mo
     rows = [upload(client, workspace, f"q{i}".encode(), name=f"q{i}") for i in range(4)]
     client.delete(f"/db/{workspace}/docs/_files/{rows[0]['id']}")
     client.portal.call(app_module.app.state.copies.start)
-    queued = [t for t in client.portal.call(lambda: tasks.list(200, kind="copy", status="queued")) if t["ref"] == f"{workspace}/docs"]
+    queued = [t for t in client.portal.call(lambda: tasks.list(200, kind="copy", statuses=["queued"])) if t["ref"] == f"{workspace}/docs"]
     assert len(queued) == 1
     monkeypatch.setattr(tasks.kinds["copy"], "concurrency", 2)
     tasks._poke()

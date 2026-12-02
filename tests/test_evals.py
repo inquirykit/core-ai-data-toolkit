@@ -1221,7 +1221,7 @@ def test_resumes_at_once_queue_one_task_and_a_run_never_queued_resumes(own_db):
         await runner.submit(r1)
         await runner.cancel(r1)
         resumed = await asyncio.gather(*(runner.resume(r1) for _ in range(4)), return_exceptions=True)
-        waiting = await tasks.list(10, kind="run", ref=r1, status="queued")
+        waiting = await tasks.list(10, kind="run", ref=r1, statuses=["queued"])
         await runner.cancel(r1)
         return never, resumed, waiting, (await runner.run(r1))["status"], await runner.resume(r2)
 

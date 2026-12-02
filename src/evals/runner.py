@@ -289,8 +289,7 @@ class RunExecutor:
     async def cancel(self, run_id: str) -> None:
         """Cancel the run's judging and the run itself, where queued or running (waiting for them to stop)."""
         for kind in ("judge", "run"):
-            for task in await self.tasks.list(100, kind=kind, ref=run_id, statuses=(QUEUED, RUNNING)):
-                await self.tasks.cancel(task["id"])
+            await self.tasks.cancel_of(kind, run_id)
 
     async def delete(self, run_id: str) -> None:
         """Delete the run with its items and scores, and its tasks; one queued or under way is cancelled first. Its row

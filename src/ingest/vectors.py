@@ -64,11 +64,7 @@ class VectorFill:
         """The rows of the table with the field's text but no vector, and its fill running here, else its latest
         (null before the first). Refused as ``fill``."""
         missing = await self.tables.without_vectors(workspace, table)
-        ref = _ref(workspace, table)
-        running = self.tasks.running_on(KIND, ref)
-        task = await self.tasks.lookup(running) if running is not None else None
-        if task is None:
-            task = await self.tasks.find(KIND, ref)
+        task = await self.tasks.current(KIND, _ref(workspace, table))
         return {"missing": missing, "task": public(task) if task is not None else None}
 
     async def _run(self, task: dict[str, Any]) -> dict[str, Any]:

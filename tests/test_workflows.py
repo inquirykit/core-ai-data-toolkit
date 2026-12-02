@@ -11,8 +11,9 @@ from fastapi.testclient import TestClient
 
 from access import ClientKeys, Grants
 from api import app as app_module
-from workflows import nodes as workflow_nodes
+from workflows import nodes as workflow_nodes, runner as workflow_runner
 from core.config import Config
+from core.errors import Unavailable
 from core.priorities import HIGH, LOW
 from tests.fakes import FakeModel, registered
 from tests.waits import until
@@ -130,6 +131,27 @@ def test_a_model_taken_out_of_the_allow_list_ends_a_run_saying_so_and_is_not_tri
     done = finished(client, run["id"])
     assert done["status"] == "failed" and "refused" in done["error"], done
     assert client.portal.call(tasks.lookup, run["id"])["retried"] == 0
+
+
+def test_a_run_a_busy_model_stopped_is_tried_again_from_its_last_page(client, tickets, monkeypatch):
+    calls = []
+
+    async def busy_once(self, request):
+        calls.append(request.text)
+        if len(calls) == 3:
+            raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+
+    monkeypatch.setattr(Classifier, "predict", busy_once)
+    monkeypatch.setattr(workflow_runner, "RETRY_DELAY_S", 1)
+    body = spec([read(), CLASSIFY, write("K", "busy")], [edge("A", "B"), edge("B", "K")], page_size=1)
+    workflow = client.post("/workflows", json=body).json()
+    run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    done = finished(client, run["id"])
+    assert done["status"] == "succeeded", done
+    assert client.portal.call(client.app.state.tasks.lookup, run["id"])["retried"] == 1
+    assert len(calls) == len(TICKETS) + 1  # the pages before the busy one are not asked again
+    assert len(client.get("/db/wf/busy").json()["rows"]) == len(TICKETS)
 
 
 def test_a_model_outside_the_allow_list_and_a_missing_workspace_are_refused(client, tickets, monkeypatch):

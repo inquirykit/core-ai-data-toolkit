@@ -28,7 +28,8 @@ A row a Task or Enrich node could not do goes to the node's ``error`` output,
 with ``_error`` saying why; with no edge from there, the run fails at its last
 page. A refusal for want of room for the model (Unavailable), or of a model no
 longer allowed (Forbidden), is no row's fault: the run fails, saying so. Of
-these only a busy model is worth a retry, when the run was given retries.
+these only a busy model is worth a retry: the run is tried again later
+(RETRIES times), from its last page.
 
 A trigger is a schedule of the "workflow" kind (tasks/schedule.py), which this
 runner keeps as the workflow is saved. A finished run, a task, is kept
@@ -69,6 +70,9 @@ ReadFile = Callable[[str, str, str, int], Awaitable[tuple[dict[str, Any], bytes]
 KIND = "workflow"
 # Runs of different workflows at once.
 CONCURRENCY = 2
+# Times a run a busy model stopped is tried again, the first after RETRY_DELAY_S (the wait doubles each time).
+RETRIES = 3
+RETRY_DELAY_S = 60.0
 # Rows a dry run takes through, at most, and the rows it shows of each node.
 DRY_RUN_ROWS = 50
 SAMPLES = 3
@@ -180,7 +184,7 @@ class WorkflowRunner:
         already was asked for with another, rather than lose it."""
         await self.check(await self._saved(id))
         task = await self.tasks.submit(KIND, ref=id, params={}, priority=priority, schedule_id=schedule_id,
-                                       webhook_url=webhook_url)
+                                       webhook_url=webhook_url, retries=RETRIES, retry_delay_s=RETRY_DELAY_S)
         if webhook_url and task["webhook_url"] != webhook_url:
             raise Conflict(f"A run of this workflow is queued already (run {task['id']}), with another webhook_url: "
                            "ask again once it has started")

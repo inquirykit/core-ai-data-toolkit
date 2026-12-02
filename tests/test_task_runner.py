@@ -139,6 +139,34 @@ def test_a_one_per_ref_kind_queues_and_runs_one_task_of_a_ref_at_a_time(store):
     assert asyncio.run(scenario()) == (QUEUED, ["a", "b", "a"], SUCCEEDED)
 
 
+def test_a_one_per_ref_task_that_fails_while_another_of_its_ref_waits_is_not_retried(store):
+    """The one waiting does the work: a retry after it would do it again, as it was asked for before."""
+    async def scenario():
+        release, runs = asyncio.Event(), []
+
+        async def run(task):
+            runs.append(task["id"])
+            if len(runs) == 1:
+                await release.wait()
+                raise TaskFailed("busy")
+            return {}
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("copy", run=run, one_per_ref=True))
+        first = await tasks.submit("copy", ref="a", retries=3, retry_delay_s=1)
+        await tasks.start()
+        await until_async(lambda: asyncio.sleep(0, len(runs) == 1))
+        second = await tasks.submit("copy", ref="a")
+        release.set()
+        await until_async(lambda: _status(store, second["id"], SUCCEEDED))
+        await tasks.stop()
+        return await tasks.get(first["id"]), runs
+
+    first, runs = asyncio.run(scenario())
+    assert (first["status"], first["retried"], first["error"]) == (FAILED, 0, "busy")
+    assert runs == [first["id"], runs[1]] and len(runs) == 2
+
+
 def test_the_queue_is_read_a_window_at_a_time_in_its_order(store, monkeypatch):
     """Past the window the dispatcher reads: an urgent task queued last goes first, and a window full of tasks of a
     ref that runs is read past, so another ref takes the kind's free place."""
@@ -842,6 +870,7 @@ INTERRUPTED = store_module.INTERRUPTED
       "message": "failed; retry 2 of 3 is queued"}),
     ({"retries": 3, "retried": 3}, Ended("failed", error="boom"), {"status": FAILED, "error": "boom", "finished": NOW}),
     ({"retries": 3}, Ended("failed", error="gone", retry=False), {"status": FAILED, "error": "gone"}),
+    ({"retries": 3}, Ended("failed", error="busy", superseded=True), {"status": FAILED, "error": "busy"}),
     ({}, Ended("failed", error="x" * 3000), {"status": FAILED, "error": "x" * 2000}),
     # Interrupted: a resumable kind's goes back, a death counted, up to MAX_RESUMES deaths; any other fails.
     ({}, Ended("interrupted", resume=True), {"status": QUEUED, "attempts": 0, "message": "resumed after a restart"}),

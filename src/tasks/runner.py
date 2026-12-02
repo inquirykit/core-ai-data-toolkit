@@ -517,7 +517,7 @@ class TaskRunner:
 
     async def _settle(self, kind: Kind, id: str, ended: Ended) -> dict[str, Any] | None:
         """The task as the store made it of how its run ended (tasks/store.py's ``after``); None when it is gone."""
-        row = await self.store.settle(id, ended)
+        row = await self.store.settle(id, ended, kind.one_per_ref)
         if row is not None and row["status"] == QUEUED:
             logger.info("Task %s (%s) %s", id, kind.name, row["message"])
         return row

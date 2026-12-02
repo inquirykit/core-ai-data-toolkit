@@ -19,7 +19,7 @@ concurrent one is run again.
 import json
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, get_args
 from collections.abc import Callable, Sequence
 
@@ -128,6 +128,8 @@ class Ended:
     # Interrupted, of a kind that resumes (on_interrupt="resume"); and by a death, which counts against MAX_RESUMES.
     resume: bool = False
     died: bool = False
+    # Another task of its ref waits, which will do its work (a one_per_ref kind's): a failure is not retried.
+    superseded: bool = False
 
 
 def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
@@ -138,8 +140,8 @@ def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
     - otherwise one flagged for a cancel, or stopped for one, ends cancelled: never queued again;
     - an interrupted run of a kind that resumes goes back in the queue, a death counted, until it has died more than
       MAX_RESUMES times; else, or of a kind that does not resume, it fails;
-    - a failure goes back in the queue for a retry, after ``retry_delay``, while it has retries left and a retry may
-      fix it; else it fails."""
+    - a failure goes back in the queue for a retry, after ``retry_delay``, while it has retries left, a retry may fix
+      it and no other task of its ref waits to do its work; else it fails."""
     if ended.how == "succeeded":
         return {"status": SUCCEEDED, "result": ended.result, "error": None, "finished": now, "progress": 1.0,
                 "message": "done"}
@@ -153,7 +155,7 @@ def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
         error = f"{INTERRUPTED}, and it was resumed {MAX_RESUMES} times already" if ended.resume else INTERRUPTED
         return {"status": FAILED, "result": None, "error": error, "finished": now}
     error = (ended.error or "")[:MAX_ERROR]
-    if ended.retry and row["retried"] < row["retries"]:
+    if ended.retry and not ended.superseded and row["retried"] < row["retries"]:
         retried = row["retried"] + 1
         return {**back, "error": error, "retried": retried, "not_before": now + retry_delay(row),
                 "message": f"failed; retry {retried} of {row['retries']} is queued"}
@@ -384,18 +386,25 @@ class TaskStore(DocumentStore):
             return self._commit(db, flag)
 
     @on_pool
-    def settle(self, id: str, ended: Ended) -> dict[str, Any] | None:
+    def settle(self, id: str, ended: Ended, one_per_ref: bool = False) -> dict[str, Any] | None:
         """Store how a running task's run ended and what that makes it (``after``): read, decided and written in one
-        transaction under the write lock, so no cancel lands between the read and the write. The task as it now is;
-        None when it is not running (it ended already, or is not there)."""
+        transaction under the write lock, so no cancel lands between the read and the write. Of a ``one_per_ref`` kind,
+        a failure is not retried while another task of its ref waits: that one does the work, and a retry after it
+        would do it again, as it was asked for before. The task as it now is; None when it is not running (it ended
+        already, or is not there)."""
         db = self._db()
 
         def end() -> dict[str, Any] | None:
             row = self._get(id)
             if row is None or row["status"] != RUNNING:
                 return None
-            now = time.time()
-            changes = after(row, ended, now)
+            now, how = time.time(), ended
+            if one_per_ref and ended.how == "failed" and row["ref"] is not None:
+                waiting = self._one(f"SELECT id FROM {TASK} WHERE kind = $kind AND ref = $ref AND status = $queued "
+                                    "AND id <> $id LIMIT 1", {"kind": row["kind"], "ref": row["ref"], "queued": QUEUED,
+                                                              "id": id})
+                how = replace(ended, superseded=waiting is not None)
+            changes = after(row, how, now)
             try:
                 result = None if changes.get("result") is None else json.dumps(changes["result"], allow_nan=False)
             except (TypeError, ValueError) as e:

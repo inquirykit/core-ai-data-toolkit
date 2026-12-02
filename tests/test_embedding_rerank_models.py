@@ -1,4 +1,6 @@
 import math
+import sys
+import types
 
 import pytest
 
@@ -35,6 +37,17 @@ class Loader:
 
     def eval(self):
         return self
+
+
+@pytest.fixture
+def sentence_transformers(monkeypatch):
+    """A stand-in for the sentence-transformers module, whose import takes seconds: load() takes SentenceTransformer or
+    CrossEncoder from it by name, each a Loader until a test sets its own."""
+    pytest.importorskip("torch")
+    module = types.ModuleType("sentence_transformers")
+    module.SentenceTransformer = module.CrossEncoder = Loader
+    monkeypatch.setitem(sys.modules, "sentence_transformers", module)
+    return module
 
 
 def test_embedding_requests_arriving_together_share_a_pass_and_get_their_own_vectors_and_tokens():
@@ -126,10 +139,8 @@ def test_rerank_scores_are_a_sigmoid_of_one_logit_or_the_relevant_class(logits, 
     assert RerankModel("m", "rerank")._scores(torch.tensor(logits)) == pytest.approx(scores)
 
 
-@pytest.mark.parametrize("cls, loader", [(EmbeddingModel, "SentenceTransformer"), (RerankModel, "CrossEncoder")])
-def test_a_model_loads_with_its_backends_settings(monkeypatch, cls, loader):
-    sentence_transformers = pytest.importorskip("sentence_transformers")
-    monkeypatch.setattr(sentence_transformers, loader, Loader)
+@pytest.mark.parametrize("cls", [EmbeddingModel, RerankModel])
+def test_a_model_loads_with_its_backends_settings(monkeypatch, sentence_transformers, cls):
     Loader.made.clear()
     settings = {"revision": "v2", "max_length": 128}
     model = cls("org/m", cls.tasks[0], "cpu", {"torch_dtype": "float32", **settings})
@@ -154,9 +165,7 @@ def test_a_model_loads_with_its_backends_settings(monkeypatch, cls, loader):
     assert Loader.made[-1][1]["trust_remote_code"] is False
 
 
-def test_a_model_that_needs_its_own_code_names_the_setting_that_allows_it(monkeypatch):
-    sentence_transformers = pytest.importorskip("sentence_transformers")
-
+def test_a_model_that_needs_its_own_code_names_the_setting_that_allows_it(monkeypatch, sentence_transformers):
     class NeedsCode(Loader):
         def __init__(self, model_id, **kwargs):
             if not kwargs["trust_remote_code"]:
@@ -170,9 +179,7 @@ def test_a_model_that_needs_its_own_code_names_the_setting_that_allows_it(monkey
     EmbeddingModel("org/m", "embedding", "cpu").load()
 
 
-def test_a_rerankers_default_prompt_is_its_instruction(monkeypatch):
-    sentence_transformers = pytest.importorskip("sentence_transformers")
-
+def test_a_rerankers_default_prompt_is_its_instruction(monkeypatch, sentence_transformers):
     class Instructed(Loader):
         def __init__(self, model_id, **kwargs):
             super().__init__(model_id, **kwargs)

@@ -19,7 +19,7 @@ not only within one.
 from typing import Any
 
 from models import BaseModel, ModelCard, register
-from models.base import length_batches, token_counts
+from models.base import length_batches, to_device, token_counts
 from models.contracts import RerankInput, RerankOutput
 
 
@@ -73,7 +73,6 @@ class RerankModel(BaseModel):
     def predict_batch(self, requests: list[RerankInput]) -> list[RerankOutput]:
         """Every request's (query, document) pairs scored together, in forward passes of similar lengths."""
         import torch
-        from sentence_transformers.util import batch_to_device
 
         pairs = [(r, request.query, document) for r, request in enumerate(requests) for document in request.documents]
         scores: list[Any] = [None] * len(pairs)
@@ -83,7 +82,7 @@ class RerankModel(BaseModel):
                 features = self.model.preprocess([(pairs[i][1], pairs[i][2]) for i in batch], prompt=self.prompt)
                 counts = token_counts(features, len(batch))
                 # The raw logits: the model's own activation (none for MS MARCO's) would make scores incomparable.
-                logits = self.model(batch_to_device(features, self.model.device))["scores"]
+                logits = self.model(to_device(features, self.model.device))["scores"]
                 for i, score, n in zip(batch, self._scores(logits), counts):
                     scores[i] = score
                     tokens[pairs[i][0]] += n

@@ -13,7 +13,7 @@ import json
 from typing import Any
 
 from models import BaseModel, ModelCard, register
-from models.base import length_batches, token_counts
+from models.base import length_batches, to_device, token_counts
 from models.contracts import EmbeddingInput, EmbeddingOutput
 
 
@@ -85,7 +85,6 @@ class EmbeddingModel(BaseModel):
         given: a /db vector field has put its prompt before them, so the model's default prompt is not added."""
         import torch
         import torch.nn.functional as F
-        from sentence_transformers.util import batch_to_device
 
         texts = [(r, text) for r, request in enumerate(requests) for text in request.texts]
         vectors: list[Any] = [None] * len(texts)
@@ -94,7 +93,7 @@ class EmbeddingModel(BaseModel):
             for batch in length_batches([len(text) for _, text in texts], self.pass_size, self.batch_chars):
                 features = self.model.preprocess([texts[i][1] for i in batch])
                 counts = token_counts(features, len(batch))
-                out = self.model(batch_to_device(features, self.model.device))
+                out = self.model(to_device(features, self.model.device))
                 pooled = F.normalize(out["sentence_embedding"].float(), dim=-1)
                 for i, vector, n in zip(batch, pooled.cpu().tolist(), counts):
                     vectors[i] = vector

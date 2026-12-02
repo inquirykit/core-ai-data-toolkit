@@ -138,6 +138,15 @@ def token_counts(features: dict[str, Any], n: int) -> list[int]:
     return [int(c) for c in mask.sum(1).tolist()] if mask is not None else [0] * n
 
 
+def to_device(features: dict[str, Any], device: Any) -> dict[str, Any]:
+    """sentence-transformers' preprocess() output with its tensors moved to ``device``, as its batch_to_device() does.
+    Written here so that predicting never imports sentence-transformers, which takes seconds: a model's load() has
+    imported it already, but a test's stand-in for the model has not."""
+    import torch
+
+    return {key: value.to(device) if isinstance(value, torch.Tensor) else value for key, value in features.items()}
+
+
 def text_streaming(tokenizer: Any, on_text: Callable[[str], Any] | None) -> dict[str, Any]:
     """generate() arguments that hand ``on_text`` each new piece of text as it is
     produced, and stop generating once it returns False. Empty without ``on_text``.

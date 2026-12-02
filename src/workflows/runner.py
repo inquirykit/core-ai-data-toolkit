@@ -18,7 +18,9 @@ After each page the run keeps how far it read, and its counts, on its task
 (``checkpoint``), so a run the service stopped under goes on from its last page
 (``on_interrupt="resume"``). A page cut short is done again: it writes the same
 rows again (a Table write merges by id) and asks the enrichers' cache again.
-Runs of a workflow never overlap (``one_per_ref``).
+With ``only_new``, a run that fails or is cancelled still keeps how far its
+finished pages read, so the next one does not do them again. Runs of a
+workflow never overlap (``one_per_ref``).
 
 A row a Task or Enrich node could not do goes to the node's ``error`` output,
 with ``_error`` saying why; with no edge from there, the run fails at its last
@@ -265,6 +267,12 @@ class WorkflowRunner:
                 state.update(cursor=last, rows=state["rows"] + len(rows), pages=state["pages"] + 1)
                 await self.tasks.checkpoint(run_id, state)
                 await self.tasks.progress(run_id, None, f"{state['rows']} rows")
+        except Exception:
+            # Failed or cancelled: the pages it did are written, so the next run (or a retry) goes on after them.
+            if source.only_new and await self.store.advance(workflow_id, state["cursor"], state["found"]):
+                state["found"][0] = state["cursor"]
+                await self.tasks.checkpoint(run_id, state)
+            raise
         finally:
             await scope.close()
         if source.only_new:

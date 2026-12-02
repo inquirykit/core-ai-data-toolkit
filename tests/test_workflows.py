@@ -289,6 +289,18 @@ def test_a_run_that_ends_leaves_a_change_of_table_or_a_reset_made_while_it_ran(c
     assert finished(client, start()["id"])["rows"] == 4
 
 
+def test_a_run_that_fails_keeps_how_far_its_pages_read_so_the_next_does_not_redo_them(client, tickets):
+    # Written again, the row the classifier cannot do is the last read: on the third page of two rows.
+    assert client.put("/db/wf/tickets/2", json={"id": "2", "body": "bad"}).status_code == 200
+    body = spec([read(only_new=True), CLASSIFY, write("K", "seen")], [edge("A", "B"), edge("B", "K")], page_size=2)
+    workflow = client.post("/workflows", json=body).json()
+    calls = lambda: sum(m.calls["predict"] for m in Classifier.instances)
+    for asked in (5, 1):
+        before = calls()
+        run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+        assert run["status"] == "failed" and calls() - before == asked, run
+
+
 async def _slowly(self, request):
     """A classifier's answer, a tenth of a second late: a run of the five tickets a page at a time takes half a second."""
     await asyncio.sleep(0.1)

@@ -116,6 +116,7 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-mono [overflow-wrap:anywhere]">{run.model_id}</span>
             {run.task && <span>{run.task}</span>}
+            {run.split && run.split !== "all" && <span>the {run.split} side</span>}
             {Object.keys(run.params ?? {}).length > 0 && <span className="font-mono text-xs">{JSON.stringify(run.params)}</span>}
             <StatusLabel status={{ label: runProgress(run), color: status.color }} className="gap-1.5" />
             <span className="tabular-nums">

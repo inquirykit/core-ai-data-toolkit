@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { errorText } from "../../shared/query";
-import { Field, Notice, Pane, SelectField, SubmitButton } from "../../shared/components";
+import { ConfirmButton, Field, Notice, Pane, SelectField, SubmitButton } from "../../shared/components";
 import { fmtInt } from "../../shared/format";
 import { entitySegments } from "../../shared/task-io/build";
 import type { Dataset, Run } from "../../shared/types";
@@ -189,7 +189,8 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
           </div>
         )}
       </div>
-      {left ? <AcceptSuggestions dataset={dataset} runId={runId} /> : null}
+      {/* Keyed by whether there is a split, so its side starts at the train side once a share is set. */}
+      {left ? <AcceptSuggestions key={dataset.test_share > 0 ? "split" : "whole"} dataset={dataset} runId={runId} /> : null}
     </div>
   );
 }
@@ -228,9 +229,14 @@ function AcceptSuggestions(props: { dataset: Dataset; runId: string }) {
           ]}
         />
       )}
-      <SubmitButton type="button" variant="outline" busy={accept.busy} icon={<CheckCheck aria-hidden="true" />} onClick={accept.run}>
-        Accept suggestions
-      </SubmitButton>
+      <ConfirmButton
+        title="Accept these suggestions?"
+        body={`Every example with no reference yet${side ? ` on the ${side} side` : ""} takes its suggestion as its reference when the suggestion is at least ${least || "0"} sure. Each can be changed back only one at a time.`}
+        label="Accept suggestions"
+        icon={<CheckCheck aria-hidden="true" />}
+        busy={accept.busy}
+        onConfirm={accept.run}
+      />
       <Notice notice={accept.notice} />
     </div>
   );

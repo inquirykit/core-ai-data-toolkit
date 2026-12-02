@@ -71,7 +71,7 @@ function TrainForm({ dataset, onDone }: { dataset: Dataset; onDone(): void }) {
       <DialogHeader>
         <DialogTitle>Train a model</DialogTitle>
         <DialogDescription>
-          Fine-tunes a small encoder on this dataset's labeled examples (a text input and a reference each), holding out a share to pick the best epoch. It runs as a job; its model is then
+          Fine-tunes a small encoder on this dataset's labeled examples (a text input and a reference each; only the train side when the dataset holds a test share out), holding out a share to pick the best epoch. It runs as a job; its model is then
           served as <code>trained:&lt;job id&gt;</code>.
         </DialogDescription>
       </DialogHeader>

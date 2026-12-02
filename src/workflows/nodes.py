@@ -758,33 +758,20 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
     return {"error": failed}
 
 
-async def _check_write(step: Step) -> None:
-    """Its workspace is there, and a Split's chunks it writes are written each by its own id: by the Split's default
-    id, every chunk of a row would be written over the one before (of several Splits on the way, the last)."""
-    await _workspace_there(step)
-    graph, read = step.graph, {name for name, _ in reads(step.settings.id)}
-
-    def chunks_reach(split: str) -> bool:
-        starts = {e.target for e in graph.out_of[split] if e.output == "out"}
-        return step.id in starts or bool(starts & graph.before(step.id))
-
-    splits = [id for id, node in graph.nodes.items() if node.type == "split" and chunks_reach(id)]
-    for split in splits:
-        if split not in read and not any(split in graph.before(other) for other in splits):
-            raise Refused(f"Node {step.id!r} writes the chunks of {split!r}: take its id from them ({split}.id), or "
-                          "each chunk of a row is written over the one before")
-
-
 def _docs(step: Step, items: list[Row]) -> tuple[list[Row], list[Row]]:
-    """The rows a Table write writes, and those it cannot, which have no id."""
+    """The rows a Table write writes, and those it cannot: with no id, or the id of a row before them in the page,
+    which they would be written over (a Split's chunks, written by their parent's id rather than their own)."""
     s = step.settings
-    docs, failed = [], []
+    docs, failed, seen = [], [], set()
     for row in items:
         row_id = search(s.id, row)
-        if row_id is None or row_id == "":
-            row["_error"] = {"node": step.id, "message": f"{s.id} is empty on this row: it is the row's id"}
+        if row_id is None or row_id == "" or str(row_id) in seen:
+            message = (f"{s.id} is empty on this row: it is the row's id" if row_id is None or row_id == "" else
+                       f"another row of the page has the id {row_id!r}: give each its own (a Split's chunks: <Split>.id)")
+            row["_error"] = {"node": step.id, "message": message}
             failed.append(row)
             continue
+        seen.add(str(row_id))
         doc = {name: search(path, row) for name, path in s.fields.items()} if s.fields else fields_of(row)
         if s.stamp and step.run:
             doc["_run"] = step.run
@@ -831,7 +818,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="script", label="Script", settings=ScriptNode, run=_script, check=_check_script, result=True,
              description="Python on each page of rows, sandboxed: a result per row under the node's id, or rows in "
                          "place of the page's"),
-    NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_check_write,
+    NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_workspace_there,
              outputs=lambda s: [], expressions=lambda s: [s.id, *s.fields.values()],
              description="Write the rows to a table"),
 )}

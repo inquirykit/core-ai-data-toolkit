@@ -1,4 +1,4 @@
-// A table's imports: a file of rows (CSV, TSV, JSON Lines, a JSON array) sent to POST .../_import, and the newest
+// A table's imports: a file of rows (CSV, TSV, JSON Lines, a JSON array, Parquet) sent to POST .../_import, and the newest
 // imports of the table as the queue has them (GET /queue?kind=import&ref=), polled while one runs. The rows are
 // loaded again when one ends.
 import { useEffect, useRef, type ChangeEvent } from "react";
@@ -23,7 +23,7 @@ export function ImportButton(props: { workspace: string; table: string }) {
   const send = useAction(
     async (file: File) => {
       const format = importFormat(file.name);
-      if (!format) throw new Error(`${file.name}: import a .csv, .tsv, .jsonl or .json file`);
+      if (!format) throw new Error(`${file.name}: import a .csv, .tsv, .jsonl, .json or .parquet file`);
       await client.post("/db/{workspace}/{table}/_import", {
         params: { path: { workspace: props.workspace, table: props.table }, query: { _format: format } },
         // The schema says a binary string; the File goes as it is, its bytes streamed by the browser.
@@ -48,7 +48,7 @@ export function ImportButton(props: { workspace: string; table: string }) {
         size="sm"
         busy={send.busy}
         icon={<FileUp aria-hidden="true" />}
-        title="Rows from a CSV (its first line names the columns), TSV, JSON Lines or JSON array file"
+        title="Rows from a CSV (its first line names the columns), TSV, JSON Lines, JSON array or Parquet file"
         onClick={() => picker.current?.click()}
       >
         Import

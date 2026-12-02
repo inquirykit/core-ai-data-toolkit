@@ -1,13 +1,19 @@
 // A table's imports (POST /db/{ws}/{table}/_import, ingest/imports.py): the format a file is read as, by its name,
-// and what an import's task says it did.
+// and what an import's task says it did; and the formats an export (GET .../_export) writes.
 import type { paths } from "../../../shared/api-schema";
 import type { Task } from "../../../shared/types";
 
 /** The formats an import reads, as the route takes them. */
 export type ImportFormat = NonNullable<NonNullable<paths["/db/{workspace}/{table}/_import"]["post"]["parameters"]["query"]>["_format"]>;
 
-/** The endings of the files an import reads, and the format each is: core/datafiles.py's FORMATS but Parquet (tests/test_vocabularies.py). */
-export const EXTENSIONS: Record<string, ImportFormat> = { csv: "csv", txt: "csv", tsv: "tsv", tab: "tsv", jsonl: "jsonl", ndjson: "jsonl", json: "json" };
+/** The formats an export writes, as the route takes them. */
+export type ExportFormat = NonNullable<NonNullable<paths["/db/{workspace}/{table}/_export"]["get"]["parameters"]["query"]>["_format"]>;
+
+/** Each format an export writes, as its button names it. */
+export const EXPORTS: Record<ExportFormat, string> = { csv: "CSV", jsonl: "JSON Lines", parquet: "Parquet" };
+
+/** The endings of the files an import reads, and the format each is: core/datafiles.py's FORMATS (tests/test_vocabularies.py). */
+export const EXTENSIONS: Record<string, ImportFormat> = { csv: "csv", txt: "csv", tsv: "tsv", tab: "tsv", jsonl: "jsonl", ndjson: "jsonl", json: "json", parquet: "parquet", pq: "parquet" };
 
 /** The files an import reads, as a file picker's accept list. */
 export const IMPORT_FILES = Object.keys(EXTENSIONS).map((e) => `.${e}`).join(",");

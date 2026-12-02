@@ -9,7 +9,8 @@ describe("a table's imports", () => {
     expect(importFormat("rows.json")).toBe("json");
     expect(importFormat("notes.txt")).toBe("csv");
     expect(importFormat("sheet.tab")).toBe("tsv");
-    expect(importFormat("rows.parquet")).toBeNull();
+    expect(importFormat("rows.parquet")).toBe("parquet");
+    expect(importFormat("rows.PQ")).toBe("parquet");
     expect(importFormat("README")).toBeNull();
   });
 

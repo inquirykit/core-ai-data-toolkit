@@ -39,6 +39,7 @@ import {
   WORKSPACE_CHANGED,
 } from "../data";
 import { type NearestQuery } from "./vectors";
+import { EXPORTS, type ExportFormat } from "./imports";
 import { ImportButton, TableImports } from "./TableImport";
 import { BucketFiles } from "../buckets/DataBucket";
 import { NearestRows, NearestSearch } from "./DataNearest";
@@ -282,7 +283,7 @@ function TableRows(props: {
 
   // Every row the filters and the search select, as a file: read a page at a time by the server, saved here whole.
   const exported = useAction(
-    async (format: "csv" | "jsonl") =>
+    async (format: ExportFormat) =>
       downloadResponse(
         await client.raw("get", "/db/{workspace}/{table}/_export", {
           params: { path: { workspace, table } },
@@ -321,10 +322,10 @@ function TableRows(props: {
           }}
         />
         <span className="flex items-center gap-1" title="Every row the filters and the search select, without the vector field">
-          {(["csv", "jsonl"] as const).map((format) => (
+          {(Object.keys(EXPORTS) as ExportFormat[]).map((format) => (
             <Button key={format} type="button" variant="outline" size="sm" disabled={exported.busy || !count} onClick={() => void exported.run(format)}>
               <Download aria-hidden="true" />
-              {format === "csv" ? "CSV" : "JSON Lines"}
+              {EXPORTS[format]}
             </Button>
           ))}
         </span>

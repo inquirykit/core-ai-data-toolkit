@@ -69,5 +69,5 @@ def test_the_graph_labels_a_row_by_the_fields_db_names_it_by():
 
 def test_the_pages_read_the_data_files_the_service_reads():
     endings = dict(re.findall(r'(\w+): "(\w+)"', _constant("EXTENSIONS", IMPORTS_TS)))
-    assert {f".{e}": f for e, f in endings.items()} == {e: f for e, f in datafiles.FORMATS.items() if f != "parquet"}
+    assert {f".{e}": f for e, f in endings.items()} == datafiles.FORMATS
     assert set(json.loads(_constant("DATA_FILES", AUTOGLUON_TS)).split(",")) == set(datafiles.FORMATS)

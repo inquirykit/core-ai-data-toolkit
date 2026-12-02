@@ -1,7 +1,7 @@
 // Looking a value up across the enrichers, and the result cards the test shares.
 
 import { useState, type FormEvent } from "react";
-import { Search } from "lucide-react";
+import { Eraser, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import { CodeBlock, Disclosure, Facts, Field, Notice, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
+import { CodeBlock, ConfirmButton, Disclosure, Facts, Field, Notice, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
 import type { EnrichBody, EnrichResponse, EnrichResult, EntityType } from "../../shared/types";
 import { fmtFreshness, fmtOutput, statusLabel } from "./enrichers";
 
@@ -48,6 +48,8 @@ export function LookupCard({ types }: { types: EntityType[] }) {
     },
     { notice: true },
   );
+  // Every enricher's cached answers (saving an enricher already drops its own).
+  const clearCache = useAction(() => client.delete("/enrichers/cache"), { success: "Cleared the cached answers" });
 
   const merged = reply ? Object.entries(reply.merged) : [];
   const mergedColumns: GridColumn<[string, unknown]>[] = [
@@ -61,6 +63,16 @@ export function LookupCard({ types }: { types: EntityType[] }) {
         <CardHeader>
           <CardTitle>Look a value up</CardTitle>
           <CardDescription>Every usable enricher that takes the value's type is asked; answers are cached for each enricher's TTL.</CardDescription>
+          <CardAction>
+            <ConfirmButton
+              label="Clear cache"
+              icon={<Eraser aria-hidden="true" />}
+              title="Clear every enricher's cached answers?"
+              body="The next lookup of each value asks the services again, which counts against their rate limits."
+              busy={clearCache.busy}
+              onConfirm={() => clearCache.run()}
+            />
+          </CardAction>
         </CardHeader>
         <CardContent className="grid gap-3">
           <form className="flex flex-wrap items-end gap-2" onSubmit={lookup.run}>

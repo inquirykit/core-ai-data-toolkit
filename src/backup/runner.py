@@ -118,6 +118,8 @@ class Backups:
             # Before the snapshot, so the copy's row of this task names its archive.
             await self.tasks.checkpoint(task["id"], {"name": name})
             partial = self.folder / f".{name}.partial"
+            if progress.stop.is_set():
+                raise TaskCancelled()
             await self.tasks.progress(task["id"], None, "Copying the database")
             snapshot = Path(await self.database.run(self.database.snapshot, name.removesuffix(".tar") + ".duckdb",
                                                     long=True))

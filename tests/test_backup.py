@@ -283,7 +283,8 @@ def test_a_backup_resumed_after_its_archive_was_made_ends_with_it(client):
 
 
 def test_a_backup_cancelled_as_it_starts_stops(tmp_path, monkeypatch):
-    """A cancel in a backup's first moments, before it has named its archive, stops it: no archive is made."""
+    """A cancel in a backup's first moments, before it has named its archive, stops it: no copy of the database is
+    taken, and no archive made."""
     import asyncio
     import time
 
@@ -309,20 +310,22 @@ def test_a_backup_cancelled_as_it_starts_stops(tmp_path, monkeypatch):
             return new_name()
 
         backups._new_name = slow_name
+        taken, snapshot = [], database.snapshot
+        database.snapshot = lambda *args, **kwargs: taken.append(args) or snapshot(*args, **kwargs)
         await tasks.start()
         task = await backups.start()
         await naming.wait()
         await tasks.cancel(task["id"])
         ended = await until_async(lambda: _ended(tasks, task["id"]), 20)
         await tasks.stop()
-        return ended, await backups.list()
+        return ended, await backups.list(), taken
 
     async def _ended(tasks, id):
         row = await tasks.get(id)
         return row if row["status"] not in ("queued", "running") else None
 
     try:
-        ended, archives = asyncio.run(scenario())
+        ended, archives, taken = asyncio.run(scenario())
     finally:
         database.close()
-    assert ended["status"] == "cancelled" and archives == []
+    assert ended["status"] == "cancelled" and archives == [] and taken == []

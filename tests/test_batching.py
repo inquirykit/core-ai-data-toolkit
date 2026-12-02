@@ -3,6 +3,7 @@ call, and the wait a request joining now can expect refuses one that would wait 
 
 import asyncio
 import math
+import threading
 import time
 from collections import Counter
 
@@ -259,6 +260,106 @@ def test_a_request_whose_caller_left_is_not_answered():
         assert SlowBatchingModel.sizes == [1, 1]
 
     asyncio.run(scenario())
+
+
+class BlockingModel(FakeModel):
+    """A pass blocks in its worker thread, as a real model's does, until the test lets it go (``go``); the class
+    records the most passes that ran at once and whether the model was unloaded during one."""
+
+    go = threading.Event()
+    running = 0
+    most = 0
+    unloaded_mid_pass = False
+    lock = threading.Lock()
+
+    @classmethod
+    def reset(cls):
+        cls.go, cls.running, cls.most, cls.unloaded_mid_pass = threading.Event(), 0, 0, False
+
+    def _pass(self):
+        cls = BlockingModel
+        with cls.lock:
+            cls.running += 1
+            cls.most = max(cls.most, cls.running)
+        try:
+            cls.go.wait(10)
+        finally:
+            with cls.lock:
+                cls.running -= 1
+
+    def predict(self, request):
+        self._pass()
+        return f"{request}!"
+
+    def predict_batch(self, requests):
+        self._pass()
+        return [f"{r}!" for r in requests]
+
+    def unload(self):
+        super().unload()
+        if BlockingModel.running:
+            BlockingModel.unloaded_mid_pass = True
+
+
+def test_a_request_cancelled_mid_pass_holds_the_model_until_the_pass_ends():
+    """A pass in a worker thread cannot be stopped. A request cancelled during one (its task cancelled, its eval run
+    stopped) keeps the model's slot and its place in the cache until the pass ends: no other pass runs beside it on a
+    model that runs one at a time, and the model is not unloaded under it."""
+    BlockingModel.reset()
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")  # no batcher: the request takes a slot itself
+        first = asyncio.create_task(mgr.run_inference("m", "block", "first"))
+        await until_async(lambda: BlockingModel.running, what="the first pass to start")
+        first.cancel()
+        second = asyncio.create_task(mgr.run_inference("m", "block", "second"))
+        unload = asyncio.create_task(mgr.unload_model("m", "block"))
+        await asyncio.sleep(0.05)  # room for a second pass or the unload to go, were the slot or the model let go
+        assert not first.done() and mgr.cache.entries["m:block"].inflight == 2
+        BlockingModel.go.set()
+        assert (await second)["result"] == "second!"
+        await unload
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert BlockingModel.most == 1 and not BlockingModel.unloaded_mid_pass
+
+    with registered(BlockingModel, task="block", fallback=True):
+        asyncio.run(scenario())
+
+
+def test_a_request_that_stops_waiting_while_its_batch_runs_holds_the_model_until_the_batch_ends():
+    """The batcher's worker runs the pass, so a caller that stops waiting for its answer during it (cancelled, or its
+    client gone) still holds the model until the pass ends: the model is not unloaded or evicted under its pass."""
+    from models.events import ClientLeft
+
+    BlockingModel.reset()
+
+    async def scenario():
+        mgr = ModelManager(device="cpu", batch_wait_s=0.005)
+        left = asyncio.Event()
+
+        async def ask(text, leaves=None):
+            request_context.set(RequestContext(priority=HIGH, left=leaves))
+            return (await mgr.run_inference("m", "block", text))["result"]
+
+        cancelled = asyncio.create_task(ask("cancelled"))
+        leaving = asyncio.create_task(ask("leaving", left))
+        await until_async(lambda: BlockingModel.running, what="the batch to start")
+        cancelled.cancel()
+        left.set()
+        unload = asyncio.create_task(mgr.unload_model("m", "block"))
+        await asyncio.sleep(0.05)  # room for the unload to go, were the model let go
+        assert not cancelled.done() and not leaving.done() and mgr.cache.entries["m:block"].inflight == 2
+        BlockingModel.go.set()
+        await unload
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled
+        with pytest.raises(ClientLeft):
+            await leaving
+        assert not BlockingModel.unloaded_mid_pass
+
+    with registered(BlockingModel, task="block", fallback=True):
+        asyncio.run(scenario())
 
 
 async def at(priority, call):

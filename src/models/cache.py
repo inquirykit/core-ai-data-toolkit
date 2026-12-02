@@ -13,7 +13,10 @@ free, and a load evicts only models in its own and waits only behind loads for
 its own. On a Mac there is one memory.
 
 A model is never evicted while a request is using it: requests check an
-entry out and back in, and eviction only takes entries nobody holds. Nor is
+entry out and back in, and eviction only takes entries nobody holds. A request
+cancelled while the model works on it (its client gone, its task stopped)
+checks in only once that pass ends, since nothing stops a pass in a worker
+thread (models/base.py, models/batching.py). Nor is
 one evicted the moment it goes idle: it keeps its place for ``keep_s``, since
 its client's next request is usually on the way, and swapping two models on
 every request costs a load each time. When no model can go, a load waits up

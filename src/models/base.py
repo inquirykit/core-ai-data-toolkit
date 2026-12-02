@@ -10,6 +10,7 @@ on, its memory and the turns work on an Apple GPU takes are models/device.py's.
 
 import asyncio
 import contextlib
+import contextvars
 import functools
 import inspect
 import logging
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from collections.abc import Callable, Iterable
 
-from core.background import to_its_end
+from core.background import through_cancels, to_its_end
 
 from . import device as devices
 from .contracts import ContractViolation, GeneratedText, get as task_contract
@@ -235,10 +236,14 @@ class NullMonitor:
 
 
 async def _call(fn: Callable, *args, **kwargs) -> Any:
-    """Await ``fn`` if it is async, else run it in a worker thread."""
+    """Await ``fn`` if it is async, else run it in a worker thread. Nothing can stop a thread, so a cancel waits for it
+    to end before it goes on: the request holds the model's slot and its place in the cache while the model works."""
     if inspect.iscoroutinefunction(fn):
         return await fn(*args, **kwargs)
-    return await asyncio.to_thread(fn, *args, **kwargs)
+    # As asyncio.to_thread runs it, but awaiting the executor's future itself: no task around it, which would cost
+    # each pass about 30 µs more.
+    call = functools.partial(contextvars.copy_context().run, fn, *args, **kwargs)
+    return await through_cancels(asyncio.get_running_loop().run_in_executor(None, call))
 
 
 @functools.cache

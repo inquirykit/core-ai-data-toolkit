@@ -24,7 +24,9 @@ under load.
 
 Each request keeps its own result, its own trace and its own count. A batch
 that one request spoils is answered again one by one, so only that request
-fails. A request whose caller stopped waiting is left out of the next batch.
+fails. A request whose caller stopped waiting is left out of the next batch;
+one whose batch is under way waits for it to end, since nothing stops the
+pass in the model's thread, and the request holds the model until then.
 ``POST /inference/batch`` is unchanged: its inputs already share a pass.
 
 Batches, and the requests that go alone, wait for the model's slots
@@ -57,10 +59,11 @@ from collections import deque
 from typing import Any, NamedTuple
 from collections.abc import Awaitable, Callable
 
+from core.background import through_cancels
 from core.errors import Unavailable
 from core.priorities import HIGH, LOW
 
-from .events import check_left, unless_left
+from .events import ClientLeft, check_left, unless_left
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +188,8 @@ class Batcher:
         self.requests = 0
         # The passes of the batch running now (a bulk request's batch is several); 0 while none runs.
         self.running = 0
+        # The batch being answered (its pass, then one by one if it failed), and a future set once it has been.
+        self._answering: tuple[list[Waiting], asyncio.Future[None]] | None = None
 
     @property
     def waiting(self) -> int:
@@ -215,7 +220,15 @@ class Batcher:
         if self._worker is None or self._worker.done():
             # Of no request's, though started from one's: a client leaving stops its own wait, never the worker's.
             self._worker = asyncio.create_task(self._work(), context=contextvars.Context())
-        return await unless_left(future)
+        try:
+            return await unless_left(future)
+        except (asyncio.CancelledError, ClientLeft):
+            # Its batch under way goes on in the model's thread, which nothing stops: the request waits for it, so what
+            # it holds (its place in the cache) is not given up while the model works on it.
+            answering = self._answering
+            if answering is not None and any(w.future is future for w in answering[0]):
+                await through_cancels(answering[1])
+            raise
 
     async def _work(self) -> None:
         """Answer what is waiting, a batch at a time, until nothing is."""
@@ -229,6 +242,7 @@ class Batcher:
                     batch = self._take()
                     if not batch:
                         continue
+                    self._answering = (batch, asyncio.get_running_loop().create_future())
                     self.batches += 1
                     self.requests += len(batch)
                     self.running = max(1, math.ceil(sum(w.items for w in batch) / self.max_size))
@@ -248,6 +262,7 @@ class Batcher:
                         _settle(waiting.future, result)
                 else:
                     await self._one_by_one(batch, failed)
+                self._answered()
                 batch = []
         except BaseException:
             # Stopped by something other than an empty queue (the service stopping): nobody is left waiting.
@@ -255,7 +270,14 @@ class Batcher:
             for waiting in [*batch, *(w for queue in self._pending.values() for w in queue)]:
                 _settle(waiting.future, error=Unavailable("The model stopped answering"))
             self._pending.clear()
+            self._answered()
             raise
+
+    def _answered(self) -> None:
+        """The batch under way has been answered: the requests that stopped waiting for it meanwhile go."""
+        if self._answering is not None:
+            self._answering[1].set_result(None)
+            self._answering = None
 
     async def _linger(self) -> None:
         """Wait for company until the oldest request has waited ``wait_s``, or a full batch is waiting."""

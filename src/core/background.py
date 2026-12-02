@@ -2,9 +2,12 @@
 Periodic background work: ``every`` runs something on a cadence (the job
 scheduler's tick, trace pruning, time stamp retries, unloading idle models).
 Queued work (jobs, eval runs) is the task runner's (tasks/runner.py).
+``to_its_end`` and ``through_cancels`` await work that a cancel must not cut
+short.
 """
 
 import asyncio
+import contextlib
 import inspect
 import logging
 from typing import Any
@@ -24,6 +27,20 @@ async def to_its_end(work: Awaitable[Any]) -> Any:
     _finishing.add(task)
     task.add_done_callback(_finishing.discard)
     return await asyncio.shield(task)
+
+
+async def through_cancels(work: Awaitable[Any]) -> Any:
+    """Await ``work`` to its end, however often the caller is cancelled meanwhile, and only then raise the cancel. For
+    work nothing can stop (a model's pass in a worker thread), whose caller must hold what it uses (the model's slot,
+    its place in the cache) until it ends. Unlike ``to_its_end``, the caller waits."""
+    task = asyncio.ensure_future(work)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait({task})
+        raise
 
 
 async def every(seconds: float, fn: Callable[[], Any], name: str, first: float = 0.0) -> None:

@@ -5,9 +5,8 @@ A run reads its source table a page (``page_size`` rows) at a time, oldest
 write first, up to the table's newest write when it started, so the rows it
 writes to that table itself are not read again in the same run. So a row
 written while it runs, an edit of one it has not read yet too, is left for the
-next run. Each page goes
-through the graph in memory, the nodes in order (spec.py), each doing what its
-type does (nodes.py).
+next run. Each page goes through the graph in memory, the nodes in order
+(spec.py), each doing what its type does (nodes.py).
 
 A Task node sends each row as its own request through the model manager, as
 many at once as the model takes (``ModelManager.width``). So the batcher forms

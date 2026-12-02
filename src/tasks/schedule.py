@@ -203,8 +203,8 @@ class Schedulable:
 
     ``check(name, params)`` gives back the name and params a schedule keeps, checked (a ValueError, or a Refused,
     for what is wrong). ``submit(name, params, **fields)`` queues the task and returns its row, or None when there is
-    nothing to do this time (a workflow's new rows, when none came); ``fields`` are the
-    schedule's ``schedule_id``, ``webhook_url``, ``priority``, ``retries``, ``retry_delay_s`` and ``timeout_s``.
+    nothing to do this time (a workflow's new rows, when none came); ``fields`` are the schedule's ``schedule_id``,
+    ``webhook_url``, ``priority``, ``retries``, ``retry_delay_s`` and ``timeout_s``.
     ``delete(task)`` deletes an ended task a schedule made, with what it made, once the schedule's ``keep_last`` keeps
     it no longer (NotFound when it is gone already). A kind without one keeps every one, and its schedules no
     ``keep_last``.

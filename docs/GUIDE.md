@@ -1907,8 +1907,9 @@ texts give more than 10,000 chunks fails the node, so a workflow of long
 documents takes a small `page_size`. Since a chunk is a row of its own, a Merge
 does not put a text's chunks back together, and an invoke answers them after
 the rows it was given. A Table write of the chunks takes its id from them
-(`S.id`: one that does not is refused, as each chunk would be written over the
-last), so a text split again writes its chunks in place; one that got shorter
+(`S.id`): written by their row's id, all but the first of a row go the write's
+`error` way, since each would be written over the one before. Written by
+`S.id`, a text split again writes its chunks in place; one that got shorter
 keeps its old last chunks.
 
 A Search node finds, for each row, the `k` rows (5 unless said) of a table
@@ -2011,7 +2012,8 @@ the environment, a Linux kernel without Landlock) the node answers 503 and the
 code never runs. The sandbox does not bound memory or CPU: `SCRIPT_PROCESSES`
 (4) caps the processes at once, and on macOS nothing else bounds what they
 use. Each Script node holds one for its whole run, so a workflow with more
-Script nodes than that is refused. The process is ended with its whole process group when the run ends, but a
+Script nodes than that is refused. The process is ended with its whole process
+group when the run ends, but a
 script that starts a session of its own (setsid) can leave a process behind,
 still sandboxed, that the cap no longer counts. Scripts' folders are
 `DATA_DIR/.scripts`, never under `/var/folders` on macOS, where its sandbox lets

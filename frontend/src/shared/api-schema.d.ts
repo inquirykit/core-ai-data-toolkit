@@ -8352,6 +8352,8 @@ export interface components {
             status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
             /** Task */
             task: string | null;
+            /** Test Share */
+            test_share?: number | null;
             threshold?: components["schemas"]["Threshold"] | null;
             /** Total */
             total: number;
@@ -8477,6 +8479,8 @@ export interface components {
             };
             /** Task */
             task: string | null;
+            /** Test Share */
+            test_share?: number | null;
             threshold?: components["schemas"]["Threshold"] | null;
             /** Total */
             total: number;

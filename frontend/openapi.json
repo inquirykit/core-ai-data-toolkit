@@ -11205,6 +11205,17 @@
             ],
             "title": "Task"
           },
+          "test_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Share"
+          },
           "threshold": {
             "anyOf": [
               {
@@ -11629,6 +11640,17 @@
               }
             ],
             "title": "Task"
+          },
+          "test_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Share"
           },
           "threshold": {
             "anyOf": [

@@ -620,6 +620,8 @@ class SpeechToTextInput(TaskInput):
     language: str | None = Field(None, max_length=16, description="ISO-639-1 code, e.g. en; unset: detected")
     prompt: str | None = Field(None, max_length=Config.MAX_INPUT_CHARS, description="Text that guides spelling and style")
     temperature: float = Field(0.0, ge=0.0, le=1.0)
+    timestamps: bool = Field(False, description="Also return the segments, each with its start and end; a model that "
+                                                "cannot time its words refuses (400)")
 
     @field_validator("audio")
     @classmethod
@@ -629,9 +631,19 @@ class SpeechToTextInput(TaskInput):
         return value
 
 
+class TranscriptSegment(BaseModel):
+    start: float = Field(..., ge=0, description="Seconds from the start of the audio")
+    end: float = Field(..., ge=0)
+    text: str
+
+
 class Transcript(TaskOutput):
     text: str
-    language: str | None = None
+    language: str | None = Field(None, description="The ISO-639-1 code it was transcribed as: the one asked for, or "
+                                                   "the one detected; null when the model does not say")
+    duration: float | None = Field(None, ge=0, description="The audio's length in seconds, when known")
+    segments: list[TranscriptSegment] | None = Field(None, description="Asked for with timestamps: the text in "
+                                                                       "timed pieces, in order")
 
 
 define_task(

@@ -185,7 +185,10 @@ class Handler(BaseHTTPRequestHandler):
         audio = fields["file"].get_content()
         text = f"{len(audio)} bytes of {fields['file'].get_filename()} for {fields['model'].get_content()}"
         language = fields["language"].get_content() if "language" in fields else None
-        self._json(200, {"text": f" {text} ", "language": language})
+        reply = {"text": f" {text} ", "language": language}
+        if fields["response_format"].get_content() == "verbose_json":
+            reply.update(duration=1.5, segments=[{"id": 0, "start": 0.0, "end": 1.5, "text": f" {text} "}])
+        self._json(200, reply)
 
 
 def main():

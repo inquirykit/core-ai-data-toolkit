@@ -233,3 +233,31 @@ def test_audio_decodes_wav_without_soundfile(monkeypatch):
     assert resample(np.ones(80, np.float32), 8000, 16000).shape == (160,)
     with pytest.raises(ValueError, match="only PCM WAV"):
         decode_audio(b"ID3 not a wav")
+
+
+def test_speech_segments_and_a_model_that_cannot_time():
+    import base64
+    import io
+    import wave
+    from types import SimpleNamespace
+
+    from core.errors import Refused
+    from models.families.generic.speech_model import SpeechToTextModel, _segment
+
+    # Whisper's open last end is closed by the audio's, as is one its steps rounded past it.
+    assert _segment({"timestamp": (2.0, None), "text": " end "}, 3.5).model_dump() == {"start": 2.0, "end": 3.5,
+                                                                                       "text": "end"}
+    assert _segment({"timestamp": (2.0, 3.52), "text": "x"}, 3.5).end == 3.5
+
+    model = SpeechToTextModel("UsefulSensors/moonshine-tiny")
+    # A seq2seq model other than Whisper (Moonshine), which the pipeline cannot time.
+    model.pipeline = SimpleNamespace(type="seq2seq", feature_extractor=SimpleNamespace(sampling_rate=16000))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(bytes(3200))
+    audio = base64.b64encode(buf.getvalue()).decode()
+    with pytest.raises(Refused, match="cannot time"):
+        model.predict(contracts.SpeechToTextInput(audio=audio, timestamps=True))

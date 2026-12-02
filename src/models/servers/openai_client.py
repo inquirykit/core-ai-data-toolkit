@@ -92,7 +92,9 @@ class OpenAIClient:
         )
 
     async def transcribe(self, request: Any) -> Transcript:
-        form = {"model": self.model, "response_format": "json", "temperature": str(request.temperature)}
+        """The server's /v1/audio/transcriptions; with timestamps, its verbose_json, whose segments carry them."""
+        form = {"model": self.model, "response_format": "verbose_json" if request.timestamps else "json",
+                "temperature": str(request.temperature)}
         if request.language:
             form["language"] = request.language
         if request.prompt:
@@ -102,7 +104,12 @@ class OpenAIClient:
         )
         await _raise_for_status(response)
         body = self._heard(response.json())
-        return Transcript(text=body.get("text", "").strip(), language=body.get("language") or request.language)
+        segments = None
+        if request.timestamps:
+            segments = [{"start": s["start"], "end": s["end"], "text": s.get("text", "").strip()}
+                        for s in body.get("segments") or []]
+        return Transcript(text=body.get("text", "").strip(), language=body.get("language") or request.language,
+                          duration=body.get("duration"), segments=segments)
 
     async def complete(self, request: Any) -> GeneratedText:
         """The server's /v1/completions: token IDs, log probabilities and echo, for evaluation harnesses."""

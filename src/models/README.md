@@ -44,7 +44,7 @@ What `predict()` receives and returns is set by the task, not the model: `models
 | `vision-language` | `VisionLanguageInput`: `text`, `image` (an absolute path, already checked to be inside `IMAGE_DIR`), `messages` (a chat whose content may be OpenAI parts: `text`, `image_url` with a checked base64 data URL, `input_audio`) and the generation fields | `GeneratedText` (count `prompt_tokens` and `completion_tokens` from the tensors, as the built-in ones do) |
 | `embedding` | `EmbeddingInput`: `texts` | `EmbeddingOutput`: `embeddings` (one vector per text), `tokens` |
 | `rerank` | `RerankInput`: `query`, `documents`, `top_n` | `RerankOutput`: `results` (`index`, `score`; best first), `tokens` |
-| `speech-to-text` | `SpeechToTextInput`: `audio` (bytes), `filename`, `language`, `prompt`, `temperature` | `Transcript`: `text`, `language` |
+| `speech-to-text` | `SpeechToTextInput`: `audio` (bytes), `filename`, `language`, `prompt`, `temperature`, `timestamps` | `Transcript`: `text`, `language`, `duration`, `segments` (`start`, `end`, `text`) |
 | `decision` | `DecisionInput`: `state` or `image` (bytes), `questions` | `DecisionOutput`: `answers`, `n_tokens` |
 
 The service checks both sides: a request that does not fit is refused before `predict()` runs, and a result that does not fit is a `ContractViolation` (a 500), so a mistake in a model file shows up at once rather than as odd JSON. Returning a dict with the right fields is fine; it is converted. Fields beyond the contract are dropped.

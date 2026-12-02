@@ -71,7 +71,7 @@ ai_toolkit/
 | `token-classification` | DistilBERT and BERT NER, XLM-RoBERTa NER (10 languages), any Hub token classifier, `trained:<job id>` from the `token-classifier` job; `patterns:pii` rules | `text` → `entities` (`label`, `text`, `start`, `end`, `score`) | `/inference` |
 | `embedding` | Granite Embedding R2 (English, multilingual), GTE ModernBERT, any sentence-transformers model | `texts` → `embeddings`, `tokens` | `/v1/embeddings`, `/inference` |
 | `rerank` | BGE reranker v2 m3, GTE reranker ModernBERT, mxbai rerank, any cross-encoder | `query`, `documents` (+ `top_n`) → `results` (`index`, `score`), `tokens` | `/v1/rerank`, `/inference` |
-| `speech-to-text` | Moonshine tiny and base, Parakeet TDT v3, Qwen3-ASR | `audio` (+ `language`, `prompt`) → `text`, `language` | `/v1/audio/transcriptions`, `/inference` |
+| `speech-to-text` | Moonshine tiny and base, Parakeet TDT v3, Qwen3-ASR | `audio` (+ `language`, `prompt`, `timestamps`) → `text`, `language`, `duration`, `segments` | `/v1/audio/transcriptions`, `/inference` |
 | `vision-language` | Qwen3.5, LFM2.5-VL, MiniCPM-V 4.6, SmolVLM2, Qwen3-VL, Apple FastVLM | `text`, `image` (+ generation fields) → `text` | `/inference` |
 | `decision` | vegaml (`vega-0.8b`, `vega-4b`), Strands Decider (`StrandsAgents/strands-decider-*`) | `state` or `image`, `questions` → `answers`, `n_tokens` | `/v1/decisions`, `/inference` |
 | `custom` | `custom:*` echo example | `text` → `text` | `/inference` |

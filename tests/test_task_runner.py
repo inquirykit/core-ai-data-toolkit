@@ -229,7 +229,8 @@ def test_a_one_per_ref_task_the_service_stops_under_is_not_queued_again_behind_a
         return stopped, recorder.order
 
     (older, newer), order = asyncio.run(scenario())
-    assert older["status"] == FAILED and "newer" in older["error"] and newer["status"] == QUEUED
+    # Cancelled, not failed: nothing went wrong with it (no failure to alert on), the newer one does its work.
+    assert older["status"] == CANCELLED and "newer" in older["message"] and newer["status"] == QUEUED
     assert order == ["a", "a"]
 
 
@@ -443,13 +444,71 @@ def test_a_stop_given_after_the_cancel_came_is_called_at_once(store):
         task = await tasks.submit("thing", ref="x")
         await until_async(lambda: asyncio.sleep(0, task["id"] in tasks._running))
         cancelling = asyncio.create_task(tasks.cancel(task["id"]))
-        await until_async(lambda: asyncio.sleep(0, tasks._running[task["id"]].stop == "cancel"))
+        await until_async(lambda: asyncio.sleep(0, tasks._running[task["id"]].why == "cancel"))
         go.set()
         cancelled = await cancelling
         await tasks.stop()
         return cancelled
 
     assert asyncio.run(scenario())["status"] == CANCELLED
+
+
+def test_a_stop_that_fails_is_logged_whenever_it_is_called(store, caplog):
+    """Given after the cancel came, a stop that raises is logged as one called by the cancel is, not raised into the
+    run (a job's would leave its process running, before the run's own clean-up)."""
+    async def scenario():
+        go = asyncio.Event()
+
+        def broken():
+            raise RuntimeError("cannot stop")
+
+        async def run(task):
+            await go.wait()
+            await tasks.on_stop(task, broken)
+            raise TaskCancelled()
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run))
+        await tasks.start()
+        task = await tasks.submit("thing", ref="x")
+        await until_async(lambda: asyncio.sleep(0, task["id"] in tasks._running))
+        cancelling = asyncio.create_task(tasks.cancel(task["id"]))
+        await until_async(lambda: asyncio.sleep(0, tasks._running[task["id"]].why == "cancel"))
+        go.set()
+        cancelled = await cancelling
+        await tasks.stop()
+        return task["id"], cancelled
+
+    with caplog.at_level("ERROR", logger="tasks.runner"):
+        id, cancelled = asyncio.run(scenario())
+    assert cancelled["status"] == CANCELLED
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [f"Stopping task {id} (thing) failed"]
+
+
+def test_a_run_that_fails_of_its_own_as_the_service_stops_is_logged(store, caplog):
+    """A run that turns the service's stop into an error of its own fails as it says, its traceback logged: it is no
+    stop the runner asked of it."""
+    async def scenario():
+        started = asyncio.Event()
+
+        async def run(task):
+            started.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                raise RuntimeError("closed under it") from None
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run))
+        await tasks.start()
+        task = await tasks.submit("thing", ref="x")
+        await started.wait()
+        await tasks.stop()
+        return task["id"]
+
+    with caplog.at_level("ERROR", logger="tasks.runner"):
+        id = asyncio.run(scenario())
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [f"Task {id} (thing) failed"]
 
 
 def test_a_cancel_written_as_the_task_is_claimed_is_kept(store):
@@ -983,6 +1042,7 @@ def test_a_retry_waits_out_its_delay_across_a_restart(store, monkeypatch):
 RUN = {"cancel": False, "retries": 0, "retried": 0, "retry_delay_s": 30.0, "attempts": 0}
 NOW = 1000.0
 INTERRUPTED = store_module.INTERRUPTED
+REPLACED = store_module.REPLACED
 
 
 @pytest.mark.parametrize("row, ended, becomes", [
@@ -1010,9 +1070,9 @@ INTERRUPTED = store_module.INTERRUPTED
     ({"attempts": 1}, Ended("interrupted", resume=True, died=True), {"status": QUEUED, "attempts": 2}),
     ({"attempts": 2}, Ended("interrupted", resume=True, died=True),
      {"status": FAILED, "error": f"{INTERRUPTED}, and it was resumed 2 times already"}),
-    # A newer task of its ref waits (a one_per_ref kind's), which does its work: not queued again.
+    # A newer task of its ref waits (a one_per_ref kind's), which does its work: not queued again, nor failed.
     ({}, Ended("interrupted", resume=True, superseded=True),
-     {"status": FAILED, "error": f"{INTERRUPTED}; a newer task of its ref does its work"}),
+     {"status": CANCELLED, "error": None, "message": REPLACED}),
     ({"retries": 3}, Ended("interrupted"), {"status": FAILED, "error": INTERRUPTED, "finished": NOW}),
 ])
 def test_how_a_run_ended_says_what_its_task_becomes(row, ended, becomes):

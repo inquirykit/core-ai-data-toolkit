@@ -652,7 +652,7 @@ def test_a_job_cancelled_as_its_process_starts_ends_cancelled(client, monkeypatc
         id = kwargs.get("env", {}).get("JOB_ID")
         if id is not None:
             asyncio.ensure_future(tasks.cancel(id))
-            await waits.until_async(lambda: asyncio.sleep(0, tasks._running[id].stop == "cancel"))
+            await waits.until_async(lambda: asyncio.sleep(0, tasks._running[id].why == "cancel"))
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn_as_a_cancel_lands)

@@ -80,6 +80,8 @@ FINISHED = (SUCCEEDED, FAILED, CANCELLED)
 # Times a resumable task is resumed after the service died while it ran.
 MAX_RESUMES = 2
 INTERRUPTED = "Interrupted: the service stopped while it ran"
+# What a resumable task the service stopped under says when it is not queued again, a newer one of its ref waiting.
+REPLACED = "the service stopped under it, and a newer task of its ref does its work"
 # The longest error a task keeps.
 MAX_ERROR = 2000
 # What the API shows of a row (api/responses/tasks.py, Task).
@@ -140,8 +142,8 @@ def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
     - a run that succeeded succeeds, flagged for a cancel or not: its work is done;
     - otherwise one flagged for a cancel, or stopped for one, ends cancelled: never queued again;
     - an interrupted run of a kind that resumes goes back in the queue, a death counted, until it has died more than
-      MAX_RESUMES times, unless another task of its ref waits to do its work; else, or of a kind that does not
-      resume, it fails;
+      MAX_RESUMES times; else, or of a kind that does not resume, it fails. One whose ref has another task waiting
+      to do its work ends cancelled: nothing went wrong with it;
     - a failure goes back in the queue for a retry, after ``retry_delay``, while it has retries left, a retry may fix
       it and no other task of its ref waits to do its work; else it fails."""
     if ended.how == "succeeded":
@@ -152,14 +154,11 @@ def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
     back = {"status": QUEUED, "started": None, "progress": None}
     if ended.how == "interrupted":
         attempts = row["attempts"] + (1 if ended.died else 0)
-        if ended.resume and not ended.superseded and attempts <= MAX_RESUMES:
+        if ended.resume and ended.superseded:
+            return {"status": CANCELLED, "result": None, "error": None, "finished": now, "message": REPLACED}
+        if ended.resume and attempts <= MAX_RESUMES:
             return {**back, "attempts": attempts, "message": "resumed after a restart"}
-        if not ended.resume:
-            error = INTERRUPTED
-        elif ended.superseded:
-            error = f"{INTERRUPTED}; a newer task of its ref does its work"
-        else:
-            error = f"{INTERRUPTED}, and it was resumed {MAX_RESUMES} times already"
+        error = f"{INTERRUPTED}, and it was resumed {MAX_RESUMES} times already" if ended.resume else INTERRUPTED
         return {"status": FAILED, "result": None, "error": error, "finished": now}
     error = (ended.error or "")[:MAX_ERROR]
     if ended.retry and not ended.superseded and row["retried"] < row["retries"]:
@@ -194,9 +193,10 @@ class TaskStore(DocumentStore):
                one_per_ref: bool = False) -> dict[str, Any]:
         """Queue a task; the task as stored. Of a ``one_per_ref`` kind, the task of ``ref`` queued already, if there is
         one, is the task instead, and it does the work as asked now: what an earlier run of it kept (``state``) is
-        dropped, since that run read an older input, and it goes at the more urgent of the two priorities. Looked for
-        and written in one transaction under the write lock, as ``settle`` decides a retry: no two of a ref ever
-        wait."""
+        dropped, since that run read an older input, and it goes at the more urgent of the two priorities. Its wait
+        for a retry and the retries it spent stay, so asks that keep coming (a bucket's changes) do not undo the
+        backoff. Looked for and written in one transaction under the write lock, as ``settle`` decides a retry: no two
+        of a ref ever wait."""
         doc = {"id": id, "kind": kind, "priority": priority, "ref": ref, "model_id": model_id, "job": job,
                "status": QUEUED, "params": params, "created": time.time(), "cancel": False, "schedule_id": schedule_id,
                "webhook_url": webhook_url, "retries": retries, "retry_delay_s": retry_delay_s, "timeout_s": timeout_s,

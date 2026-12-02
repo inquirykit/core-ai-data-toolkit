@@ -3756,7 +3756,8 @@ export interface paths {
          * Start Run
          * @description Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never
          *     overlap: one may wait while one runs, and while one waits, this answers with it (409 when it was asked for with
-         *     another ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).
+         *     another ``webhook_url``); one that waits for its retry starts now, from the start, as the workflow is saved now.
+         *     Checked again first (a model may have left ALLOWED_MODELS since: 403). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).
          */
         post: operations["start_run_workflows__id__run_post"];
         delete?: never;

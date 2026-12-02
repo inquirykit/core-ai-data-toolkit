@@ -174,6 +174,53 @@ def test_a_run_asked_for_while_one_waits_for_its_retry_goes_now_with_the_spec_as
     assert len(client.get("/db/wf/fixed").json()["rows"]) == len(TICKETS) + 1
 
 
+def _waiting_for_its_retry(client, monkeypatch, **more):
+    """A run that did two pages, then met a busy model: queued for its retry in an hour. The workflow, and its run's
+    task as it waits."""
+    calls = []
+
+    async def busy_from_the_third(self, request):
+        calls.append(request.text)
+        if len(calls) >= 3:
+            raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+
+    monkeypatch.setattr(Classifier, "predict", busy_from_the_third)
+    monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 3600)
+    body = spec([read(), CLASSIFY, write("K", "busy")], [edge("A", "B"), edge("B", "K")], page_size=1, **more)
+    workflow = client.post("/workflows", json=body).json()
+    run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    tasks = client.app.state.tasks
+    waiting = until(lambda: (t := client.portal.call(tasks.lookup, run["id"]))["retried"] == 1 and t,
+                    what="its retry to be queued")
+    return workflow, waiting
+
+
+def test_a_run_refused_for_another_webhook_leaves_the_one_that_waits_as_it_was(client, tickets, monkeypatch):
+    monkeypatch.setattr(client.app.state.webhooks, "allow_private", True)
+    workflow, waiting = _waiting_for_its_retry(client, monkeypatch)
+    refused = client.post(f"/workflows/{workflow['id']}/run",
+                          json={"webhook_url": "http://127.0.0.1:9/a", "priority": "high"})
+    after = client.portal.call(client.app.state.tasks.lookup, waiting["id"])
+    assert refused.status_code == 409, refused.text
+    assert ((after["state"], after["priority"], after["not_before"])
+            == (waiting["state"], waiting["priority"], waiting["not_before"]))
+    client.delete(f"/workflows/{workflow['id']}")
+
+
+def test_a_trigger_due_while_a_run_waits_for_its_retry_leaves_it_to_its_time(client, tickets, monkeypatch):
+    """Only a Run someone asks for starts a waiting retry now: a trigger's tick would otherwise spend a retry at each
+    tick, whatever the wait the busy model was given."""
+    workflow, waiting = _waiting_for_its_retry(client, monkeypatch, trigger={"interval_s": 60})
+    scheduler = client.app.state.workflows.scheduler
+    schedule = next(s for s in client.portal.call(scheduler.store.schedules) if s["job"] == workflow["id"])
+    client.portal.call(scheduler.store.mark_schedule_run, schedule["id"], 0, None, time.time() - 1)  # due now
+    client.portal.call(scheduler.tick)
+    after = client.portal.call(client.app.state.tasks.lookup, waiting["id"])
+    assert (after["status"], after["retried"], after["not_before"]) == ("queued", 1, waiting["not_before"])
+    client.delete(f"/workflows/{workflow['id']}")
+
+
 def test_a_page_cut_short_is_done_again_when_the_run_marks_its_rows_in_the_table_it_reads(client, tickets, monkeypatch):
     """Every row read, the ones not done yet marked done in the table read and classified: a busy model cuts the first
     page short. The marks go last in the page, so its rows are read again, and every row is classified."""

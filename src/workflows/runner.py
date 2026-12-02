@@ -17,7 +17,8 @@ and leave no traces; a dry run's and an invoke's have their caller's
 
 After each page the run keeps how far it read, and its counts, on its task
 (``checkpoint``), so a run the service stopped under goes on from its last page
-(``on_interrupt="resume"``). A page cut short is done again: it writes the same
+(``on_interrupt="resume"``), unless a newer run of the workflow waits, which
+does the work instead (tasks/store.py). A page cut short is done again: it writes the same
 rows again (a Table write merges by id) and asks the enrichers' cache again. A
 Table write into the table read goes last in the page (spec.py), since a row it
 wrote would be past what the run reads again.
@@ -54,7 +55,7 @@ from core.errors import Conflict, Forbidden, NotFound, Unavailable
 from db.graph import GraphStore
 from models import ModelManager
 from models.events import on_behalf
-from tasks.runner import ON_BUSY, Kind, TaskFailed, TaskRunner
+from tasks.runner import ON_BUSY, QUEUED, Kind, TaskFailed, TaskRunner
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
 from .nodes import NODE_TYPES, NodeFailed, Scope, Step
@@ -175,19 +176,27 @@ class WorkflowRunner:
 
     # ---------------------------------------------------------------- runs
     async def start(self, id: str, priority: str = "low", schedule_id: str | None = None,
-                    webhook_url: str | None = None) -> dict[str, Any]:
+                    webhook_url: str | None = None, now: bool = False) -> dict[str, Any]:
         """Queue a run of the workflow; the one queued already, if one is. A run takes the workflow as it is saved
         when it starts, and keeps that copy; a run queued already that started before (it waits for its retry) forgets
-        its copy, and starts as soon as there is room, not at its retry's time. Checked again first: a model may have
-        left ALLOWED_MODELS since it was saved. ``webhook_url`` hears of the run as it ends (workflow.finished);
-        Conflict when the run queued already was asked for with another, rather than lose it."""
+        its copy and its progress, and with ``now`` (someone asked for the run, not a trigger) starts as soon as there
+        is room, not at its retry's time. Checked again first: a model may have left ALLOWED_MODELS since it was
+        saved. ``webhook_url`` hears of the run as it ends (workflow.finished); Conflict when the run queued already
+        was asked for with another, rather than lose it, and before the ask touches it."""
         await self.check(await self._saved(id))
+
+        def refuse_another_webhook(task: dict[str, Any]) -> None:
+            if webhook_url and task["webhook_url"] != webhook_url:
+                raise Conflict(f"A run of this workflow is queued already (run {task['id']}), with another "
+                               "webhook_url: ask again once it has started")
+
+        queued = await self.tasks.find(KIND, id) if webhook_url else None
+        if queued is not None and queued["status"] == QUEUED:
+            refuse_another_webhook(queued)
         task = await self.tasks.submit(KIND, ref=id, params={}, priority=priority, schedule_id=schedule_id,
                                        webhook_url=webhook_url, **ON_BUSY)
-        if webhook_url and task["webhook_url"] != webhook_url:
-            raise Conflict(f"A run of this workflow is queued already (run {task['id']}), with another webhook_url: "
-                           "ask again once it has started")
-        if task["not_before"] is not None:
+        refuse_another_webhook(task)  # one queued since it was looked for
+        if now and task["not_before"] is not None:
             await self.tasks.due_now(task["id"])
         return await self.run(task["id"])
 

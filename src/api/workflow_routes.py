@@ -113,9 +113,10 @@ async def delete_workflow(workflows: deps.Workflows, id: str = WorkflowId):
 async def start_run(workflows: deps.Workflows, hooks: deps.Webhooks, body: StartRun, id: str = WorkflowId):
     """Queue a run of the workflow, which runs it as it is saved when the run starts. Runs of a workflow never
     overlap: one may wait while one runs, and while one waits, this answers with it (409 when it was asked for with
-    another ``webhook_url``). Checked again first (a model may have left ALLOWED_MODELS since: 403). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400)."""
+    another ``webhook_url``); one that waits for its retry starts now, from the start, as the workflow is saved now.
+    Checked again first (a model may have left ALLOWED_MODELS since: 403). A webhook_url must be a public address unless WEBHOOK_ALLOW_PRIVATE (400)."""
     await hooks.check_url(body.webhook_url)
-    return await workflows.start(id, body.priority, webhook_url=body.webhook_url)
+    return await workflows.start(id, body.priority, webhook_url=body.webhook_url, now=True)
 
 
 @admin_router.get("/{id}/runs", **responses.answering(responses.WorkflowRuns))

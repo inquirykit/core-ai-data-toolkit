@@ -2040,7 +2040,9 @@ cancelled, and a trigger queues no run while nothing new was written;
 `POST /workflows/{id}/reset` reads the whole table again, as does a change of
 the table read, and a run under way when either is made does not undo it.
 Runs of a workflow never overlap: one may wait while one runs, and asking for
-another while one waits gives that one. A trigger runs it on a cron
+another while one waits gives that one; when that one waits for its retry
+(a busy model stopped it), it starts now, from the start, with the workflow as
+saved now. A trigger runs it on a cron
 expression or every `interval_s` seconds, as a job's schedule does.
 
 A saved workflow can also be a call: `POST /workflows/{id}/invoke` takes up to

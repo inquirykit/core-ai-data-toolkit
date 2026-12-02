@@ -206,6 +206,7 @@ export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; sa
       <WorkflowCanvas types={types} nodes={nodes} edges={edges} setNodes={setNodes} setEdges={setEdges} counts={counts} countsOf={shownWhat} tasks={tasks.data} />
       {saved && (
         <WorkflowRuns
+          saved={saved}
           runs={runs.data ?? null}
           error={runs.error}
           onRefresh={runs.refetch}

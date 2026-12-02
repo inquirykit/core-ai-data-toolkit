@@ -8,6 +8,7 @@
 import type { Edge, Node, XYPosition } from "@xyflow/react";
 import { parseHash } from "../../shared/browser";
 import { fmtInt, plural } from "../../shared/format";
+import { valueKey } from "../../shared/form-schema";
 import type {
   WorkflowEdge,
   WorkflowEdgeCount,
@@ -380,3 +381,18 @@ export function nodeBadge(count: WorkflowNodeCount): string {
 
 /** The runs are polled while one is queued or running, else not (a run starts from here or on its trigger). */
 export const runsPoll = (runs: Pick<WorkflowRun, "status">[] | undefined): number => (runs?.some(isActive) ? POLL_ACTIVE_MS : 0);
+
+// ----------------------------------------------------------- provenance
+/** What a spec does to rows: its nodes (not where the editor draws them), edges and page size, not its name or trigger. */
+const ranKey = (spec: Pick<WorkflowSpec, "nodes" | "edges" | "page_size">): string =>
+  valueKey({ nodes: spec.nodes.map(({ ui: _, ...node }) => node), edges: spec.edges, page_size: spec.page_size });
+
+/** Whether a run's spec (as the workflow was saved when it started) does what the one saved now does. */
+export const sameAsSaved = (ran: WorkflowSpec, saved: WorkflowSpec): boolean => ranKey(ran) === ranKey(saved);
+
+/** Each Task node of the spec a run ran: its id, its model, and the Hub commits of the weights that answered so far. */
+export function modelsRan(spec: WorkflowSpec, run: Pick<WorkflowRun, "nodes">): { id: string; model: string; revisions: string[] }[] {
+  return spec.nodes
+    .filter((n) => n.type === "task")
+    .map((n) => ({ id: n.id, model: String(n.settings?.model ?? ""), revisions: run.nodes[n.id]?.revisions ?? [] }));
+}

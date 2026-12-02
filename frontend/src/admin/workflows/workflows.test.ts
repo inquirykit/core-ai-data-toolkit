@@ -23,6 +23,8 @@ import {
   ROW,
   runsPoll,
   specOf,
+  sameAsSaved,
+  modelsRan,
   taskInputs,
   toFlow,
   triggerOf,
@@ -292,5 +294,21 @@ describe("wiring", () => {
       { name: "top_k", required: false, given: true },
     ]);
     expect(taskInputs(null, {})).toEqual([]);
+  });
+});
+
+describe("a run's provenance", () => {
+  it("counts a spec the same when only its name, trigger or drawing changed", () => {
+    const moved = { ...SPEC, name: "Renamed", trigger: { interval_s: 60 }, nodes: SPEC.nodes.map((n) => ({ ...n, ui: { x: 1, y: 2 } })) };
+    expect(sameAsSaved(SPEC, moved)).toBe(true);
+    const retuned = { ...SPEC, nodes: SPEC.nodes.map((n) => (n.id === "B" ? { ...n, settings: { ...n.settings, model: "m2" } } : n)) };
+    expect(sameAsSaved(SPEC, retuned)).toBe(false);
+    expect(sameAsSaved(SPEC, { ...SPEC, edges: SPEC.edges?.slice(1) })).toBe(false);
+  });
+
+  it("names each Task node's model and the commits that answered", () => {
+    const nodes = { B: { rows_in: 3, rows_out: 3, failed: 0, error: null, revisions: ["abc"] } };
+    expect(modelsRan(SPEC, { nodes })).toEqual([{ id: "B", model: "m", revisions: ["abc"] }]);
+    expect(modelsRan(SPEC, { nodes: {} })).toEqual([{ id: "B", model: "m", revisions: [] }]);
   });
 });

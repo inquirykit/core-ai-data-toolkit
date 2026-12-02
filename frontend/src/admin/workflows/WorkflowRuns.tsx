@@ -1,30 +1,35 @@
 // A saved workflow's runs, newest first: status, rows and pages, error and
 // times, and a Cancel for one queued or running. Clicking one shows its counts
-// on the canvas; clicking it again hides them.
+// on the canvas and, under the list, what it ran (the spec as it was saved when
+// it started, and the weights its models answered with); clicking it again
+// hides them.
 
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { StatusLabel, SubmitButton } from "../../shared/components";
+import { CodeBlock, Disclosure, Facts, StatusLabel, SubmitButton, type Fact } from "../../shared/components";
 import { fmtAgo, fmtClock, fmtInt } from "../../shared/format";
 import { DataGrid } from "../../shared/grid";
 import { errorText } from "../../shared/query";
-import type { WorkflowRun } from "../../shared/types";
+import type { WorkflowRun, WorkflowSpec } from "../../shared/types";
 import { LoadedCard } from "../layout";
 import { isActive, taskStatus } from "../../shared/tasks";
-import { WORKFLOW_RUNS } from "./workflows";
+import { modelsRan, sameAsSaved, WORKFLOW_RUNS } from "./workflows";
 
 export function WorkflowRuns(props: {
   runs: WorkflowRun[] | null;
   error: unknown;
   onRefresh(): void;
+  /** The workflow as it is saved now */
+  saved: WorkflowSpec;
   /** The run whose counts the canvas shows */
   chosen: string | null;
   onChoose(id: string | null): void;
 }) {
   const client = useApi();
   const { runs, chosen, onChoose } = props;
+  const chosenRun = runs?.find((r) => r.id === chosen) ?? null;
   const cancel = useAction(
     async (run: WorkflowRun) => {
       await client.post("/workflows/runs/{run_id}/cancel", { params: { path: { run_id: run.id } } });
@@ -38,6 +43,7 @@ export function WorkflowRuns(props: {
       data={runs}
       error={errorText(props.error)}
       onRefresh={props.onRefresh}
+      after={chosenRun && <RunProvenance key={chosenRun.id} run={chosenRun} saved={props.saved} />}
     >
       {(rows) => (
         <DataGrid<WorkflowRun>
@@ -91,5 +97,35 @@ export function WorkflowRuns(props: {
         />
       )}
     </LoadedCard>
+  );
+}
+
+/**
+ * What a run ran: the spec as the workflow was saved when it started (GET /workflows/runs/{run_id}), and each Task
+ * node's model with the Hub commits of the weights that answered (from the polled list, so they grow as it goes).
+ */
+function RunProvenance({ run, saved }: { run: WorkflowRun; saved: WorkflowSpec }) {
+  const client = useApi();
+  const detail = client.useQuery("get", "/workflows/runs/{run_id}", { params: { path: { run_id: run.id } } }, { enabled: run.started != null });
+  const ran = detail.data?.spec ?? null;
+  const facts: Fact[] = [["Stamp", <code className="font-mono" title="On the rows its Table write nodes wrote, unless they stamp none">_run = {run.id}</code>]];
+  if (run.started == null) facts.push(["Spec", "Taken when it starts"]);
+  else if (!ran) facts.push(["Spec", detail.error ? errorText(detail.error) : "Loading…"]);
+  else {
+    facts.push(["Spec", sameAsSaved(ran, saved) ? "As the workflow is saved now" : "An earlier version of the workflow"]);
+    for (const m of modelsRan(ran, run)) {
+      const weights = m.revisions.length ? m.revisions.map((r) => r.slice(0, 12)).join(", ") : "no Hub commit yet";
+      facts.push([m.id, <span className="font-mono">{`${m.model} · ${weights}`}</span>]);
+    }
+  }
+  return (
+    <div className="grid gap-2 border-t pt-3">
+      <Facts size="xs" rows={facts} />
+      {ran && !sameAsSaved(ran, saved) && (
+        <Disclosure size="xs" label="The spec it ran">
+          <CodeBlock>{JSON.stringify(ran, null, 2)}</CodeBlock>
+        </Disclosure>
+      )}
+    </div>
   );
 }

@@ -1,12 +1,13 @@
 // One output per task: the result (the task's output model) drawn for
 // reading, with the input that produced it at hand.
+import { Fragment } from "react";
 import { TriangleAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { CodeBlock, Facts } from "../components";
 import { plural } from "../format";
-import { answerSpan, decisionSummary, entitySegments, norm, rankedScores, similarityMatrix, type FoundEntity } from "./build";
+import { answerSpan, clockTime, decisionSummary, entitySegments, norm, rankedScores, similarityMatrix, type FoundEntity } from "./build";
 
 export interface OutputProps {
   result: unknown;
@@ -234,10 +235,25 @@ export function EmbeddingOutput({ result, input }: OutputProps) {
 
 export function TranscriptOutput({ result }: OutputProps) {
   const r = obj(result);
+  const segments = Array.isArray(r.segments) ? r.segments.map(obj) : null;
   return (
     <>
       {typeof r.language === "string" && r.language && <p className="text-sm text-muted-foreground">Language: {r.language}</p>}
-      <div className={textClass}>{String(r.text ?? "") || <span className="text-muted-foreground">(no speech found)</span>}</div>
+      {segments?.length ? (
+        // Each segment on its own line, after its start and end.
+        <div className={cn(textClass, "grid grid-cols-[auto_1fr] gap-x-3 gap-y-1")}>
+          {segments.map((s, i) => (
+            <Fragment key={i}>
+              <span className="font-mono text-xs leading-5 text-muted-foreground tabular-nums">
+                {clockTime(Number(s.start))}–{clockTime(Number(s.end))}
+              </span>
+              <span>{String(s.text ?? "")}</span>
+            </Fragment>
+          ))}
+        </div>
+      ) : (
+        <div className={textClass}>{String(r.text ?? "") || <span className="text-muted-foreground">(no speech found)</span>}</div>
+      )}
     </>
   );
 }

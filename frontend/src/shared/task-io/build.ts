@@ -133,13 +133,29 @@ export function imageProblem(file: { type: string; size: number }, types: string
   return "";
 }
 
-export function speechInput(audio: LoadedFile | null, language: string, prompt: string, limits: TaskLimits): Built {
+export function speechInput(
+  audio: LoadedFile | null,
+  language: string,
+  prompt: string,
+  limits: TaskLimits,
+  timestamps = false,
+): Built {
   if (!audio) return fail("Choose an audio file.");
   if (audio.bytes > limits.max_audio_bytes) return fail(`The audio is larger than ${fmtBytes(limits.max_audio_bytes)}.`);
   const input: Record<string, unknown> = { audio: base64Of(audio.url), filename: audio.name };
   if (language.trim()) input.language = language.trim();
   if (prompt.trim()) input.prompt = prompt.trim();
+  if (timestamps) input.timestamps = true;
   return { input, problem: "" };
+}
+
+/** Seconds as m:ss.s (h:mm:ss.s past an hour), as a transcript's segments show their times. */
+export function clockTime(seconds: number): string {
+  const tenths = Math.round(seconds * 10);
+  const h = Math.floor(tenths / 36000);
+  const m = Math.floor((tenths % 36000) / 600);
+  const s = ((tenths % 600) / 10).toFixed(1).padStart(4, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
 // --------------------------------------------------------------- decision

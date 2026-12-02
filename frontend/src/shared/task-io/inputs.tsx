@@ -269,7 +269,8 @@ export function SpeechInput({ ctx, onChange }: InputProps) {
   const [audio, setAudio] = useState<LoadedFile | null>(null);
   const [language, setLanguage] = useState("");
   const [prompt, setPrompt] = useState("");
-  useEffect(() => onChange(speechInput(audio, language, prompt, ctx.limits)), [audio, language, prompt]);
+  const [timestamps, setTimestamps] = useState(false);
+  useEffect(() => onChange(speechInput(audio, language, prompt, ctx.limits, timestamps)), [audio, language, prompt, timestamps]);
   return (
     <>
       <Field label="Audio file" hint={`WAV, MP3, FLAC, OGG…, up to ${fmtBytes(ctx.limits.max_audio_bytes)}`}>
@@ -295,6 +296,9 @@ export function SpeechInput({ ctx, onChange }: InputProps) {
           <Input maxLength={ctx.limits.max_input_chars} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
         </Field>
       </div>
+      <Check checked={timestamps} onChange={setTimestamps} title="Whisper times its segments, CTC models their words; others refuse">
+        Timestamps
+      </Check>
     </>
   );
 }

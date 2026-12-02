@@ -4,6 +4,7 @@ import {
   forecastInput,
   forecastStart,
   answerSpan,
+  clockTime,
   cosine,
   decisionInput,
   decisionSummary,
@@ -98,6 +99,7 @@ describe("other inputs", () => {
     expect(speechInput(audio, " en ", "", limits).input).toEqual({ audio: "UklG", filename: "a.wav", language: "en" });
     expect(speechInput({ ...audio, bytes: 500 }, "", "", limits).problem).toMatch(/larger than 100 B/);
     expect(speechInput(null, "", "", limits).problem).toMatch(/Choose/);
+    expect(speechInput(audio, "", "", limits, true).input).toEqual({ audio: "UklG", filename: "a.wav", timestamps: true });
   });
 
   it("check image type and size", () => {
@@ -174,6 +176,13 @@ describe("output maths", () => {
     expect(cosine([1, 1], [2, 2])).toBeCloseTo(1);
     expect(cosine([0, 0], [1, 1])).toBe(0);
     expect(similarityMatrix([[1, 0], [0, 1]])).toEqual([[1, 0], [0, 1]]);
+  });
+
+  it("writes a segment's time as a clock", () => {
+    expect(clockTime(0)).toBe("0:00.0");
+    expect(clockTime(61.54)).toBe("1:01.5");
+    expect(clockTime(3725.004)).toBe("1:02:05.0");
+    expect(clockTime(59.96)).toBe("1:00.0");
   });
 });
 

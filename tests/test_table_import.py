@@ -177,6 +177,15 @@ def test_past_max_file_bytes_is_refused(client, monkeypatch):
     assert r.status_code == 413
 
 
+def test_a_parquet_file_holds_no_more_rows_than_a_text_file_of_its_limit_could(client, monkeypatch, tmp_path):
+    # 5,000 rows compress to a few hundred bytes, within 2,000 bytes, which a text file fills with 1,000 rows.
+    body = parquet(tmp_path / "many.parquet", "SELECT 1 AS n FROM range(5000)").read_bytes()
+    monkeypatch.setattr(app_module.app.state.imports, "max_bytes", 2000)
+    assert len(body) <= 2000
+    task = imported(client, "many", body, "?_format=parquet", status="failed")
+    assert "more than 1000" in task["error"]
+
+
 def test_a_client_key_cannot_import(client, own_db, monkeypatch):
     keys = ClientKeys(own_db)
     monkeypatch.setattr(app_module.app.state, "client_keys", keys)

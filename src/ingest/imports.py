@@ -114,9 +114,10 @@ def row_id(started_ms: int, salt: int, n: int) -> str:
     return f"{value:032x}"
 
 
-def _reader(path: Path, format: str) -> Rows | ParquetRows:
-    """The file's rows, read as its format. Blocking."""
-    return ParquetRows(path) if format == "parquet" else Rows(path, format)
+def _reader(path: Path, format: str, max_bytes: int) -> Rows | ParquetRows:
+    """The file's rows, read as its format. A Parquet file is compressed, so a small one can hold any number of rows:
+    it may hold as many as a text file of ``max_bytes`` could (a row of one character and its line break). Blocking."""
+    return ParquetRows(path, max_rows=max_bytes // 2) if format == "parquet" else Rows(path, format)
 
 
 def _columns(rows: Rows | ParquetRows) -> dict[str, str] | None:
@@ -216,7 +217,7 @@ class Imports:
         started_ms = int(task["created"] * 1000)
         salt = int(hashlib.sha256(task["id"].encode()).hexdigest()[:9], 16)
         try:
-            reader = await asyncio.to_thread(_reader, path, params["format"])
+            reader = await asyncio.to_thread(_reader, path, params["format"], self.max_bytes)
         except Unreadable as e:
             raise TaskFailed(str(e), retry=False) from None
         try:

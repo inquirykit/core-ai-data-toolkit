@@ -101,7 +101,7 @@ class ParquetRows:
 
     format = "parquet"
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, max_rows: int | None = None):
         self.path = path = Path(path)
         self.source = {"p": str(path)}
         self.con = _database(path.parent)
@@ -111,6 +111,10 @@ class ParquetRows:
         except duckdb.Error as e:
             self.con.close()
             raise Unreadable(f"The file cannot be read as Parquet: {_said(e, path)}") from None
+        if max_rows is not None and self.total > max_rows:
+            self.con.close()
+            raise Unreadable(f"The file holds {self.total} rows, more than {max_rows}, which a text file within "
+                             f"MAX_FILE_BYTES could")
         self.names = [name for name, *_ in described]
         self.json = {name for name, kind, *_ in described if kind == "JSON"}
         self.at = 0

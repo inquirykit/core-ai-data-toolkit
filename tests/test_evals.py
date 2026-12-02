@@ -991,6 +991,43 @@ def test_a_resumed_run_skips_the_examples_it_answered(own_db):
     assert asked == ["q1", "q2"] and (run["status"], run["done"], run["total"]) == ("succeeded", 3, 3)
 
 
+def test_a_run_answers_the_side_of_the_share_it_was_made_with(own_db):
+    """A run resumed after its dataset's share changed answers the side it was made for, not the side now; a side
+    with no examples fails the run."""
+    from evals.runner import RunExecutor
+
+    class Manager:
+        width = ModelManager.width
+
+        def parallelism(self, model_id, task):
+            return 32
+
+        async def run_inference(self, model_id, task, request):
+            return {"result": {"text": "ok"}}
+
+    async def scenario():
+        store = eval_store(own_db)
+        dataset = await store.create_dataset("d")
+        await store.add_examples(dataset["id"], [{"input": {"text": f"q{i}"}} for i in range(100)])
+        await store.update_dataset(dataset["id"], test_share=0.5)
+        test = (await store.dataset(dataset["id"]))["test_examples"]
+        run = await store.create_run(dataset["id"], {"model_id": "m", "task": "t", "split": "test"})
+        await store.update_dataset(dataset["id"], test_share=0.1)
+        tasks = task_runner(own_db)
+        runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks))
+        ended = await run_to_the_end(runner, tasks, run["id"])
+        empty = await store.create_dataset("empty")
+        await store.add_examples(empty["id"], [{"input": {"text": "only"}}])
+        await store.update_dataset(empty["id"], test_share=0.0001)
+        side = "train" if (await store.dataset(empty["id"]))["test_examples"] else "test"
+        none = await store.create_run(empty["id"], {"model_id": "m", "task": "t", "split": side})
+        return test, ended, await run_to_the_end(runner, tasks, none["id"])
+
+    test, ended, none = asyncio.run(scenario())
+    assert (ended["status"], ended["total"], ended["done"], ended["test_share"]) == ("succeeded", test, test, 0.5)
+    assert none["status"] == "failed" and "holds no examples" in none["error"]
+
+
 def test_a_run_answers_every_example_though_one_goes_meanwhile(own_db, monkeypatch):
     """An example deleted while a run goes does not make it skip another: the run reads its dataset a page at a time,
     each after the last one's place, not from an offset (8 examples read 4 at a time used to skip q4)."""

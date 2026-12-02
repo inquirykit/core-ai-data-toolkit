@@ -108,6 +108,8 @@ class Run(Out):
     schedule_id: str | None = None
     # Which of its dataset's examples it answers, when the dataset has a split; null for a run made before runs had one
     split: Literal[RUN_SPLITS] | None = None  # type: ignore[valid-type]
+    # The dataset's test share when the run was made, which its side is by; null for a run of every example
+    test_share: float | None = None
 
 
 class Runs(Out):

@@ -28,8 +28,9 @@ stopped under resumes by itself, as far as the task queue allows
 
 A run of a dataset that holds some examples out for testing (its
 ``test_share``, evals/store.py) answers its test side by default, or its train
-side, or every example (``split``), as the dataset splits them when the run
-starts.
+side, or every example (``split``), as the dataset split them when the run
+was made: the run keeps that share, so one resumed after the share changed
+answers the same side. A side with no examples fails the run.
 
 A schedule (tasks/schedule.py) makes a new run of a dataset on a cron
 expression or every so many seconds, from a template (``RunTemplate``): the
@@ -342,16 +343,20 @@ class RunExecutor:
         """Run the task's run over its dataset; TaskCancelled when a cancel stopped it."""
         run_id = task["ref"]
         run = await self.store.run(run_id)
-        dataset = await self.store.dataset(run["dataset_id"])
-        # One side of the split, or every example (a run made before runs had a split too).
-        side = run.get("split") if run.get("split") in SPLITS and dataset["test_share"] else None
-        tested = dataset["test_examples"]
-        await self.store.start_run(run_id, {None: dataset["examples"], "test": tested,
-                                            "train": dataset["examples"] - tested}[side])
+        # One side of the split by the share its dataset had when it was made, or every example.
+        share = run.get("test_share")
+        side = run.get("split") if run.get("split") in SPLITS and share else None
+        if side:
+            total = await self.store.side_count(run["dataset_id"], side, share)
+            if not total:
+                raise TaskFailed(f"The dataset's {side} side holds no examples")
+        else:
+            total = (await self.store.dataset(run["dataset_id"]))["examples"]
+        await self.store.start_run(run_id, total)
         # A resumed run keeps its items and goes on from there: the examples it has none for, RUN_PAGE at a time (the
         # last of one read going with the first of the next, so a batch stays full).
         page: list[dict[str, Any]] = []
-        async for examples in self.store.every_example(run["dataset_id"], unanswered_by=run_id, split=side):
+        async for examples in self.store.every_example(run["dataset_id"], unanswered_by=run_id, split=side, share=share):
             page += examples
             while len(page) >= RUN_PAGE:
                 await self._answer_page(task, run, page[:RUN_PAGE])

@@ -64,9 +64,10 @@ TABLES: dict[str, TableSchema] = {
     # threshold: {metric, value}, checked when the run ends: passed, and the metric's value it measured.
     # schedule_id: the schedule that made it, if one did.
     # split: which of the dataset's examples it answers (evals/runner.py's RUN_SPLITS); none: every one.
+    # test_share: its dataset's when it was made, which its side is by, so a share changed later moves none of them.
     "runs": schema_of("dataset_id:string+", "name:string", "model_id:string", "task:string", "params:object",
                     "created:number", "total:integer", "webhook_url:string", "threshold:object", "passed:boolean",
-                    "measured:number", "schedule_id:string+", "split:string"),
+                    "measured:number", "schedule_id:string+", "split:string", "test_share:number"),
     "items": schema_of("run_id:string+", "example_id:string+", "created:number", "output:object", "text:string",
                      "status:string", "error:string", "duration_ms:number", "cold:boolean"),
     "scores": schema_of("run_id:string+", "item_id:string+", "example_id:string+", "metric:string", "value:number",
@@ -81,10 +82,18 @@ EXAMPLE_PAGE = 500
 EXAMPLE_ORDER = ("e.created", "e.id")
 # The sides of a dataset's split.
 SPLITS = ("train", "test")
-# An example's (``e``) side when its dataset (``d``) has a test share, else NULL: test for those whose id's hash falls
-# under the share (in steps of 0.01%), train for the others. md5, so the sides never change with the database's version.
-SPLIT = ("CASE WHEN d.test_share > 0 THEN CASE WHEN md5_number(e.id) % 10000 < d.test_share * 10000 "
-         "THEN 'test' ELSE 'train' END END")
+
+
+def _split(share: str) -> str:
+    """An example's (``e``) side when ``share`` (SQL: its dataset's, or the one a run kept) is above 0, else NULL: test
+    for those whose id's hash falls under the share (in steps of 0.01%), train for the others. md5, so the sides never
+    change with the database's version."""
+    return (f"CASE WHEN {share} > 0 THEN CASE WHEN md5_number(e.id) % 10000 < {share} * 10000 "
+            "THEN 'test' ELSE 'train' END END")
+
+
+# An example's side by its dataset's (``d``) share now.
+SPLIT = _split("d.test_share")
 # The examples (``e``) with their dataset (``d``): what SPLIT reads.
 EXAMPLES = f"{EXAMPLE} AS e JOIN {DATASET} AS d ON d.id = e.dataset_id"
 # An example's suggestion, joined with a run's items (``i``): what the run answered for it, else what the traced model did.
@@ -306,17 +315,19 @@ class EvalStore(DocumentStore):
         return rows
 
     def _example_page(self, dataset_id: str, limit: int, after: tuple | None = None,
-                      unanswered_by: str | None = None, split: str | None = None
+                      unanswered_by: str | None = None, split: str | None = None, share: float | None = None
                       ) -> tuple[list[dict[str, Any]], tuple | None]:
         """``limit`` of the dataset's examples in their order (EXAMPLE_ORDER), each with its ``split`` (when the
         dataset has one), after the place ``after``, and the place of the last of them when more follow; with
         ``unanswered_by``, only those that run has no item for; with ``split``, only that side's (every example of a
-        dataset without a split). Blocking."""
+        dataset without a split), by ``share`` when given (a run's), else the dataset's. Blocking."""
+        side = _split("$share") if share is not None else SPLIT
         unanswered = f"NOT EXISTS (SELECT 1 FROM {ITEM} AS i WHERE i.run_id = $run AND i.example_id = e.id)"
-        where = Where(*([unanswered] if unanswered_by else []), *([f"coalesce({SPLIT}, $split) = $split"] if split else []))
+        where = Where(*([unanswered] if unanswered_by else []), *([f"coalesce({side}, $split) = $split"] if split else []))
         where.add("e.dataset_id", "=", dataset_id).after(EXAMPLE_ORDER, after)
-        rows = self._select(f"SELECT e.*, {SPLIT} AS split FROM {EXAMPLES}{where} ORDER BY {', '.join(EXAMPLE_ORDER)} "
-                            f"LIMIT {int(limit) + 1}", {**where.params, "run": unanswered_by, "split": split})
+        rows = self._select(f"SELECT e.*, {side} AS split FROM {EXAMPLES}{where} ORDER BY {', '.join(EXAMPLE_ORDER)} "
+                            f"LIMIT {int(limit) + 1}", {**where.params, "run": unanswered_by, "split": split,
+                                                         **({"share": share} if share is not None else {})})
         last = (rows[limit - 1]["created"], rows[limit - 1]["id"]) if len(rows) > limit else None
         return self._example_rows([decoded(r) for r in rows[:limit]]), last
 
@@ -328,14 +339,15 @@ class EvalStore(DocumentStore):
         examples, last = self._example_page(dataset_id, limit, decode_place(cursor, float, str) if cursor else None)
         return examples, encode_place(*last) if last else None
 
-    async def every_example(self, dataset_id: str, unanswered_by: str | None = None, split: str | None = None
-                            ) -> AsyncIterator[list[dict[str, Any]]]:
+    async def every_example(self, dataset_id: str, unanswered_by: str | None = None, split: str | None = None,
+                            share: float | None = None) -> AsyncIterator[list[dict[str, Any]]]:
         """The dataset's examples, EXAMPLE_PAGE at a time, oldest first (with ``unanswered_by``, those that run has
-        no item for; with ``split``, that side's): for work over all of them (a run, an export, a training file),
-        which holds one page at a time."""
+        no item for; with ``split``, that side's, by ``share`` when given): for work over all of them (a run, an
+        export, a training file), which holds one page at a time."""
         after = None
         while True:
-            page, after = await self._run(self._example_page, dataset_id, EXAMPLE_PAGE, after, unanswered_by, split)
+            page, after = await self._run(self._example_page, dataset_id, EXAMPLE_PAGE, after, unanswered_by, split,
+                                          share)
             if page:
                 yield page
             if after is None:
@@ -465,16 +477,25 @@ class EvalStore(DocumentStore):
         ``task``, ``params``, ``name``, ``threshold`` and ``split`` if set), to be queued (RunExecutor.submit);
         ``webhook_url`` is POSTed to when it finishes, besides WEBHOOK_URLS."""
         db = self._db()
-        self._dataset(dataset_id)
+        dataset = self._dataset(dataset_id)
         model_id = template["model_id"]
+        split = template.get("split")
         doc = {
             "id": new_id(), "dataset_id": dataset_id, "name": template.get("name") or model_id, "model_id": model_id,
             "task": template.get("task"), "params": template.get("params") or {}, "created": time.time(), "total": 0,
             "webhook_url": webhook_url, "threshold": template.get("threshold"), "passed": None, "measured": None,
-            "schedule_id": schedule_id, "split": template.get("split"),
+            "schedule_id": schedule_id, "split": split,
+            "test_share": (dataset["test_share"] or None) if split in SPLITS else None,
         }
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "runs", doc))
         return {**doc, "done": 0, "failed": 0}
+
+    @on_pool
+    def side_count(self, dataset_id: str, split: str, share: float) -> int:
+        """How many of the dataset's examples are on ``split``'s side of a split by ``share``."""
+        rows = self._select(f"SELECT count(*) AS n FROM {EXAMPLE} AS e WHERE e.dataset_id = $d AND {_split('$share')} = $s",
+                            {"d": dataset_id, "share": share, "s": split})
+        return rows[0]["n"]
 
     @on_pool
     def runs(self, dataset_id: str | None = None) -> list[dict[str, Any]]:

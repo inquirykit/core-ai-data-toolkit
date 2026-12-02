@@ -54,7 +54,8 @@ def test_long_calls_never_take_the_threads_of_the_short_ones(own_db):
         return own_db.open().rows("SELECT 1 AS one")
 
     async def scenario():
-        slow_calls = [asyncio.create_task(own_db.run(slow, long=True)) for _ in range(own_db.threads * 2)]
+        # As many as there are threads: enough to take every one, were the long calls on the short ones' pool.
+        slow_calls = [asyncio.create_task(own_db.run(slow, long=True)) for _ in range(own_db.threads)]
         await asyncio.sleep(0.05)
         started = time.monotonic()
         assert await own_db.run(quick) == [{"one": 1}]

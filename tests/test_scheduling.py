@@ -130,13 +130,13 @@ def test_a_pinned_model_is_never_drained():
 
 def test_an_urgent_load_goes_ahead_of_one_still_waiting_for_room():
     async def scenario():
-        mgr = manager(keep_s=0.2, turn_s=10, wait_timeout=2)
+        mgr = manager(keep_s=0.2, turn_s=10, wait_timeout=1)
         # B can never drain A (lower priority) and waits out its timeout; C, which outranks A, must not wait behind it.
-        outcomes = await asyncio.gather(client(mgr, "A", 400, priority=NORMAL), client(mgr, "B", 1, priority=LOW, start=0.05),
+        outcomes = await asyncio.gather(client(mgr, "A", 200, priority=NORMAL), client(mgr, "B", 1, priority=LOW, start=0.05),
                                         client(mgr, "C", 1, start=0.1), return_exceptions=True)
         assert isinstance(outcomes[1], CapacityError)
-        # One of A's requests and C's load; behind B, C would have waited out B's 2 s.
-        assert outcomes[2][0] < 1.2
+        # One of A's requests and C's load; behind B, C would have waited out B's 1 s.
+        assert outcomes[2][0] < 0.6
         assert loads()[:2] == ["A", "C"]
 
     asyncio.run(scenario())

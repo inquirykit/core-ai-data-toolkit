@@ -132,7 +132,10 @@ def test_cancelling_a_running_job_stops_its_whole_process_group(client):
     waits.until(lambda: not alive(child), 5, "its child is still alive")
 
 
-def test_a_failing_job_is_retried_and_its_log_marks_each_retry(client):
+def test_a_failing_job_is_retried_and_its_log_marks_each_retry(client, monkeypatch):
+    import tasks.store
+
+    monkeypatch.setattr(tasks.store, "retry_delay", lambda row: 0.05)  # not the shortest delay a job may ask, 1 s
     r = client.post("/jobs", json={"job": "test-fail", "retries": 1, "retry_delay_s": 1})
     assert r.status_code == 202, r.text
     assert r.json()["retries"] == 1 and r.json()["retried"] == 0

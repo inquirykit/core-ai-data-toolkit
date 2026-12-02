@@ -205,8 +205,8 @@ def peak_bytes(read) -> int:
 
 
 def test_a_word_documents_body_is_read_as_a_stream(monkeypatch):
-    # Millions of empty runs: no text, and no tree of them in memory (a tree of them is hundreds of megabytes).
-    empty = docx("<w:p>" + "<w:r/>" * 2_000_000 + "</w:p>")
+    # Half a million empty runs: no text, and no tree of them in memory (a tree of them is some 40 MB).
+    empty = docx("<w:p>" + "<w:r/>" * 500_000 + "</w:p>")
     assert file_text("empty.docx", "", empty) == ""
     assert peak_bytes(lambda: file_text("empty.docx", "", empty)) < 20 * 1024 ** 2
     # One text of millions of characters is refused as they come, not once its paragraph ends.

@@ -453,11 +453,12 @@ def delivery(client, url, status):
 
 def test_a_failed_delivery_is_tried_again_with_its_id_and_a_fresh_signature(client, receiver, monkeypatch):
     import base64, hashlib, hmac
-    import tasks.webhooks
+    import tasks.store
 
     hooks = client.app.state.webhooks
     monkeypatch.setattr(hooks, "secret", "s3cret")
-    monkeypatch.setattr(tasks.webhooks, "RETRY_DELAY_S", 1.0)
+    # Each retry 0.6 s after the try before: soon, yet the first and last tries' times, in whole seconds, still differ.
+    monkeypatch.setattr(tasks.store, "retry_delay", lambda row: 0.6)
     # Down, then a redirect, which is not a delivery either (Standard Webhooks: only a 2xx is), then taken.
     Receiver.statuses = [503, 302]
     assert client.portal.call(hooks.send, "job.finished", {"id": "j1"}, [receiver]) == 1
@@ -612,13 +613,14 @@ def test_an_endpoints_secret_names_no_variable_that_steers_the_process(client, v
 
 def test_an_endpoint_signs_with_its_own_secret_and_waits_without_it(client, receiver, monkeypatch):
     import base64, hashlib, hmac
-    import tasks.webhooks
+    import tasks.store
 
     hooks = client.app.state.webhooks
     monkeypatch.setattr(hooks, "urls", [])
     monkeypatch.setattr(hooks, "allow_private", True)
     monkeypatch.setattr(hooks, "secret", "the-service-secret")
-    monkeypatch.setattr(tasks.webhooks, "RETRY_DELAY_S", 1.0)
+    # Tried again soon once its secret is set.
+    monkeypatch.setattr(tasks.store, "retry_delay", lambda row: 0.2)
     body = {"name": "signed", "url": receiver, "secret": "OPS_HOOK_SECRET"}
     # A service's setting is not an endpoint's to hold.
     assert client.put("/queue/webhooks/endpoints/signed", json={**body, "secret": "ADMIN_API_KEY"}).status_code == 400

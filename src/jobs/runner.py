@@ -90,8 +90,7 @@ class JobRunner:
         # 0: every core but one, which stays with the service.
         self.num_cpus = num_cpus or max(1, (os.cpu_count() or 2) - 1)
         self.device = device
-        self._processes: dict[str, asyncio.subprocess.Process] = {}
-        tasks.add(Kind("job", run=self._run, stop=self._stop, concurrency=self.max_running, event="job.finished"))
+        tasks.add(Kind("job", run=self._run, concurrency=self.max_running, event="job.finished"))
         scheduler.add(Schedulable("job", check=self._check_scheduled, submit=self.submit, delete=self._let_go))
 
     @staticmethod
@@ -265,10 +264,11 @@ class JobRunner:
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             start_new_session=True, limit=CHANNEL_LIMIT,
         )
-        self._processes[id] = procs.track(process)
+        procs.track(process)
         logger.info("Started job %s (%s) as pid %d", id, job.name, process.pid)
-        if (await self.get(id))["cancel"]:  # cancelled as it started: it ends as cancelled
-            await procs.stop(process, STOP_GRACE)
+        # A cancel or its timeout stops its process group; its run then ends, and the job is marked cancelled (or
+        # failed, by a timeout). One that came as it started stops it now.
+        await self.tasks.on_stop(row, lambda: procs.stop(process, STOP_GRACE))
 
         outcome: dict[str, Any] = {}
         try:
@@ -285,7 +285,6 @@ class JobRunner:
             await asyncio.shield(procs.stop(process, STOP_GRACE))
             raise
         finally:
-            self._processes.pop(id, None)
             procs.untrack(process)
             # Children the job left behind (a Ray worker, say).
             procs.signal_group(process.pid, signal.SIGKILL)
@@ -294,12 +293,6 @@ class JobRunner:
             return outcome["result"]
         # A cancel killed it: the task runner sees the cancel and marks it cancelled.
         raise TaskFailed(outcome.get("error") or _exit_reason(code))
-
-    async def _stop(self, row: dict[str, Any]) -> None:
-        """Stop a running job's process group; its run then ends and the job is marked cancelled."""
-        process = self._processes.get(row["id"])
-        if process is not None:
-            await procs.stop(process, STOP_GRACE)
 
     async def _read_channel(self, id: str, stream: asyncio.StreamReader, outcome: dict[str, Any], log) -> None:
         last_write = 0.0

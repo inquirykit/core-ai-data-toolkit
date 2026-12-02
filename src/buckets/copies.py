@@ -101,9 +101,7 @@ class Copies:
         self.tasks = tasks
         self.retries = RETRIES
         self.retry_delay_s = RETRY_DELAY_S
-        # A running copy's task id -> set to stop it, between two pieces of a file.
-        self._stops: dict[str, threading.Event] = {}
-        tasks.add(Kind(KIND, run=self._run, stop=self._stop, concurrency=CONCURRENCY, on_interrupt="resume",
+        tasks.add(Kind(KIND, run=self._run, concurrency=CONCURRENCY, on_interrupt="resume",
                        keep_s=KEEP_DAYS * 86400, one_per_ref=True, event="copy.finished"))
 
     # ------------------------------------------------------------ queueing
@@ -200,18 +198,12 @@ class Copies:
         TaskCancelled once stopped."""
         workspace, bucket = task["params"]["workspace"], task["params"]["bucket"]
         done = {"remote": None, "copied": 0, "deleted": 0, "skipped": 0}
-        stop = self._stops[task["id"]] = threading.Event()
-        try:
-            await self._copy(task["id"], workspace, bucket, stop, done)
-            return done
-        finally:
-            self._stops.pop(task["id"], None)
-
-    async def _stop(self, task: dict[str, Any]) -> None:
-        """Stop a running copy: the file being written is deleted at the remote, as far as it lets it."""
-        stop = self._stops.get(task["id"])
-        if stop is not None:
-            stop.set()
+        # Set by a cancel or a timeout, between two pieces of a file: the file being written is deleted at the
+        # remote, as far as it lets it.
+        stop = threading.Event()
+        await self.tasks.on_stop(task, stop.set)
+        await self._copy(task["id"], workspace, bucket, stop, done)
+        return done
 
     async def _copy(self, task_id: str, workspace: str, bucket: str, stop: threading.Event,
                     done: dict[str, Any]) -> None:

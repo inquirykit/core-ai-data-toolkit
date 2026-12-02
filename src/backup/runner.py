@@ -51,9 +51,8 @@ class Backups:
         self.data_dir, self.folder, self.keep, self.version = data_dir, folder, keep, version
         # The .env file, inside DATA_DIR in the image: its keys are in plain text, so it is never packed.
         self.settings_file = settings_file
-        self._running: dict[str, archive.Progress] = {}
         # A backup the service stopped under is taken again when it starts, unless its archive was made (_run).
-        tasks.add(Kind(KIND, run=self._run, stop=self._stop, one_per_ref=True, keep_s=KEEP_TASK_S,
+        tasks.add(Kind(KIND, run=self._run, one_per_ref=True, keep_s=KEEP_TASK_S,
                        event="backup.finished", on_interrupt="resume"))
         scheduler.add(Schedulable(KIND, check=lambda name, params: (KIND, {}), submit=self._scheduled))
 
@@ -96,19 +95,15 @@ class Backups:
     async def _scheduled(self, name: str, params: dict[str, Any], **fields: Any) -> dict[str, Any]:
         return await self.tasks.submit(KIND, ref=REF, **fields)
 
-    async def _stop(self, task: dict[str, Any]) -> None:
-        progress = self._running.get(task["id"])
-        if progress is not None:
-            progress.stop.set()
-
     async def _run(self, task: dict[str, Any]) -> dict[str, Any]:
         made = (task.get("state") or {}).get("name")
         if made and (self.folder / made).is_file():
             # Resumed, and the archive it was making is there: the database is one restored from that archive, whose
             # snapshot caught this task as it ran, or the service stopped between the archive and the task's end.
             return {"name": made, "size": (self.folder / made).stat().st_size}
-        # Before the first await, so a cancel from now on stops it (_stop).
-        progress = self._running[task["id"]] = archive.Progress()
+        # Its stop is set by a cancel or a timeout, which the steps below look at, and the packing thread too.
+        progress = archive.Progress()
+        await self.tasks.on_stop(task, progress.stop.set)
         started = time.monotonic()
         partial: Path | None = None
         snapshot: Path | None = None
@@ -146,7 +141,6 @@ class Backups:
                     "skipped": manifest["skipped"], "deleted": deleted,
                     "seconds": round(time.monotonic() - started, 1)}
         finally:
-            self._running.pop(task["id"], None)
             # Not while the thread may still write it (the service stopping): the next backup clears it then.
             if partial is not None and (work is None or work.done()):
                 partial.unlink(missing_ok=True)

@@ -19,21 +19,18 @@ def client():
 def held(client):
     """Two kinds of the test's own on the app's queue: "q-held" runs until it is stopped, "q-done" ends at once."""
     tasks = client.app.state.tasks
-    release = {}
 
     async def hold(task):
-        release[task["id"]] = asyncio.Event()
-        await release[task["id"]].wait()
+        release = asyncio.Event()
+        await tasks.on_stop(task, release.set)
+        await release.wait()
         raise TaskCancelled()
-
-    async def stop(task):
-        release[task["id"]].set()
 
     async def done(task):
         return {"ref": task["ref"]}
 
-    tasks.add(Kind("q-held", run=hold, stop=stop))
-    tasks.add(Kind("q-done", run=done, stop=stop))
+    tasks.add(Kind("q-held", run=hold))
+    tasks.add(Kind("q-done", run=done))
     yield tasks
     # A new dict, not a change to the one the dispatcher may be going through.
     tasks.kinds = {name: kind for name, kind in tasks.kinds.items() if name not in ("q-held", "q-done")}

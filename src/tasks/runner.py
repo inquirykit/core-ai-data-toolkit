@@ -45,6 +45,13 @@ and a write, and no task is ever queued while flagged, which nothing would
 start or end. A flagged task ends cancelled however its run ended, but for one
 that succeeded.
 
+A run is stopped one way: the runner notes why (a cancel, its timeout, the
+service stopping) before it cancels anything, and how the run ended follows
+from that, whatever the run raised. A cancel or a timeout cancels the work the
+run awaits through ``stoppable``, and calls what the run asked to be called on
+a stop (``on_stop``: work elsewhere, a process or a thread), at once when the
+run asks after the stop came.
+
 A kind whose tasks on one ``ref`` must not overlap (a bucket's copies) says
 ``one_per_ref``. A task submitted while another of its ref waits in the queue
 is that one. A queued task does not start while another of its ref runs: it
@@ -54,12 +61,13 @@ So a change made during a run is taken up by the next task.
 
 import asyncio
 import contextlib
+import inspect
 import logging
 import math
 import time
 import uuid
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Literal
 from collections.abc import Awaitable, Callable, Sequence
 
 from pydantic import BaseModel, Field
@@ -126,12 +134,10 @@ class Kind:
 
     name: str
     # Does the work of a claimed task (its row) and returns its result. It raises TaskFailed (or anything else) to
-    # fail, and TaskCancelled when it stopped for a cancel. A stop (a cancel, a timeout) cancels the work it awaits
-    # through TaskRunner.stoppable.
+    # fail, and TaskCancelled when it stopped for a cancel. A cancel or a timeout cancels the work it awaits through
+    # TaskRunner.stoppable, and calls what it gave TaskRunner.on_stop for work elsewhere (a process, a thread). On a
+    # timeout, a run that has not ended STOP_WAIT seconds later is cancelled.
     run: Callable[[dict[str, Any]], Awaitable[Any]]
-    # Also asked on a stop, for work that runs elsewhere (a process, a thread). On a timeout, a run that has not
-    # ended STOP_WAIT seconds later is cancelled.
-    stop: Callable[[dict[str, Any]], Awaitable[None]] | None = None
     # How many of its tasks run at once.
     concurrency: int = 1
     # Hears of each task that ended, as stored, one that failed because the service stopped under it too. Not of one
@@ -158,18 +164,32 @@ class Kind:
         self.concurrency = max(1, self.concurrency)
 
 
+# Why a run is stopped: a cancel, its timeout_s run out, or the service stopping.
+Stop = Literal["cancel", "timeout", "shutdown"]
+# The stops asked of the run itself: its stoppable() work is cancelled and its on_stop called. The service stopping
+# cancels the whole run instead.
+ASKED = ("cancel", "timeout")
+
+
 @dataclass
 class Running:
-    """A task running here: its kind, its ref, the asyncio task running it, and how far a stop of it has gone."""
+    """A task running here: its kind, its ref, the asyncio task running it, and why it is being stopped, if it is."""
     kind: str
     ref: str | None
     task: asyncio.Task
-    # Stopped for running past its timeout_s.
-    timed_out: bool = False
-    # Asked to stop (a cancel, its timeout): its next stoppable() work is cancelled before it starts.
-    stopped: bool = False
-    # The work its run awaits through stoppable(), which a stop cancels.
+    # Why it is being stopped, set before anything is cancelled; the first reason stays, but the service stopping.
+    stop: Stop | None = None
+    # The work its run awaits through stoppable(), which a cancel or a timeout cancels.
     work: asyncio.Future | None = None
+    # What its run asked to be called on a cancel or a timeout (on_stop).
+    on_stop: list[Callable[[], Any]] = field(default_factory=list)
+
+
+async def _called(stop: Callable[[], Any]) -> None:
+    """Call an on_stop function, and await what it returns if it is awaitable (a process's stop)."""
+    done = stop()
+    if inspect.isawaitable(done):
+        await done
 
 
 class TaskRunner:
@@ -220,9 +240,10 @@ class TaskRunner:
             await asyncio.gather(self._dispatcher, return_exceptions=True)
             self._dispatcher = None
         running = [r.task for r in self._running.values()]
-        for task in running:
-            if task not in self._ending:
-                task.cancel()
+        for r in self._running.values():
+            if r.task not in self._ending:
+                r.stop = "shutdown"
+                r.task.cancel()
         # Those whose run ended are waited for too, out of _running or not yet: their kind still hears how they ended
         # (a job's webhook), which a stop must not cut short.
         await asyncio.gather(*{*running, *self._ending}, return_exceptions=True)
@@ -359,7 +380,7 @@ class TaskRunner:
             return row
         running = self._running.get(id)
         if running is not None:
-            await self._stop(self.kinds[row["kind"]], row, running)
+            await self._stop(id, running, "cancel")
             await asyncio.wait({running.task}, timeout=STOP_WAIT)
         # A task claimed but not started yet sees the cancel as it starts.
         return await self.get(id)
@@ -378,7 +399,7 @@ class TaskRunner:
         ``work`` too, but that goes on as a CancelledError, not TaskCancelled, as does a cancel of ``work`` by anything
         else."""
         running = self._running[task["id"]]
-        if running.stopped:
+        if running.stop in ASKED:
             if asyncio.iscoroutine(work):
                 work.close()
             raise TaskCancelled()
@@ -386,21 +407,36 @@ class TaskRunner:
         try:
             return await child
         except asyncio.CancelledError:
-            if running.stopped and not asyncio.current_task().cancelling():
+            if running.stop in ASKED:
                 raise TaskCancelled() from None
             raise  # the service is stopping, or something else cancelled the work: a failure (_execute)
         finally:
             if running.work is child:
                 running.work = None
 
-    async def _stop(self, kind: Kind, row: dict[str, Any], running: Running) -> None:
-        """Ask a running task to stop: the work it awaits through ``stoppable`` is cancelled, and its kind's ``stop``
-        asked."""
-        running.stopped = True
+    async def on_stop(self, task: dict[str, Any], stop: Callable[[], Any]) -> None:
+        """Have ``stop`` (a function, which may return an awaitable) called when ``task``, running, is cancelled or runs
+        past its timeout: for work its run does where cancelling what it awaits does not reach (a process, a thread).
+        Called now when the stop came already, so a run gives it once it has what to stop, and no stop is lost. Not
+        called when the service stops: the run is cancelled then (a CancelledError)."""
+        running = self._running[task["id"]]
+        running.on_stop.append(stop)
+        if running.stop in ASKED:
+            await _called(stop)
+
+    async def _stop(self, id: str, running: Running, why: Stop) -> None:
+        """Ask a running task to stop, for a cancel or its timeout; only the first ask does anything. The work it
+        awaits through ``stoppable`` is cancelled, and what it gave ``on_stop`` called."""
+        if running.stop is not None:
+            return
+        running.stop = why
         if running.work is not None:
             running.work.cancel()
-        if kind.stop is not None:
-            await kind.stop(row)
+        for stop in list(running.on_stop):  # one given while these are called is called by on_stop
+            try:
+                await _called(stop)
+            except Exception:
+                logger.exception("Stopping task %s (%s) failed", id, running.kind)
 
     # ------------------------------------------------------------ execution
     def _poke(self) -> None:
@@ -471,34 +507,35 @@ class TaskRunner:
         watchdog = None
         try:
             row = await self.get(id)
-            # Cancelled between the claim and now: it ends cancelled without running.
-            if row["cancel"]:
+            # Cancelled between the claim and now (its row says so, or the cancel came after it was read): it ends
+            # cancelled without running.
+            if row["cancel"] or running.stop == "cancel":
                 raise TaskCancelled()
             if kind.source is not None and self.tag is not None:
                 self.tag(kind.source, PRIORITIES[row["priority"]])
             if row["timeout_s"]:
-                watchdog = asyncio.create_task(self._watch(kind, row, running), name=f"timeout-{id}")
+                watchdog = asyncio.create_task(self._watch(row, running), name=f"timeout-{id}")
             result = await kind.run(row)
         except (Exception, asyncio.CancelledError) as e:
-            if isinstance(e, asyncio.CancelledError):
-                if this.cancelling() and not running.timed_out:  # the service is stopping
-                    await asyncio.shield(self._interrupted(id, kind.name, died=False))
-                    raise
-                # The watchdog cancelled it (it ran past its timeout and did not stop when asked), or work it awaited
-                # was cancelled by something else: a failure, as any other.
+            if isinstance(e, asyncio.CancelledError) and running.stop == "shutdown":
+                await asyncio.shield(self._interrupted(id, kind.name, died=False))
+                raise
+            if this.cancelling():
+                # The watchdog cancelled it, as it ran past its timeout and did not stop when asked: it ends as any
+                # other run, by why it was stopped (_outcome).
                 this.uncancel()
             self._ending.add(this)
             ended = await self._settle(kind, id, self._outcome(row, running, e))
-            # A failure of its own (not one it said, nor a timeout) is logged with its traceback, once the store has
-            # said it is no cancel: work stopped for one may fail as it goes.
-            if ((ended is None or ended["status"] != CANCELLED) and not running.timed_out
+            # A failure of its own (not one it said, nor one of a stop) is logged with its traceback, once the store
+            # has said it is no cancel: work stopped for one may fail as it goes.
+            if ((ended is None or ended["status"] != CANCELLED) and running.stop is None
                     and not isinstance(e, (TaskFailed, TaskCancelled))):
                 logger.error("Task %s (%s) failed", id, kind.name, exc_info=e)
         else:
             self._ending.add(this)
             ended = await self._settle(kind, id, Ended("succeeded", result=result))
         finally:
-            if watchdog is not None and not running.timed_out:
+            if watchdog is not None and running.stop != "timeout":
                 watchdog.cancel()
             # Its retry may be running already, under the same id, with an entry of its own.
             if self._running.get(id) is running:
@@ -510,11 +547,12 @@ class TaskRunner:
             await self._finished(ended)
 
     def _outcome(self, row: dict[str, Any], running: Running, e: BaseException) -> Ended:
-        """How a run that raised ``e`` ended: stopped for a cancel, or failed (by a timeout, or as it says)."""
-        if isinstance(e, TaskCancelled) and not running.timed_out:
-            return Ended("cancelled")
-        if running.timed_out:
+        """How a run that raised ``e`` ended: as it was stopped, if it was (its timeout: failed; a cancel: cancelled),
+        else as it says (TaskCancelled, TaskFailed), else failed."""
+        if running.stop == "timeout":
             return Ended("failed", error=self._timeout_error(row))
+        if running.stop == "cancel" or isinstance(e, TaskCancelled):
+            return Ended("cancelled")
         if isinstance(e, TaskFailed):
             return Ended("failed", error=str(e), retry=e.retry)
         return Ended("failed", error=f"{type(e).__name__}: {e}")
@@ -530,15 +568,12 @@ class TaskRunner:
     def _timeout_error(row: dict[str, Any]) -> str:
         return f"Timed out: still running after its timeout_s of {row['timeout_s']:g} seconds"
 
-    async def _watch(self, kind: Kind, row: dict[str, Any], running: Running) -> None:
+    async def _watch(self, row: dict[str, Any], running: Running) -> None:
         """Stop a task once it has run for its timeout_s; cancel it if it has not ended STOP_WAIT seconds later."""
         await asyncio.sleep(row["timeout_s"])
-        running.timed_out = True
-        logger.warning("Task %s (%s) ran past its timeout of %gs; stopping it", row["id"], kind.name, row["timeout_s"])
-        try:
-            await self._stop(kind, row, running)
-        except Exception:
-            logger.exception("Stopping task %s (%s) after its timeout failed", row["id"], kind.name)
+        logger.warning("Task %s (%s) ran past its timeout of %gs; stopping it", row["id"], running.kind,
+                       row["timeout_s"])
+        await self._stop(row["id"], running, "timeout")
         await asyncio.wait({running.task}, timeout=STOP_WAIT)
         if not running.task.done() and running.task not in self._ending:
             running.task.cancel()

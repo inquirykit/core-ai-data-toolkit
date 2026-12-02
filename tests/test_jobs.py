@@ -643,25 +643,19 @@ def test_forecasts_follow_their_contract(client, predictor):
 
 
 def test_a_job_cancelled_as_its_process_starts_ends_cancelled(client, monkeypatch):
-    """The cancel lands after the claim but before the process is known: the runner stops it as it starts."""
-    from core import procs
+    """The cancel lands while the job's process is being started, before the run can say how to stop it: the stop it
+    gives then (TaskRunner.on_stop) is called at once."""
+    tasks, spawn = client.app.state.tasks, asyncio.create_subprocess_exec
 
-    runner = client.app.state.jobs
-    track, get = procs.track, runner.get
-    process_started = []
+    async def spawn_as_a_cancel_lands(*args, **kwargs):
+        process = await spawn(*args, **kwargs)
+        id = kwargs.get("env", {}).get("JOB_ID")
+        if id is not None:
+            asyncio.ensure_future(tasks.cancel(id))
+            await waits.until_async(lambda: asyncio.sleep(0, tasks._running[id].stop == "cancel"))
+        return process
 
-    def tracked(process):
-        process_started.append(process)
-        return track(process)
-
-    async def get_after_a_cancel(id):
-        if process_started and process_started[-1] is not None:  # the first look once its process is there
-            process_started.append(None)
-            await runner.tasks.store.cancel(id)
-        return await get(id)
-
-    monkeypatch.setattr(procs, "track", tracked)
-    monkeypatch.setattr(runner, "get", get_after_a_cancel)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn_as_a_cancel_lands)
     started = time.monotonic()
     id = submit(client, "test-sleep")
     assert wait(client, id)["status"] == "cancelled"

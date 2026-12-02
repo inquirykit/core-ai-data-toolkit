@@ -316,8 +316,7 @@ class TaskRunner:
         async with self._submitting:
             # The newest of its ref: one that waits in the queue (for a retry too) is the newest.
             latest = await self.store.latest(kind, ref)
-            # Not one an older service left queued and flagged, whose cancel was two writes: it ends cancelled.
-            if latest is not None and latest["status"] == QUEUED and not latest["cancel"]:
+            if latest is not None and latest["status"] == QUEUED:
                 return latest
             return await self._insert(id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id, policy)
 
@@ -450,8 +449,7 @@ class TaskRunner:
         watchdog = None
         try:
             row = await self.get(id)
-            # Cancelled between the claim and now, or left queued and flagged by an older service, whose cancel was two
-            # writes: it ends cancelled without running.
+            # Cancelled between the claim and now: it ends cancelled without running.
             if row["cancel"]:
                 raise TaskCancelled()
             if kind.source is not None and self.tag is not None:

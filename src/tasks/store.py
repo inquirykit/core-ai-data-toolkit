@@ -300,8 +300,7 @@ class TaskStore(DocumentStore):
         """The first ``limit`` of the kind's queued tasks that may start by ``now`` (not those of a ``busy`` ref), the
         most urgent first, then the oldest, with only what picking one reads; and when the first one waiting for its
         retry comes due. Their params can be large, and a queue long: the dispatcher reads this on each task's start
-        and end. A cancel ends a queued task as it flags it (``cancel``), so none of them is being cancelled; one an
-        older service left flagged starts, sees its flag and ends cancelled (tasks/runner.py)."""
+        and end. A cancel ends a queued task as it flags it (``cancel``), so none of them is being cancelled."""
         queued = f"FROM {TASK} WHERE status = $queued AND kind = $kind"
         params: dict[str, Any] = {"queued": QUEUED, "kind": kind, "now": now}
         later = self._select(f"SELECT min(not_before) AS at {queued} AND not_before > $now", params)[0]["at"]

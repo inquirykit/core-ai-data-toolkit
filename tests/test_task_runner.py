@@ -304,34 +304,6 @@ def test_a_cancel_written_as_the_task_is_claimed_is_kept(store):
     assert all(asyncio.run(scenario()))
 
 
-def test_a_queued_task_left_flagged_is_started_and_ends_cancelled(store):
-    """A cancel was two writes, the flag and then the status, so one cut between them (the service died, or its
-    request was cut at shutdown) left a queued task flagged, which nothing started and nothing ended. A cancel is one
-    statement now; a row an older service left so is claimed, sees its flag before its run, and ends cancelled, its
-    kind told."""
-    from tasks.store import TASK
-
-    async def scenario():
-        ran, ended = [], []
-
-        async def run(task):
-            ran.append(task["ref"])
-
-        async def finished(task):
-            ended.append(task["status"])
-
-        tasks = TaskRunner(store)
-        tasks.add(Kind("thing", run=run, finished=finished))
-        task = await tasks.submit("thing", ref="a")
-        await store._run(store._command, f"UPDATE {TASK} SET cancel = true WHERE id = $id", {"id": task["id"]})
-        await tasks.start()
-        await until_async(lambda: _status(store, task["id"], CANCELLED), 5)
-        await tasks.stop()
-        return ran, ended
-
-    assert asyncio.run(scenario()) == ([], ["cancelled"])
-
-
 def test_a_cancel_flags_a_task_and_ends_a_queued_one_in_one_write(store):
     async def scenario():
         for id in ("queued", "running", "ended"):

@@ -150,7 +150,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | Routes | Router | Key |
 |---|---|---|
 | `/`, `/health`, the page `/admin` | `public_routes.py` | none |
-| `/inference`, `/inference/batch`, `/tasks`, `/models/...` | `inference_routes.py` | client; admin to load, unload and pin, and for `/models/status` and `/models/estimate` |
+| `/inference`, `/inference/batch`, `/tasks`, `/models/...` | `inference_routes.py` | client; admin to load, unload and pin, to delete downloaded weights, and for `/models/status` and `/models/estimate` |
 | `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions` | `openai_routes.py` | client |
 | `/v1/decisions` (Perplexity's Decisions API, below) | `decision_routes.py` | client |
 | `/admin/stats`, `timeline`, `events`, `requests`, `traces/{id}`, `logs`, `config`, `restart`, `audit` | `admin_routes.py` | admin |

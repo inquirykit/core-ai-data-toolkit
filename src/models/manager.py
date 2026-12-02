@@ -6,12 +6,13 @@ import asyncio
 import logging
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 from collections.abc import Awaitable, Callable, Sequence
 from core.config import Config
-from core.errors import Forbidden, NotFound, ServiceError, Unavailable, describe
+from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
 from core.priorities import HIGH
-from . import device as devices, memory, registry, contracts
+from . import device as devices, hub, memory, registry, contracts
 from .base import BaseModel, NullMonitor, Resolved, TryNextBackend
 from .cache import CapacityError, Entry, ModelCache
 from .events import Call, ClientLeft, ModelState, RequestContext, RequestEvent, Sink, request_context
@@ -453,13 +454,41 @@ class ModelManager:
             for task in contracts.ordered(by_task)
         ]
 
+    @staticmethod
+    def _entry(model_id: str, task: str) -> registry.Entry | None:
+        try:
+            return registry.entry_for(model_id, task)
+        except registry.UnsupportedModel:
+            return None
+
+    @classmethod
+    def _weights_source(cls, model_id: str, task: str) -> str | None:
+        """The Hub ID or local folder ``model_id`` loads its files from for ``task`` (``BaseModel.weights_source``)."""
+        entry = cls._entry(model_id, task)
+        return entry.cls.weights_source(model_id) if entry is not None else model_id
+
+    async def delete_weights(self, model_id: str, task: str) -> int:
+        """Delete from the Hub cache the weights ``model_id`` loads for ``task``: the bytes freed. NotFound when the
+        cache holds none, Refused when they are a folder of their own (a trained model's, a path), Conflict while a
+        model reading them is loaded or loading."""
+        source = self._weights_source(model_id, task)
+        if not source:
+            raise NotFound(f"{model_id} loads no weights on this machine")
+        if Path(source).expanduser().is_dir():
+            raise Refused(f"{model_id}'s weights are the folder {source}, not the Hub cache's: delete them there")
+        held = [key.rsplit(":", 1) for key in self.cache.held()]
+        if any(self._weights_source(m, t) == source for m, t in held):
+            raise Conflict(f"A model reading {source}'s weights is loaded or loading: unload it first")
+        freed = await asyncio.to_thread(hub.delete_repo, source)
+        if freed is None:
+            raise NotFound(f"{source}'s weights are not in the Hub cache")
+        logger.info("Deleted %s's weights from the Hub cache (%.2f GB)", source, freed / memory.GB)
+        return freed
+
     def _catalog_model(
         self, model_id: str, task: str, card: registry.ModelCard | None, on_disk: dict[str, int]
     ) -> dict[str, Any]:
-        try:
-            entry: registry.Entry | None = registry.entry_for(model_id, task)
-        except registry.UnsupportedModel:
-            entry = None
+        entry = self._entry(model_id, task)
         source = entry.cls.weights_source(model_id) if entry is not None else model_id
         disk = (on_disk.get(source) or memory.local_weights(source)) if source else 0
         return {

@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useAction } from "../action";
 import { useApi, AuthError } from "../api";
-import { Facts, Notice, type Fact, type NoticeState } from "../components";
+import { ConfirmButton, Facts, Notice, type Fact, type NoticeState } from "../components";
 import { fmtGB, fmtMs, plural } from "../format";
 import { errorText, useReloadOn } from "../query";
 import { TryPanel } from "../task-io/TryPanel";
@@ -79,7 +79,12 @@ export function ModelDetails(props: {
     },
     { notice: true, success: (outcome) => outcome, invalidates: LOADING_CHANGES },
   );
-  const busy = act.busy;
+  // Downloaded weights go from the Hub cache; the next load downloads them again.
+  const deleteWeights = useAction(
+    async () => (await client.delete("/models/weights", { params: { query: { model_id: picked.id, task: picked.task } } })).message,
+    { success: (said) => said, failed: "Could not delete the weights", invalidates: LOADING_CHANGES },
+  );
+  const busy = act.busy || deleteWeights.busy;
   // While it runs, the notice says so; after, it says how it went.
   const notice: NoticeState = act.running ? { text: act.running[0] === "load" ? "Loading… large models can take minutes." : "Unloading…" } : act.notice;
 
@@ -155,6 +160,17 @@ export function ModelDetails(props: {
             {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
             Load
           </Button>
+        )}
+        {!server && model?.on_disk_gb != null && (
+          <ConfirmButton
+            label="Delete weights"
+            title={`Delete ${picked.id}'s weights?`}
+            body={`${fmtGB(model.on_disk_gb)} go from the Hub cache on this machine; the next load downloads them again.`}
+            hint={loaded ? "Unload it first" : undefined}
+            busy={deleteWeights.busy}
+            disabled={act.busy}
+            onConfirm={() => deleteWeights.run()}
+          />
         )}
         {pick && (
           <Button

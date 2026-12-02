@@ -1,10 +1,12 @@
 """
 The Hugging Face Hub cache, as a model's load reads it: which commit of a repo
 its weights are (``commit_of``), so a loaded model can say what answered
-(models/base.py). Weights are downloaded by the load itself, on first use.
+(models/base.py); ``delete_repo`` frees the disk of one. Weights are
+downloaded by the load itself, on first use.
 """
 
 import re
+import shutil
 from pathlib import Path
 
 
@@ -34,3 +36,17 @@ def commit_of(repo_id: str, revision: str | None = None) -> str | None:
     except Exception:  # a name that is no repo's, a cache that cannot be read
         return None
     return commit if re.fullmatch(r"[0-9a-f]{40}", commit) else None
+
+
+def delete_repo(repo_id: str) -> int | None:
+    """Delete ``repo_id``'s folder in the Hub cache, every revision of it: the bytes it freed, or None when the cache
+    holds no copy of it. Nothing outside the cache is touched; the next load downloads it again."""
+    from huggingface_hub import scan_cache_dir
+
+    if not cache_dir().is_dir():
+        return None
+    for repo in scan_cache_dir(cache_dir()).repos:
+        if repo.repo_type == "model" and repo.repo_id == repo_id:
+            shutil.rmtree(repo.repo_path)
+            return repo.size_on_disk
+    return None

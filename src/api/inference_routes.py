@@ -1,6 +1,7 @@
 """
 The native endpoints: /inference (one input or a batch) runs a model; /tasks
-and /models/* list, load, pin, unload and estimate models.
+and /models/* list, load, pin, unload and estimate models, and delete their
+downloaded weights.
 
 ``POST /inference`` takes ``{model_id, task, input}`` and returns the task's
 result; ``POST /inference/batch`` takes ``{model_id, task, inputs}`` and
@@ -224,6 +225,19 @@ async def clear_all_models(manager: deps.Manager):
     """Clear all models from cache"""
     await manager.clear_all_models()
     return {"message": "All models cleared from cache"}
+
+
+@admin_router.delete("/models/weights", **responses.answering(responses.ModelMessage))
+async def delete_weights(
+    manager: deps.Manager,
+    model_id: str = Query(..., min_length=1, max_length=256),
+    task: str = Query(..., min_length=1, max_length=64),
+):
+    """Delete from the local Hub cache the weights a model loads for a task, to free the disk; its next load downloads
+    them again. 404 when the cache holds none, 400 when they are a folder of their own (a trained model's), 409 while
+    a model reading them is loaded or loading."""
+    freed = await manager.delete_weights(model_id, task)
+    return {"message": f"Deleted {model_id}'s weights ({freed / 1024**3:.2f} GB)"}
 
 
 @admin_router.delete("/models/{model_id:path}/{task}", **responses.answering(responses.ModelMessage))

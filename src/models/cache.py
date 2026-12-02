@@ -485,6 +485,10 @@ class ModelCache:
                         await self._unload(key, "unload", "idle")
 
     # -------------------------------------------------------------- stats
+    def held(self) -> list[str]:
+        """The keys of the models loaded, loading or waiting to load."""
+        return list(dict.fromkeys([*self.entries, *self._locks]))
+
     def state(self, key: str) -> ModelState:
         """"loaded", "loading" (or waiting to), or "unloaded"."""
         if key in self.entries:

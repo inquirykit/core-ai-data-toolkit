@@ -8,8 +8,10 @@ from api import app as app_module
 from core.config import Config
 from core.priorities import HIGH, LOW
 from models.families.generic.transformers_model import TransformersModel
+from models import hub
 from models.families.vision.fastvlm import FastVLMModel
 from tests.fakes import FakeModel, swapped
+from tests.test_memory import write_repo
 
 IMAGES = Path(os.environ["IMAGE_DIR"])
 
@@ -351,6 +353,25 @@ def test_estimate_plans_a_load_without_loading(client, monkeypatch):
     assert client.get("/models/estimate", params=params).status_code == 422
     monkeypatch.setattr(Config, "ALLOWED_MODELS", ["gpt2"])
     assert client.get("/models/estimate", params={"model_id": "evil/model", "task": "t"}).status_code == 403
+
+
+def test_downloaded_weights_can_be_deleted(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(hub, "cache_dir", lambda: tmp_path)
+    write_repo(tmp_path, "disk/model", {"config.json": 10, "model.safetensors": 1000})
+    params = {"model_id": "disk/model", "task": "text-generation"}
+    # Not while a model reads them.
+    assert client.post("/models/load", json=params).status_code == 200
+    assert client.delete("/models/weights", params=params).status_code == 409
+    client.delete("/models/disk/model/text-generation")
+    r = client.delete("/models/weights", params=params)
+    assert r.status_code == 200, r.text
+    assert not (tmp_path / "models--disk--model").exists()
+    assert client.delete("/models/weights", params=params).status_code == 404
+    # A folder of its own is not the Hub cache's to delete.
+    folder = tmp_path / "trained"
+    folder.mkdir()
+    assert client.delete("/models/weights", params={"model_id": str(folder), "task": "text-generation"}).status_code == 400
+    assert folder.exists()
 
 
 def test_models_can_be_pinned(client):

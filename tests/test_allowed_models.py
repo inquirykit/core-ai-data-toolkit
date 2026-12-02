@@ -19,6 +19,7 @@ OTHER = "someone/other-model"
 NAMES_ONLY = {
     "GET /admin/requests",  # a filter of the request log
     "DELETE /models/{model_id}/{task}", "PUT /models/{model_id}/{task}/pin",  # a loaded model's own routes
+    "DELETE /models/weights",  # deletes files from the Hub cache, loads nothing
     "DELETE /admin/model-servers/models/{model_id}", "PUT /admin/model-servers/models/{model_id}",  # the operator's entries
     "POST /admin/model-servers/probe",
     # A saved chat names the models its columns used.

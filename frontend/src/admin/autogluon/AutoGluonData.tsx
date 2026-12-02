@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { Disclosure, Notice, SelectField } from "../../shared/components";
+import { ConfirmButton, Disclosure, Notice, SelectField } from "../../shared/components";
 import { fmtBytes, fmtInt, fmtPct } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { errorText } from "../../shared/query";
@@ -17,7 +17,7 @@ import { cleanFileName, DATA_FILES, type ColumnSummary, type FileSummary } from 
 
 /**
  * Choose a data file: one uploaded before, from the select, or a new one, uploaded at once. A file of the same
- * name is replaced only once the admin says so.
+ * name is replaced only once the admin says so; the chosen one can be deleted.
  */
 export function DataPicker(props: { label: string; value: string; onChange(path: string): void; optional?: boolean }) {
   const client = useApi();
@@ -41,6 +41,14 @@ export function DataPicker(props: { label: string; value: string; onChange(path:
     { failed: (file) => `Could not upload ${file.name}` },
   );
 
+  const remove = useAction(
+    async (path: string) => {
+      await client.delete("/jobs/data/{path}", { params: { path: { path } } });
+      if (props.value === path) props.onChange("");
+    },
+    { success: (_, path) => `Deleted ${path}`, failed: (path) => `Could not delete ${path}`, invalidates: [["get", "/jobs/data"]] },
+  );
+
   function chosen(file: File) {
     const name = cleanFileName(file.name);
     if (files.data?.some((f) => f.path === name)) setPending({ file, name });
@@ -60,6 +68,17 @@ export function DataPicker(props: { label: string; value: string; onChange(path:
           none={props.optional ? "None" : undefined}
           placeholder={files.data ? (options.length ? "Pick an uploaded file" : "No files yet: upload one") : "Loading…"}
         />
+        {props.value && (
+          <ConfirmButton
+            iconOnly
+            size="default"
+            label={`Delete ${props.value}`}
+            title={`Delete ${props.value}?`}
+            body="The file goes from DATA_DIR/datasets; jobs and schedules that name it fail until one of that name is uploaded again."
+            busy={remove.busy}
+            onConfirm={() => remove.run(props.value)}
+          />
+        )}
         <label className="grid gap-2">
           <span className="sr-only">Upload a file</span>
           <Input

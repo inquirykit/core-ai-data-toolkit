@@ -100,3 +100,17 @@ def registered(cls: type, **kwargs):
                 del cls.tasks
             else:
                 cls.tasks = saved_tasks
+
+
+def write_repo(cache, repo_id, files):
+    """A Hub cache entry as huggingface_hub lays it out: blobs, a snapshot of links, a ref."""
+    repo = cache / f"models--{repo_id.replace('/', '--')}"
+    snapshot = repo / "snapshots" / "abc123"
+    snapshot.mkdir(parents=True)
+    (repo / "blobs").mkdir()
+    (repo / "refs").mkdir()
+    (repo / "refs" / "main").write_text("abc123")
+    for i, (name, size) in enumerate(files.items()):
+        blob = repo / "blobs" / f"blob{i}"
+        blob.write_bytes(b"x" * size)
+        (snapshot / name).symlink_to(blob)

@@ -261,3 +261,41 @@ def test_speech_segments_and_a_model_that_cannot_time():
     audio = base64.b64encode(buf.getvalue()).decode()
     with pytest.raises(Refused, match="cannot time"):
         model.predict(contracts.SpeechToTextInput(audio=audio, timestamps=True))
+
+
+def test_whisper_says_the_language_it_heard_and_times_its_segments():
+    import base64
+    import io
+    import wave
+    from types import SimpleNamespace
+
+    from models.families.generic.speech_model import SpeechToTextModel
+
+    class Whisper:
+        """The pipeline's answer for a tenth of a second of audio, and the options it was asked with."""
+        type = "seq2seq_whisper"
+        feature_extractor = SimpleNamespace(sampling_rate=16000)
+
+        def __call__(self, audio, **options):
+            self.options = options
+            return {"text": " hi there ", "chunks": [{"timestamp": (0.0, 0.05), "text": " hi", "language": "german"},
+                                                     {"timestamp": (0.05, None), "text": " there", "language": "german"}]}
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(bytes(3200))
+    audio = base64.b64encode(buf.getvalue()).decode()
+    model = SpeechToTextModel("openai/whisper-tiny")
+    model.pipeline = Whisper()
+    out = model.predict(contracts.SpeechToTextInput(audio=audio, timestamps=True))
+    assert model.pipeline.options["return_timestamps"] is True and model.pipeline.options["return_language"] is True
+    assert (out.text, out.language, out.duration) == ("hi there", "de", 0.1)
+    assert [s.model_dump() for s in out.segments] == [{"start": 0.0, "end": 0.05, "text": "hi"},
+                                                      {"start": 0.05, "end": 0.1, "text": "there"}]
+    # A language asked for is the one it answers with; nothing is detected, nor timed unless asked.
+    out = model.predict(contracts.SpeechToTextInput(audio=audio, language="fr"))
+    assert "return_language" not in model.pipeline.options and "return_timestamps" not in model.pipeline.options
+    assert (out.language, out.segments) == ("fr", None)

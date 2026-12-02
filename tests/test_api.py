@@ -10,8 +10,7 @@ from core.priorities import HIGH, LOW
 from models.families.generic.transformers_model import TransformersModel
 from models import hub
 from models.families.vision.fastvlm import FastVLMModel
-from tests.fakes import FakeModel, swapped
-from tests.test_memory import write_repo
+from tests.fakes import FakeModel, swapped, write_repo
 
 IMAGES = Path(os.environ["IMAGE_DIR"])
 

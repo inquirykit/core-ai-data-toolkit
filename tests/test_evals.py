@@ -590,7 +590,7 @@ def test_a_run_with_a_threshold_says_whether_it_passed(client, dataset):
 
 def test_a_schedule_makes_runs_of_a_dataset_from_its_template(client, dataset):
     body = {"dataset_id": dataset["id"], "model_id": "ev/model", "task": "text-generation", "name": "nightly",
-            "threshold": {"metric": "exact_match", "value": 0.5}, "interval_s": 3600}
+            "threshold": {"metric": "exact_match", "value": 0.5}, "interval_s": 3600, "split": "train"}
     made = client.post("/admin/evals/schedules", json=body)
     assert made.status_code == 201, made.text
     schedule = made.json()
@@ -602,6 +602,7 @@ def test_a_schedule_makes_runs_of_a_dataset_from_its_template(client, dataset):
     task = client.portal.call(runs.scheduler.run, schedule["id"])
     run = finished(client, task["ref"])
     assert (run["name"], run["model_id"], run["passed"], run["schedule_id"]) == ("nightly", "ev/model", True, schedule["id"])
+    assert run["split"] == "train"
     assert client.portal.call(runs.tasks.get, task["id"])["schedule_id"] == schedule["id"]
 
     assert client.post("/admin/evals/schedules", json={**body, "interval_s": None}).status_code == 422
@@ -785,6 +786,22 @@ def test_suggestions_are_accepted_in_bulk_above_a_confidence(client):
     other = client.post("/admin/datasets", json={"name": "bulk/other"}).json()
     assert client.post(f"/admin/datasets/{other['id']}/to-label/accept", json={"run_id": run["id"]}).status_code == 400
     assert accept(min_confidence=2).status_code == 422
+
+
+def test_suggestions_accepted_of_the_train_side_leave_the_test_side_unlabeled(client):
+    d = client.post("/admin/datasets", json={"name": "bulk split"}).json()
+    client.patch(f"/admin/datasets/{d['id']}", json={"labels": ["Positive", "negative"], "test_share": 0.5})
+    client.post(f"/admin/datasets/{d['id']}/examples", json={"examples": [{"input": {"text": f"t{n}"}} for n in range(40)]})
+    with registered(UnsureFake, task="text-classification", match="unsure:*"):
+        run = client.post("/admin/runs", json={"dataset_id": d["id"], "model_id": "unsure:x", "task": "text-classification",
+                                               "split": "all"}).json()
+        finished(client, run["id"])
+    r = client.post(f"/admin/datasets/{d['id']}/to-label/accept", json={"run_id": run["id"], "split": "train"})
+    examples = client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"]
+    train = [e for e in examples if e["split"] == "train"]
+    assert 0 < len(train) < 40 and r.json() == {"accepted": len(train)}
+    assert all(e.get("reference") for e in train)
+    assert not any(e.get("reference") for e in examples if e["split"] == "test")
 
 
 def test_a_texts_entities_are_accepted_as_the_labeler_saves_them(client):

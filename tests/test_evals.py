@@ -754,6 +754,54 @@ def test_a_datasets_labeled_entities_round_trip_and_become_the_token_jobs_traini
     assert r.status_code == 400 and "epochs" in r.text
 
 
+def test_suggestions_are_accepted_in_bulk_above_a_confidence(client):
+    d = client.post("/admin/datasets", json={"name": "bulk", "description": ""}).json()
+    client.patch(f"/admin/datasets/{d['id']}", json={"labels": ["Positive", "negative"]})
+    client.post(f"/admin/datasets/{d['id']}/examples", json={"examples": [
+        {"input": {"text": "a"}}, {"input": {"text": "bbbb"}}, {"input": {"text": "cc"}},
+        {"input": {"text": "done already"}, "reference": "negative"},
+    ]})
+    accept = lambda **body: client.post(f"/admin/datasets/{d['id']}/to-label/accept", json=body)  # noqa: E731
+    # Nothing suggests a label yet.
+    assert accept().json() == {"accepted": 0}
+    with registered(UnsureFake, task="text-classification", match="unsure:*"):
+        run = client.post("/admin/runs", json={"dataset_id": d["id"], "model_id": "unsure:x", "task": "text-classification",
+                                               "split": "all"}).json()
+        finished(client, run["id"])
+    # Only bbbb's suggestion is 0.03 sure or more; the label is spelled as the dataset's choice.
+    r = accept(run_id=run["id"], min_confidence=0.03)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"accepted": 1}
+    references = lambda: {e["input"]["text"]: e.get("reference") for e in  # noqa: E731
+                          client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"]}
+    assert references() == {"a": None, "bbbb": "Positive", "cc": None, "done already": "negative"}
+    assert accept(run_id=run["id"]).json() == {"accepted": 2}
+    assert references() == {"a": "Positive", "bbbb": "Positive", "cc": "Positive", "done already": "negative"}
+    # A label that is none of the choices is left to label by hand.
+    client.patch(f"/admin/datasets/{d['id']}", json={"labels": ["negative", "neutral"]})
+    a = next(e for e in client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"] if e["input"]["text"] == "a")
+    client.patch(f"/admin/datasets/{d['id']}/examples/{a['id']}", json={"reference": None})
+    assert accept(run_id=run["id"]).json() == {"accepted": 0}
+    other = client.post("/admin/datasets", json={"name": "bulk/other"}).json()
+    assert client.post(f"/admin/datasets/{other['id']}/to-label/accept", json={"run_id": run["id"]}).status_code == 400
+    assert accept(min_confidence=2).status_code == 422
+
+
+def test_a_texts_entities_are_accepted_as_the_labeler_saves_them(client):
+    d = client.post("/admin/datasets", json={"name": "bulk entities"}).json()
+    client.post(f"/admin/datasets/{d['id']}/examples", json={"examples": [
+        {"input": {"text": "Ada"}, "task": "token-classification"}]})
+    # The fake token classifier finds one MISC entity, 0.9 sure: the text's first character.
+    with registered(FakeModel, task="token-classification", match="ner:*"):
+        run = client.post("/admin/runs", json={"dataset_id": d["id"], "model_id": "ner:fake", "task": "token-classification"}).json()
+        finished(client, run["id"])
+    accept = lambda **body: client.post(f"/admin/datasets/{d['id']}/to-label/accept", json=body).json()  # noqa: E731
+    assert accept(run_id=run["id"], min_confidence=0.95) == {"accepted": 0}
+    assert accept(run_id=run["id"], min_confidence=0.9) == {"accepted": 1}
+    example = client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"][0]
+    assert example["reference"] == {"entities": [{"label": "MISC", "start": 0, "end": 1, "text": "A"}]}
+
+
 def test_a_test_share_holds_examples_out_of_training_and_runs_answer_its_side(client):
     d = client.post("/admin/datasets", json={"name": "split"}).json()
     assert (d["test_share"], d["test_examples"]) == (0, 0)

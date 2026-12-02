@@ -62,6 +62,11 @@ class ExamplesToLabel(Out):
     left: int
 
 
+class SuggestionsAccepted(Out):
+    """POST /admin/datasets/{id}/to-label/accept: how many examples it labeled."""
+    accepted: int
+
+
 class DatasetExamples(Out):
     examples: list[DatasetExample]
     total: int

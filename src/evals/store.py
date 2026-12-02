@@ -12,7 +12,8 @@ the queue of them, each with a suggestion (a run's output for it, else what
 the traced model answered), the least confident first, and the reference
 a labeler picks (from the dataset's ``labels``) or types is set with
 ``set_reference``: a label, a text, or for token classification the entities,
-in the task's own output shape. A dataset with a ``test_share`` holds that share of
+in the task's own output shape, or ``accept_suggestions`` sets many from
+their suggestions at once. A dataset with a ``test_share`` holds that share of
 its examples out for testing: each example's ``split`` (train or test) comes
 from a hash of its id (``SPLIT``), so an example keeps its side, one added later
 takes its own, and a share changed moves examples between the sides without
@@ -33,7 +34,7 @@ from typing import Any
 from collections.abc import AsyncIterator
 
 from core.errors import NotFound, Refused
-from db import Database, DocumentStore, Where, on_pool
+from db import Database, DocumentStore, Where, on_long_pool, on_pool
 from db.tables import (TableSchema, TableStore, decode_cursor, decode_place, decoded, encode_cursor, encode_place,
                        schema_of, table_type)
 from models.capture import GOOD_FEEDBACK, as_map, compact, compacted, output_text, text_of
@@ -124,6 +125,33 @@ def _labelled(feedback: dict[str, Any] | None, output: Any) -> Any:
     if score is not None and score >= GOOD_FEEDBACK and output is not None and not compacted(output):
         return output
     return None
+
+
+def _spans(entities: Any, text: str) -> list[dict[str, Any]]:
+    """The entities (each a label, start and end) that fit ``text``: a label that is not blank, and a start and end
+    within the text, in order."""
+    return [s for s in entities if isinstance(s, dict) and isinstance(s.get("label"), str) and s["label"].strip()
+            and type(s.get("start")) is int and type(s.get("end")) is int and 0 <= s["start"] < s["end"] <= len(text)]
+
+
+def _suggested(output: Any, text: Any, choices: dict[str, str]) -> tuple[Any, float | None]:
+    """The reference a suggestion (a model's output for an example) labels it with, as the labeler saves one, and how
+    sure the model was: a classifier's label (the dataset's choice it is, ignoring case, when it has ``choices``,
+    keyed by their casefold) and its confidence; or a text's entities (those that fit it) and the least sure one's
+    score. (None, None) for an output of another shape, cut when it was kept, or a label that is none of the choices."""
+    if not isinstance(output, dict) or compacted(output):
+        return None, None
+    label, entities = output.get("label"), output.get("entities")
+    if isinstance(label, str) and label.strip():
+        picked = choices.get(label.strip().casefold()) if choices else label.strip()
+        confidence = output.get("confidence")
+        return (picked, confidence if isinstance(confidence, (int, float)) else None) if picked else (None, None)
+    if isinstance(entities, list) and isinstance(text, str):
+        spans = _spans(entities, text)
+        scores = [s["score"] for s in spans if isinstance(s.get("score"), (int, float))]
+        return ({"entities": [{"label": s["label"], "start": s["start"], "end": s["end"], "text": text[s["start"]:s["end"]]}
+                              for s in spans]}, min(scores) if scores else None)
+    return None, None
 
 
 def _loads(raw: Any) -> Any:
@@ -351,6 +379,37 @@ class EvalStore(DocumentStore):
             examples.append({**self._example_rows([decoded(r)])[0], "suggestion": suggestion})
         return examples, left
 
+    @on_long_pool
+    def accept_suggestions(self, dataset_id: str, run_id: str | None, min_confidence: float | None = None,
+                           split: str | None = None) -> int:
+        """Label every example without a reference by its suggestion (``to_label``'s): a classifier's label (one of
+        the dataset's choices, spelled as it, when it has some) or a text's entities; with ``split``, only that side's
+        examples. A suggestion of another shape, a label that is none of the choices, or one less sure than
+        ``min_confidence`` (a label's confidence, the least sure entity's score; no entities is no confidence) is
+        left to label by hand. How many were labeled, written in one statement."""
+        db = self._db()
+        dataset = self._dataset(dataset_id)
+        choices = {label.casefold(): label for label in dataset["labels"]}
+        where = Where("e.reference IS NULL", *([f"coalesce({SPLIT}, $split) = $split"] if split else []))
+        where.add("e.dataset_id", "=", dataset_id)
+
+        def work() -> int:
+            # Read in the transaction, so an example labeled by hand meanwhile keeps its label.
+            docs = []
+            for row in self._rows(db, f"SELECT e.*, {SUGGESTION} AS suggestion FROM {EXAMPLES} LEFT JOIN {ITEM} i "
+                                      f"ON i.example_id = e.id AND i.run_id = $r{where}",
+                                  {**where.params, "r": run_id, "split": split}):
+                suggestion, doc = row.pop("suggestion"), decoded(row)
+                reference, sure = _suggested(suggestion, (doc.get("input") or {}).get("text"), choices)
+                if reference is None or (min_confidence is not None and (sure is None or sure < min_confidence)):
+                    continue
+                doc = {k: v for k, v in doc.items() if k in TABLES["examples"].fields or k == "id"}
+                docs.append({**doc, "reference": _json(reference), "text": text_of([doc.get("input"), reference])})
+            self._t.write_rows(db, WORKSPACE, "examples", docs)
+            return len(docs)
+
+        return self._commit(db, work)
+
     async def training_rows(self, dataset_id: str, task: str = "text-classification") -> list[dict[str, Any]]:
         """The labeled examples a model learns from, each one's text (its input's ``text``) and, for
         text-classification, its label (its reference, as text), or for token-classification its entities (the
@@ -373,10 +432,8 @@ class EvalStore(DocumentStore):
                 if task == "token-classification":
                     if isinstance(entities, list):
                         rows.append({"text": text, "entities": [
-                            {"label": label(s["label"]), "start": s["start"], "end": s["end"]} for s in entities
-                            if isinstance(s, dict) and isinstance(s.get("label"), str) and s["label"].strip()
-                            and type(s.get("start")) is int and type(s.get("end")) is int
-                            and 0 <= s["start"] < s["end"] <= len(text)]})
+                            {"label": label(s["label"]), "start": s["start"], "end": s["end"]}
+                            for s in _spans(entities, text)]})
                 elif not isinstance(entities, list) and (as_text := (reference_text(reference) or "").strip()):
                     rows.append({"text": text, "label": label(as_text)})
         return rows

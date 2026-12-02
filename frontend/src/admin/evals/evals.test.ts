@@ -14,6 +14,7 @@ import {
   inputPreview,
   labelForKey,
   matchingLabel,
+  parseConfidence,
   parseLabels,
   parseTestShare,
   splitText,
@@ -184,5 +185,11 @@ describe("split", () => {
     expect(parseTestShare("x")).toMatch(/0 to 50/);
     expect(splitText({ test_share: 0.25, test_examples: 15 })).toBe("25% held out for testing (15 examples)");
     expect(splitText({ test_share: 0, test_examples: 0 })).toBe("");
+  });
+
+  it("reads the least confidence a bulk accept takes", () => {
+    expect(parseConfidence("")).toBeNull();
+    expect(parseConfidence("0.9")).toBe(0.9);
+    expect(parseConfidence("1.5")).toMatch(/0 to 1/);
   });
 });

@@ -45,6 +45,15 @@ class UpdateDataset(NoExtra):
                                                                      "each by a hash of its id; 0: none. Unset: as it is")
 
 
+class AcceptSuggestions(NoExtra):
+    run_id: str | None = Field(None, description="Suggestions from this finished run's answers, else from what the "
+                                                 "traced models answered")
+    min_confidence: float | None = Field(None, ge=0, le=1, description="Only suggestions at least this sure; unset: "
+                                                                       "every one")
+    split: responses.Split | None = Field(None, description="Only the examples of this side of the split; unset: "
+                                                            "every one")
+
+
 class UpdateExample(NoExtra):
     reference: Any = Field(..., description="The expected answer, as a label or text, or the expected result; null takes "
                                             "it away, so the example is to label again")
@@ -165,6 +174,17 @@ async def examples_to_label(store: deps.Evals, runs: deps.Runs, dataset_id: str,
         raise Refused("The run is of another dataset")
     examples, left = await store.to_label(dataset_id, run_id, limit, skip)
     return {"examples": examples, "left": left}
+
+
+@router.post("/datasets/{dataset_id}/to-label/accept", **responses.answering(responses.SuggestionsAccepted))
+async def accept_suggestions(store: deps.Evals, runs: deps.Runs, dataset_id: str, body: AcceptSuggestions):
+    """Label every example without a reference by its suggestion, as GET .../to-label suggests it: a classifier's
+    label (one of the dataset's choices, when it has some) or a text's entities, at least ``min_confidence`` sure (a
+    label's confidence, the least sure entity's score). The others stay to label by hand; a reference set here is
+    taken away like any (PATCH .../examples/{id} with null)."""
+    if body.run_id is not None and (await runs.run(body.run_id))["dataset_id"] != dataset_id:
+        raise Refused("The run is of another dataset")
+    return {"accepted": await store.accept_suggestions(dataset_id, body.run_id, body.min_confidence, body.split)}
 
 
 @router.delete("/datasets/{dataset_id}/examples/{example_id}", **responses.answering(responses.Deleted))

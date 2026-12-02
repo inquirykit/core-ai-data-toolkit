@@ -2223,7 +2223,9 @@ curl "localhost:8000/admin/evals/schedules?dataset_id=$DATASET" -H "X-API-Key: $
 curl -X DELETE localhost:8000/admin/evals/schedules/$SCHEDULE -H "X-API-Key: $ADMIN_API_KEY"
 ```
 
-To label examples, give the dataset its labels (`positive, negative, neutral`) in its Label tab: it shows the examples without a reference one at a time, the least confident suggestion first. The suggestion is what the model a trace came from answered, or the answers of a run you pick, so a zero-shot or older classifier run over unlabeled examples pre-labels them, and the ones it was least sure of come first. Press a label's number, Enter to take the suggestion, or S to pass over one. Without labels you type each reference, starting from the suggestion: a corrected transcript, an answer. Any reference can be changed or taken away later from the Examples tab; a run's classification report follows at once, but its metric scores stay as they were scored until you score it again. The same through the API:
+To label examples, give the dataset its labels (`positive, negative, neutral`) in its Label tab: it shows the examples without a reference one at a time, the least confident suggestion first. The suggestion is what the model a trace came from answered, or the answers of a run you pick, so a zero-shot or older classifier run over unlabeled examples pre-labels them, and the ones it was least sure of come first. Press a label's number, Enter to take the suggestion, or S to pass over one. Without labels you type each reference, starting from the suggestion: a corrected transcript, an answer. Any reference can be changed or taken away later from the Examples tab; a run's classification report follows at once, but its metric scores stay as they were scored until you score it again.
+
+When a bigger model labels well enough, take its labels in bulk rather than one by one: run it over the dataset, pick that run under Suggestions from, set the least confidence to take (0.9, say), and press Accept suggestions. Every example still to label whose suggestion is a label (one of the choices, when there are some) or a text's entities, at least that sure, gets it as its reference; the rest stay in the queue for you. The same through the API:
 
 ```bash
 curl -X PATCH localhost:8000/admin/datasets/$DATASET -H "X-API-Key: $ADMIN_API_KEY" \
@@ -2231,9 +2233,12 @@ curl -X PATCH localhost:8000/admin/datasets/$DATASET -H "X-API-Key: $ADMIN_API_K
 curl "localhost:8000/admin/datasets/$DATASET/to-label?run_id=$RUN&limit=20" -H "X-API-Key: $ADMIN_API_KEY"
 curl -X PATCH localhost:8000/admin/datasets/$DATASET/examples/$EXAMPLE -H "X-API-Key: $ADMIN_API_KEY" \
   -H 'Content-Type: application/json' -d '{"reference": "positive"}'
+curl -X POST localhost:8000/admin/datasets/$DATASET/to-label/accept -H "X-API-Key: $ADMIN_API_KEY" \
+  -H 'Content-Type: application/json' -d '{"run_id": "'$RUN'", "min_confidence": 0.9, "split": "train"}'
+# {"accepted": 318}
 ```
 
-To measure a model on examples it did not learn from, hold some out: set the dataset's Test share (in its Label tab) to 0.2, and a fifth of its examples are its test side, each by a hash of its id, so an example keeps its side and one added later takes its own. The training file then takes the train side only, and a run answers the test side unless you pick the train side or all.
+To measure a model on examples it did not learn from, hold some out: set the dataset's Test share (in its Label tab) to 0.2, and a fifth of its examples are its test side, each by a hash of its id, so an example keeps its side and one added later takes its own. The training file then takes the train side only, and a run answers the test side unless you pick the train side or all. Accepting a model's labels for the train side only (`"split": "train"`) keeps the test side's references your own.
 
 ```bash
 curl -X PATCH localhost:8000/admin/datasets/$DATASET -H "X-API-Key: $ADMIN_API_KEY" \

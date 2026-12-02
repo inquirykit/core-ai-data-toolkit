@@ -304,6 +304,14 @@ export function parseTestShare(text: string): number | string {
   return Number.isFinite(v) && v >= 0 && v <= 50 ? Math.round(v * 100) / 10_000 : "Give a percentage from 0 to 50";
 }
 
+/** The least confidence a bulk accept takes, typed from 0 to 1: null for none (every suggestion), a message for a
+ * number outside. */
+export function parseConfidence(text: string): number | null | string {
+  if (!text.trim()) return null;
+  const v = Number(text);
+  return Number.isFinite(v) && v >= 0 && v <= 1 ? v : "Give a confidence from 0 to 1, such as 0.9";
+}
+
 // ---------------------------------------------------------------- training
 /** The job's params the dataset gives itself: its training file, and the fields of each row in it (a label, or a
  * text's entities). */

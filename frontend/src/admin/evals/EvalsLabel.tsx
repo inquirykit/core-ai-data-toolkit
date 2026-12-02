@@ -4,11 +4,12 @@
 // labels it, Enter takes the suggestion, S passes over it; with no choices the
 // reference is typed, starting from the suggestion. A token-classification
 // example's entities are marked in its text instead: select some text and pick
-// its label, starting from the entities the model found. The dataset's test
-// share is set here, beside its labels.
+// its label, starting from the entities the model found. The suggestions can
+// also be taken in bulk, those at least so sure; and the dataset's test share
+// is set here, beside its labels.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, RotateCcw, SkipForward, X } from "lucide-react";
+import { Check, CheckCheck, RotateCcw, SkipForward, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,7 @@ import {
   inputPreview,
   labelForKey,
   matchingLabel,
+  parseConfidence,
   parseLabels,
   parseReference,
   parseTestShare,
@@ -187,6 +189,49 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
           </div>
         )}
       </div>
+      {left ? <AcceptSuggestions dataset={dataset} runId={runId} /> : null}
+    </div>
+  );
+}
+
+/** Every suggestion at least so sure taken as its example's reference at once (of one side of the split, or all). */
+function AcceptSuggestions(props: { dataset: Dataset; runId: string }) {
+  const client = useApi();
+  const { dataset } = props;
+  const [least, setLeast] = useState("0.9");
+  const [side, setSide] = useState(dataset.test_share > 0 ? "train" : "");
+  const accept = useAction(
+    async () => {
+      const min = parseConfidence(least);
+      if (typeof min === "string") throw new Error(min);
+      return client.post("/admin/datasets/{dataset_id}/to-label/accept", {
+        params: { path: { dataset_id: dataset.id } },
+        body: { run_id: props.runId || null, min_confidence: min, split: side === "train" || side === "test" ? side : null },
+      });
+    },
+    { notice: true, success: (r) => ({ text: `Labeled ${fmtInt(r.accepted)} from their suggestions`, kind: "ok" }), invalidates: LABELED },
+  );
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <Field label="Accept suggestions at least" hint="0 to 1; empty: every one. A label must be one of the choices">
+        <Input type="number" step="any" min={0} max={1} value={least} onChange={(e) => setLeast(e.target.value)} className="w-28 tabular-nums" />
+      </Field>
+      {dataset.test_share > 0 && (
+        <SelectField
+          label="Of"
+          value={side}
+          onChange={setSide}
+          none="Every example"
+          options={[
+            { value: "train", label: "The train side (keep the test side yours)" },
+            { value: "test", label: "The test side" },
+          ]}
+        />
+      )}
+      <SubmitButton type="button" variant="outline" busy={accept.busy} icon={<CheckCheck aria-hidden="true" />} onClick={accept.run}>
+        Accept suggestions
+      </SubmitButton>
+      <Notice notice={accept.notice} />
     </div>
   );
 }

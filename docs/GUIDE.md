@@ -1906,8 +1906,10 @@ half the size). A text that is empty, not a text, or gives more than
 texts give more than 10,000 chunks fails the node, so a workflow of long
 documents takes a small `page_size`. Since a chunk is a row of its own, a Merge
 does not put a text's chunks back together, and an invoke answers them after
-the rows it was given. Written by `S.id`, a text split again writes its chunks
-in place; one that got shorter keeps its old last chunks.
+the rows it was given. A Table write of the chunks takes its id from them
+(`S.id`: one that does not is refused, as each chunk would be written over the
+last), so a text split again writes its chunks in place; one that got shorter
+keeps its old last chunks.
 
 A Search node finds, for each row, the `k` rows (5 unless said) of a table
 with a vector field nearest the row's `text` (a JMESPath), as the table's
@@ -2008,7 +2010,8 @@ environment, so no key. Where the sandbox cannot be applied (no `nono-py` in
 the environment, a Linux kernel without Landlock) the node answers 503 and the
 code never runs. The sandbox does not bound memory or CPU: `SCRIPT_PROCESSES`
 (4) caps the processes at once, and on macOS nothing else bounds what they
-use. The process is ended with its whole process group when the run ends, but a
+use. Each Script node holds one for its whole run, so a workflow with more
+Script nodes than that is refused. The process is ended with its whole process group when the run ends, but a
 script that starts a session of its own (setsid) can leave a process behind,
 still sandboxed, that the cap no longer counts. Scripts' folders are
 `DATA_DIR/.scripts`, never under `/var/folders` on macOS, where its sandbox lets
@@ -2024,8 +2027,12 @@ node's `error` output with `_error` saying why. With nothing on that output
 the run fails, after the pages it finished. The run's requests are low
 priority: a client's request for the same model goes first. After each page
 the run stores how far it read, so a run the service stopped under goes on
-from there. With `only_new`, each run reads only the rows written since the
-last one finished; `POST /workflows/{id}/reset` reads the whole table again.
+from there. A row written while a run reads, an edit too, is left for the next
+run. With `only_new`, each run reads only the rows written since the last one,
+which counts as far as the pages it finished even when it failed or was
+cancelled, and a trigger queues no run while nothing new was written;
+`POST /workflows/{id}/reset` reads the whole table again, as does a change of
+the table read, and a run under way when either is made does not undo it.
 Runs of a workflow never overlap: one may wait while one runs, and asking for
 another while one waits gives that one. A trigger runs it on a cron
 expression or every `interval_s` seconds, as a job's schedule does.

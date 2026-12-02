@@ -280,3 +280,49 @@ def test_a_backup_resumed_after_its_archive_was_made_ends_with_it(client):
         assert result == {"name": made.name, "size": 7}
     finally:
         made.unlink()
+
+
+def test_a_backup_cancelled_as_it_starts_stops(tmp_path, monkeypatch):
+    """A cancel in a backup's first moments, before it has named its archive, stops it: no archive is made."""
+    import asyncio
+    import time
+
+    from backup.runner import Backups
+    from tasks import runner as runner_module
+    from tasks.runner import TaskRunner
+    from tasks.schedule import Scheduler
+    from tasks.store import TaskStore
+    from tests.waits import until_async
+
+    monkeypatch.setattr(runner_module, "STOP_WAIT", 1.0)
+    data = tmp_path / "data"
+    database = Database(str(data / "toolkit.duckdb"), snapshot_dir=str(data / "backups" / ".snapshot"))
+
+    async def scenario():
+        tasks = TaskRunner(TaskStore(database, TableStore(database)))
+        backups = Backups(database, tasks, Scheduler(tasks), data, data / "backups", 3, "0")
+        new_name, naming, loop = backups._new_name, asyncio.Event(), asyncio.get_running_loop()
+
+        def slow_name():  # the moments before the name is kept, widened
+            loop.call_soon_threadsafe(naming.set)
+            time.sleep(0.3)
+            return new_name()
+
+        backups._new_name = slow_name
+        await tasks.start()
+        task = await backups.start()
+        await naming.wait()
+        await tasks.cancel(task["id"])
+        ended = await until_async(lambda: _ended(tasks, task["id"]), 20)
+        await tasks.stop()
+        return ended, await backups.list()
+
+    async def _ended(tasks, id):
+        row = await tasks.get(id)
+        return row if row["status"] not in ("queued", "running") else None
+
+    try:
+        ended, archives = asyncio.run(scenario())
+    finally:
+        database.close()
+    assert ended["status"] == "cancelled" and archives == []

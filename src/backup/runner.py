@@ -107,15 +107,17 @@ class Backups:
             # Resumed, and the archive it was making is there: the database is one restored from that archive, whose
             # snapshot caught this task as it ran, or the service stopped between the archive and the task's end.
             return {"name": made, "size": (self.folder / made).stat().st_size}
-        started = time.monotonic()
-        name = await asyncio.to_thread(self._new_name)
-        # Before the snapshot, so the copy's row of this task names its archive.
-        await self.tasks.checkpoint(task["id"], {"name": name})
+        # Before the first await, so a cancel from now on stops it (_stop).
         progress = self._running[task["id"]] = archive.Progress()
-        partial = self.folder / f".{name}.partial"
+        started = time.monotonic()
+        partial: Path | None = None
         snapshot: Path | None = None
         work: asyncio.Future | None = None
         try:
+            name = await asyncio.to_thread(self._new_name)
+            # Before the snapshot, so the copy's row of this task names its archive.
+            await self.tasks.checkpoint(task["id"], {"name": name})
+            partial = self.folder / f".{name}.partial"
             await self.tasks.progress(task["id"], None, "Copying the database")
             snapshot = Path(await self.database.run(self.database.snapshot, name.removesuffix(".tar") + ".duckdb",
                                                     long=True))
@@ -144,7 +146,7 @@ class Backups:
         finally:
             self._running.pop(task["id"], None)
             # Not while the thread may still write it (the service stopping): the next backup clears it then.
-            if work is None or work.done():
+            if partial is not None and (work is None or work.done()):
                 partial.unlink(missing_ok=True)
             if snapshot is not None:
                 snapshot.unlink(missing_ok=True)

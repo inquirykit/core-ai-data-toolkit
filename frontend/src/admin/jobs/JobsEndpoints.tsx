@@ -117,11 +117,16 @@ export function EndpointsBlock({ webhooks }: { webhooks: Webhooks }) {
 /** How the dialog words an endpoint's fields beyond its schema (Endpoint), in the order it shows them. */
 function endpointUi(isNew: boolean): UiSchema {
   return {
-    "ui:order": ["name", "url", "events", "secret", "description"],
+    "ui:order": ["name", "url", "events", "secret", "body", "description"],
     name: { "ui:placeholder": "on-call", ...(!isNew && { "ui:readonly": true, "ui:description": "Fixed once saved" }) },
     url: { "ui:title": "URL", "ui:placeholder": "https://hooks.example.com/…" },
     events: { "ui:description": "None ticked: every event." },
     secret: { "ui:title": "Secret variable", "ui:placeholder": "ONCALL_WEBHOOK_SECRET" },
+    body: {
+      "ui:title": "Body template",
+      "ui:description":
+        'Optional, for a receiver that wants its own shape. Its strings may name {event}, {time}, {data} or a field of the data; for Slack: {"text": "{event}: {data.name}"}. Blank: {event, time, data}.',
+    },
     description: { "ui:placeholder": "Who hears it, and why" },
   };
 }

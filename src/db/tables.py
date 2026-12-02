@@ -81,7 +81,7 @@ from collections.abc import Awaitable, Callable
 from .ddl import SCAN_BATCH, Ddl  # noqa: F401
 from .engine import Database, Gate, Store
 from .refs import BACK_LIMIT, EXPAND_DEPTH, Refs  # noqa: F401
-from .rows import Filters, Rows, decoded, words_held  # noqa: F401
+from .rows import Filters, Rows, decoded, split_words, words_held  # noqa: F401
 from .actions import ActionName, ActionSpec  # noqa: F401
 from .schema import TableSchema  # noqa: F401
 from .vectors import PROBE, VECTOR_MAX_ROWS, Embed, Prompts, Rerank, Vectors  # noqa: F401

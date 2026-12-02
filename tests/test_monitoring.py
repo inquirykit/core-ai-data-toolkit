@@ -307,6 +307,15 @@ def test_a_search_names_the_input_that_matched(store):
     assert asyncio.run(store.recent_requests(10))[0]["trace_id"] == "first"
 
 
+def test_a_search_finds_the_newest_requests_whose_words_match(store):
+    for n in range(5):
+        store.record_request("m", "t", "ok", 1, cold=False, calls=[(f"t{n}", {"text": f"Café, CRÈME no. {n}!"}, None)])
+    store.record_request("m", "t", "ok", 1, cold=False, calls=[("other", {"text": "nothing here"}, None)])
+    store.flush()
+    found = asyncio.run(store.recent_requests(2, q="creme CAFE"))
+    assert [r["trace_id"] for r in found] == ["t4", "t3"] and found[0]["preview"].startswith("Café, CRÈME no. 4")
+
+
 def test_a_row_the_database_refuses_costs_only_itself_in_any_queued_store(own_db):
     """The audit log's writer too: a batch the database refuses goes again a row at a time."""
     from monitoring import AuditLog

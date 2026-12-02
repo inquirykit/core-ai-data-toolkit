@@ -608,8 +608,10 @@ class DocumentStore(Store):
                    f"VALUES ({', '.join(f'$p{i}' for i in range(len(names)))})",
                    {f"p{i}": values[n] for i, n in enumerate(names)})
 
-    def _insert_many(self, db: Conn, table: str, docs: Sequence[dict[str, Any]]) -> None:
-        """Insert rows in one statement: each column's values as a list, unnested together."""
+    def _insert_many(self, db: Conn, table: str, docs: Sequence[dict[str, Any]],
+                     made: dict[str, Callable[[str], str]] | None = None) -> None:
+        """Insert rows in one statement: each column's values as a list, unnested together. ``made`` turns the SQL of
+        a column's value as given into the SQL of what it keeps, so DuckDB does that work, not the caller's thread."""
         if not docs:
             return
         props = self.SCHEMA[table]["props"]
@@ -618,7 +620,8 @@ class DocumentStore(Store):
         lists = {f"p{i}": [r.get(n) for r in rows] for i, n in enumerate(names)}
         # A JSON column's values go in as text and are read as JSON; the others as their own type.
         cast = lambda n: "VARCHAR" if props[n] == "JSON" else props[n]  # noqa: E731
-        select = ", ".join(f"unnest($p{i}::{cast(n)}[])" for i, n in enumerate(names))
+        keep = made or {}
+        select = ", ".join(keep.get(n, str)(f"unnest($p{i}::{cast(n)}[])") for i, n in enumerate(names))
         db.execute(f"INSERT INTO main.{table} ({', '.join(quote(n) for n in names)}) SELECT {select}", lists)
 
 

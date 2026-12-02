@@ -105,23 +105,27 @@ def decoded(raw: dict[str, Any], vector: str | None = None) -> Row:
     return row
 
 
+def split_words(text: str) -> str:
+    """SQL for the words of the text ``text`` (SQL) as the full-text index splits them (schema.words_of): between
+    spaces, a space at either end, so ``contains(…, ' word ')`` finds a word and ``contains(…, ' start')`` a word
+    starting so."""
+    return f"(' ' || regexp_replace(strip_accents(lower(coalesce({text}, ''))), '{IGNORE}', ' ', 'g') || ' ')"
+
+
 def _words(fields: Sequence[str]) -> str:
-    """SQL for a row's full-text fields as the index splits them: their words between spaces, a space at either end,
-    so ``contains(…, ' word ')`` finds a word and ``contains(…, ' start')`` a word starting so."""
-    text = "concat_ws(' ', " + ", ".join(quote(f) for f in fields) + ")"
-    return f"(' ' || regexp_replace(strip_accents(lower({text})), '{IGNORE}', ' ', 'g') || ' ')"
+    """SQL for a row's full-text fields' words (split_words)."""
+    return split_words("concat_ws(' ', " + ", ".join(quote(f) for f in fields) + ")")
 
 
-def words_held(column: str, text: str) -> tuple[str, dict[str, Any]]:
-    """The condition that the text column ``column`` (SQL) holds every word of ``text``, as the full-text index splits
-    words (schema.words_of), and its parameters: a scan, for text with no index (traces). One that holds nothing
-    when the text has no word."""
-    words = list(dict.fromkeys(words_of(text)))
-    if not words:
+def words_held(words: str, text: str) -> tuple[str, dict[str, Any]]:
+    """The condition that ``words`` (SQL: text split by split_words, such as a column kept so) holds every word of
+    ``text``, and its parameters: a scan, for text with no index (traces). One that holds nothing when the text has
+    no word."""
+    found = list(dict.fromkeys(words_of(text)))
+    if not found:
         return "false", {}
-    split = f"(' ' || regexp_replace(strip_accents(lower(coalesce({column}, ''))), '{IGNORE}', ' ', 'g') || ' ')"
-    params = {f"_word{i}": w for i, w in enumerate(words)}
-    return "(" + " AND ".join(f"contains({split}, ' ' || $_word{i} || ' ')" for i in range(len(words))) + ")", params
+    params = {f"_word{i}": w for i, w in enumerate(found)}
+    return "(" + " AND ".join(f"contains({words}, ' ' || $_word{i} || ' ')" for i in range(len(found))) + ")", params
 
 
 class Rows:

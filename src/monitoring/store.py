@@ -5,10 +5,10 @@ database.
 A request is a row of tk_request: its model, task, outcome, duration, tokens,
 and the tags, session and backend that served it. Each of its inputs (one,
 or a batch's) is a trace in tk_trace while traces are kept: the input and
-output, cut down to keep (models/capture.py), and their words, which a
-search scans (as the /db tables' index splits them: db/schema.py). A
-request's row is kept MONITORING_RETENTION_DAYS, its traces
-TRACE_RETENTION_DAYS (never longer than their request); requests whose
+output, cut down to keep (models/capture.py), and their words, split once
+as they are written (as the /db tables' index splits them: db/schema.py),
+which a search scans. A request's row is kept MONITORING_RETENTION_DAYS, its
+traces TRACE_RETENTION_DAYS (never longer than their request); requests whose
 context skips traces (an eval run's, a workflow's) have none. A trace can
 take feedback (tk_feedback: a score, the output it should have had, a
 comment) from whoever sent its request; it goes with its trace. Recording
@@ -34,7 +34,7 @@ from collections.abc import Iterable
 
 from core.errors import NotFound
 from db import Database, QueuedStore, Where, on_pool
-from db.tables import words_held
+from db.tables import split_words, words_held
 from models.capture import GOOD_FEEDBACK, as_map, compact, input_text, output_text, storable, text_of
 from models.events import RequestStatus
 
@@ -76,7 +76,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "props": {
             "id": "VARCHAR", "request_id": "BIGINT", "ts": "DOUBLE",
             "input": "JSON", "output": "JSON",
-            "text": "VARCHAR",              # the input's and output's words, for a search and the preview
+            "preview": "VARCHAR",           # the first PREVIEW_CHARS of its input's and output's text
+            "words": "VARCHAR",             # their words, as a search splits them (db.tables.split_words)
             "input_chars": "INTEGER", "output_chars": "INTEGER",
             "error": "VARCHAR",             # the request's error, with its text
         },
@@ -308,10 +309,11 @@ class MonitoringStore(QueuedStore):
         for trace_id, given, answered in calls:
             inp = compact(given, self.trace_max_chars)
             out = compact(answered, self.trace_max_chars) if answered is not None else None
+            text = text_of([input_text(inp), output_text(out) if out is not None else ""])
             docs.append({
                 "id": trace_id, "request_id": request["id"], "ts": request["ts"], "input": as_map(inp),
                 "output": None if out is None else as_map(out),
-                "text": text_of([input_text(inp), output_text(out) if out is not None else ""]),
+                "preview": text[:PREVIEW_CHARS], "words": text,  # split as it goes in (_write)
                 "input_chars": len(json.dumps(inp, ensure_ascii=False)),
                 "output_chars": 0 if out is None else len(json.dumps(out, ensure_ascii=False)), "error": error,
             })
@@ -333,7 +335,7 @@ class MonitoringStore(QueuedStore):
 
         def work() -> None:
             self._insert_many(db, REQUEST, [doc for _, doc, *_ in requests])
-            self._insert_many(db, TRACE, traces)
+            self._insert_many(db, TRACE, traces, made={"words": split_words})
             self._insert_many(db, EVENT, [item[1] for item in items if item[0] == EVENT])
             self._add_hours(db, hours)
 
@@ -415,8 +417,7 @@ class MonitoringStore(QueuedStore):
         where = Where().add("id", ">", after_id).add("ts", ">=", since).add("ts", "<=", until)
         return self._select(f"SELECT * FROM {EVENT}{where} ORDER BY id DESC LIMIT {int(limit)}", where.params)
 
-    @on_pool
-    def recent_requests(
+    async def recent_requests(
         self,
         limit: int = 50,
         since: float | None = None,
@@ -433,7 +434,12 @@ class MonitoringStore(QueuedStore):
         words of ``q`` (and ``trace_id`` that one's), and that trace's feedback (``feedback_score``, ``corrected``).
         ``status``, ``tag``, ``session`` and ``key_id`` match exactly; ``model`` is a case-insensitive substring of the
         model ID or task; ``q`` holds words one of its traces holds, which only a request with traces can;
-        ``feedback`` (FEEDBACK_WHERE) is that trace's."""
+        ``feedback`` (FEEDBACK_WHERE) is that trace's. A search reads every kept trace's words: a long call
+        (db/engine.py, Database)."""
+        return await self._run(self._requests, limit, since, until, status, model, tag, session, q, key_id, feedback,
+                               long=bool(q))
+
+    def _requests(self, limit, since, until, status, model, tag, session, q, key_id, feedback) -> list[dict[str, Any]]:
         given = f"SELECT r.*, f.score AS feedback_score, f.correction IS NOT NULL AS corrected FROM {REQUEST} r"
         where = (Where("r.id IS NOT NULL", *([FEEDBACK_WHERE[feedback]] if feedback else []))
                  .add("r.ts", ">=", since).add("r.ts", "<=", until)
@@ -442,20 +448,20 @@ class MonitoringStore(QueuedStore):
                  .like(["r.model_id", "r.task"], model))
         if not q:
             # The newest first, then their previews: a join of those alone.
-            return self._select(f"SELECT r.*, left(t.text, {PREVIEW_CHARS}) AS preview FROM ({given} LEFT JOIN "
-                                f"{FEEDBACK} f ON f.trace_id = r.trace_id{where} ORDER BY r.id DESC LIMIT {int(limit)}) r "
-                                f"LEFT JOIN {TRACE} t ON t.id = r.trace_id ORDER BY r.id DESC", where.params)
+            return self._select(f"SELECT r.*, t.preview FROM ({given} LEFT JOIN {FEEDBACK} f ON f.trace_id = r.trace_id"
+                                f"{where} ORDER BY r.id DESC LIMIT {int(limit)}) r LEFT JOIN {TRACE} t ON t.id = r.trace_id "
+                                f"ORDER BY r.id DESC", where.params)
         # The traces that hold the words, within the range (a trace is its request's time), one per request (any one
-        # of a batch's that match: nothing keeps their order).
-        held, params = words_held("x.text", q)
+        # of a batch's that match: nothing keeps their order); the newest of those requests, then their previews.
+        held, params = words_held("x.words", q)
         bounds = [f"x.ts {op} ${name}" for op, name, value in ((">=", "m_since", since), ("<=", "m_until", until))
                   if value is not None]
         return self._select(f"WITH m AS (SELECT request_id, min(id) AS trace_id FROM {TRACE} x WHERE "
-                            f"{' AND '.join([held, *bounds])} GROUP BY request_id) SELECT r.* EXCLUDE (trace_id), "
-                            f"m.trace_id, left(t.text, {PREVIEW_CHARS}) AS preview, f.score AS feedback_score, "
+                            f"{' AND '.join([held, *bounds])} GROUP BY request_id) SELECT r.*, t.preview FROM ("
+                            f"SELECT r.* EXCLUDE (trace_id), m.trace_id, f.score AS feedback_score, "
                             f"f.correction IS NOT NULL AS corrected FROM {REQUEST} r JOIN m ON m.request_id = r.id "
-                            f"JOIN {TRACE} t ON t.id = m.trace_id LEFT JOIN {FEEDBACK} f ON f.trace_id = m.trace_id"
-                            f"{where} ORDER BY r.id DESC LIMIT {int(limit)}",
+                            f"LEFT JOIN {FEEDBACK} f ON f.trace_id = m.trace_id{where} ORDER BY r.id DESC "
+                            f"LIMIT {int(limit)}) r JOIN {TRACE} t ON t.id = r.trace_id ORDER BY r.id DESC",
                             {**where.params, **params, "m_since": since, "m_until": until})
 
     @on_pool
@@ -467,7 +473,7 @@ class MonitoringStore(QueuedStore):
     def _traces(self, trace_ids: list[str]) -> list[dict[str, Any]]:
         """Those traces, as ``trace`` gives each, in the order given: NotFound for the first one gone."""
         rows = self._select(f"SELECT t.id, t.ts, t.input, t.output, t.input_chars, t.output_chars, t.error, "
-                            f"left(t.text, {PREVIEW_CHARS}) AS preview, r.model_id, r.task, r.status, r.duration_ms, "
+                            f"t.preview, r.model_id, r.task, r.status, r.duration_ms, "
                             f"r.cold, r.tags, r.session, r.backend, f.trace_id AS f_trace_id, f.ts AS f_ts, "
                             f"f.score AS f_score, f.correction AS f_correction, f.comment AS f_comment, "
                             f"f.key_id AS f_key_id FROM {TRACE} t JOIN {REQUEST} r ON r.id = t.request_id "

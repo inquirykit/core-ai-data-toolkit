@@ -249,7 +249,7 @@ class WorkflowRunner:
             state = {"spec": graph.spec.model_dump(mode="json"), "cursor": saved["last_read"] if source.only_new else 0,
                      "rows": 0, "pages": 0, "edges": [], "nodes": {},
                      "upto": await self.tables.last_write(source.workspace, source.table),
-                     "found": [saved["last_read"], saved["updated"]]}
+                     "found": [saved["last_read"], saved["resets"] or 0]}
             await self.tasks.checkpoint(run_id, state)
         else:
             graph = Graph(WorkflowSpec.model_validate(state["spec"]))

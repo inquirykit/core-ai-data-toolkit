@@ -326,6 +326,15 @@ def test_a_run_that_ends_leaves_a_change_of_table_or_a_reset_made_while_it_ran(c
     gate.set()
     assert finished(client, going["id"])["status"] == "succeeded"
     assert finished(client, start()["id"])["rows"] == 4
+    # Saved with only another name while a run goes: the run still says how far it read.
+    assert client.put("/db/wf/other/4", json={"body": "other 4"}).status_code == 201
+    gate.clear()
+    going = start()
+    until(lambda: client.get(f"/workflows/runs/{going['id']}").json()["status"] == "running")
+    assert client.put(f"/workflows/{workflow['id']}", json={**other, "name": "Renamed"}).status_code == 200
+    gate.set()
+    assert finished(client, going["id"])["status"] == "succeeded"
+    assert finished(client, start()["id"])["rows"] == 0
 
 
 def test_a_run_that_fails_keeps_how_far_its_pages_read_so_the_next_does_not_redo_them(client, tickets):

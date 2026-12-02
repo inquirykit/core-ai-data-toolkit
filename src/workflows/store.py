@@ -9,7 +9,6 @@ as its state: the spec it runs (the workflow as saved when it started), the
 write number it has read up to, the one it stops at, and its counts.
 """
 
-import time
 import uuid
 from typing import Any
 from collections.abc import Sequence
@@ -27,7 +26,8 @@ class WorkflowStore(SpecStore):
     """The workflows, by id (db/specs.py: the service's own, scope ""), with ``last_read``."""
 
     TABLE = WORKFLOW
-    EXTRA = {"last_read": "BIGINT"}
+    # resets: times last_read was set back to 0, so a run that started before one leaves it so (``advance``).
+    EXTRA = {"last_read": "BIGINT", "resets": "INTEGER"}
 
     def _spec(self, row: dict[str, Any]) -> dict[str, Any]:
         return {**super()._spec(row), "id": row["name"], "last_read": row.get("last_read") or 0}
@@ -57,17 +57,17 @@ class WorkflowStore(SpecStore):
 
     @on_pool
     def reset(self, id: str) -> None:
-        """Runs with only_new read the table from its start again: ``last_read`` 0, and the workflow marked changed,
-        so a run under way leaves it so (``advance``)."""
-        self._set("", id, last_read=0, updated=time.time())
+        """Runs with only_new read the table from its start again: ``last_read`` 0, and one more of its ``resets``."""
+        self._command(f"UPDATE {self.TABLE} SET last_read = 0, resets = coalesce(resets, 0) + 1 WHERE scope = '' AND "
+                      "name = $n", {"n": id})
 
     @on_pool
     def advance(self, id: str, last_read: int, found: Sequence[Any]) -> bool:
-        """Set ``last_read`` if the workflow is as a run found it as it started (``found``: its last_read and
-        updated), so a reset, a change of it, or a later run's end meanwhile is not undone; whether it was set."""
+        """Set ``last_read`` if it is as a run found it as it started (``found``: its last_read and resets), so a
+        reset, a change of the table read, or a later run's end meanwhile is not undone; whether it was set."""
         return bool(self._command(f"UPDATE {self.TABLE} SET last_read = $v WHERE scope = '' AND name = $n AND "
-                                  "coalesce(last_read, 0) = $last AND updated = $updated",
-                                  {"v": last_read, "n": id, "last": found[0], "updated": found[1]}))
+                                  "coalesce(last_read, 0) = $last AND coalesce(resets, 0) = $resets",
+                                  {"v": last_read, "n": id, "last": found[0], "resets": found[1]}))
 
     @on_pool
     def delete(self, id: str) -> None:

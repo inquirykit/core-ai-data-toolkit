@@ -33,6 +33,7 @@ from typing import Any
 import duckdb
 
 from core.datafiles import Unreadable
+from core.errors import Refused
 
 # A Parquet file's media type (IANA).
 MEDIA_TYPE = "application/vnd.apache.parquet"
@@ -183,6 +184,12 @@ def columns(fields: list[dict[str, Any]], seen: dict[str, str]) -> dict[str, str
         out[field["name"]] = "JSON" if field.get("list") else DECLARED.get(field["type"], "JSON")
     for name in sorted(seen):
         out.setdefault(name, seen[name])
+    # DuckDB's names are one whatever their case: Name and name would be one column.
+    folded: dict[str, str] = {}
+    for name in out:
+        if (other := folded.setdefault(name.casefold(), name)) != name:
+            raise Refused(f"The fields {other!r} and {name!r} differ only in case, which a Parquet file's columns "
+                          f"cannot: export as JSON Lines")
     return out
 
 

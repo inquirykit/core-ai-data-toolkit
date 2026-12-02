@@ -89,6 +89,14 @@ def test_parquet_is_typed_by_the_schema_and_by_the_values_filtered(client, small
                                                      ("title", "VARCHAR")], [])
 
 
+def test_a_parquet_file_that_cannot_be_made_is_refused_before_it_starts(client):
+    # Name and name are two fields of a row, but would be one column of a Parquet file.
+    assert client.put("/db/out/cased/_bulk", json={"rows": [{"id": "a", "Name": "x", "name": "y"}]}).status_code == 204
+    r = client.get("/db/out/cased/_export?_format=parquet")
+    assert r.status_code == 400 and "differ only in case" in r.json()["detail"]
+    assert client.get("/db/out/cased/_export?_format=jsonl").status_code == 200
+
+
 def test_a_bad_filter_is_refused_before_the_file_starts(client):
     assert client.get("/db/out/items/_export?n:gt=many").status_code == 400
     assert client.get("/db/out/items/_export?_format=xml").status_code == 422

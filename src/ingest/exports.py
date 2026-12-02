@@ -20,11 +20,12 @@ Imported into a table of the same schema, an export is the same rows again
   import refuses a file two of whose columns are one field.
 
 JSON Lines brings every row back as it was, but for its vector, and Parquet
-too, but that an undeclared field holding both whole numbers and fractions has
-its whole numbers back as 2.0 (parquet.py types the file's columns). A Parquet
-file cannot be written as its rows are read: the rows are written to a JSON
-Lines file first, made a Parquet file once they all are, and that is sent, both
-files in a folder of their own in the system's temporary folder, deleted after.
+too, but for what parquet.py says. A Parquet file cannot be written as its rows
+are read: the rows are written to a JSON Lines file first, made a Parquet file
+once they all are, in a folder of their own in the system's temporary folder,
+and only then is the answer started, so a file that cannot be made is an error,
+not a cut download. The folder is deleted as the file is opened, before it is
+sent: the open file is read to its end, and nothing is left if it never is.
 Cells are written as they are: one that looks like a spreadsheet's formula
 (=SUM(A1)) is that text, which a spreadsheet opening the file may run.
 """
@@ -72,12 +73,38 @@ def _append(path: Path, page: list[dict], seen: dict[str, str]) -> None:
         f.write(_text(page, [], {}))
 
 
+async def _parquet(tables: TableStore, workspace: str, table: str,
+                   pages: AsyncIterator[list[dict[str, Any]]]) -> AsyncIterator[bytes]:
+    """The Parquet file of the rows ``pages`` gives, made whole before this returns (Refused for fields Parquet
+    cannot hold apart), then sent a chunk at a time from the open file, whose folder is already gone."""
+    schema = await tables.schema(workspace, table, 0)
+    folder = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix="export-"))
+    try:
+        lines, out, seen = folder / "rows.jsonl", folder / "rows.parquet", {}
+        await asyncio.to_thread(lines.touch)
+        async for page in pages:
+            await asyncio.to_thread(_append, lines, page, seen)
+        await asyncio.to_thread(parquet.write, lines, parquet.columns(schema["fields"], seen), out)
+        f = await asyncio.to_thread(open, out, "rb")
+    finally:
+        await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
+
+    async def sent() -> AsyncIterator[bytes]:
+        try:
+            while chunk := await asyncio.to_thread(f.read, CHUNK):
+                yield chunk
+        finally:
+            await asyncio.to_thread(f.close)
+
+    return sent()
+
+
 async def exported(tables: TableStore, workspace: str, table: str, format: Literal["csv", "jsonl", "parquet"],
                    filters: Filters, search: str | None) -> AsyncIterator[str | bytes]:
     """The file of the rows ``filters`` and ``search`` select, by id, as it is to be sent: CSV (a header of id, the
     declared fields, then the others by name), JSON Lines, or Parquet (its columns in the CSV's order). The first page
-    is read before this returns, so a bad filter is refused before any of the file is sent; NotFound for a table that
-    is not there."""
+    is read before this returns, and a Parquet file made whole, so a bad filter or a file that cannot be made is
+    refused before any of it is sent; NotFound for a table that is not there."""
     if not await tables.table_there(workspace, table):
         raise NotFound(f"No table {workspace}/{table}")
     first = await tables.page_after(workspace, table, filters, search, None, PAGE)
@@ -91,26 +118,7 @@ async def exported(tables: TableStore, workspace: str, table: str, format: Liter
             page = await tables.page_after(workspace, table, filters, search, page[-1]["id"], PAGE)
 
     if format == "parquet":
-        schema = await tables.schema(workspace, table, 0)
-
-        async def made() -> AsyncIterator[bytes]:
-            folder = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix="export-"))
-            try:
-                lines, out, seen = folder / "rows.jsonl", folder / "rows.parquet", {}
-                await asyncio.to_thread(lines.touch)
-                async for page in pages():
-                    await asyncio.to_thread(_append, lines, page, seen)
-                await asyncio.to_thread(parquet.write, lines, parquet.columns(schema["fields"], seen), out)
-                f = await asyncio.to_thread(open, out, "rb")
-                try:
-                    while chunk := await asyncio.to_thread(f.read, CHUNK):
-                        yield chunk
-                finally:
-                    await asyncio.to_thread(f.close)
-            finally:
-                await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
-
-        return made()
+        return await _parquet(tables, workspace, table, pages())
 
     columns: list[str] = []
     fields: dict[str, dict] = {}

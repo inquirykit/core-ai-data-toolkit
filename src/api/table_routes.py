@@ -658,7 +658,7 @@ async def export_rows(
     importing an export again drops the vectors that were given rather than made by the field's model (those are
     made again). Read a page at a time as it is sent, so any number of rows takes little memory; rows written
     meanwhile may or may not be in it. 404 for a table that is not there."""
-    # Its first page read before the answer starts, so a bad filter is a 400, not a cut file.
+    # Its first page read (a Parquet file made) before the answer starts, so a bad filter is a 400, not a cut file.
     lines = await exported(store, workspace, table, format, _filters(request, {"_format", "_search"}), search)
     media = {"csv": "text/csv; charset=utf-8", "jsonl": "application/jsonl", "parquet": PARQUET}[format]
     return StreamingResponse(lines, media_type=media,

@@ -249,7 +249,7 @@ class EvalStore(DocumentStore):
         self._commit(db, update)
         return self._dataset(dataset_id)
 
-    @on_pool
+    @on_long_pool
     def delete_dataset(self, dataset_id: str) -> None:
         db = self._db()
         self._dataset(dataset_id)
@@ -554,7 +554,7 @@ class EvalStore(DocumentStore):
         """Keep what the run's threshold measured as it ended, and whether it passed."""
         self._set(run_id, measured=measured, passed=passed)
 
-    @on_pool
+    @on_long_pool
     def delete_run(self, run_id: str) -> None:
         db = self._db()
         self._run_row(run_id)

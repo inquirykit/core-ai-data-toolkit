@@ -657,6 +657,18 @@ def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(clie
     assert "is empty on this row" in whys[0] and "is not a text" in whys[1]
 
 
+def test_a_table_write_of_a_splits_chunks_must_take_its_id_from_them(client, tickets):
+    split = {"id": "S", "type": "split", "settings": {"text": "body", "size": 100, "overlap": 20}}
+    r = client.post("/workflows", json=spec([read(), split, write("K", "chunks", fields={"text": "S.text"})],
+                                            [edge("A", "S"), edge("S", "K")]))
+    assert r.status_code == 400 and "S.id" in r.json()["detail"], r.text
+    # The rows a Split could not cut are their own: written by their own id.
+    r = client.post("/workflows", json=spec([read(), split, write("E", "unsplit")], [edge("A", "S"),
+                                                                                  edge("S", "E", "error")]))
+    assert r.status_code == 201, r.text
+    client.delete(f"/workflows/{r.json()['id']}")
+
+
 def test_a_split_breaks_at_a_blank_line_as_windows_ends_lines_too():
     from workflows.nodes import chunks
 

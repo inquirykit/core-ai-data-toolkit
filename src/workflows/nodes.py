@@ -753,6 +753,23 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
     return {"error": failed}
 
 
+async def _check_write(step: Step) -> None:
+    """Its workspace is there, and a Split's chunks it writes are written each by its own id: by the Split's default
+    id, every chunk of a row would be written over the one before (of several Splits on the way, the last)."""
+    await _workspace_there(step)
+    graph, read = step.graph, {name for name, _ in reads(step.settings.id)}
+
+    def chunks_reach(split: str) -> bool:
+        starts = {e.target for e in graph.out_of[split] if e.output == "out"}
+        return step.id in starts or bool(starts & graph.before(step.id))
+
+    splits = [id for id, node in graph.nodes.items() if node.type == "split" and chunks_reach(id)]
+    for split in splits:
+        if split not in read and not any(split in graph.before(other) for other in splits):
+            raise Refused(f"Node {step.id!r} writes the chunks of {split!r}: take its id from them ({split}.id), or "
+                          "each chunk of a row is written over the one before")
+
+
 def _docs(step: Step, items: list[Row]) -> tuple[list[Row], list[Row]]:
     """The rows a Table write writes, and those it cannot, which have no id."""
     s = step.settings
@@ -809,7 +826,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="script", label="Script", settings=ScriptNode, run=_script, check=_check_script, result=True,
              description="Python on each page of rows, sandboxed: a result per row under the node's id, or rows in "
                          "place of the page's"),
-    NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_workspace_there,
+    NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_check_write,
              outputs=lambda s: [], expressions=lambda s: [s.id, *s.fields.values()],
              description="Write the rows to a table"),
 )}

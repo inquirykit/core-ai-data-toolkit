@@ -168,9 +168,10 @@ models may take), and `PRELOAD_MODELS`.
 
 ## Documentation
 
-- [docs/GUIDE.md](docs/GUIDE.md): every endpoint, every setting, and a section
-  per feature (chat with images, tools, tables and graphs, enrichers, evals,
-  model servers, model memory, troubleshooting).
+- [docs/GUIDE.md](docs/GUIDE.md): a section per feature with worked examples
+  (chat with images, tools, tables and graphs, enrichers, evals, model servers,
+  model memory, troubleshooting). Every route is in `/docs`, every setting in
+  [env.example](env.example).
 - [STRUCTURE.md](STRUCTURE.md): how the code is organised and how a request is
   served.
 - [models/README.md](src/models/README.md): adding a model, one decorated class per

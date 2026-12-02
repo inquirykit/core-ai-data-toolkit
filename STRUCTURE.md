@@ -168,7 +168,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/admin/model-servers` | `model_server_routes.py` | admin |
 | `/metrics` | `metrics_routes.py` | client |
 | `/traces/{id}/feedback` (what a client made of an answer, by the trace its reply named in `X-Trace-Id`) | `trace_routes.py` | client, for the traces of its own key's requests |
-| `/evidence` | `evidence_routes.py` | client, and an `Origin`, if sent, must be an extension's; admin to make a workspace (on its way out: `POST /db`) and for time stamp retries |
+| `/evidence` | `evidence_routes.py` | client, and an `Origin`, if sent, must be an extension's; admin for time stamp retries |
 | `/queue` (the tasks of every kind on the one queue: list, cancel; the webhooks that events are posted to, and the endpoints saved for them) | `queue_routes.py` | admin |
 | `/admin/backups` (backups of the database and DATA_DIR: take one, list, download, delete, and their schedule) | `backup_routes.py` | admin |
 | `/admin/alerts` (rules over the request log, the queue and the disk that send `alert.fired` and `alert.resolved`) | `alert_routes.py` | admin |
@@ -181,7 +181,7 @@ A fresh instance has no keys. At startup it logs a line like:
 Not set up yet. Open http://localhost:8000/admin/setup#code=Xy3... to choose API keys and allowed models
 ```
 
-`/admin` redirects there while setup is pending. The wizard (`api/setup_routes.py`, `frontend/src/setup/`) makes an admin key and a client key, picks the allowed models and the browser origins, and saves them to `ENV_FILE`; saving needs the setup code from the log, so whoever reaches a fresh instance first cannot lock its owner out. It runs once: after that, settings are changed in the file.
+`/admin` redirects there while setup is pending. The wizard (`api/setup_routes.py`, `frontend/src/setup/`) makes an admin key and a client key, picks the allowed models and the browser origins, and saves them to `ENV_FILE`; saving needs the setup code from the log, so whoever reaches a fresh instance first cannot lock its owner out. It runs once: after that, settings are changed in `/admin` (Settings, `PUT /admin/config`) or in the file.
 
 ## Data (`/db`)
 

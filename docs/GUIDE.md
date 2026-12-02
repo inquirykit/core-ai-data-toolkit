@@ -186,6 +186,19 @@ status and whether they are on disk, as the Models section of `/admin` and the
 `ModelCard` (see [models/README.md](../src/models/README.md)), or with
 `description` and `tags` in `MODEL_SERVERS_FILE`.
 
+A model's first load downloads its weights into the Hugging Face cache (under
+`HF_HOME`, `~/.cache/huggingface` unless it is set), where they stay. A gated
+or private repo needs a Hugging Face token: set `HF_TOKEN` in the environment
+or the `.env` file, and the downloads of jobs and model servers use it too. To
+free the disk, delete a model's weights, as **Delete weights** in a model's
+details does; it is refused while the model is loaded, and a trained model's
+weights, which are its job's folder, are not the cache's to delete:
+
+```bash
+curl -X DELETE "localhost:8000/models/weights?model_id=AnkitAI/Sensible-ModernBERT-Sentiment-Analysis&task=text-classification" \
+  -H "X-API-Key: $ADMIN_API_KEY"
+```
+
 ### Jobs
 
 Jobs need the admin key. See [jobs/README.md](../src/jobs/README.md) to add a job. A

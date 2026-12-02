@@ -344,6 +344,21 @@ PUT  /queue/webhooks/endpoints/on-call/secret  {"value": "..."}   # kept encrypt
 POST /queue/webhooks/test               {"endpoint": "on-call"}   # signed as its deliveries are
 ```
 
+A receiver that wants its own shape (Slack, Discord, ntfy) gets an endpoint
+with a `body` template: JSON whose strings name `{event}`, `{time}`, `{data}`
+or a field of the data, filled from each event. A string that is only one
+placeholder takes the value as it is (a number stays a number); in other text,
+an object is written as its JSON and a missing field as nothing. A placeholder
+that names anything else is refused when the endpoint is saved:
+
+```bash
+# Alerts straight into a Slack channel (an incoming webhook's URL)
+PUT  /queue/webhooks/endpoints/slack  {"name": "slack", "url": "https://hooks.slack.com/services/T000/B000/XXXX",
+                                       "events": ["alert.fired", "alert.resolved"],
+                                       "body": {"text": "{event}: {data.name} is {data.value} {data.unit} ({data.label})"}}
+# -> Slack gets {"text": "alert.fired: disk-space is 8.2 GB (Free disk)"}
+```
+
 Alerts are rules over the service's own figures, checked every minute or so
 (the **Alerts** section, `/admin#/alerts`). A rule that starts to hold sends
 `alert.fired`, and `alert.resolved` when it stops; its state is kept, so a

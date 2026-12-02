@@ -657,6 +657,48 @@ def test_a_saved_endpoint_hears_only_the_events_it_names(client, receiver, monke
     assert client.delete("/queue/webhooks/endpoints/ops").status_code == 404
 
 
+def test_a_body_template_is_filled_from_the_message():
+    from tasks.webhooks import filled
+
+    message = {"event": "alert.fired", "time": 1700000000.5,
+               "data": {"name": "disk", "value": 3.5, "ok": False, "tags": ["a"], "note": "{event}", "none": None}}
+    template = {"text": "{event}: {data.name} at {data.value} ({data.ok}) {data.tags} {data.missing}.",
+                "blocks": [{"value": "{data.value}"}, "{data}", 7], "raw": "{not a placeholder} {data.note}"}
+    assert filled(template, message) == {
+        # In text: as text, an object or a list as JSON, nothing as empty.
+        "text": 'alert.fired: disk at 3.5 (false) ["a"] .',
+        # A string that is one placeholder keeps the value's type; other values stay as they are.
+        "blocks": [{"value": 3.5}, message["data"], 7],
+        # Braces that name nothing stay; a value holding a placeholder is not filled again.
+        "raw": "{not a placeholder} {event}",
+    }
+
+
+def test_an_endpoints_body_template_shapes_its_deliveries_and_its_test(client, receiver, monkeypatch):
+    hooks = client.app.state.webhooks
+    monkeypatch.setattr(hooks, "urls", [])
+    body = {"name": "slack", "url": receiver, "events": ["run.finished"],
+            "body": {"text": "{event}: run {data.id} {data.status}"}}
+    # Refused when it is saved, not when an event comes: a placeholder must be the message's.
+    r = client.put("/queue/webhooks/endpoints/slack", json={**body, "body": {"text": "{evnt} {data.id} {secret}"}})
+    assert r.status_code == 400 and "{evnt}, {secret}" in r.json()["detail"]
+    r = client.put("/queue/webhooks/endpoints/slack", json={**body, "body": {"text": "x" * 10_001}})
+    assert r.status_code == 400 and "longer" in r.json()["detail"]
+    r = client.put("/queue/webhooks/endpoints/slack", json=body)
+    assert r.status_code == 200 and r.json()["body"] == body["body"], r.text
+    try:
+        client.portal.call(hooks.send, "run.finished", {"id": "r1", "status": "succeeded"})
+        delivery(client, receiver, "succeeded")
+        headers, sent = Receiver.received[0]
+        assert sent == {"text": "run.finished: run r1 succeeded"}
+        assert headers["X-Toolkit-Event"] == "run.finished" and headers["webhook-id"].startswith("msg_")
+        assert client.post("/queue/webhooks/test", json={"endpoint": "slack"}).json()["ok"] is True
+        assert Receiver.received[1][1] == {"text": "test: run  "}
+        assert client.get("/queue/webhooks").json()["endpoints"][0]["body"] == body["body"]
+    finally:
+        client.delete("/queue/webhooks/endpoints/slack")
+
+
 @pytest.mark.parametrize("variable", ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "BASH_ENV", "NODE_OPTIONS",
                                       "GIT_SSH_COMMAND", "WEBHOOK_SECRET"])
 def test_an_endpoints_secret_names_no_variable_that_steers_the_process(client, variable):

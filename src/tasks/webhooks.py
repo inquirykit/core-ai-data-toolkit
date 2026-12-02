@@ -14,8 +14,11 @@ in place of WEBHOOK_SECRET; a delivery whose variable is not set waits, never
 going out unsigned.
 
 The body is ``{"event", "time", "data"}`` as JSON, ``time`` being when the
-event happened, and ``X-Toolkit-Event`` names the event. Each delivery carries
-the Standard Webhooks headers (https://www.standardwebhooks.com):
+event happened, and ``X-Toolkit-Event`` names the event. A saved endpoint may
+give a ``body`` of its own instead, a JSON object whose strings name parts of
+that message (``{event}``, ``{data.name}``), for a receiver that wants its own
+shape (Slack's ``{"text": ...}``, Discord's ``{"content": ...}``). Each
+delivery carries the Standard Webhooks headers (https://www.standardwebhooks.com):
 
 - ``webhook-id``, the same across the retries of one message, so a receiver can
   drop a duplicate;
@@ -41,6 +44,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Any
@@ -77,6 +81,12 @@ DELIVERY_FIELDS = ("status", "error", "retried", "retries", "not_before", "creat
 # The event sent by hand to try a URL, which no endpoint names.
 TEST = "test"
 ENDPOINT = "tk_webhook_endpoint"
+# A placeholder in a body template's strings: the message's event, time or data, or a field of the data by its dotted
+# path ({data.state}, {data.value}). Text in braces that is not one is left as it is.
+PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_-]+)*)\}")
+ROOTS = ("event", "time", "data")
+# The most characters a body template may have, as JSON.
+TEMPLATE_MAX = 10_000
 
 
 class Endpoint(NoExtra):
@@ -89,7 +99,50 @@ class Endpoint(NoExtra):
     secret: str | None = Field(None, pattern=r"^[A-Z_][A-Z0-9_]{0,127}$",
                                description="The environment variable holding its signing secret (set with PUT "
                                            "/queue/webhooks/endpoints/{name}/secret); none: WEBHOOK_SECRET signs")
+    body: dict[str, Any] | None = Field(
+        None, description="What is POSTed in place of {event, time, data}: a JSON object whose strings may name "
+                          "{event}, {time}, {data} or a field of the data ({data.name}). A string that is one "
+                          "placeholder becomes its value as it is; in other text an object is put as its JSON, "
+                          "nothing as empty. None: {event, time, data}")
     description: str = Field("", max_length=500)
+
+
+def placeholders(template: Any) -> list[str]:
+    """The placeholders a body template's strings name, at any depth."""
+    if isinstance(template, dict):
+        return [name for value in template.values() for name in placeholders(value)]
+    if isinstance(template, list):
+        return [name for value in template for name in placeholders(value)]
+    return PLACEHOLDER.findall(template) if isinstance(template, str) else []
+
+
+def filled(template: Any, message: dict[str, Any]) -> Any:
+    """``template`` with its strings' placeholders filled from ``message`` ({event, time, data}), in one pass so a
+    value that holds braces is never read again: a string that is one placeholder becomes its value as it is (an
+    object stays one), and in other text each is put as text, an object or a list as its JSON, nothing as empty."""
+    if isinstance(template, dict):
+        return {key: filled(value, message) for key, value in template.items()}
+    if isinstance(template, list):
+        return [filled(value, message) for value in template]
+    if not isinstance(template, str):
+        return template
+    if whole := PLACEHOLDER.fullmatch(template):
+        return _found(message, whole.group(1))
+
+    def text(match: re.Match[str]) -> str:
+        value = _found(message, match.group(1))
+        return "" if value is None else value if isinstance(value, str) else json.dumps(value, default=str)
+    return PLACEHOLDER.sub(text, template)
+
+
+def _found(message: dict[str, Any], path: str) -> Any:
+    """The part of the message a dotted path names; None for one it does not have."""
+    value: Any = message
+    for part in path.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value
 
 
 class Endpoints(SpecStore):
@@ -156,11 +209,19 @@ class Webhooks:
         return {**endpoint, "secret_set": bool(secret and os.environ.get(secret))}
 
     async def save_endpoint(self, endpoint: Endpoint) -> dict[str, Any]:
-        """Create or replace a saved endpoint, as the API shows it. Refused for an event this service never sends,
-        or, unless WEBHOOK_ALLOW_PRIVATE, a URL that is not a public address."""
+        """Create or replace a saved endpoint, as the API shows it. Refused for an event this service never sends, a
+        body template that names something other than the message's event, time and data (or is too long), or, unless
+        WEBHOOK_ALLOW_PRIVATE, a URL that is not a public address."""
         unknown = sorted(set(endpoint.events) - set(self.events))
         if unknown:
             raise Refused(f"No such event: {', '.join(unknown)} (the events are {', '.join(self.events)})")
+        if endpoint.body is not None:
+            if len(json.dumps(endpoint.body)) > TEMPLATE_MAX:
+                raise Refused(f"The body template is longer than {TEMPLATE_MAX} characters")
+            wrong = sorted({f"{{{name}}}" for name in placeholders(endpoint.body) if name.split(".")[0] not in ROOTS})
+            if wrong:
+                raise Refused(f"The body template names {', '.join(wrong)}: a placeholder is {{event}}, {{time}}, "
+                              f"{{data}} or a field of the data, such as {{data.name}}")
         await check_public(endpoint.url, self.allow_private)
         return self.endpoint_info(await self.endpoints.save(endpoint))
 
@@ -168,8 +229,11 @@ class Webhooks:
         """Delete a saved endpoint (NotFound for none). Its deliveries still queued go out."""
         await self.endpoints.delete(name)
 
-    def body(self, event: str, data: Any) -> bytes:
-        return json.dumps({"event": event, "time": time.time(), "data": data}, default=str).encode()
+    @staticmethod
+    def body(event: str, data: Any, template: dict[str, Any] | None = None, at: float | None = None) -> bytes:
+        """What is POSTed: ``{event, time, data}`` (``time`` ``at``, now without it), or ``template`` filled from it."""
+        message = {"event": event, "time": time.time() if at is None else at, "data": data}
+        return json.dumps(message if template is None else filled(template, message), default=str).encode()
 
     def headers(self, event: str, body: bytes, message_id: str | None = None, sent_at: int | None = None,
                 secret: str | None = None) -> dict[str, str]:
@@ -213,14 +277,17 @@ class Webhooks:
                 targets.setdefault(url, None)
         if not targets:
             return 0
-        message = {"event": event, "message_id": f"msg_{uuid.uuid4().hex}", "body": self.body(event, data).decode(),
+        at = time.time()
+        message = {"event": event, "message_id": f"msg_{uuid.uuid4().hex}",
                    # The job or run it tells of, for the list of deliveries.
                    "about": data.get("id") if isinstance(data, dict) else None}
         for url, endpoint in targets.items():
             # An endpoint's name and its secret's variable, read again at each attempt (a key rotated meanwhile).
             mine = {"endpoint": endpoint["name"], "secret": endpoint.get("secret")} if endpoint else {}
-            await self.tasks.submit(KIND, ref=url, params={**message, "url": url, **mine}, retries=RETRIES,
-                                    retry_delay_s=RETRY_DELAY_S, timeout_s=ATTEMPT_TIMEOUT_S)
+            # Its body as it was when the event happened: a template changed later does not change it.
+            body = self.body(event, data, endpoint.get("body") if endpoint else None, at).decode()
+            await self.tasks.submit(KIND, ref=url, params={**message, "body": body, "url": url, **mine},
+                                    retries=RETRIES, retry_delay_s=RETRY_DELAY_S, timeout_s=ATTEMPT_TIMEOUT_S)
         return len(targets)
 
     async def deliveries(self, limit: int = DELIVERIES) -> list[dict[str, Any]]:
@@ -278,22 +345,22 @@ class Webhooks:
         ok = 200 <= response.status_code < 300
         return {"ok": ok, "status": response.status_code, "error": None if ok else f"HTTP {response.status_code}"}
 
-    async def test(self, url: str, secret: str | None = None) -> dict[str, Any]:
-        """Send a ``test`` event once, now, signed with ``secret`` (WEBHOOK_SECRET without one), and report what the
-        URL answered."""
-        body = self.body(TEST, {"message": "Hello from the AI toolkit"})
+    async def test(self, url: str, secret: str | None = None, template: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Send a ``test`` event once, now, signed with ``secret`` (WEBHOOK_SECRET without one) and in the shape of
+        ``template`` when there is one, and report what the URL answered."""
+        body = self.body(TEST, {"message": "Hello from the AI toolkit"}, template)
         return await self._post(url, body, self.headers(TEST, body, secret=secret))
 
     async def test_endpoint(self, name: str) -> dict[str, Any]:
         """Send a ``test`` event to a saved endpoint now, as its deliveries go: to a public address unless
-        WEBHOOK_ALLOW_PRIVATE, signed with its secret."""
+        WEBHOOK_ALLOW_PRIVATE, signed with its secret, in the shape of its body template."""
         endpoint = await self.get_endpoint(name)
         await check_public(endpoint["url"], self.allow_private)
         try:
             secret = self._secret_of(endpoint.get("secret"))
         except TaskFailed as e:
             return {"ok": False, "status": None, "error": str(e)}
-        return await self.test(endpoint["url"], secret)
+        return await self.test(endpoint["url"], secret, endpoint.get("body"))
 
     async def get_endpoint(self, name: str) -> dict[str, Any]:
         return await self.endpoints.get(name)

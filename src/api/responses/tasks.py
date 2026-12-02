@@ -82,6 +82,8 @@ class WebhookEndpoint(Out):
     secret: str | None
     # Whether that variable is set (a delivery waits while it is not)
     secret_set: bool
+    # What is POSTed in place of {event, time, data}, its strings' placeholders filled; null: {event, time, data}
+    body: dict[str, Any] | None = None
     description: str
     created: float
     updated: float

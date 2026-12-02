@@ -63,9 +63,11 @@ async def webhooks(hooks: deps.Webhooks):
 
 @router.put("/webhooks/endpoints/{name}", **responses.answering(responses.WebhookEndpoint))
 async def put_endpoint(hooks: deps.Webhooks, name: str, endpoint: Endpoint) -> dict[str, Any]:
-    """Create or replace an endpoint: a URL told of the events it names (every one when none). 400 for an event the
-    service never sends, for a URL that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and for a ``secret``
-    that names a setting of the service, a provider's key or a variable its child processes get."""
+    """Create or replace an endpoint: a URL told of the events it names (every one when none), sent ``{event, time,
+    data}`` or its own ``body`` template filled from it (``{"text": "{event}: {data.name}"}`` for Slack). 400 for an
+    event the service never sends, a template placeholder other than {event}, {time}, {data} and {data.<field>}, a URL
+    that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and a ``secret`` that names a setting of the
+    service, a provider's key or a variable its child processes get."""
     if endpoint.name != name:
         raise Refused(f"The body names {endpoint.name!r}, the path {name!r}")
     if endpoint.secret:
@@ -96,8 +98,9 @@ async def put_endpoint_secret(hooks: deps.Webhooks, keys: deps.Keys, name: str, 
 @router.post("/webhooks/test", **responses.answering(responses.WebhookTestResult))
 @audit.reads
 async def test_webhook(hooks: deps.Webhooks, body: WebhookTest):
-    """Send a ``test`` event now, to a URL or a saved endpoint, and report what it answered. A URL that is not one of
-    WEBHOOK_URLS, and an endpoint, must be a public address unless WEBHOOK_ALLOW_PRIVATE (400)."""
+    """Send a ``test`` event now, to a URL or a saved endpoint (in its body template's shape, ``data.message`` its
+    text), and report what it answered. A URL that is not one of WEBHOOK_URLS, and an endpoint, must be a public
+    address unless WEBHOOK_ALLOW_PRIVATE (400)."""
     if (body.url is None) == (body.endpoint is None):
         raise Refused("Give url or endpoint")
     if body.endpoint is not None:

@@ -128,7 +128,8 @@ class Ended:
     # Interrupted, of a kind that resumes (on_interrupt="resume"); and by a death, which counts against MAX_RESUMES.
     resume: bool = False
     died: bool = False
-    # Another task of its ref waits, which will do its work (a one_per_ref kind's): a failure is not retried.
+    # Another task of its ref waits, which will do its work (a one_per_ref kind's): it is not queued again, for a
+    # retry or to resume.
     superseded: bool = False
 
 
@@ -139,7 +140,8 @@ def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
     - a run that succeeded succeeds, flagged for a cancel or not: its work is done;
     - otherwise one flagged for a cancel, or stopped for one, ends cancelled: never queued again;
     - an interrupted run of a kind that resumes goes back in the queue, a death counted, until it has died more than
-      MAX_RESUMES times; else, or of a kind that does not resume, it fails;
+      MAX_RESUMES times, unless another task of its ref waits to do its work; else, or of a kind that does not
+      resume, it fails;
     - a failure goes back in the queue for a retry, after ``retry_delay``, while it has retries left, a retry may fix
       it and no other task of its ref waits to do its work; else it fails."""
     if ended.how == "succeeded":
@@ -150,9 +152,14 @@ def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
     back = {"status": QUEUED, "started": None, "progress": None}
     if ended.how == "interrupted":
         attempts = row["attempts"] + (1 if ended.died else 0)
-        if ended.resume and attempts <= MAX_RESUMES:
+        if ended.resume and not ended.superseded and attempts <= MAX_RESUMES:
             return {**back, "attempts": attempts, "message": "resumed after a restart"}
-        error = f"{INTERRUPTED}, and it was resumed {MAX_RESUMES} times already" if ended.resume else INTERRUPTED
+        if not ended.resume:
+            error = INTERRUPTED
+        elif ended.superseded:
+            error = f"{INTERRUPTED}; a newer task of its ref does its work"
+        else:
+            error = f"{INTERRUPTED}, and it was resumed {MAX_RESUMES} times already"
         return {"status": FAILED, "result": None, "error": error, "finished": now}
     error = (ended.error or "")[:MAX_ERROR]
     if ended.retry and not ended.superseded and row["retried"] < row["retries"]:
@@ -183,14 +190,33 @@ class TaskStore(DocumentStore):
     def insert(self, id: str, job: str | None, params: dict[str, Any], schedule_id: str | None = None,
                webhook_url: str | None = None, *, kind: str = "job", priority: str = "normal",
                ref: str | None = None, model_id: str | None = None, retries: int = 0,
-               retry_delay_s: float = RETRY_DELAY_S, timeout_s: float | None = None) -> dict[str, Any]:
+               retry_delay_s: float = RETRY_DELAY_S, timeout_s: float | None = None,
+               one_per_ref: bool = False) -> dict[str, Any]:
+        """Queue a task; the task as stored. Of a ``one_per_ref`` kind, the task of ``ref`` queued already, if there is
+        one, is the task instead, and it does the work as asked now: what an earlier run of it kept (``state``) is
+        dropped, since that run read an older input, and it goes at the more urgent of the two priorities. Looked for
+        and written in one transaction under the write lock, as ``settle`` decides a retry: no two of a ref ever
+        wait."""
         doc = {"id": id, "kind": kind, "priority": priority, "ref": ref, "model_id": model_id, "job": job,
                "status": QUEUED, "params": params, "created": time.time(), "cancel": False, "schedule_id": schedule_id,
                "webhook_url": webhook_url, "retries": retries, "retry_delay_s": retry_delay_s, "timeout_s": timeout_s,
                "retried": 0}
         db = self._db()
-        self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "tasks", doc))
-        return self._get(id)
+
+        def put() -> str:
+            if one_per_ref and ref is not None:
+                queued = self._one(f"SELECT id, priority FROM {TASK} WHERE kind = $kind AND ref = $ref "
+                                   "AND status = $queued", {"kind": kind, "ref": ref, "queued": QUEUED})
+                if queued is not None:
+                    urgent = max(priority, queued["priority"], key=PRIORITIES.__getitem__)
+                    db.execute(f"UPDATE {TASK} SET state = NULL, priority = $priority WHERE id = $id",
+                               {"priority": urgent, "id": queued["id"]})
+                    return queued["id"]
+            self._t.write_row(db, WORKSPACE, "tasks", doc)
+            return id
+
+        with self._writes:
+            return self._get(self._commit(db, put))
 
     @on_pool
     def active_for_schedule(self, schedule_id: str) -> list[dict[str, Any]]:
@@ -384,9 +410,9 @@ class TaskStore(DocumentStore):
     def settle(self, id: str, ended: Ended, one_per_ref: bool = False) -> dict[str, Any] | None:
         """Store how a running task's run ended and what that makes it (``after``): read, decided and written in one
         transaction under the write lock, so no cancel lands between the read and the write. Of a ``one_per_ref`` kind,
-        a failure is not retried while another task of its ref waits: that one does the work, and a retry after it
-        would do it again, as it was asked for before. The task as it now is; None when it is not running (it ended
-        already, or is not there)."""
+        a run that failed or was interrupted is not queued again while another task of its ref waits: that one does
+        the work, and this one after it would do it again, as it was asked for before (and two would wait). The task
+        as it now is; None when it is not running (it ended already, or is not there)."""
         db = self._db()
 
         def end() -> dict[str, Any] | None:
@@ -394,7 +420,7 @@ class TaskStore(DocumentStore):
             if row is None or row["status"] != RUNNING:
                 return None
             now, how = time.time(), ended
-            if one_per_ref and ended.how == "failed" and row["ref"] is not None:
+            if one_per_ref and ended.how in ("failed", "interrupted") and row["ref"] is not None:
                 waiting = self._one(f"SELECT id FROM {TASK} WHERE kind = $kind AND ref = $ref AND status = $queued "
                                     "AND id <> $id LIMIT 1", {"kind": row["kind"], "ref": row["ref"], "queued": QUEUED,
                                                               "id": id})

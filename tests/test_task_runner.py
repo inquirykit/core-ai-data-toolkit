@@ -176,9 +176,66 @@ def test_a_one_per_ref_task_that_fails_while_another_of_its_ref_waits_is_not_ret
     assert runs == [first["id"], runs[1]] and len(runs) == 2
 
 
+def test_a_one_per_ref_task_asked_for_while_its_retry_waits_does_the_new_ask(store):
+    """The task waiting for its retry is the one a new ask gets, but it does the work as asked now: what its earlier
+    run kept is dropped (it read an older input), and it goes at the more urgent of the two priorities."""
+    async def scenario():
+        seen = []
+
+        async def run(task):
+            seen.append(task["state"])
+            await tasks.checkpoint(task["id"], {"page": 1})
+            if len(seen) == 1:
+                raise TaskFailed("busy")
+            return {}
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("fill", run=run, one_per_ref=True))
+        await tasks.start()
+        first = await tasks.submit("fill", ref="a", priority="low", retries=1, retry_delay_s=60)
+        await until_async(lambda: asyncio.sleep(0, len(seen) == 1))
+        await until_async(lambda: _status(store, first["id"], QUEUED))
+        again = await tasks.submit("fill", ref="a", priority="high")
+        await tasks.due_now(again["id"])
+        await until_async(lambda: _status(store, first["id"], SUCCEEDED))
+        await tasks.stop()
+        return first, again, seen
+
+    first, again, seen = asyncio.run(scenario())
+    assert again["id"] == first["id"] and again["retried"] == 1
+    assert again["state"] is None and again["priority"] == "high" and seen == [None, None]
+
+
+def test_a_one_per_ref_task_the_service_stops_under_is_not_queued_again_behind_a_newer_one(store):
+    """Stopped under, a resumable task goes back in the queue, but not when a newer one of its ref waits there: that one
+    does its work, and the older, going after it, would write what it read before over it."""
+    async def scenario():
+        recorder = Recorder(hold=True)
+        recorder.release = asyncio.Event()
+        tasks = TaskRunner(store)
+        tasks.add(recorder.kind(tasks, "copy", one_per_ref=True, on_interrupt="resume"))
+        await tasks.start()
+        older = await tasks.submit("copy", ref="a")
+        await until_async(lambda: asyncio.sleep(0, recorder.order == ["a"]))
+        newer = await tasks.submit("copy", ref="a")
+        await tasks.stop()
+        stopped = await tasks.get(older["id"]), await tasks.get(newer["id"])
+        recorder.hold = False
+        tasks = TaskRunner(store)
+        tasks.add(recorder.kind(tasks, "copy", one_per_ref=True, on_interrupt="resume"))
+        await tasks.start()
+        await until_async(lambda: _status(store, newer["id"], SUCCEEDED))
+        await tasks.stop()
+        return stopped, recorder.order
+
+    (older, newer), order = asyncio.run(scenario())
+    assert older["status"] == FAILED and "newer" in older["error"] and newer["status"] == QUEUED
+    assert order == ["a", "a"]
+
+
 def test_the_queue_is_read_a_window_at_a_time_in_its_order(store, monkeypatch):
-    """Past the window the dispatcher reads: an urgent task queued last goes first, and a window full of tasks of a
-    ref that runs is read past, so another ref takes the kind's free place."""
+    """Past the window the dispatcher reads: an urgent task queued last goes first, and the task of a ref that runs is
+    not read, so another ref takes the kind's free place."""
     monkeypatch.setattr(tasks_module, "DUE_ROWS", 3)
 
     async def scenario():
@@ -193,16 +250,18 @@ def test_the_queue_is_read_a_window_at_a_time_in_its_order(store, monkeypatch):
         order = list(recorder.order)
         await tasks.stop()
 
+        monkeypatch.setattr(tasks_module, "DUE_ROWS", 1)
         held = Recorder(hold=True)
         held.release = asyncio.Event()
         tasks = TaskRunner(store)
         tasks.add(held.kind(tasks, "copy", concurrency=2, one_per_ref=True))
-        # The window holds only tasks of "a": once one of them starts, the rest wait, and "b" is read past them.
-        for i in range(4):
-            await store.insert(f"a-{i}", None, {}, kind="copy", ref="a")
-        await store.insert("b", None, {}, kind="copy", ref="b")
         await tasks.start()
-        await until_async(lambda: asyncio.sleep(0, sorted(held.order) == ["a", "b"]))
+        await tasks.submit("copy", ref="a")
+        await until_async(lambda: asyncio.sleep(0, held.order == ["a"]))
+        # A window of one: the task of "a", which waits while "a" runs, is not in it, and "b" starts.
+        await tasks.submit("copy", ref="a")
+        await tasks.submit("copy", ref="b")
+        await until_async(lambda: asyncio.sleep(0, held.order == ["a", "b"]))
         held.release.set()
         await tasks.stop()
         return order
@@ -537,15 +596,15 @@ def test_a_cancel_as_the_service_stops_under_a_task_ends_it_cancelled_whichever_
 
         tasks, settle, answered = runner(), store.settle, []
 
-        async def with_a_cancel(id, how):
+        async def with_a_cancel(id, how, *rest):
             if how.how != "interrupted":
-                return await settle(id, how)
+                return await settle(id, how, *rest)
             if cancel_first:
                 cancelling = asyncio.create_task(tasks.cancel(id))
                 answered.append(cancelling)
                 await until_async(lambda: _cancel_asked(store, id))
-                return await settle(id, how)
-            row = await settle(id, how)
+                return await settle(id, how, *rest)
+            row = await settle(id, how, *rest)
             answered.append(asyncio.create_task(tasks.cancel(id)))
             await answered[0]
             return row
@@ -951,6 +1010,9 @@ INTERRUPTED = store_module.INTERRUPTED
     ({"attempts": 1}, Ended("interrupted", resume=True, died=True), {"status": QUEUED, "attempts": 2}),
     ({"attempts": 2}, Ended("interrupted", resume=True, died=True),
      {"status": FAILED, "error": f"{INTERRUPTED}, and it was resumed 2 times already"}),
+    # A newer task of its ref waits (a one_per_ref kind's), which does its work: not queued again.
+    ({}, Ended("interrupted", resume=True, superseded=True),
+     {"status": FAILED, "error": f"{INTERRUPTED}; a newer task of its ref does its work"}),
     ({"retries": 3}, Ended("interrupted"), {"status": FAILED, "error": INTERRUPTED, "finished": NOW}),
 ])
 def test_how_a_run_ended_says_what_its_task_becomes(row, ended, becomes):

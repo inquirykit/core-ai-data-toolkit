@@ -53,8 +53,12 @@ a stop (``on_stop``: work elsewhere, a process or a thread), at once when the
 run asks after the stop came.
 
 A kind whose tasks on one ``ref`` must not overlap (a bucket's copies) says
-``one_per_ref``. A task submitted while another of its ref waits in the queue
-is that one. A queued task does not start while another of its ref runs: it
+``one_per_ref``. At most one task of a ref waits in the queue, which the store
+keeps so in its transactions (``insert``, ``settle``): a task submitted while
+another of its ref waits is that one, which then does the work as asked now
+(what an earlier run of it kept is dropped); and a run that fails or is
+interrupted while another of its ref waits is not queued again, since that one
+does its work. A queued task does not start while another of its ref runs: it
 waits without taking one of its kind's places, and starts when that one ends.
 So a change made during a run is taken up by the next task.
 """
@@ -210,8 +214,6 @@ class TaskRunner:
         self.schedule_ended: Callable[[dict[str, Any]], Awaitable[None]] | None = None
         # Task id -> what runs it.
         self._running: dict[str, Running] = {}
-        # Held while a task of a one_per_ref kind is looked for and queued, so two submits at once queue one.
-        self._submitting = asyncio.Lock()
         # Made in start(), since an asyncio event belongs to one event loop.
         self._wake: asyncio.Event | None = None
         self._dispatcher: asyncio.Task | None = None
@@ -338,27 +340,17 @@ class TaskRunner:
                      webhook_url: str | None = None, retries: int = 0, retry_delay_s: float | None = None,
                      timeout_s: float | None = None) -> dict[str, Any]:
         """Queue a task of ``kind``; it starts when its kind has room and nothing more urgent waits. For a
-        ``one_per_ref`` kind, the task of ``ref`` queued already, if there is one, rather than another.
-        ValueError for a priority it does not know, or retries, retry_delay_s or timeout_s out of range
-        (``retry_policy``)."""
+        ``one_per_ref`` kind, the task of ``ref`` queued already, if there is one, rather than another (``insert`` in
+        tasks/store.py). ValueError for a priority it does not know, or retries, retry_delay_s or timeout_s out of
+        range (``retry_policy``)."""
         if kind not in self.kinds:
             raise KeyError(f"No kind of task {kind!r} is declared")
         if priority not in PRIORITIES:
             raise ValueError(f"priority must be one of {', '.join(PRIORITIES)}")
-        policy = retry_policy(retries, retry_delay_s, timeout_s)
-        if not (self.kinds[kind].one_per_ref and ref is not None):
-            return await self._insert(id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id, policy)
-        async with self._submitting:
-            # The newest of its ref: one that waits in the queue (for a retry too) is the newest.
-            latest = await self.store.latest(kind, ref)
-            if latest is not None and latest["status"] == QUEUED:
-                return latest
-            return await self._insert(id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id, policy)
-
-    async def _insert(self, id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id,
-                      policy) -> dict[str, Any]:
         row = await self.store.insert(id or uuid.uuid4().hex[:16], job, params or {}, schedule_id, webhook_url,
-                                      kind=kind, priority=priority, ref=ref, model_id=model_id, **policy)
+                                      kind=kind, priority=priority, ref=ref, model_id=model_id,
+                                      one_per_ref=self.kinds[kind].one_per_ref,
+                                      **retry_policy(retries, retry_delay_s, timeout_s))
         self._poke()
         return row
 
@@ -482,8 +474,6 @@ class TaskRunner:
                             # False when it is no longer queued (cancelled, or claimed): the next one goes.
                             if await self.store.claim(row["id"]):
                                 self._start(row)
-                                if kind.one_per_ref and row["ref"] is not None:
-                                    waiting = [w for w in waiting if w["ref"] != row["ref"]]
                         if waiting or not more:
                             break
             except asyncio.CancelledError:
@@ -581,10 +571,12 @@ class TaskRunner:
     async def _interrupted(self, id: str, kind_name: str, died: bool) -> None:
         """Settle a running task the service stopped under, or (``died``) left running when it died: one being
         cancelled ends cancelled; one whose kind resumes goes back in the queue, up to MAX_RESUMES times after a death
-        (deaths are counted); any other fails (interrupted). Its kind hears of it if it ended (``finished``)."""
+        (deaths are counted), unless a newer one of its ref waits there (one_per_ref); any other fails (interrupted).
+        Its kind hears of it if it ended (``finished``)."""
         kind = self.kinds.get(kind_name)
         resume = kind is not None and kind.on_interrupt == "resume"
-        row = await self.store.settle(id, Ended("interrupted", resume=resume, died=died))
+        row = await self.store.settle(id, Ended("interrupted", resume=resume, died=died),
+                                      kind is not None and kind.one_per_ref)
         if row is None:
             return
         if row["status"] == QUEUED:

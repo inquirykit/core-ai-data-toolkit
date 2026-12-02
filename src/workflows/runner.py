@@ -198,7 +198,7 @@ class WorkflowRunner:
         came since the last run. A workflow gone, or one a check now refuses, raises, and the scheduler logs it and
         skips this time."""
         saved = await self.store.get(name)
-        graph = Graph(_spec_of(saved))
+        graph = await self.check(_spec_of(saved))  # a workspace gone is logged each time, not taken for no new rows
         read = graph.settings[graph.source]
         if read.only_new and await self.tables.last_write(read.workspace, read.table) <= saved["last_read"]:
             return None

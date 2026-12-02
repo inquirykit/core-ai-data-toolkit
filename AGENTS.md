@@ -212,7 +212,7 @@ comes from its `category`. Where an operator would want to change it, make it ed
 ## Checks
 
 ```sh
-make test                                  # pytest, then vitest; no model downloads, no torch needed
+make test                                  # pytest on every core, then vitest; no model downloads, no torch needed
 make lint                                  # ruff, pyright on api/app.py, then tsc
 uv run --frozen pytest -m 'not schemathesis' -q   # quicker; --frozen keeps uv.lock as it is
 cd frontend && npm run gen:api             # after any API change: frontend/openapi.json and api-schema.d.ts
@@ -226,7 +226,8 @@ a developer's `.env` never reaches the tests. Tests use the one app (`TestClient
 swapped in (`tests/fakes.py`: `swapped`, `registered`, built on `registry.restored()`; `servers.restored()` for
 model server entries), and `FakeModel` starts each test reset. A test that waits for background work uses
 `tests/waits.py` (`until`, `until_async`), never a loop of its own. A store built outside the app uses the `own_db`
-fixture, a database of its own.
+fixture, a database of its own. `make test` spreads the test files over processes, a file's tests in one, after
+any other files: a test checks what it made, not that nothing else is there, and leaves `os.environ` as it found it.
 
 Python's type hints are documentation, but for `api/app.py`, the composition root, which pyright checks (`make lint`):
 every service `create_app()` hands to another must fit the parameter or port it fills. The frontend is type-checked
@@ -250,7 +251,7 @@ These tests guard the structure. When one fails, fix the code, not the test:
 | `tests/test_paging.py` | a GET answering a list takes no `limit` and `cursor` and is not named as small or still to page |
 | `tests/test_docs.py` | a route has no docstring, a router no row in `STRUCTURE.md`'s API table, or a folder of source files no line in its map |
 | `tests/test_errors.py` | a refusal lost its status |
-| `tests/conftest.py` | any test makes a database call on the event loop (a thread running one opens a cursor) |
+| `tests/conftest.py` | any test makes a database call on the event loop (a thread running one opens a cursor), or leaves an environment variable changed |
 | `npm run typecheck` | a menu entry lacks its view, a task category lacks its tab, a call names a path the API lacks |
 | `npm run test:e2e` | a page, an /admin section in the menu or Settings' tabs, a playground tab, or a kind of page of the Data section (`PAGE_SAMPLES`) fails to open, throws, logs an error or gets a 5xx |
 

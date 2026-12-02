@@ -20,8 +20,9 @@ dev:  ## Start the server with auto-reload
 restore:  ## Restore a backup with the service stopped: make restore FILE=data/backups/backup-....tar
 	uv run main.py restore "$(FILE)"
 
+# The test files spread over every core; a file's tests run in one process, in their order, around its client.
 test:  ## Unit tests, Python and frontend (no model downloads, no torch needed)
-	uv run pytest
+	uv run pytest -n auto --dist loadfile
 	cd frontend && npm test
 
 lint:  ## Unused imports and variables, undefined names (ruff); the wiring's types (pyright on src/api/app.py); the frontend's types (tsc)

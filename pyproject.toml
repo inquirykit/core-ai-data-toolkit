@@ -61,6 +61,8 @@ dev = [
     # Not 9.2: its monkeypatch.setattr takes the old value from __dict__, which Starlette's app.state does not keep
     # its values in, so undoing a swap of app.state.client_keys deletes the attribute from the app every test shares
     "pytest>=7.4,<9.2",
+    # make test runs the test files on every core (-n auto --dist loadfile)
+    "pytest-xdist>=3.8",
     "httpx>=0.25",
     "ruff>=0.17.2",
     "schemathesis>=4.32.4",

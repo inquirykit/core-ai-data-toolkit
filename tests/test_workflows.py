@@ -174,6 +174,31 @@ def test_a_run_asked_for_while_one_waits_for_its_retry_goes_now_with_the_spec_as
     assert len(client.get("/db/wf/fixed").json()["rows"]) == len(TICKETS) + 1
 
 
+def test_a_page_cut_short_is_done_again_when_the_run_marks_its_rows_in_the_table_it_reads(client, tickets, monkeypatch):
+    """Every row read, the ones not done yet marked done in the table read and classified: a busy model cuts the first
+    page short. The marks go last in the page, so its rows are read again, and every row is classified."""
+    calls = []
+
+    async def busy_once(self, request):
+        calls.append(request.text)
+        if len(calls) == 1:
+            raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+
+    monkeypatch.setattr(Classifier, "predict", busy_once)
+    monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 1)
+    todo = {"id": "I", "type": "if", "settings": {"condition": "!done"}}
+    mark = {"id": "S", "type": "set", "settings": {"fields": {"done": "`true`"}}}
+    body = spec([read(), todo, mark, write("M", "tickets", fields={"done": "done"}), CLASSIFY,
+                 write("K", "labels", fields={"label": "B.label"})],
+                [edge("A", "I"), edge("I", "S", "true"), edge("S", "M"), edge("S", "B"), edge("B", "K")], page_size=2)
+    workflow = client.post("/workflows", json=body).json()
+    done = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    assert done["status"] == "succeeded" and done["rows"] == len(TICKETS), done
+    assert sorted(r["id"] for r in client.get("/db/wf/labels").json()["rows"]) == [t["id"] for t in TICKETS]
+    assert all(r["done"] for r in client.get("/db/wf/tickets").json()["rows"])
+
+
 def test_a_model_outside_the_allow_list_and_a_missing_workspace_are_refused(client, tickets, monkeypatch):
     monkeypatch.setattr(Config, "ALLOWED_MODELS", ["allowed/model"])
     for path in ("/workflows", "/workflows/dry-run"):

@@ -2029,7 +2029,9 @@ node's `error` output with `_error` saying why. With nothing on that output
 the run fails, after the pages it finished. The run's requests are low
 priority: a client's request for the same model goes first. After each page
 the run stores how far it read, so a run the service stopped under goes on
-from there. A row written while a run reads, an edit too, is left for the next
+from there. A page cut short is done again whole: a Table write into the table
+read goes last in its page, so a row marked there as done was done. A row
+written while a run reads, an edit too, is left for the next
 run. With `only_new`, each run reads only the rows written since the last one,
 which counts as far as the pages it finished even when it failed or was
 cancelled, and a trigger queues no run while nothing new was written;

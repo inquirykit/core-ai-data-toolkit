@@ -152,7 +152,11 @@ class Graph:
         return NODE_TYPES[node.type].outputs(self.settings[node.id])
 
     def _ordered(self) -> list[str]:
-        """The nodes, each after every node with an edge into it (Kahn's); Refused for a cycle."""
+        """The nodes, each after every node with an edge into it (Kahn's), and the Table writes into the table read
+        last; Refused for a cycle. A row written to the table read gets a new write number, past what the run reads,
+        so a page cut short after it (a busy model, a failed node, a restart) would not read that row again: written
+        last, a page cut short has not written it yet, and is done again whole. A Table write has no outputs, so it
+        can always go last."""
         waiting = {id: len({e.source for e in edges}) for id, edges in self.into.items()}
         ready = [id for id, n in waiting.items() if n == 0]
         order: list[str] = []
@@ -166,7 +170,10 @@ class Graph:
         if len(order) != len(self.nodes):
             looped = sorted(id for id in self.nodes if id not in order)
             raise Refused(f"The edges go round in a circle through {', '.join(repr(id) for id in looped)}")
-        return order
+        read = self.settings[self.source]
+        back = [id for id in order if self.nodes[id].type == "table.write"
+                and (self.settings[id].workspace, self.settings[id].table) == (read.workspace, read.table)]
+        return [id for id in order if id not in back] + back
 
 
 def _first_error(e: ValidationError) -> str:

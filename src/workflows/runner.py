@@ -18,7 +18,9 @@ and leave no traces; a dry run's and an invoke's have their caller's
 After each page the run keeps how far it read, and its counts, on its task
 (``checkpoint``), so a run the service stopped under goes on from its last page
 (``on_interrupt="resume"``). A page cut short is done again: it writes the same
-rows again (a Table write merges by id) and asks the enrichers' cache again.
+rows again (a Table write merges by id) and asks the enrichers' cache again. A
+Table write into the table read goes last in the page (spec.py), since a row it
+wrote would be past what the run reads again.
 With ``only_new``, a run that fails or is cancelled still keeps how far its
 finished pages read, so the next one does not do them again. Runs of a
 workflow never overlap (``one_per_ref``).

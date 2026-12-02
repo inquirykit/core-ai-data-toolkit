@@ -51,15 +51,18 @@ def host_memory_is_unknown(monkeypatch):
     monkeypatch.setattr(device, "free_bytes", lambda device: None)
 
 
-@pytest.fixture(autouse=True)
-def unloads_skip_the_full_gc(monkeypatch):
+@pytest.fixture(autouse=True, scope="session")
+def unloads_skip_the_full_gc():
     """An unload runs a full gc.collect() (models/device.py's release()), which walks every object in the process: once
     earlier tests have imported torch and transformers, about a third of a second an unload, which was a fifth of a run
     and long enough a pause to fail the timing tests of tests/test_scheduling.py. The fakes hold no memory for it to
-    free. The rest of release() still runs."""
+    free. The rest of release() still runs. For the whole session, so a module's client unloading its models as it
+    stops, after its last test, skips it too."""
     from models import device
 
-    monkeypatch.setattr(device, "gc", types.SimpleNamespace(collect=lambda *args: 0))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(device, "gc", types.SimpleNamespace(collect=lambda *args: 0))
+        yield
 
 
 @pytest.fixture(autouse=True)

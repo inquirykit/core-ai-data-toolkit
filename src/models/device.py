@@ -17,6 +17,7 @@ another generates) crash the process with a failed Metal assertion. Work on MPS 
 
 import contextlib
 import ctypes
+import gc
 import os
 import platform
 import sys
@@ -185,8 +186,6 @@ def trim_heap() -> None:
 def release() -> None:
     """Run the GC, drop cached device allocations and hand freed heap back to the OS, which it does whether or not a
     model imported torch: one that never did (rules, a predictor's client) leaves freed heap behind too."""
-    import gc
-
     gc.collect()
     # Not imported yet, torch holds no memory to give back; importing it here would hold up the next load a second, and
     # torch half made by a model loading beside this one has no cuda yet.

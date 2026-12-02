@@ -2,6 +2,7 @@ import base64
 import os
 import sys
 import tempfile
+import types
 
 # Make the packages (src/) importable and keep tests independent of local env.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
@@ -48,6 +49,17 @@ def host_memory_is_unknown(monkeypatch):
     from models import device
 
     monkeypatch.setattr(device, "free_bytes", lambda device: None)
+
+
+@pytest.fixture(autouse=True)
+def unloads_skip_the_full_gc(monkeypatch):
+    """An unload runs a full gc.collect() (models/device.py's release()), which walks every object in the process: once
+    earlier tests have imported torch and transformers, about a third of a second an unload, which was a fifth of a run
+    and long enough a pause to fail the timing tests of tests/test_scheduling.py. The fakes hold no memory for it to
+    free. The rest of release() still runs."""
+    from models import device
+
+    monkeypatch.setattr(device, "gc", types.SimpleNamespace(collect=lambda *args: 0))
 
 
 @pytest.fixture(autouse=True)

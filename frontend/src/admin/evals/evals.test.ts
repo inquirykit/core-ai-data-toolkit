@@ -15,6 +15,8 @@ import {
   labelForKey,
   matchingLabel,
   parseLabels,
+  parseTestShare,
+  splitText,
   suggestionOf,
   metricLabel,
   outputPreview,
@@ -170,5 +172,17 @@ describe("threshold", () => {
     expect(thresholdText({ ...run, measured: null, passed: null })).toBe("accuracy ≥ 90%");
     expect(thresholdText({ ...run, threshold: { metric: "wer", value: 0.2 }, measured: 0.25, failed: 2, passed: false })).toBe("wer 25% ≤ 20%, 2 failed");
     expect(thresholdText({ ...run, threshold: null })).toBe("");
+  });
+});
+
+describe("split", () => {
+  it("reads a test share as a percentage and says the split in words", () => {
+    expect(parseTestShare("25")).toBe(0.25);
+    expect(parseTestShare("12.5")).toBe(0.125);
+    expect(parseTestShare(" ")).toBe(0);
+    expect(parseTestShare("60")).toMatch(/0 to 50/);
+    expect(parseTestShare("x")).toMatch(/0 to 50/);
+    expect(splitText({ test_share: 0.25, test_examples: 15 })).toBe("25% held out for testing (15 examples)");
+    expect(splitText({ test_share: 0, test_examples: 0 })).toBe("");
   });
 });

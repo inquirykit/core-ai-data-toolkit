@@ -6,7 +6,7 @@
 import { parseHash } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
 import { taskStatus } from "../../shared/tasks";
-import type { MetricSummary, Run, Threshold } from "../../shared/types";
+import type { Dataset, MetricSummary, Run, Threshold } from "../../shared/types";
 
 // ------------------------------------------------------------------ hashes
 export interface EvalsLocation {
@@ -44,6 +44,8 @@ export const DATASETS = ["get", "/admin/datasets"] as const;
 export const DATASET = ["evals", "dataset"] as const;
 /** A page of a dataset's examples. */
 export const EXAMPLES = ["get", "/admin/datasets/{dataset_id}/examples"] as const;
+/** A dataset's queue of examples to label. */
+export const TO_LABEL = ["get", "/admin/datasets/{dataset_id}/to-label"] as const;
 /** A run's loads: then the run's ID (its summary; "items" and a page's cursor for its items), or "siblings" and the
  * dataset's ID for the dataset's other runs. */
 export const RUN = ["evals", "run"] as const;
@@ -284,6 +286,22 @@ export function withSpan(spans: Span[], span: Span): Span[] {
 export function entityReference(text: string, spans: Span[]): { entities: (Span & { text: string })[] } {
   const points = Array.from(text);
   return { entities: spans.map((s) => ({ ...s, text: points.slice(s.start, s.end).join("") })) };
+}
+
+// ------------------------------------------------------------------- split
+/** What a run answers of a dataset that holds examples out for testing, as the run form offers it. */
+export const RUN_SPLITS: Record<NonNullable<Run["split"]>, string> = { test: "The test side", train: "The train side", all: "Every example" };
+
+/** A dataset's split in words, "25% held out for testing (15 examples)"; empty for a dataset without one. */
+export function splitText(d: Pick<Dataset, "test_share" | "test_examples">): string {
+  return d.test_share > 0 ? `${fmtShare(d.test_share)} held out for testing (${d.test_examples} ${d.test_examples === 1 ? "example" : "examples"})` : "";
+}
+
+/** A test share typed as a percentage, from 0 to 50 (empty: 0), as the API takes it (0 to 0.5, in steps of 0.01%);
+ * a message for one it would refuse. */
+export function parseTestShare(text: string): number | string {
+  const v = Number(text.trim() || "0");
+  return Number.isFinite(v) && v >= 0 && v <= 50 ? Math.round(v * 100) / 10_000 : "Give a percentage from 0 to 50";
 }
 
 // ---------------------------------------------------------------- training

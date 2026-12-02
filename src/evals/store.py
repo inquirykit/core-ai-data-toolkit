@@ -12,8 +12,12 @@ the queue of them, each with a suggestion (a run's output for it, else what
 the traced model answered), the least confident first, and the reference
 a labeler picks (from the dataset's ``labels``) or types is set with
 ``set_reference``: a label, a text, or for token classification the entities,
-in the task's own output shape. The labeled examples are what the
-text-classifier and token-classifier jobs train on (``training_rows``). A run
+in the task's own output shape. A dataset with a ``test_share`` holds that share of
+its examples out for testing: each example's ``split`` (train or test) comes
+from a hash of its id (``SPLIT``), so an example keeps its side, one added later
+takes its own, and a share changed moves examples between the sides without
+writing a row. The labeled examples are what the text-classifier and
+token-classifier jobs train on (``training_rows``, the train side only). A run
 is one model over a dataset, its items the outputs; scores belong to items
 (see scoring.py). These are /db tables in the ``evals``
 workspace (db/tables.py): browsable in /admin's Data section,
@@ -47,18 +51,21 @@ TRAINING: dict[str, tuple[str, str]] = {"text-classification": ("text-classifier
 # The evals workspace's tables (each has a unique string id besides).
 TABLES: dict[str, TableSchema] = {
     # labels: the choices an example's reference is picked from when labeling (none: typed)
-    "datasets": schema_of("name:string!", "description:string", "created:number", "labels:string[]"),
+    # test_share: the share of its examples held out for testing (SPLIT); none or 0: no split
+    "datasets": schema_of("name:string!", "description:string", "created:number", "labels:string[]",
+                          "test_share:number"),
     "examples": schema_of("dataset_id:string+", "created:number", "task:string", "input:object", "reference:string",
                         "text:string", "tags:string[]", "source_trace_id:string", "source_model_id:string",
                         "source_output:object"),
     # A run's status, times and error are its newest task's (evals/runner.py), and how many it answered and of
     # those failed are counted from its items (EvalStore.run): neither is kept here, so neither can disagree.
-    # total: the examples its dataset held when it last started.
+    # total: the examples it answers (of its split) its dataset held when it last started.
     # threshold: {metric, value}, checked when the run ends: passed, and the metric's value it measured.
     # schedule_id: the schedule that made it, if one did.
+    # split: which of the dataset's examples it answers (evals/runner.py's RUN_SPLITS); none: every one.
     "runs": schema_of("dataset_id:string+", "name:string", "model_id:string", "task:string", "params:object",
                     "created:number", "total:integer", "webhook_url:string", "threshold:object", "passed:boolean",
-                    "measured:number", "schedule_id:string+"),
+                    "measured:number", "schedule_id:string+", "split:string"),
     "items": schema_of("run_id:string+", "example_id:string+", "created:number", "output:object", "text:string",
                      "status:string", "error:string", "duration_ms:number", "cold:boolean"),
     "scores": schema_of("run_id:string+", "item_id:string+", "example_id:string+", "metric:string", "value:number",
@@ -71,6 +78,16 @@ EXAMPLE_PAGE = 500
 # example deleted meanwhile does not make it skip another. Not by _seq: an example rewritten (labeled) gets a new one,
 # where its created never changes.
 EXAMPLE_ORDER = ("e.created", "e.id")
+# The sides of a dataset's split.
+SPLITS = ("train", "test")
+# An example's (``e``) side when its dataset (``d``) has a test share, else NULL: test for those whose id's hash falls
+# under the share (in steps of 0.01%), train for the others. md5, so the sides never change with the database's version.
+SPLIT = ("CASE WHEN d.test_share > 0 THEN CASE WHEN md5_number(e.id) % 10000 < d.test_share * 10000 "
+         "THEN 'test' ELSE 'train' END END")
+# The examples (``e``) with their dataset (``d``): what SPLIT reads.
+EXAMPLES = f"{EXAMPLE} AS e JOIN {DATASET} AS d ON d.id = e.dataset_id"
+# An example's suggestion, joined with a run's items (``i``): what the run answered for it, else what the traced model did.
+SUGGESTION = "coalesce(i.output, e.source_output)"
 
 
 def new_id() -> str:
@@ -134,14 +151,18 @@ class EvalStore(DocumentStore):
         rows = [decoded(r) for r in self._rows(db, f"SELECT * FROM {DATASET} {where} ORDER BY created DESC", params)]
         # Only these datasets' examples and runs are counted: one dataset's lookup comes before every write to it.
         ids = {"ids": [r["id"] for r in rows]}
-        counts, runs = ({r["dataset_id"]: r["n"] for r in self._rows(
-            db, f"SELECT dataset_id, count(*) AS n FROM {t} WHERE dataset_id = ANY($ids) GROUP BY dataset_id", ids)}
-            for t in (EXAMPLE, RUN))
+        counts = {r["dataset_id"]: r for r in self._rows(
+            db, f"SELECT e.dataset_id, count(*) AS n, count(*) FILTER (WHERE {SPLIT} = 'test') AS test FROM {EXAMPLES} "
+                f"WHERE e.dataset_id = ANY($ids) GROUP BY e.dataset_id", ids)}
+        runs = {r["dataset_id"]: r["n"] for r in self._rows(
+            db, f"SELECT dataset_id, count(*) AS n FROM {RUN} WHERE dataset_id = ANY($ids) GROUP BY dataset_id", ids)}
         tasks = {r["dataset_id"]: r["tasks"] for r in self._rows(
             db, f"SELECT dataset_id, list(DISTINCT task ORDER BY task) AS tasks FROM {EXAMPLE} "
                 f"WHERE dataset_id = ANY($ids) AND task IS NOT NULL GROUP BY dataset_id", ids)}
         for r in rows:
-            r["examples"] = counts.get(r["id"], 0)
+            count = counts.get(r["id"], {"n": 0, "test": 0})
+            r["examples"], r["test_examples"] = count["n"], count["test"]
+            r["test_share"] = r.get("test_share") or 0
             r["runs"] = runs.get(r["id"], 0)
             r["labels"] = r.get("labels") or []
             r["tasks"] = tasks.get(r["id"], [])
@@ -166,14 +187,17 @@ class EvalStore(DocumentStore):
             raise Refused(f"A dataset named {name!r} already exists")
         doc = {"id": new_id(), "name": name, "description": description, "created": time.time(), "labels": labels or []}
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "datasets", doc))
-        return {**doc, "examples": 0, "runs": 0, "tasks": []}
+        return {**doc, "examples": 0, "test_examples": 0, "test_share": 0, "runs": 0, "tasks": []}
 
     @on_pool
-    def set_labels(self, dataset_id: str, labels: list[str]) -> dict[str, Any]:
-        """Set the choices the dataset's references are picked from when labeling."""
+    def update_dataset(self, dataset_id: str, labels: list[str] | None = None,
+                       test_share: float | None = None) -> dict[str, Any]:
+        """Set the choices the dataset's references are picked from when labeling, the share of its examples held out
+        for testing, or both; what is not given stays."""
         db = self._db()
         dataset = self._dataset(dataset_id)
-        doc = {**{k: dataset[k] for k in ("id", "name", "description", "created")}, "labels": labels}
+        doc = {k: dataset[k] for k in ("id", "name", "description", "created", "labels", "test_share")}
+        doc.update({k: v for k, v in (("labels", labels), ("test_share", test_share)) if v is not None})
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "datasets", doc))
         return self._dataset(dataset_id)
 
@@ -243,15 +267,17 @@ class EvalStore(DocumentStore):
         return rows
 
     def _example_page(self, dataset_id: str, limit: int, after: tuple | None = None,
-                      unanswered_by: str | None = None) -> tuple[list[dict[str, Any]], tuple | None]:
-        """``limit`` of the dataset's examples in their order (EXAMPLE_ORDER), after the place ``after``, and the
-        place of the last of them when more follow; with ``unanswered_by``, only those that run has no item for.
-        Blocking."""
+                      unanswered_by: str | None = None, split: str | None = None
+                      ) -> tuple[list[dict[str, Any]], tuple | None]:
+        """``limit`` of the dataset's examples in their order (EXAMPLE_ORDER), each with its ``split`` (when the
+        dataset has one), after the place ``after``, and the place of the last of them when more follow; with
+        ``unanswered_by``, only those that run has no item for; with ``split``, only that side's (every example of a
+        dataset without a split). Blocking."""
         unanswered = f"NOT EXISTS (SELECT 1 FROM {ITEM} AS i WHERE i.run_id = $run AND i.example_id = e.id)"
-        where = Where(*([unanswered] if unanswered_by else []))
+        where = Where(*([unanswered] if unanswered_by else []), *([f"coalesce({SPLIT}, $split) = $split"] if split else []))
         where.add("e.dataset_id", "=", dataset_id).after(EXAMPLE_ORDER, after)
-        rows = self._select(f"SELECT * FROM {EXAMPLE} AS e{where} ORDER BY {', '.join(EXAMPLE_ORDER)} "
-                            f"LIMIT {int(limit) + 1}", {**where.params, "run": unanswered_by})
+        rows = self._select(f"SELECT e.*, {SPLIT} AS split FROM {EXAMPLES}{where} ORDER BY {', '.join(EXAMPLE_ORDER)} "
+                            f"LIMIT {int(limit) + 1}", {**where.params, "run": unanswered_by, "split": split})
         last = (rows[limit - 1]["created"], rows[limit - 1]["id"]) if len(rows) > limit else None
         return self._example_rows([decoded(r) for r in rows[:limit]]), last
 
@@ -263,13 +289,14 @@ class EvalStore(DocumentStore):
         examples, last = self._example_page(dataset_id, limit, decode_place(cursor, float, str) if cursor else None)
         return examples, encode_place(*last) if last else None
 
-    async def every_example(self, dataset_id: str, unanswered_by: str | None = None
+    async def every_example(self, dataset_id: str, unanswered_by: str | None = None, split: str | None = None
                             ) -> AsyncIterator[list[dict[str, Any]]]:
         """The dataset's examples, EXAMPLE_PAGE at a time, oldest first (with ``unanswered_by``, those that run has
-        no item for): for work over all of them (a run, an export, a training file), which holds one page at a time."""
+        no item for; with ``split``, that side's): for work over all of them (a run, an export, a training file),
+        which holds one page at a time."""
         after = None
         while True:
-            page, after = await self._run(self._example_page, dataset_id, EXAMPLE_PAGE, after, unanswered_by)
+            page, after = await self._run(self._example_page, dataset_id, EXAMPLE_PAGE, after, unanswered_by, split)
             if page:
                 yield page
             if after is None:
@@ -311,11 +338,10 @@ class EvalStore(DocumentStore):
         A labeled example leaves the queue, so the examples a labeler passed over stay at its front: the next page
         is after those (``skip``), whatever was labeled since."""
         self._dataset(dataset_id)
-        suggestion = "coalesce(i.output, e.source_output)"
         rows = self._select(
-            f"SELECT e.*, {suggestion} AS suggestion FROM {EXAMPLE} e LEFT JOIN {ITEM} i "
+            f"SELECT e.*, {SUGGESTION} AS suggestion, {SPLIT} AS split FROM {EXAMPLES} LEFT JOIN {ITEM} i "
             f"ON i.example_id = e.id AND i.run_id = $r WHERE e.dataset_id = $d AND e.reference IS NULL "
-            f"ORDER BY TRY_CAST(json_extract({suggestion}, '$.confidence') AS DOUBLE) ASC NULLS LAST, e.created, e.id "
+            f"ORDER BY TRY_CAST(json_extract({SUGGESTION}, '$.confidence') AS DOUBLE) ASC NULLS LAST, e.created, e.id "
             f"LIMIT {int(limit)} OFFSET {int(skip)}", {"d": dataset_id, "r": run_id})
         left = self._one(f"SELECT count(*) AS n FROM {EXAMPLE} WHERE dataset_id = $d AND reference IS NULL",
                          {"d": dataset_id})["n"]
@@ -329,8 +355,8 @@ class EvalStore(DocumentStore):
         """The labeled examples a model learns from, each one's text (its input's ``text``) and, for
         text-classification, its label (its reference, as text), or for token-classification its entities (the
         reference's ``entities``, each a label, start and end within the text). Only examples with both, and of
-        those with entities, only the entities that fit their text. Labels that differ only in case are one, spelled
-        as first seen, as the reports count them."""
+        those with entities, only the entities that fit their text; of a dataset with a split, only the train side's.
+        Labels that differ only in case are one, spelled as first seen, as the reports count them."""
         await self.dataset(dataset_id)
         rows: list[dict[str, Any]] = []
         spelled: dict[str, str] = {}
@@ -338,7 +364,7 @@ class EvalStore(DocumentStore):
         def label(text: str) -> str:
             return spelled.setdefault(text.strip().casefold(), text.strip())
 
-        async for page in self.every_example(dataset_id):
+        async for page in self.every_example(dataset_id, split="train"):
             for e in page:
                 text, reference = (e.get("input") or {}).get("text"), e.get("reference")
                 if not isinstance(text, str) or not text.strip() or reference is None:
@@ -370,8 +396,8 @@ class EvalStore(DocumentStore):
     def create_run(self, dataset_id: str, template: dict[str, Any], webhook_url: str | None = None,
                    schedule_id: str | None = None) -> dict[str, Any]:
         """A run of the dataset made from ``template`` (evals/runner.py's RunTemplate, as a dict: ``model_id``, and
-        ``task``, ``params``, ``name`` and ``threshold`` if set), to be queued (RunExecutor.submit); ``webhook_url`` is
-        POSTed to when it finishes, besides WEBHOOK_URLS."""
+        ``task``, ``params``, ``name``, ``threshold`` and ``split`` if set), to be queued (RunExecutor.submit);
+        ``webhook_url`` is POSTed to when it finishes, besides WEBHOOK_URLS."""
         db = self._db()
         self._dataset(dataset_id)
         model_id = template["model_id"]
@@ -379,7 +405,7 @@ class EvalStore(DocumentStore):
             "id": new_id(), "dataset_id": dataset_id, "name": template.get("name") or model_id, "model_id": model_id,
             "task": template.get("task"), "params": template.get("params") or {}, "created": time.time(), "total": 0,
             "webhook_url": webhook_url, "threshold": template.get("threshold"), "passed": None, "measured": None,
-            "schedule_id": schedule_id,
+            "schedule_id": schedule_id, "split": template.get("split"),
         }
         self._commit(db, lambda: self._t.write_row(db, WORKSPACE, "runs", doc))
         return {**doc, "done": 0, "failed": 0}
@@ -432,8 +458,8 @@ class EvalStore(DocumentStore):
 
     @on_pool
     def start_run(self, run_id: str, total: int) -> None:
-        """A run's task starting, or going on after a stop: ``total``, the examples its dataset holds now, and no
-        verdict until it ends."""
+        """A run's task starting, or going on after a stop: ``total``, the examples it answers that its dataset holds
+        now, and no verdict until it ends."""
         self._set(run_id, total=total, passed=None, measured=None)
 
     @on_pool

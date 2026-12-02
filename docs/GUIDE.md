@@ -2233,7 +2233,15 @@ curl -X PATCH localhost:8000/admin/datasets/$DATASET/examples/$EXAMPLE -H "X-API
   -H 'Content-Type: application/json' -d '{"reference": "positive"}'
 ```
 
-To train a classifier on the labeled examples, press the dataset's Train button: it writes them as the training file of the `text-classifier` job and submits it with the params you pick (the base model, epochs, learning rate). The job fine-tunes the encoder, scores each epoch on a held-out share of each label, keeps the best, and its result names the model, `trained:<job id>`, served for `text-classification` like any classifier ([jobs/README.md](../src/jobs/README.md)). Then measure it: a run of `trained:<job id>` over another dataset (or the same, knowing it learned from it) shows the classification report, and a run of the classifier you had before over the same dataset compares with it.
+To measure a model on examples it did not learn from, hold some out: set the dataset's Test share (in its Label tab) to 0.2, and a fifth of its examples are its test side, each by a hash of its id, so an example keeps its side and one added later takes its own. The training file then takes the train side only, and a run answers the test side unless you pick the train side or all.
+
+```bash
+curl -X PATCH localhost:8000/admin/datasets/$DATASET -H "X-API-Key: $ADMIN_API_KEY" \
+  -H 'Content-Type: application/json' -d '{"test_share": 0.2}'
+# ... "examples": 520, "test_share": 0.2, "test_examples": 108 ...
+```
+
+To train a classifier on the labeled examples, press the dataset's Train button: it writes them as the training file of the `text-classifier` job and submits it with the params you pick (the base model, epochs, learning rate). The job fine-tunes the encoder, scores each epoch on a held-out share of each label, keeps the best, and its result names the model, `trained:<job id>`, served for `text-classification` like any classifier ([jobs/README.md](../src/jobs/README.md)). Then measure it: a run of `trained:<job id>` over the dataset's test side (or another dataset; over a dataset without a split it scores examples it learned from) shows the classification report, and a run of the classifier you had before over the same examples compares with it.
 
 ```bash
 curl -X POST localhost:8000/admin/datasets/$DATASET/training-file -H "X-API-Key: $ADMIN_API_KEY"

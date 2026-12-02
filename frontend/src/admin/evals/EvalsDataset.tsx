@@ -39,6 +39,8 @@ import {
   parseReference,
   referencePreview,
   runProgress,
+  RUN_SPLITS,
+  splitText,
   LOWER_IS_BETTER,
   THRESHOLD_METRICS,
   thresholdBody,
@@ -112,7 +114,8 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo }) {
       <CardHeader className="border-b py-4">
         <CardTitle>{dataset.name}</CardTitle>
         <CardDescription>
-          {dataset.description || "No description"} · {fmtInt(detail?.examples ?? dataset.examples)} examples · {fmtInt(detail?.run_list.length ?? dataset.runs)} runs
+          {dataset.description || "No description"} · {fmtInt(detail?.examples ?? dataset.examples)} examples
+          {splitText(detail ?? dataset) && `, ${splitText(detail ?? dataset)}`} · {fmtInt(detail?.run_list.length ?? dataset.runs)} runs
         </CardDescription>
         <CardAction className="flex gap-2">
           <TrainDialog dataset={dataset} />
@@ -208,6 +211,11 @@ function ExamplesTab(props: { dataset: Dataset; examples: Example[] | null; page
           {open === e.id && <Pane title="Input" value={e.input} className="mt-2" />}
           <div className="mt-1 text-xs text-muted-foreground">
             {e.task ?? "task of the run"}
+            {e.split && (
+              <Badge variant="outline" className="ml-1.5 px-1.5 py-0 text-[11px]">
+                {e.split}
+              </Badge>
+            )}
             {e.tags.map((t) => (
               <Badge key={t} variant="secondary" className="ml-1.5 px-1.5 py-0 text-[11px]">
                 {t}
@@ -347,7 +355,8 @@ function ReferenceEditor(props: { dataset: Dataset; example: Example }) {
   );
 }
 
-const RUN_COLUMNS: GridColumn<Run>[] = [
+/** The runs' columns; with ``split``, for a dataset that holds examples out, each says which it answered. */
+const runColumns = (split: boolean): GridColumn<Run>[] => [
   {
     key: "run",
     label: "Run",
@@ -358,6 +367,7 @@ const RUN_COLUMNS: GridColumn<Run>[] = [
         <div className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {r.model_id}
           {r.task ? ` · ${r.task}` : ""}
+          {split && r.split ? ` · ${RUN_SPLITS[r.split].toLowerCase()}` : ""}
           {Object.keys(r.params ?? {}).length ? ` · ${JSON.stringify(r.params)}` : ""}
         </div>
       </>
@@ -387,6 +397,8 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
   const [params, setParams] = useState("{}");
   const [name, setName] = useState("");
   const [priority, setPriority] = useState<Priority>("normal");
+  const [split, setSplit] = useState<keyof typeof RUN_SPLITS>("test");
+  const held = dataset.test_share > 0;
   const [passMetric, setPassMetric] = useState("");
   const [passValue, setPassValue] = useState("");
   const [repeat, setRepeat] = useState<CadenceForm>(() => cadenceForm(null));
@@ -402,7 +414,7 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
       if (typeof threshold === "string") throw new Error(threshold);
       const cadence = cadenceBody(repeat);
       if (typeof cadence === "string") throw new Error(cadence);
-      const body = { dataset_id: dataset.id, model_id: model.trim(), task: task || null, params: parsed.value, name: name.trim(), priority, threshold };
+      const body = { dataset_id: dataset.id, model_id: model.trim(), task: task || null, params: parsed.value, name: name.trim(), priority, threshold, split };
       if (repeat.kind !== "none") return client.post("/admin/evals/schedules", { body: { ...body, ...cadence } });
       const run = await client.post("/admin/runs", { body });
       setName("");
@@ -417,7 +429,7 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
 
   return (
     <>
-      <DataGrid columns={RUN_COLUMNS} rows={runs ?? []} rowKey={(r) => r.id} loading={runs === null} rowHref={(r) => evalsHref(dataset.id, r.id)} empty="No runs yet" />
+      <DataGrid columns={runColumns(held)} rows={runs ?? []} rowKey={(r) => r.id} loading={runs === null} rowHref={(r) => evalsHref(dataset.id, r.id)} empty="No runs yet" />
       <Schedules dataset={dataset} runs={runs ?? []} />
       <div className="grid gap-5 border-t p-4 lg:grid-cols-2">
         <form className="grid gap-3" onSubmit={start.run}>
@@ -454,13 +466,24 @@ function RunsTab(props: { dataset: Dataset; runs: Run[] | null; catalog: Catalog
               <Input type="number" step="any" value={passValue} onChange={(e) => setPassValue(e.target.value)} disabled={!passMetric} className="tabular-nums" />
             </Field>
           </div>
-          <SelectField
-            label="Priority"
-            hint="Queued runs start the most urgent first, then one whose model is loaded; live requests are high"
-            value={priority}
-            onChange={(v) => setPriority(v as Priority)}
-            options={PRIORITY_OPTIONS}
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField
+              label="Priority"
+              hint="Queued runs start the most urgent first, then one whose model is loaded; live requests are high"
+              value={priority}
+              onChange={(v) => setPriority(v as Priority)}
+              options={PRIORITY_OPTIONS}
+            />
+            {held && (
+              <SelectField
+                label="Examples"
+                hint={splitText(dataset)}
+                value={split}
+                onChange={(v) => setSplit(v as keyof typeof RUN_SPLITS)}
+                options={Object.entries(RUN_SPLITS).map(([value, label]) => ({ value, label }))}
+              />
+            )}
+          </div>
           <div className="flex flex-wrap items-end gap-3">
             <CadenceFields label="Repeat" none="Once" form={repeat} onChange={setRepeat} />
           </div>

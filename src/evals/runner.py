@@ -26,9 +26,15 @@ stopped under resumes by itself, as far as the task queue allows
 (tasks/store.py's MAX_RESUMES). After that, and for a failed or cancelled one, POST
 /admin/runs/{id}/resume submits a new task.
 
+A run of a dataset that holds some examples out for testing (its
+``test_share``, evals/store.py) answers its test side by default, or its train
+side, or every example (``split``), as the dataset splits them when the run
+starts.
+
 A schedule (tasks/schedule.py) makes a new run of a dataset on a cron
 expression or every so many seconds, from a template (``RunTemplate``): the
-model, its task and params, and the threshold each run is checked against.
+model, its task and params, the split, and the threshold each run is checked
+against.
 
 Judging a run is a task too, of the "judge" kind (two at a time); judge.py
 does the work, imported only then. The judge is a model ID, asked through this service's own /v1.
@@ -46,7 +52,7 @@ import importlib
 import logging
 import time
 import uuid
-from typing import Any
+from typing import Any, Literal
 from collections.abc import Callable
 
 import httpx
@@ -93,6 +99,8 @@ def state(run: dict[str, Any], task: dict[str, Any] | None, judge: dict[str, Any
 
 # Examples a run sends in one go, at most: a full batch for a model that answers several in one pass (batch_size 32).
 RUN_PAGE = 32
+# Which of a dataset's examples a run answers, when the dataset has a split: one side's, or every one.
+RUN_SPLITS = ("test", "train", "all")
 
 
 class RunTemplate(NoExtra):
@@ -105,6 +113,9 @@ class RunTemplate(NoExtra):
     params: dict[str, Any] = Field(default_factory=dict, description="Added to every example's input")
     name: str = Field("", max_length=120, description="Each run's; unset: the model ID")
     threshold: Threshold | None = None
+    split: Literal[RUN_SPLITS] = Field(  # type: ignore[valid-type]
+        "test", description="Of a dataset that holds examples out for testing (test_share), the examples it answers: "
+                            "the test side, the train side or all; a dataset without a split: every one")
 
 
 class RunExecutor:
@@ -331,11 +342,16 @@ class RunExecutor:
         """Run the task's run over its dataset; TaskCancelled when a cancel stopped it."""
         run_id = task["ref"]
         run = await self.store.run(run_id)
-        await self.store.start_run(run_id, (await self.store.dataset(run["dataset_id"]))["examples"])
+        dataset = await self.store.dataset(run["dataset_id"])
+        # One side of the split, or every example (a run made before runs had a split too).
+        side = run.get("split") if run.get("split") in ("test", "train") and dataset["test_share"] else None
+        tested = dataset["test_examples"]
+        await self.store.start_run(run_id, {None: dataset["examples"], "test": tested,
+                                            "train": dataset["examples"] - tested}[side])
         # A resumed run keeps its items and goes on from there: the examples it has none for, RUN_PAGE at a time (the
         # last of one read going with the first of the next, so a batch stays full).
         page: list[dict[str, Any]] = []
-        async for examples in self.store.every_example(run["dataset_id"], unanswered_by=run_id):
+        async for examples in self.store.every_example(run["dataset_id"], unanswered_by=run_id, split=side):
             page += examples
             while len(page) >= RUN_PAGE:
                 await self._answer_page(task, run, page[:RUN_PAGE])

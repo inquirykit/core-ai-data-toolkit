@@ -754,6 +754,45 @@ def test_a_datasets_labeled_entities_round_trip_and_become_the_token_jobs_traini
     assert r.status_code == 400 and "epochs" in r.text
 
 
+def test_a_test_share_holds_examples_out_of_training_and_runs_answer_its_side(client):
+    d = client.post("/admin/datasets", json={"name": "split"}).json()
+    assert (d["test_share"], d["test_examples"]) == (0, 0)
+    client.post(f"/admin/datasets/{d['id']}/examples", json={"examples": [
+        {"input": {"text": f"text {n}"}, "reference": "positive" if n % 2 else "negative"} for n in range(60)]})
+    examples = lambda: client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"]  # noqa: E731
+    assert all("split" not in e for e in examples())
+    # No split: the training file takes every labeled example, and a run (test by default) answers every one.
+    assert client.post(f"/admin/datasets/{d['id']}/training-file").json()["rows"] == 60
+    run = client.post("/admin/runs", json={"dataset_id": d["id"], "model_id": "ev/cls", "task": "text-classification"}).json()
+    assert finished(client, run["id"])["total"] == 60 and run["split"] == "test"
+
+    assert client.patch(f"/admin/datasets/{d['id']}", json={}).status_code == 400
+    assert client.patch(f"/admin/datasets/{d['id']}", json={"test_share": 0.6}).status_code == 422
+    r = client.patch(f"/admin/datasets/{d['id']}", json={"test_share": 0.25})
+    assert r.status_code == 200, r.text
+    held = r.json()["test_examples"]
+    assert r.json()["test_share"] == 0.25 and 0 < held < 60 and r.json()["labels"] == []
+    sides = {e["id"]: e["split"] for e in examples()}
+    assert sum(side == "test" for side in sides.values()) == held
+    # A larger share keeps the test examples it had: each example's side comes from its id.
+    client.patch(f"/admin/datasets/{d['id']}", json={"test_share": 0.5})
+    assert all(e["split"] == "test" for e in examples() if sides[e["id"]] == "test")
+    client.patch(f"/admin/datasets/{d['id']}", json={"test_share": 0.25})
+    assert {e["id"]: e["split"] for e in examples()} == sides
+
+    trained = client.post(f"/admin/datasets/{d['id']}/training-file").json()
+    assert trained["rows"] == 60 - held
+    written = client.app.state.jobs.data_dir / trained["path"]
+    test_texts = {e["input"]["text"] for e in examples() if e["split"] == "test"}
+    assert not test_texts & {json.loads(line)["text"] for line in written.read_text().splitlines()}
+    for split, total in (("test", held), ("train", 60 - held), ("all", 60)):
+        run = client.post("/admin/runs", json={"dataset_id": d["id"], "model_id": "ev/cls", "task": "text-classification",
+                                               "split": split}).json()
+        detail = finished(client, run["id"])
+        assert (detail["total"], detail["done"], detail["split"]) == (total, total, split)
+        assert detail["classification"]["count"] == total
+
+
 def test_runs_cancel_delete_and_validate(client, dataset):
     r = client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model"})
     run_id = r.json()["id"]

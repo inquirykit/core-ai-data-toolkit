@@ -4,7 +4,8 @@
 // labels it, Enter takes the suggestion, S passes over it; with no choices the
 // reference is typed, starting from the suggestion. A token-classification
 // example's entities are marked in its text instead: select some text and pick
-// its label, starting from the entities the model found.
+// its label, starting from the entities the model found. The dataset's test
+// share is set here, beside its labels.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, RotateCcw, SkipForward, X } from "lucide-react";
@@ -20,7 +21,9 @@ import { fmtInt } from "../../shared/format";
 import { entitySegments } from "../../shared/task-io/build";
 import type { Dataset, Run } from "../../shared/types";
 import {
+  DATASET,
   DATASETS,
+  EXAMPLES,
   entitiesOf,
   entityReference,
   fmtShare,
@@ -29,11 +32,17 @@ import {
   matchingLabel,
   parseLabels,
   parseReference,
+  parseTestShare,
   selectedSpan,
+  splitText,
   suggestionOf,
+  TO_LABEL,
   withSpan,
   type Span,
 } from "./evals";
+
+/** What a reference set, or a dataset's split changed, changes: the queue, the examples and the dataset's counts. */
+const LABELED = [TO_LABEL, EXAMPLES, DATASET, DATASETS];
 
 /** Whether a key is the labeler's: not held down or with a modifier, not while typing or choosing, and not Enter on
  * a focused button (that button's). */
@@ -75,7 +84,7 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
       });
     },
     // The queue, which goes on to the next example.
-    { failed: "Could not label", invalidates: [["get", "/admin/datasets/{dataset_id}/to-label"]] },
+    { failed: "Could not label", invalidates: [TO_LABEL] },
   );
 
   // Keys: 1-9 pick a choice, Enter the suggestion, S passes over; not while typing or choosing, nor held down.
@@ -98,8 +107,9 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
   const finished = props.runs.filter((r) => r.status === "succeeded");
   return (
     <div className="grid gap-5 p-4">
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-3">
         <LabelChoices dataset={dataset} />
+        <TestShare dataset={dataset} />
         <SelectField
           label="Suggestions from"
           hint="A finished run's answers, or what the model a trace came from answered"
@@ -113,6 +123,7 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
       <div className="rounded-lg border">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2 text-sm">
           <span className="font-medium">{left === null ? "Loading…" : left ? `${fmtInt(left)} to label` : "Every example has a reference"}</span>
+          {example?.split && <Badge variant="outline">{example.split === "test" ? "held out for testing" : "for training"}</Badge>}
           {skip > 0 && <span className="text-muted-foreground">{fmtInt(skip)} passed over</span>}
           {skip > 0 && (
             <Button type="button" variant="ghost" size="sm" onClick={() => setSkip(0)}>
@@ -177,6 +188,35 @@ export function LabelTab(props: { dataset: Dataset; runs: Run[] }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** The share of the dataset's examples held out for testing, typed as a percentage. */
+function TestShare(props: { dataset: Dataset }) {
+  const client = useApi();
+  const saved = String(Math.round(props.dataset.test_share * 10_000) / 100);
+  const [text, setText] = useState(saved);
+  const save = useAction(
+    async (event: FormEvent) => {
+      event.preventDefault();
+      const share = parseTestShare(text);
+      if (typeof share === "string") throw new Error(share);
+      return client.patch("/admin/datasets/{dataset_id}", { params: { path: { dataset_id: props.dataset.id } }, body: { test_share: share } });
+    },
+    { notice: true, success: (d) => ({ text: splitText(d) || "No examples held out", kind: "ok" }), invalidates: LABELED },
+  );
+  return (
+    <form className="grid content-start gap-2" onSubmit={save.run}>
+      <Field label="Test share (%)" hint="Held out of training; runs answer them. Each example's side comes from its id">
+        <div className="flex gap-2">
+          <Input type="number" step="any" min={0} max={50} value={text} onChange={(e) => setText(e.target.value)} className="tabular-nums" />
+          <SubmitButton size="sm" variant="outline" busy={save.busy} disabled={text === saved}>
+            Save
+          </SubmitButton>
+        </div>
+      </Field>
+      <Notice notice={save.notice} />
+    </form>
   );
 }
 

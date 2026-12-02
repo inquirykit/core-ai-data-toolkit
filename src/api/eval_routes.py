@@ -39,8 +39,10 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 
 
 class UpdateDataset(NoExtra):
-    labels: list[Label] = Field(..., max_length=100, description="The choices a reference is picked from when labeling; "
-                                                                  "empty: typed")
+    labels: list[Label] | None = Field(None, max_length=100, description="The choices a reference is picked from when "
+                                                                         "labeling; empty: typed. Unset: as they are")
+    test_share: float | None = Field(None, ge=0, le=0.5, description="The share of the examples held out for testing, "
+                                                                     "each by a hash of its id; 0: none. Unset: as it is")
 
 
 class UpdateExample(NoExtra):
@@ -86,8 +88,13 @@ async def get_dataset(
 
 @router.patch("/datasets/{dataset_id}", **responses.answering(responses.Dataset))
 async def update_dataset(store: deps.Evals, dataset_id: str, body: UpdateDataset):
-    """Set the dataset's label choices."""
-    return await store.set_labels(dataset_id, list(dict.fromkeys(body.labels)))
+    """Set the dataset's label choices, the share of its examples held out for testing, or both. Each example's side
+    comes from its id, so a share changed moves examples between the sides and rewrites none; a training file then
+    takes the train side, and a run the side it names."""
+    if body.labels is None and body.test_share is None:
+        raise Refused("Give labels, test_share or both")
+    labels = None if body.labels is None else list(dict.fromkeys(body.labels))
+    return await store.update_dataset(dataset_id, labels, body.test_share)
 
 
 @router.delete("/datasets/{dataset_id}", **responses.answering(responses.Deleted))
@@ -184,7 +191,8 @@ async def write_training_file(store: deps.Evals, jobs: deps.Jobs, dataset_id: st
     """Write the dataset's labeled examples to DATA_DIR/datasets/evals/, in place of what an earlier call wrote for
     the task: for text-classification their input's text and their reference as its label
     (<dataset id>.jsonl, the text-classifier job's train_file), for token-classification the text and the
-    reference's entities (<dataset id>.entities.jsonl, the token-classifier job's)."""
+    reference's entities (<dataset id>.entities.jsonl, the token-classifier job's). Of a dataset that holds examples
+    out for testing (test_share), only the train side's."""
     rows = await store.training_rows(dataset_id, task)
     if not rows:
         raise Refused("No example has both a text input and a reference" +

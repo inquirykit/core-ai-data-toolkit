@@ -3,10 +3,15 @@
 from typing import Any, Literal
 
 
+from evals.runner import RUN_SPLITS
 from evals.scoring import METRICS, Threshold
-from evals.store import TRAINING
+from evals.store import SPLITS, TRAINING
 from .tasks import TaskStatus
 from .common import Json, Out
+
+
+# A side of a dataset's split (evals/store.py's SPLITS)
+Split = Literal[SPLITS]  # type: ignore[valid-type]
 
 
 class Dataset(Out):
@@ -17,6 +22,9 @@ class Dataset(Out):
     # The choices a reference is picked from when labeling; empty: typed
     labels: list[str]
     examples: int
+    # The share of the examples held out for testing (0: none), and how many are
+    test_share: float
+    test_examples: int
     runs: int
     # The tasks its examples name
     tasks: list[str]
@@ -39,6 +47,8 @@ class DatasetExample(Out):
     source_model_id: str | None
     # What the traced model answered, when the example came from a trace
     source_output: Json | None
+    # Its side, when its dataset holds examples out for testing
+    split: Split | None = None
 
 
 class ExampleToLabel(DatasetExample):
@@ -91,6 +101,8 @@ class Run(Out):
     measured: float | None = None
     # The schedule that made it, if one did
     schedule_id: str | None = None
+    # Which of its dataset's examples it answers, when the dataset has a split; null for a run made before runs had one
+    split: Literal[RUN_SPLITS] | None = None  # type: ignore[valid-type]
 
 
 class Runs(Out):

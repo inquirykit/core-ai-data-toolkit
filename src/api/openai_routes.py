@@ -58,6 +58,7 @@ from models.chat import (
     STOP_MARKERS, ChatMessage, ReplyStream, build_prompt, completion_text, cut_at_stop, stop_list, trim_messages,
     vision_messages,
 )
+from models.contracts import TranscriptSegment
 from core.errors import Refused, ServiceError, TooLarge
 from . import deps, responses
 from .streaming import Chunks, begin_stream, stream_events
@@ -654,19 +655,24 @@ async def rerank(manager: deps.Manager, request: RerankRequest):
 
 # ------------------------------------------------------------ transcriptions
 SPEECH_TASK = "speech-to-text"
+# The formats that need the model to time what it heard.
+TIMED_FORMATS = ("verbose_json", "srt", "vtt")
 
 
-@router.post("/audio/transcriptions")
+@router.post("/audio/transcriptions", **responses.answering(responses.OpenAITranscription),
+             responses={200: {"content": {"text/plain": {"schema": {"type": "string"}}}}})
 async def transcriptions(
     manager: deps.Manager,
     file: UploadFile = File(..., description="The audio: WAV, MP3, FLAC, OGG, ..."),
     model: str = Form(..., min_length=1, max_length=256),
     language: str | None = Form(None, max_length=16),
     prompt: str | None = Form(None),
-    response_format: Literal["json", "text"] = Form("json"),
+    response_format: Literal["json", "text", "verbose_json", "srt", "vtt"] = Form("json"),
     temperature: float = Form(0.0, ge=0.0, le=1.0),
 ):
-    """OpenAI's transcription endpoint (json and text formats)."""
+    """OpenAI's transcription endpoint. ``response_format``: json (the text), text, verbose_json (the text, the
+    language, the audio's length and the timed segments), or srt and vtt subtitles, a cue per segment. The last three
+    ask the model to time what it heard, which Whisper (by segment) and CTC models (by word) do; others refuse (400)."""
     audio = await file.read(Config.MAX_AUDIO_BYTES + 1)
     if len(audio) > Config.MAX_AUDIO_BYTES:
         raise TooLarge("Audio is larger than MAX_AUDIO_BYTES")
@@ -677,9 +683,33 @@ async def transcriptions(
         "language": language or None,
         "prompt": prompt or None,
         "temperature": temperature,
+        "timestamps": response_format in TIMED_FORMATS,
     }
     output = await manager.run_inference(model, SPEECH_TASK, speech_input)
-    text = output["result"].text.strip()
+    result = output["result"]
+    text = result.text.strip()
     if response_format == "text":
         return PlainTextResponse(text)
-    return {"text": text, "toolkit": _toolkit_fields(output)}
+    if response_format in ("srt", "vtt"):
+        return PlainTextResponse(subtitles(result.segments or [], response_format))
+    if response_format == "json":
+        return {"text": text, "toolkit": _toolkit_fields(output)}
+    segments = [{"id": i, "start": s.start, "end": s.end, "text": s.text} for i, s in enumerate(result.segments or [])]
+    return {"task": "transcribe", "language": result.language, "duration": result.duration, "text": text,
+            "segments": segments, "toolkit": _toolkit_fields(output)}
+
+
+def subtitles(segments: list[TranscriptSegment], form: Literal["srt", "vtt"]) -> str:
+    """SubRip or WebVTT, a cue per segment: SRT numbers its cues and writes 00:01:02,500; WebVTT opens with its
+    header and writes 00:01:02.500. A cue's text is kept on one line, without the arrow that would end it."""
+    mark = "," if form == "srt" else "."
+
+    def at(seconds: float) -> str:
+        minutes, ms = divmod(round(seconds * 1000), 60_000)
+        hours, minutes = divmod(minutes, 60)
+        return f"{hours:02}:{minutes:02}:{ms // 1000:02}{mark}{ms % 1000:03}"
+
+    cues = [f"{at(s.start)} --> {at(s.end)}\n{' '.join(s.text.split()).replace('-->', '->')}" for s in segments]
+    if form == "srt":
+        return "".join(f"{n}\n{cue}\n\n" for n, cue in enumerate(cues, 1))
+    return "WEBVTT\n\n" + "".join(f"{cue}\n\n" for cue in cues)

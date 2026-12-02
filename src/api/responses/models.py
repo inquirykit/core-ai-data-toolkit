@@ -94,6 +94,25 @@ class OpenAIEmbeddings(Out):
     toolkit: Json
 
 
+class OpenAITranscriptSegment(Out):
+    id: int
+    start: float
+    end: float
+    text: str
+
+
+class OpenAITranscription(Out):
+    """POST /v1/audio/transcriptions as json or verbose_json (text, srt and vtt answer as plain text)"""
+    text: str
+    # verbose_json's: the language's ISO-639-1 code (OpenAI writes its name), the audio's seconds, the timed pieces
+    task: Literal["transcribe"] | None = None
+    language: str | None = None
+    duration: float | None = None
+    segments: list[OpenAITranscriptSegment] | None = None
+    # processing_ms, cold_start and the backend that answered
+    toolkit: Json
+
+
 class ModelType(Out):
     # "class" is a Python keyword: the field is read from and written as "class".
     class_: str

@@ -375,8 +375,36 @@ def test_transcription_json_and_text(client):
 
         r = client.post("/v1/audio/transcriptions", data={"model": "stt:m", "response_format": "text"}, files=files)
         assert r.headers["content-type"].startswith("text/plain") and r.text == "heard 18 bytes"
-        bad = client.post("/v1/audio/transcriptions", data={"model": "stt:m", "response_format": "srt"}, files=files)
+        assert not SpeechModel.requests[-1].timestamps
+        bad = client.post("/v1/audio/transcriptions", data={"model": "stt:m", "response_format": "tsv"}, files=files)
         assert bad.status_code == 422
+
+
+class TimedSpeechModel(FakeModel):
+    async def predict(self, request):
+        segments = [{"start": 0.0, "end": 1.25, "text": "hello"}, {"start": 61.5, "end": 3725.004, "text": "a\nb"}]
+        return {"text": "hello a b", "language": "en", "duration": 3726.0,
+                "segments": segments if request.timestamps else None}
+
+
+def test_transcription_verbose_json_srt_and_vtt(client):
+    files = {"file": ("talk.wav", b"RIFF", "audio/wav")}
+    with registered(TimedSpeechModel, task="speech-to-text", match="timed:*"):
+        def ask(form):
+            r = client.post("/v1/audio/transcriptions", data={"model": "timed:m", "response_format": form}, files=files)
+            assert r.status_code == 200, r.text
+            return r
+
+        verbose = ask("verbose_json").json()
+        assert (verbose["task"], verbose["language"], verbose["duration"]) == ("transcribe", "en", 3726.0)
+        assert verbose["segments"][1] == {"id": 1, "start": 61.5, "end": 3725.004, "text": "a\nb"}
+        assert "segments" not in ask("json").json()
+        # A cue's text on one line; SRT numbers its cues and writes a comma, WebVTT a header and a dot.
+        assert ask("srt").text == ("1\n00:00:00,000 --> 00:00:01,250\nhello\n\n"
+                                   "2\n00:01:01,500 --> 01:02:05,004\na b\n\n")
+        assert ask("vtt").text == ("WEBVTT\n\n00:00:00.000 --> 00:00:01.250\nhello\n\n"
+                                   "00:01:01.500 --> 01:02:05.004\na b\n\n")
+
 
 
 def test_transcription_upload_limit(client, monkeypatch):

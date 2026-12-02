@@ -898,13 +898,25 @@ unless `TRUST_REMOTE_CODE_MODELS` lists it, since that code runs in this
 process.
 
 `POST /v1/audio/transcriptions` takes OpenAI's multipart upload (`file`,
-`model`, optional `language`, `prompt`, `temperature`, and `response_format`
-`json` or `text`). Whisper and other Transformers speech models work; audio
-longer than 30 seconds is done in chunks. WAV, MP3, FLAC and OGG are decoded
-with soundfile, no ffmpeg needed. Uploads are limited by `MAX_AUDIO_BYTES`.
+`model`, optional `language`, `prompt`, `temperature`, and `response_format`).
+Whisper and other Transformers speech models work; audio longer than 30
+seconds is done in chunks. WAV, MP3, FLAC and OGG are decoded with soundfile,
+no ffmpeg needed. Uploads are limited by `MAX_AUDIO_BYTES`.
 
 ```bash
 curl localhost:8000/v1/audio/transcriptions -F model=UsefulSensors/moonshine-base -F file=@talk.mp3
+```
+
+`response_format` is `json` (the text) or `text` for any model. `verbose_json`
+adds the language, the audio's length and the timed segments, and `srt` and
+`vtt` give subtitles, a cue per segment. Those three need a model that times
+what it hears: Whisper (by segment) or a CTC model such as wav2vec2 (by word).
+Others answer 400. Whisper also says which language it heard when none was
+given, as an ISO-639-1 code (OpenAI writes the language's name). Through
+`POST /inference`, ask for the segments with `"timestamps": true`.
+
+```bash
+curl localhost:8000/v1/audio/transcriptions -F model=openai/whisper-small -F file=@talk.mp3 -F response_format=srt
 ```
 
 All three are tasks like the others (`embedding`, `rerank`, `speech-to-text`),

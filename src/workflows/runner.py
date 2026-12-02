@@ -24,8 +24,9 @@ workflow never overlap (``one_per_ref``).
 
 A row a Task or Enrich node could not do goes to the node's ``error`` output,
 with ``_error`` saying why; with no edge from there, the run fails at its last
-page. A refusal for want of room for the model (Unavailable) is no row's fault:
-the run fails, saying so.
+page. A refusal for want of room for the model (Unavailable), or of a model no
+longer allowed (Forbidden), is no row's fault: the run fails, saying so. Of
+these only a busy model is worth a retry, when the run was given retries.
 
 A trigger is a schedule of the "workflow" kind (tasks/schedule.py), which this
 runner keeps as the workflow is saved. A finished run, a task, is kept
@@ -265,8 +266,11 @@ class WorkflowRunner:
                     counts = await self.tasks.stoppable(task, self._page(graph, _keyed(rows), write=True, run=run_id,
                                                                          scope=scope))
                 except NodeFailed as e:
-                    raise TaskFailed(f"{e}; the run stopped after {state['rows']} rows") from e
-                except Unavailable as e:
+                    raise TaskFailed(f"{e}; the run stopped after {state['rows']} rows", retry=False) from e
+                except Forbidden as e:
+                    raise TaskFailed(f"The model is refused ({e}); the run stopped after {state['rows']} rows",
+                                     retry=False) from e
+                except Unavailable as e:  # busy: a retry may get through
                     raise TaskFailed(f"The service could not go on ({e}); the run stopped after {state['rows']} "
                                      "rows") from e
                 _add_counts(state, counts)

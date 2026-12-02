@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import functools
 import threading
 import time
 
@@ -113,6 +114,22 @@ def test_a_spec_that_cannot_run_is_refused_saying_why(client, tickets, nodes, ed
     r = client.post("/workflows", json=spec(nodes, edges))
     assert r.status_code == 400, r.text
     assert detail in r.json()["detail"]
+
+
+def test_a_model_taken_out_of_the_allow_list_ends_a_run_saying_so_and_is_not_tried_again(client, tickets, monkeypatch):
+    gate = threading.Event()
+    monkeypatch.setattr(Classifier, "predict", _held(gate))
+    body = spec([read(), CLASSIFY, write("K", "refused")], [edge("A", "B"), edge("B", "K")], page_size=1)
+    workflow = client.post("/workflows", json=body).json()
+    tasks = client.app.state.tasks
+    run = client.portal.call(functools.partial(tasks.submit, "workflow", ref=workflow["id"], params={}, retries=2,
+                                               retry_delay_s=1))
+    until(lambda: client.get(f"/workflows/runs/{run['id']}").json()["status"] == "running")
+    monkeypatch.setattr(Config, "ALLOWED_MODELS", ["allowed/model"])
+    gate.set()
+    done = finished(client, run["id"])
+    assert done["status"] == "failed" and "refused" in done["error"], done
+    assert client.portal.call(tasks.lookup, run["id"])["retried"] == 0
 
 
 def test_a_model_outside_the_allow_list_and_a_missing_workspace_are_refused(client, tickets, monkeypatch):

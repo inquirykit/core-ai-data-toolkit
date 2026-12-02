@@ -246,10 +246,10 @@ class TaskRunner:
         """The newest task of ``kind`` working on each of ``refs`` that has one: ref -> task."""
         return await self.store.latest_of(kind, refs)
 
-    async def list(self, limit: int = 50, *, kind: str | None = None, status: str | None = None,
-                   statuses: Sequence[str] = (), ref: str | None = None) -> list[dict[str, Any]]:
-        """The newest ``limit`` tasks, every kind or one, of ``status`` (or any of ``statuses``) and ``ref``."""
-        return await self.store.list(limit, [status] if status else statuses, kind, ref)
+    async def list(self, limit: int = 50, *, kind: str | None = None, statuses: Sequence[str] = (),
+                   ref: str | None = None) -> list[dict[str, Any]]:
+        """The newest ``limit`` tasks, every kind or one, of any of ``statuses`` and ``ref``."""
+        return await self.store.list(limit, statuses, kind, ref)
 
     async def tally(self, statuses: Sequence[str] = (), kind: str | None = None,
                     finished_since: float | None = None) -> dict[tuple[str, str], int]:

@@ -48,11 +48,10 @@ import logging
 from typing import Any
 from collections.abc import Awaitable, Callable
 
-from core.errors import Conflict, Forbidden, NotFound, Refused, Unavailable
+from core.errors import Conflict, Forbidden, NotFound, Unavailable
 from db.graph import GraphStore
 from models import ModelManager
 from models.events import on_behalf
-from core.priorities import PRIORITIES
 from tasks.runner import Kind, TaskFailed, TaskRunner
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
@@ -148,9 +147,7 @@ class WorkflowRunner:
         ends, then that one, which a cancel waits for."""
         await self.store.get(id)
         await self.scheduler.keep(KIND, id, None)
-        for status in ("queued", "running"):
-            for task in await self.tasks.list(10, kind=KIND, ref=id, status=status):
-                await self.tasks.cancel(task["id"])
+        await self.tasks.cancel_of(KIND, id)
         await self.tasks.delete_of(KIND, id)
         await self.store.delete(id)
 
@@ -182,8 +179,6 @@ class WorkflowRunner:
         saved. ``webhook_url`` hears of the run as it ends (workflow.finished); Conflict when the run queued
         already was asked for with another, rather than lose it."""
         await self.check(await self._saved(id))
-        if priority not in PRIORITIES:
-            raise Refused("priority must be high, normal or low")
         task = await self.tasks.submit(KIND, ref=id, params={}, priority=priority, schedule_id=schedule_id,
                                        webhook_url=webhook_url)
         if webhook_url and task["webhook_url"] != webhook_url:
@@ -276,8 +271,7 @@ class WorkflowRunner:
                                      "rows") from e
                 _add_counts(state, counts)
                 state.update(cursor=last, rows=state["rows"] + len(rows), pages=state["pages"] + 1)
-                await self.tasks.checkpoint(run_id, state)
-                await self.tasks.progress(run_id, None, f"{state['rows']} rows")
+                await self.tasks.checkpoint(run_id, state, None, f"{state['rows']} rows")
         except Exception:
             # Failed or cancelled: the pages it did are written, so the next run (or a retry) goes on after them.
             if source.only_new and await self.store.advance(workflow_id, state["cursor"], state["found"]):

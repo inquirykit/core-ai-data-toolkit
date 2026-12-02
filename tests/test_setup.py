@@ -114,9 +114,11 @@ def test_a_configured_key_means_no_setup(client, fresh, monkeypatch):
     assert setup(client).status_code == 409
 
 
-def test_the_setup_code_is_on_the_console_never_in_admin_logs(client, fresh, caplog, monkeypatch):
+def test_the_setup_code_is_on_the_console_never_in_admin_logs(client, fresh, caplog, monkeypatch, tmp_path):
     # /admin/logs needs no key before setup, so the code must not be read there.
     monkeypatch.setattr(Config, "SETUP_CODE", "code-for-the-console-only")
+    # No saved keys: create_app() puts those into os.environ, and earlier tests of this process may have left some.
+    monkeypatch.setattr(Config, "SECRETS_FILE", tmp_path / "secrets.json")
     with caplog.at_level("WARNING"):
         app_module.create_app()
     assert "code-for-the-console-only" in caplog.text

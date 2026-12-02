@@ -108,6 +108,8 @@ async def wait_ready(model_id: str, client: Any, backend: Backend, process: asyn
     import httpx
 
     deadline = time.monotonic() + backend.startup_timeout
+    # Asked again soon at first, since a small server answers within a fraction of a second, then less often.
+    step = 0.05
     while True:
         if process.returncode is not None:
             raise RuntimeError(
@@ -121,7 +123,8 @@ async def wait_ready(model_id: str, client: Any, backend: Backend, process: asyn
             pass
         if time.monotonic() > deadline:
             raise RuntimeError(f"{model_id}: model server not ready after {backend.startup_timeout:.0f}s")
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(step)
+        step = min(step * 2, 0.5)
 
 
 async def sleep(model_id: str, process: asyncio.subprocess.Process, base_url: str) -> bool:

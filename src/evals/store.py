@@ -15,9 +15,9 @@ a labeler picks (from the dataset's ``labels``) or types is set with
 in the task's own output shape, or ``accept_suggestions`` sets many from
 their suggestions at once. A dataset with a ``test_share`` holds that share of
 its examples out for testing: each example's ``split`` (train or test) comes
-from a hash of its id (``SPLIT``), so an example keeps its side, one added later
-takes its own, and a share changed moves examples between the sides without
-writing a row. The labeled examples are what the text-classifier and
+from a hash of its id, kept with it (``split_hash``, read by ``SPLIT``), so an
+example keeps its side, one added later takes its own, and a share changed
+moves examples between the sides without writing a row. The labeled examples are what the text-classifier and
 token-classifier jobs train on (``training_rows``, the train side only). A run
 is one model over a dataset, its items the outputs; scores belong to items
 (see scoring.py). These are /db tables in the ``evals``
@@ -26,6 +26,7 @@ read-only there, written only here.
 """
 
 import functools
+import hashlib
 import json
 import logging
 import time
@@ -55,9 +56,10 @@ TABLES: dict[str, TableSchema] = {
     # test_share: the share of its examples held out for testing (SPLIT); none or 0: no split
     "datasets": schema_of("name:string!", "description:string", "created:number", "labels:string[]",
                           "test_share:number"),
+    # split_hash: its id's hash, 0 to 9999, which its side is read from (SPLIT)
     "examples": schema_of("dataset_id:string+", "created:number", "task:string", "input:object", "reference:string",
                         "text:string", "tags:string[]", "source_trace_id:string", "source_model_id:string",
-                        "source_output:object"),
+                        "source_output:object", "split_hash:integer"),
     # A run's status, times and error are its newest task's (evals/runner.py), and how many it answered and of
     # those failed are counted from its items (EvalStore.run): neither is kept here, so neither can disagree.
     # total: the examples it answers (of its split) its dataset held when it last started.
@@ -84,12 +86,16 @@ EXAMPLE_ORDER = ("e.created", "e.id")
 SPLITS = ("train", "test")
 
 
+def split_hash(example_id: str) -> int:
+    """The example's place, 0 to 9999, among the sides of a split: its id's md5 (as DuckDB's md5_number reads it), so
+    it never changes with a version."""
+    return int.from_bytes(hashlib.md5(example_id.encode()).digest(), "little") % 10000
+
+
 def _split(share: str) -> str:
     """An example's (``e``) side when ``share`` (SQL: its dataset's, or the one a run kept) is above 0, else NULL: test
-    for those whose id's hash falls under the share (in steps of 0.01%), train for the others. md5, so the sides never
-    change with the database's version."""
-    return (f"CASE WHEN {share} > 0 THEN CASE WHEN md5_number(e.id) % 10000 < {share} * 10000 "
-            "THEN 'test' ELSE 'train' END END")
+    for those whose split_hash falls under the share (in steps of 0.01%), train for the others."""
+    return f"CASE WHEN {share} > 0 THEN CASE WHEN e.split_hash < {share} * 10000 THEN 'test' ELSE 'train' END END"
 
 
 # An example's side by its dataset's (``d``) share now.
@@ -270,8 +276,10 @@ class EvalStore(DocumentStore):
         """The example as given: a run sends its input to the model as it is, so nothing is cut here."""
         inp = example.get("input")
         reference = example.get("reference")
+        example_id = new_id()
         return {
-            "id": new_id(), "dataset_id": dataset_id, "created": time.time(), "task": example.get("task"),
+            "id": example_id, "split_hash": split_hash(example_id), "dataset_id": dataset_id, "created": time.time(),
+            "task": example.get("task"),
             "input": as_map(inp), "reference": _json(reference), "text": text_of([inp, reference]),
             "tags": list(example.get("tags") or []), "source_trace_id": example.get("source_trace_id"),
             "source_model_id": example.get("source_model_id"),
@@ -312,6 +320,7 @@ class EvalStore(DocumentStore):
         for r in rows:
             r["reference"] = _loads(r.get("reference"))
             r["preview"] = (r.pop("text", "") or "")[:PREVIEW_CHARS]
+            r.pop("split_hash", None)
         return rows
 
     def _example_page(self, dataset_id: str, limit: int, after: tuple | None = None,

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import time
 
@@ -839,6 +840,10 @@ def test_a_test_share_holds_examples_out_of_training_and_runs_answer_its_side(cl
     assert r.json()["test_share"] == 0.25 and 0 < held < 60 and r.json()["labels"] == []
     sides = {e["id"]: e["split"] for e in examples()}
     assert sum(side == "test" for side in sides.values()) == held
+    # Each side is its id's md5 under the share, so it is the same in any version.
+    md5 = lambda i: int.from_bytes(hashlib.md5(i.encode()).digest(), "little") % 10000  # noqa: E731
+    assert sides == {i: "test" if md5(i) < 2500 else "train" for i in sides}
+    assert all("split_hash" not in e for e in examples())
     # A larger share keeps the test examples it had: each example's side comes from its id.
     client.patch(f"/admin/datasets/{d['id']}", json={"test_share": 0.5})
     assert all(e["split"] == "test" for e in examples() if sides[e["id"]] == "test")

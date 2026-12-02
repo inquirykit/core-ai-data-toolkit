@@ -1,6 +1,55 @@
 {
   "components": {
     "schemas": {
+      "AcceptSuggestions": {
+        "additionalProperties": false,
+        "properties": {
+          "min_confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only suggestions at least this sure; unset: every one",
+            "title": "Min Confidence"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Suggestions from this finished run's answers, else from what the traced models answered",
+            "title": "Run Id"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only the examples of this side of the split; unset: every one",
+            "title": "Split"
+          }
+        },
+        "title": "AcceptSuggestions",
+        "type": "object"
+      },
       "ActionSpec": {
         "additionalProperties": false,
         "description": "One action, as the admin declares it.",
@@ -1135,7 +1184,10 @@
             "default": "json",
             "enum": [
               "json",
-              "text"
+              "text",
+              "verbose_json",
+              "srt",
+              "vtt"
             ],
             "title": "Response Format",
             "type": "string"
@@ -2883,6 +2935,17 @@
             "title": "Priority",
             "type": "string"
           },
+          "split": {
+            "default": "test",
+            "description": "Of a dataset that holds examples out for testing (test_share), the examples it answers: the test side, the train side or all; a dataset without a split: every one",
+            "enum": [
+              "test",
+              "train",
+              "all"
+            ],
+            "title": "Split",
+            "type": "string"
+          },
           "task": {
             "anyOf": [
               {
@@ -3447,6 +3510,14 @@
             },
             "title": "Tasks",
             "type": "array"
+          },
+          "test_examples": {
+            "title": "Test Examples",
+            "type": "integer"
+          },
+          "test_share": {
+            "title": "Test Share",
+            "type": "number"
           }
         },
         "required": [
@@ -3456,6 +3527,8 @@
           "created",
           "labels",
           "examples",
+          "test_share",
+          "test_examples",
           "runs",
           "tasks"
         ],
@@ -3508,6 +3581,14 @@
             },
             "title": "Tasks",
             "type": "array"
+          },
+          "test_examples": {
+            "title": "Test Examples",
+            "type": "integer"
+          },
+          "test_share": {
+            "title": "Test Share",
+            "type": "number"
           }
         },
         "required": [
@@ -3517,6 +3598,8 @@
           "created",
           "labels",
           "examples",
+          "test_share",
+          "test_examples",
           "runs",
           "tasks",
           "run_list"
@@ -3583,6 +3666,21 @@
               }
             ],
             "title": "Source Trace Id"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
           },
           "tags": {
             "items": {
@@ -4600,6 +4698,19 @@
         "additionalProperties": false,
         "description": "A URL an admin saved in /admin, told of the events it names.",
         "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is POSTed in place of {event, time, data}: a JSON object whose strings may name {event}, {time}, {data} or a field of the data ({data.name}). A string that is one placeholder becomes its value as it is; in other text an object is put as its JSON, nothing as empty. None: {event, time, data}",
+            "title": "Body"
+          },
           "description": {
             "default": "",
             "maxLength": 500,
@@ -5663,6 +5774,21 @@
               }
             ],
             "title": "Source Trace Id"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
           },
           "suggestion": {
             "anyOf": [
@@ -8748,6 +8874,102 @@
         "title": "OpenAIModels",
         "type": "object"
       },
+      "OpenAITranscriptSegment": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "start",
+          "end",
+          "text"
+        ],
+        "title": "OpenAITranscriptSegment",
+        "type": "object"
+      },
+      "OpenAITranscription": {
+        "description": "POST /v1/audio/transcriptions as json or verbose_json (text, srt and vtt answer as plain text)",
+        "properties": {
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpenAITranscriptSegment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "const": "transcribe",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "toolkit": {
+            "additionalProperties": true,
+            "title": "Toolkit",
+            "type": "object"
+          }
+        },
+        "required": [
+          "text",
+          "toolkit"
+        ],
+        "title": "OpenAITranscription",
+        "type": "object"
+      },
       "ParamRef": {
         "additionalProperties": false,
         "description": "A value given by a parameter of the view when it runs: ``{\"$param\": \"region\"}``.",
@@ -10928,6 +11150,22 @@
             ],
             "title": "Schedule Id"
           },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "test",
+                  "train",
+                  "all"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          },
           "started": {
             "anyOf": [
               {
@@ -11329,6 +11567,22 @@
               }
             ],
             "title": "Schedule Id"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "test",
+                  "train",
+                  "all"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
           },
           "started": {
             "anyOf": [
@@ -11938,6 +12192,17 @@
               "low"
             ],
             "title": "Priority",
+            "type": "string"
+          },
+          "split": {
+            "default": "test",
+            "description": "Of a dataset that holds examples out for testing (test_share), the examples it answers: the test side, the train side or all; a dataset without a split: every one",
+            "enum": [
+              "test",
+              "train",
+              "all"
+            ],
+            "title": "Split",
             "type": "string"
           },
           "task": {
@@ -13097,6 +13362,12 @@
             "minimum": 0.0,
             "title": "Temperature",
             "type": "number"
+          },
+          "timestamps": {
+            "default": false,
+            "description": "Also return the segments, each with its start and end; a model that cannot time its words refuses (400)",
+            "title": "Timestamps",
+            "type": "boolean"
           }
         },
         "required": [
@@ -13313,6 +13584,20 @@
           "job"
         ],
         "title": "SubmitJob",
+        "type": "object"
+      },
+      "SuggestionsAccepted": {
+        "description": "POST /admin/datasets/{id}/to-label/accept: how many examples it labeled.",
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "title": "SuggestionsAccepted",
         "type": "object"
       },
       "TableActions": {
@@ -15925,6 +16210,19 @@
       },
       "Transcript": {
         "properties": {
+          "duration": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The audio's length in seconds, when known",
+            "title": "Duration"
+          },
           "language": {
             "anyOf": [
               {
@@ -15934,7 +16232,23 @@
                 "type": "null"
               }
             ],
+            "description": "The ISO-639-1 code it was transcribed as: the one asked for, or the one detected; null when the model does not say",
             "title": "Language"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TranscriptSegment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked for with timestamps: the text in timed pieces, in order",
+            "title": "Segments"
           },
           "text": {
             "title": "Text",
@@ -15945,6 +16259,32 @@
           "text"
         ],
         "title": "Transcript",
+        "type": "object"
+      },
+      "TranscriptSegment": {
+        "properties": {
+          "end": {
+            "minimum": 0.0,
+            "title": "End",
+            "type": "number"
+          },
+          "start": {
+            "description": "Seconds from the start of the audio",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "text"
+        ],
+        "title": "TranscriptSegment",
         "type": "object"
       },
       "Trigger": {
@@ -16272,20 +16612,38 @@
         "additionalProperties": false,
         "properties": {
           "labels": {
-            "description": "The choices a reference is picked from when labeling; empty: typed",
-            "items": {
-              "maxLength": 100,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Labels",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The choices a reference is picked from when labeling; empty: typed. Unset: as they are",
+            "title": "Labels"
+          },
+          "test_share": {
+            "anyOf": [
+              {
+                "maximum": 0.5,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share of the examples held out for testing, each by a hash of its id; 0: none. Unset: as it is",
+            "title": "Test Share"
           }
         },
-        "required": [
-          "labels"
-        ],
         "title": "UpdateDataset",
         "type": "object"
       },
@@ -17405,6 +17763,18 @@
       "WebhookEndpoint": {
         "description": "A URL saved in /admin, told of the events it names (tasks/webhooks.py).",
         "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
           "created": {
             "title": "Created",
             "type": "number"
@@ -19708,7 +20078,7 @@
         ]
       },
       "patch": {
-        "description": "Set the dataset's label choices.",
+        "description": "Set the dataset's label choices, the share of its examples held out for testing, or both. Each example's side\ncomes from its id, so a share changed moves examples between the sides and rewrites none; a training file then\ntakes the train side, and a run the side it names.",
         "operationId": "update_dataset_admin_datasets__dataset_id__patch",
         "parameters": [
           {
@@ -20248,9 +20618,80 @@
         ]
       }
     },
+    "/admin/datasets/{dataset_id}/to-label/accept": {
+      "post": {
+        "description": "Label every example without a reference by its suggestion, as GET .../to-label suggests it: a classifier's\nlabel (one of the dataset's choices, when it has some) or a text's entities, at least ``min_confidence`` sure (a\nlabel's confidence, the least sure entity's score). The others stay to label by hand; a reference set here is\ntaken away like any (PATCH .../examples/{id} with null).",
+        "operationId": "accept_suggestions_admin_datasets__dataset_id__to_label_accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptSuggestions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Accept Suggestions",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
     "/admin/datasets/{dataset_id}/training-file": {
       "post": {
-        "description": "Write the dataset's labeled examples to DATA_DIR/datasets/evals/, in place of what an earlier call wrote for\nthe task: for text-classification their input's text and their reference as its label\n(<dataset id>.jsonl, the text-classifier job's train_file), for token-classification the text and the\nreference's entities (<dataset id>.entities.jsonl, the token-classifier job's).",
+        "description": "Write the dataset's labeled examples to DATA_DIR/datasets/evals/, in place of what an earlier call wrote for\nthe task: for text-classification their input's text and their reference as its label\n(<dataset id>.jsonl, the text-classifier job's train_file), for token-classification the text and the\nreference's entities (<dataset id>.entities.jsonl, the token-classifier job's). Of a dataset that holds examples\nout for testing (test_share), only the train side's.",
         "operationId": "write_training_file_admin_datasets__dataset_id__training_file_post",
         "parameters": [
           {
@@ -26025,7 +26466,7 @@
     },
     "/db/{workspace}/{table}/_export": {
       "get": {
-        "description": "Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as\na file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its JSON,\na field with no value empty, an undeclared text that would read back as something else as its JSON) or JSON Lines\n(each row as the list gives it). POST .../_import reads either back as the same rows, but that a CSV brings back\nan empty text as no value, and a field name the import changes (First Name as First_Name). Rows come without their\nvector field, and an import replaces rows whole, so importing an export again drops the vectors that were given\nrather than made by the field's model (those are made again). Read a page at a time as it is sent, so any number\nof rows takes little memory; rows written meanwhile may or may not be in it. 404 for a table that is not there.",
+        "description": "Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as\na file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its\nJSON, a field with no value empty, an undeclared text that would read back as something else as its JSON),\nJSON Lines (each row as the list gives it), or Parquet (the CSV's columns, each of one type: a declared field's\nby the schema, another's by the values it holds, JSON when they differ; made whole before it is sent). POST\n.../_import reads each back as the same rows, but that a CSV brings back an empty text as no value, and a field\nname the import changes (First Name as First_Name), and Parquet an undeclared field's whole number as 2.0 when\nthe field holds fractions too. Rows come without their vector field, and an import replaces rows whole, so\nimporting an export again drops the vectors that were given rather than made by the field's model (those are\nmade again). Read a page at a time as it is sent, so any number of rows takes little memory; rows written\nmeanwhile may or may not be in it. 404 for a table that is not there.",
         "operationId": "export_rows_db__workspace___table___export_get",
         "parameters": [
           {
@@ -26047,16 +26488,17 @@
             }
           },
           {
-            "description": "csv, or jsonl: a row a line",
+            "description": "csv, jsonl (a row a line) or parquet",
             "in": "query",
             "name": "_format",
             "required": false,
             "schema": {
               "default": "csv",
-              "description": "csv, or jsonl: a row a line",
+              "description": "csv, jsonl (a row a line) or parquet",
               "enum": [
                 "csv",
-                "jsonl"
+                "jsonl",
+                "parquet"
               ],
               "title": " Format",
               "type": "string"
@@ -26090,13 +26532,19 @@
                   "type": "string"
                 }
               },
+              "application/vnd.apache.parquet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "text/csv": {
                 "schema": {
                   "type": "string"
                 }
               }
             },
-            "description": "The rows, as CSV or JSON Lines"
+            "description": "The rows, as CSV, JSON Lines or Parquet"
           },
           "422": {
             "content": {
@@ -26135,7 +26583,7 @@
     },
     "/db/{workspace}/{table}/_import": {
       "post": {
-        "description": "Queue the import of the request's body, a file of rows, into the table (made by its first rows if it is not\nthere): the task (GET /queue?kind=import&ref=<workspace>/<table> follows it). The file is streamed to disk, then\nwritten a batch of rows at a time as PUT .../_bulk writes them, each row checked against the table's schema. A\nCSV's first line names its columns (``id`` the row's id), each cell read as its declared field's type, else as a\nfilter reads it (a JSON list or object as one); a JSON row is an object. A row with an id replaces the row of that id; one without gets a new\none. A row that does not fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the\nfirst ``errors`` and their lines. An import the service stopped under goes on after its last batch, writing no\nrow twice. 413 past MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not\nthere; 403 for a kept table, the service's own or a bucket, as a write of its rows is; 400 for a bad name, or no\nformat.",
+        "description": "Queue the import of the request's body, a file of rows (CSV, TSV, JSON Lines, a JSON array or Parquet), into the\ntable (made by its first rows if it is not there): the task (GET /queue?kind=import&ref=<workspace>/<table>\nfollows it). The file is streamed to disk, then written a batch of rows at a time as PUT .../_bulk writes them,\neach row checked against the table's schema. A CSV's first line names its columns (``id`` the row's id), each\ncell read as its declared field's type, else as a filter reads it (a JSON list or object as one); a JSON row is\nan object; a Parquet row's values are its columns' types (a list or a struct as JSON, a date as its ISO text, a\nnull no value). A row with an id replaces the row of that id; one without gets a new one. A row that does not\nfit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the first ``errors`` and\ntheir lines. An import the service stopped under goes on after its last batch, writing no row twice. 413 past\nMAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not there; 403 for a kept\ntable, the service's own or a bucket, as a write of its rows is; 400 for a bad name, or no format.",
         "operationId": "import_rows_db__workspace___table___import_post",
         "parameters": [
           {
@@ -26157,7 +26605,7 @@
             }
           },
           {
-            "description": "csv, tsv, jsonl or json (an array of objects); without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl or application/json",
+            "description": "csv, tsv, jsonl, json (an array of objects) or parquet; without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl, application/json or application/vnd.apache.parquet",
             "in": "query",
             "name": "_format",
             "required": false,
@@ -26168,7 +26616,8 @@
                     "csv",
                     "tsv",
                     "jsonl",
-                    "json"
+                    "json",
+                    "parquet"
                   ],
                   "type": "string"
                 },
@@ -26176,7 +26625,7 @@
                   "type": "null"
                 }
               ],
-              "description": "csv, tsv, jsonl or json (an array of objects); without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl or application/json",
+              "description": "csv, tsv, jsonl, json (an array of objects) or parquet; without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl, application/json or application/vnd.apache.parquet",
               "title": " Format"
             }
           }
@@ -26190,6 +26639,12 @@
               }
             },
             "application/jsonl": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/vnd.apache.parquet": {
               "schema": {
                 "format": "binary",
                 "type": "string"
@@ -31717,6 +32172,77 @@
         "summary": "List Model Types"
       }
     },
+    "/models/weights": {
+      "delete": {
+        "description": "Delete from the local Hub cache the weights a model loads for a task, to free the disk; its next load downloads\nthem again. 404 when the cache holds none, 400 when they are a folder of their own (a trained model's), 409 while\na model reading them is loaded or loading.",
+        "operationId": "delete_weights_models_weights_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelMessage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Weights"
+      }
+    },
     "/models/{model_id}/{task}": {
       "delete": {
         "description": "Unload a specific model from cache (model_id may contain a slash); 404 if it is not loaded",
@@ -32720,7 +33246,7 @@
         ]
       },
       "put": {
-        "description": "Create or replace an endpoint: a URL told of the events it names (every one when none). 400 for an event the\nservice never sends, for a URL that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and for a ``secret``\nthat names a setting of the service, a provider's key or a variable its child processes get.",
+        "description": "Create or replace an endpoint: a URL told of the events it names (every one when none), sent ``{event, time,\ndata}`` or its own ``body`` template filled from it (``{\"text\": \"{event}: {data.name}\"}`` for Slack). 400 for an\nevent the service never sends, a template placeholder other than {event}, {time}, {data} and {data.<field>}, a URL\nthat is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and a ``secret`` that names a setting of the\nservice, a provider's key or a variable its child processes get.",
         "operationId": "put_endpoint_queue_webhooks_endpoints__name__put",
         "parameters": [
           {
@@ -32862,7 +33388,7 @@
     },
     "/queue/webhooks/test": {
       "post": {
-        "description": "Send a ``test`` event now, to a URL or a saved endpoint, and report what it answered. A URL that is not one of\nWEBHOOK_URLS, and an endpoint, must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).",
+        "description": "Send a ``test`` event now, to a URL or a saved endpoint (in its body template's shape, ``data.message`` its\ntext), and report what it answered. A URL that is not one of WEBHOOK_URLS, and an endpoint, must be a public\naddress unless WEBHOOK_ALLOW_PRIVATE (400).",
         "operationId": "test_webhook_queue_webhooks_test_post",
         "requestBody": {
           "content": {
@@ -33394,7 +33920,7 @@
     },
     "/v1/audio/transcriptions": {
       "post": {
-        "description": "OpenAI's transcription endpoint (json and text formats).",
+        "description": "OpenAI's transcription endpoint. ``response_format``: json (the text), text, verbose_json (the text, the\nlanguage, the audio's length and the timed segments), or srt and vtt subtitles, a cue per segment. The last three\nask the model to time what it heard, which Whisper (by segment) and CTC models (by word) do; others refuse (400).",
         "operationId": "transcriptions_v1_audio_transcriptions_post",
         "requestBody": {
           "content": {
@@ -33410,7 +33936,14 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAITranscription"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"

@@ -263,7 +263,9 @@ export interface paths {
         head?: never;
         /**
          * Update Dataset
-         * @description Set the dataset's label choices.
+         * @description Set the dataset's label choices, the share of its examples held out for testing, or both. Each example's side
+         *     comes from its id, so a share changed moves examples between the sides and rewrites none; a training file then
+         *     takes the train side, and a run the side it names.
          */
         patch: operations["update_dataset_admin_datasets__dataset_id__patch"];
         trace?: never;
@@ -358,6 +360,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/datasets/{dataset_id}/to-label/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Suggestions
+         * @description Label every example without a reference by its suggestion, as GET .../to-label suggests it: a classifier's
+         *     label (one of the dataset's choices, when it has some) or a text's entities, at least ``min_confidence`` sure (a
+         *     label's confidence, the least sure entity's score). The others stay to label by hand; a reference set here is
+         *     taken away like any (PATCH .../examples/{id} with null).
+         */
+        post: operations["accept_suggestions_admin_datasets__dataset_id__to_label_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/datasets/{dataset_id}/training-file": {
         parameters: {
             query?: never;
@@ -372,7 +397,8 @@ export interface paths {
          * @description Write the dataset's labeled examples to DATA_DIR/datasets/evals/, in place of what an earlier call wrote for
          *     the task: for text-classification their input's text and their reference as its label
          *     (<dataset id>.jsonl, the text-classifier job's train_file), for token-classification the text and the
-         *     reference's entities (<dataset id>.entities.jsonl, the token-classifier job's).
+         *     reference's entities (<dataset id>.entities.jsonl, the token-classifier job's). Of a dataset that holds examples
+         *     out for testing (test_share), only the train side's.
          */
         post: operations["write_training_file_admin_datasets__dataset_id__training_file_post"];
         delete?: never;
@@ -1672,13 +1698,16 @@ export interface paths {
         /**
          * Export Rows
          * @description Every row the filters (``field=value``, ``field:gte=value``..., as in the list) and the search select, by id, as
-         *     a file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its JSON,
-         *     a field with no value empty, an undeclared text that would read back as something else as its JSON) or JSON Lines
-         *     (each row as the list gives it). POST .../_import reads either back as the same rows, but that a CSV brings back
-         *     an empty text as no value, and a field name the import changes (First Name as First_Name). Rows come without their
-         *     vector field, and an import replaces rows whole, so importing an export again drops the vectors that were given
-         *     rather than made by the field's model (those are made again). Read a page at a time as it is sent, so any number
-         *     of rows takes little memory; rows written meanwhile may or may not be in it. 404 for a table that is not there.
+         *     a file to save: CSV (a header of id, the declared fields, then the others by name; a list or an object as its
+         *     JSON, a field with no value empty, an undeclared text that would read back as something else as its JSON),
+         *     JSON Lines (each row as the list gives it), or Parquet (the CSV's columns, each of one type: a declared field's
+         *     by the schema, another's by the values it holds, JSON when they differ; made whole before it is sent). POST
+         *     .../_import reads each back as the same rows, but that a CSV brings back an empty text as no value, and a field
+         *     name the import changes (First Name as First_Name), and Parquet an undeclared field's whole number as 2.0 when
+         *     the field holds fractions too. Rows come without their vector field, and an import replaces rows whole, so
+         *     importing an export again drops the vectors that were given rather than made by the field's model (those are
+         *     made again). Read a page at a time as it is sent, so any number of rows takes little memory; rows written
+         *     meanwhile may or may not be in it. 404 for a table that is not there.
          */
         get: operations["export_rows_db__workspace___table___export_get"];
         put?: never;
@@ -1700,16 +1729,17 @@ export interface paths {
         put?: never;
         /**
          * Import Rows
-         * @description Queue the import of the request's body, a file of rows, into the table (made by its first rows if it is not
-         *     there): the task (GET /queue?kind=import&ref=<workspace>/<table> follows it). The file is streamed to disk, then
-         *     written a batch of rows at a time as PUT .../_bulk writes them, each row checked against the table's schema. A
-         *     CSV's first line names its columns (``id`` the row's id), each cell read as its declared field's type, else as a
-         *     filter reads it (a JSON list or object as one); a JSON row is an object. A row with an id replaces the row of that id; one without gets a new
-         *     one. A row that does not fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the
-         *     first ``errors`` and their lines. An import the service stopped under goes on after its last batch, writing no
-         *     row twice. 413 past MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not
-         *     there; 403 for a kept table, the service's own or a bucket, as a write of its rows is; 400 for a bad name, or no
-         *     format.
+         * @description Queue the import of the request's body, a file of rows (CSV, TSV, JSON Lines, a JSON array or Parquet), into the
+         *     table (made by its first rows if it is not there): the task (GET /queue?kind=import&ref=<workspace>/<table>
+         *     follows it). The file is streamed to disk, then written a batch of rows at a time as PUT .../_bulk writes them,
+         *     each row checked against the table's schema. A CSV's first line names its columns (``id`` the row's id), each
+         *     cell read as its declared field's type, else as a filter reads it (a JSON list or object as one); a JSON row is
+         *     an object; a Parquet row's values are its columns' types (a list or a struct as JSON, a date as its ISO text, a
+         *     null no value). A row with an id replaces the row of that id; one without gets a new one. A row that does not
+         *     fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the first ``errors`` and
+         *     their lines. An import the service stopped under goes on after its last batch, writing no row twice. 413 past
+         *     MAX_FILE_BYTES (at once when the Content-Length says so); 404 for a workspace that is not there; 403 for a kept
+         *     table, the service's own or a bucket, as a write of its rows is; 400 for a bad name, or no format.
          */
         post: operations["import_rows_db__workspace___table___import_post"];
         delete?: never;
@@ -2953,6 +2983,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/models/weights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Weights
+         * @description Delete from the local Hub cache the weights a model loads for a task, to free the disk; its next load downloads
+         *     them again. 404 when the cache holds none, 400 when they are a folder of their own (a trained model's), 409 while
+         *     a model reading them is loaded or loading.
+         */
+        delete: operations["delete_weights_models_weights_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models/{model_id}/{task}": {
         parameters: {
             query?: never;
@@ -3187,9 +3239,11 @@ export interface paths {
         get?: never;
         /**
          * Put Endpoint
-         * @description Create or replace an endpoint: a URL told of the events it names (every one when none). 400 for an event the
-         *     service never sends, for a URL that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and for a ``secret``
-         *     that names a setting of the service, a provider's key or a variable its child processes get.
+         * @description Create or replace an endpoint: a URL told of the events it names (every one when none), sent ``{event, time,
+         *     data}`` or its own ``body`` template filled from it (``{"text": "{event}: {data.name}"}`` for Slack). 400 for an
+         *     event the service never sends, a template placeholder other than {event}, {time}, {data} and {data.<field>}, a URL
+         *     that is not a public address (unless WEBHOOK_ALLOW_PRIVATE), and a ``secret`` that names a setting of the
+         *     service, a provider's key or a variable its child processes get.
          */
         put: operations["put_endpoint_queue_webhooks_endpoints__name__put"];
         post?: never;
@@ -3236,8 +3290,9 @@ export interface paths {
         put?: never;
         /**
          * Test Webhook
-         * @description Send a ``test`` event now, to a URL or a saved endpoint, and report what it answered. A URL that is not one of
-         *     WEBHOOK_URLS, and an endpoint, must be a public address unless WEBHOOK_ALLOW_PRIVATE (400).
+         * @description Send a ``test`` event now, to a URL or a saved endpoint (in its body template's shape, ``data.message`` its
+         *     text), and report what it answered. A URL that is not one of WEBHOOK_URLS, and an endpoint, must be a public
+         *     address unless WEBHOOK_ALLOW_PRIVATE (400).
          */
         post: operations["test_webhook_queue_webhooks_test_post"];
         delete?: never;
@@ -3404,7 +3459,9 @@ export interface paths {
         put?: never;
         /**
          * Transcriptions
-         * @description OpenAI's transcription endpoint (json and text formats).
+         * @description OpenAI's transcription endpoint. ``response_format``: json (the text), text, verbose_json (the text, the
+         *     language, the audio's length and the timed segments), or srt and vtt subtitles, a cue per segment. The last three
+         *     ask the model to time what it heard, which Whisper (by segment) and CTC models (by word) do; others refuse (400).
          */
         post: operations["transcriptions_v1_audio_transcriptions_post"];
         delete?: never;
@@ -3790,6 +3847,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptSuggestions */
+        AcceptSuggestions: {
+            /**
+             * Min Confidence
+             * @description Only suggestions at least this sure; unset: every one
+             */
+            min_confidence?: number | null;
+            /**
+             * Run Id
+             * @description Suggestions from this finished run's answers, else from what the traced models answered
+             */
+            run_id?: string | null;
+            /**
+             * Split
+             * @description Only the examples of this side of the split; unset: every one
+             */
+            split?: ("train" | "test") | null;
+        };
         /**
          * ActionSpec
          * @description One action, as the admin declares it.
@@ -4261,7 +4336,7 @@ export interface components {
              * @default json
              * @enum {string}
              */
-            response_format?: "json" | "text";
+            response_format?: "json" | "text" | "verbose_json" | "srt" | "vtt";
             /**
              * Temperature
              * @default 0
@@ -4833,6 +4908,13 @@ export interface components {
              */
             priority?: "high" | "normal" | "low";
             /**
+             * Split
+             * @description Of a dataset that holds examples out for testing (test_share), the examples it answers: the test side, the train side or all; a dataset without a split: every one
+             * @default test
+             * @enum {string}
+             */
+            split?: "test" | "train" | "all";
+            /**
              * Task
              * @description Unset: each example's own task, else text-generation
              */
@@ -5102,6 +5184,10 @@ export interface components {
             runs: number;
             /** Tasks */
             tasks: string[];
+            /** Test Examples */
+            test_examples: number;
+            /** Test Share */
+            test_share: number;
         };
         /** DatasetDetail */
         DatasetDetail: {
@@ -5123,6 +5209,10 @@ export interface components {
             runs: number;
             /** Tasks */
             tasks: string[];
+            /** Test Examples */
+            test_examples: number;
+            /** Test Share */
+            test_share: number;
         };
         /** DatasetExample */
         DatasetExample: {
@@ -5148,6 +5238,8 @@ export interface components {
             } | null;
             /** Source Trace Id */
             source_trace_id: string | null;
+            /** Split */
+            split?: ("train" | "test") | null;
             /** Tags */
             tags: string[];
             /** Task */
@@ -5584,6 +5676,13 @@ export interface components {
          * @description A URL an admin saved in /admin, told of the events it names.
          */
         Endpoint: {
+            /**
+             * Body
+             * @description What is POSTed in place of {event, time, data}: a JSON object whose strings may name {event}, {time}, {data} or a field of the data ({data.name}). A string that is one placeholder becomes its value as it is; in other text an object is put as its JSON, nothing as empty. None: {event, time, data}
+             */
+            body?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Description
              * @default
@@ -6039,6 +6138,8 @@ export interface components {
             } | null;
             /** Source Trace Id */
             source_trace_id: string | null;
+            /** Split */
+            split?: ("train" | "test") | null;
             /** Suggestion */
             suggestion: {
                 [key: string]: unknown;
@@ -7227,6 +7328,37 @@ export interface components {
              */
             object: "list";
         };
+        /** OpenAITranscriptSegment */
+        OpenAITranscriptSegment: {
+            /** End */
+            end: number;
+            /** Id */
+            id: number;
+            /** Start */
+            start: number;
+            /** Text */
+            text: string;
+        };
+        /**
+         * OpenAITranscription
+         * @description POST /v1/audio/transcriptions as json or verbose_json (text, srt and vtt answer as plain text)
+         */
+        OpenAITranscription: {
+            /** Duration */
+            duration?: number | null;
+            /** Language */
+            language?: string | null;
+            /** Segments */
+            segments?: components["schemas"]["OpenAITranscriptSegment"][] | null;
+            /** Task */
+            task?: "transcribe" | null;
+            /** Text */
+            text: string;
+            /** Toolkit */
+            toolkit: {
+                [key: string]: unknown;
+            };
+        };
         /**
          * ParamRef
          * @description A value given by a parameter of the view when it runs: ``{"$param": "region"}``.
@@ -8203,6 +8335,8 @@ export interface components {
             passed?: boolean | null;
             /** Schedule Id */
             schedule_id?: string | null;
+            /** Split */
+            split?: ("test" | "train" | "all") | null;
             /** Started */
             started: number | null;
             /**
@@ -8322,6 +8456,8 @@ export interface components {
             passed?: boolean | null;
             /** Schedule Id */
             schedule_id?: string | null;
+            /** Split */
+            split?: ("test" | "train" | "all") | null;
             /** Started */
             started: number | null;
             /**
@@ -8588,6 +8724,13 @@ export interface components {
              * @enum {string}
              */
             priority?: "high" | "normal" | "low";
+            /**
+             * Split
+             * @description Of a dataset that holds examples out for testing (test_share), the examples it answers: the test side, the train side or all; a dataset without a split: every one
+             * @default test
+             * @enum {string}
+             */
+            split?: "test" | "train" | "all";
             /**
              * Task
              * @description Unset: each example's own task, else text-generation
@@ -9055,6 +9198,12 @@ export interface components {
              * @default 0
              */
             temperature?: number;
+            /**
+             * Timestamps
+             * @description Also return the segments, each with its start and end; a model that cannot time its words refuses (400)
+             * @default false
+             */
+            timestamps?: boolean;
         };
         /**
          * SqlSource
@@ -9161,6 +9310,14 @@ export interface components {
              * @description POSTed to when the job finishes, besides WEBHOOK_URLS; a public address, unless WEBHOOK_ALLOW_PRIVATE
              */
             webhook_url?: string | null;
+        };
+        /**
+         * SuggestionsAccepted
+         * @description POST /admin/datasets/{id}/to-label/accept: how many examples it labeled.
+         */
+        SuggestionsAccepted: {
+            /** Accepted */
+            accepted: number;
         };
         /**
          * TableActions
@@ -10312,8 +10469,33 @@ export interface components {
         };
         /** Transcript */
         Transcript: {
-            /** Language */
+            /**
+             * Duration
+             * @description The audio's length in seconds, when known
+             */
+            duration?: number | null;
+            /**
+             * Language
+             * @description The ISO-639-1 code it was transcribed as: the one asked for, or the one detected; null when the model does not say
+             */
             language?: string | null;
+            /**
+             * Segments
+             * @description Asked for with timestamps: the text in timed pieces, in order
+             */
+            segments?: components["schemas"]["TranscriptSegment"][] | null;
+            /** Text */
+            text: string;
+        };
+        /** TranscriptSegment */
+        TranscriptSegment: {
+            /** End */
+            end: number;
+            /**
+             * Start
+             * @description Seconds from the start of the audio
+             */
+            start: number;
             /** Text */
             text: string;
         };
@@ -10436,9 +10618,14 @@ export interface components {
         UpdateDataset: {
             /**
              * Labels
-             * @description The choices a reference is picked from when labeling; empty: typed
+             * @description The choices a reference is picked from when labeling; empty: typed. Unset: as they are
              */
-            labels: string[];
+            labels?: string[] | null;
+            /**
+             * Test Share
+             * @description The share of the examples held out for testing, each by a hash of its id; 0: none. Unset: as it is
+             */
+            test_share?: number | null;
         };
         /** UpdateExample */
         UpdateExample: {
@@ -10853,6 +11040,10 @@ export interface components {
          * @description A URL saved in /admin, told of the events it names (tasks/webhooks.py).
          */
         WebhookEndpoint: {
+            /** Body */
+            body?: {
+                [key: string]: unknown;
+            } | null;
             /** Created */
             created: number;
             /** Description */
@@ -12285,6 +12476,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExamplesToLabel"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    accept_suggestions_admin_datasets__dataset_id__to_label_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptSuggestions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsAccepted"];
                 };
             };
             /** @description The body or a parameter does not fit */
@@ -15602,8 +15837,8 @@ export interface operations {
     export_rows_db__workspace___table___export_get: {
         parameters: {
             query?: {
-                /** @description csv, or jsonl: a row a line */
-                _format?: "csv" | "jsonl";
+                /** @description csv, jsonl (a row a line) or parquet */
+                _format?: "csv" | "jsonl" | "parquet";
                 /** @description Words the full-text fields must hold: every word, a "quoted phrase", -word must not, word* for words starting so */
                 _search?: string | null;
             };
@@ -15616,13 +15851,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The rows, as CSV or JSON Lines */
+            /** @description The rows, as CSV, JSON Lines or Parquet */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/jsonl": string;
+                    "application/vnd.apache.parquet": string;
                     "text/csv": string;
                 };
             };
@@ -15649,8 +15885,8 @@ export interface operations {
     import_rows_db__workspace___table___import_post: {
         parameters: {
             query?: {
-                /** @description csv, tsv, jsonl or json (an array of objects); without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl or application/json */
-                _format?: ("csv" | "tsv" | "jsonl" | "json") | null;
+                /** @description csv, tsv, jsonl, json (an array of objects) or parquet; without it, the Content-Type's: text/csv, text/tab-separated-values, application/jsonl, application/json or application/vnd.apache.parquet */
+                _format?: ("csv" | "tsv" | "jsonl" | "json" | "parquet") | null;
             };
             header?: never;
             path: {
@@ -15664,6 +15900,7 @@ export interface operations {
             content: {
                 "application/json": string;
                 "application/jsonl": string;
+                "application/vnd.apache.parquet": string;
                 "text/csv": string;
             };
         };
@@ -18689,6 +18926,47 @@ export interface operations {
             };
         };
     };
+    delete_weights_models_weights_delete: {
+        parameters: {
+            query: {
+                model_id: string;
+                task: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelMessage"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     unload_model_models__model_id___task__delete: {
         parameters: {
             query?: never;
@@ -19815,7 +20093,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OpenAITranscription"];
+                    "text/plain": string;
                 };
             };
             /** @description The body or a parameter does not fit */

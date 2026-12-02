@@ -100,6 +100,13 @@ def dry_run(client, body):
     return client.post("/workflows/dry-run", json={"spec": body, "limit": 10})
 
 
+def test_more_script_nodes_than_scripts_may_run_at_once_are_refused(client, host, tickets):
+    more = [{"id": f"S{i}", "type": "script", "settings": {"code": "def run(rows):\n    return rows"}} for i in (2, 3)]
+    edges = [{"source": "S", "output": "out", "target": "S2"}, {"source": "S2", "output": "out", "target": "S3"}]
+    r = client.post("/workflows", json=spec("def run(rows):\n    return rows", more=more, edges=edges))
+    assert r.status_code == 400 and "SCRIPT_PROCESSES" in r.json()["detail"], r.text
+
+
 def test_script_nodes_are_off_unless_the_operator_turns_them_on(client, tickets):
     r = client.post("/workflows", json=spec("def run(rows):\n    return rows"))
     assert r.status_code == 403 and "WORKFLOW_SCRIPTS" in r.json()["detail"]

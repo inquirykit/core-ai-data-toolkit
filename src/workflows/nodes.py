@@ -691,6 +691,11 @@ class ScriptNode(Settings):
 async def _check_script(step: Step) -> None:
     s, host = step.settings, step.runner.scripts
     host.allowed()
+    # Each holds a process for the whole run: more than may run at once would wait for each other for ever.
+    scripts = sum(node.type == "script" for node in step.graph.nodes.values())
+    if scripts > host.processes:
+        raise Refused(f"The workflow has {scripts} Script nodes, but {host.processes} scripts run at once "
+                      "(SCRIPT_PROCESSES), and each holds one for the whole run")
     try:
         tree = ast.parse(s.code)
     except SyntaxError as e:

@@ -307,9 +307,12 @@ class TaskRunner:
                      timeout_s: float | None = None) -> dict[str, Any]:
         """Queue a task of ``kind``; it starts when its kind has room and nothing more urgent waits. For a
         ``one_per_ref`` kind, the task of ``ref`` queued already, if there is one, rather than another.
-        ValueError for retries, retry_delay_s or timeout_s out of range (``retry_policy``)."""
+        ValueError for a priority it does not know, or retries, retry_delay_s or timeout_s out of range
+        (``retry_policy``)."""
         if kind not in self.kinds:
             raise KeyError(f"No kind of task {kind!r} is declared")
+        if priority not in PRIORITIES:
+            raise ValueError(f"priority must be one of {', '.join(PRIORITIES)}")
         policy = retry_policy(retries, retry_delay_s, timeout_s)
         if not (self.kinds[kind].one_per_ref and ref is not None):
             return await self._insert(id, job, params, schedule_id, webhook_url, kind, priority, ref, model_id, policy)
@@ -393,7 +396,7 @@ class TaskRunner:
         LOADED_FIRST_S), then the oldest."""
         ready = (row["model_id"] is None or time.time() - row["created"] >= LOADED_FIRST_S
                  or self.loaded(row["model_id"]))
-        return -PRIORITIES.get(row["priority"], PRIORITIES["normal"]), not ready, row["created"]
+        return -PRIORITIES[row["priority"]], not ready, row["created"]
 
     async def _dispatch(self) -> None:
         """Start queued tasks while their kinds have room; woken by a submit, by each task that ends, and when the
@@ -453,8 +456,7 @@ class TaskRunner:
             if row["cancel"]:
                 raise TaskCancelled()
             if kind.source is not None and self.tag is not None:
-                # A priority the queue does not know counts as normal, as it does when the queue picks (tasks/store.py).
-                self.tag(kind.source, PRIORITIES.get(row["priority"], PRIORITIES["normal"]))
+                self.tag(kind.source, PRIORITIES[row["priority"]])
             if row["timeout_s"]:
                 watchdog = asyncio.create_task(self._watch(kind, row, running), name=f"timeout-{id}")
             result = await kind.run(row)

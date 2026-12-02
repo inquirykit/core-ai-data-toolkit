@@ -304,9 +304,8 @@ class TaskStore(DocumentStore):
         queued = f"FROM {TASK} WHERE status = $queued AND kind = $kind"
         params: dict[str, Any] = {"queued": QUEUED, "kind": kind, "now": now}
         later = self._select(f"SELECT min(not_before) AS at {queued} AND not_before > $now", params)[0]["at"]
-        params.update(busy=list(busy), limit=limit, names=list(PRIORITIES), ranks=list(PRIORITIES.values()),
-                      normal=PRIORITIES["normal"])
-        urgency = "coalesce(list_extract($ranks, list_position($names, priority)), $normal)"
+        params.update(busy=list(busy), limit=limit, names=list(PRIORITIES), ranks=list(PRIORITIES.values()))
+        urgency = "list_extract($ranks, list_position($names, priority))"
         rows = self._select(f"SELECT id, kind, ref, priority, model_id, created {queued} "
                             "AND (not_before IS NULL OR not_before <= $now) "
                             "AND (ref IS NULL OR NOT list_contains($busy, ref)) "

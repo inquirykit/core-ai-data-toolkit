@@ -62,8 +62,7 @@ def test_a_kind_starts_the_most_urgent_then_a_loaded_model_then_the_oldest(store
 
 def test_a_kind_with_a_source_tags_its_tasks_model_requests(store):
     """A task's run, and the work it starts, make their model requests as its kind's source, at the task's priority,
-    untraced (models/events.py). A priority the queue does not know counts as normal, as it does in the queue; a kind
-    with no source is not tagged: its requests would be nobody's."""
+    untraced (models/events.py); a kind with no source is not tagged: its requests would be nobody's."""
     from core.priorities import LOW, NORMAL
     from models.events import background, request_context
 
@@ -77,14 +76,14 @@ def test_a_kind_with_a_source_tags_its_tasks_model_requests(store):
         tasks = TaskRunner(store, tag=background)
         tasks.add(Kind("fill", run=run, source="data", concurrency=3))
         tasks.add(Kind("delivery", run=run))
-        for ref, kind, priority in [("low", "fill", "low"), ("odd", "fill", "urgent"), ("plain", "delivery", "high")]:
+        for ref, kind, priority in [("low", "fill", "low"), ("mid", "fill", "normal"), ("plain", "delivery", "high")]:
             await tasks.submit(kind, ref=ref, priority=priority)
         await tasks.start()
         await until_async(lambda: asyncio.sleep(0, len(seen) == 3))
         await tasks.stop()
 
     asyncio.run(scenario())
-    assert [(c.source, c.priority, c.skip) for c in (seen["low"], seen["odd"])] == [("data", LOW, True),
+    assert [(c.source, c.priority, c.skip) for c in (seen["low"], seen["mid"])] == [("data", LOW, True),
                                                                                    ("data", NORMAL, True)]
     assert seen["plain"] is None
 
@@ -692,8 +691,9 @@ def test_a_run_that_fails_as_a_cancel_stops_it_logs_no_failure(store, caplog):
 
 
 @pytest.mark.parametrize("policy", [{"retries": 11}, {"retries": -1}, {"retry_delay_s": 0.5},
-                                    {"retry_delay_s": 7200}, {"timeout_s": 0}, {"timeout_s": float("inf")}])
-def test_retries_and_timeouts_out_of_range_are_refused(store, policy):
+                                    {"retry_delay_s": 7200}, {"timeout_s": 0}, {"timeout_s": float("inf")},
+                                    {"priority": "urgent"}])
+def test_retries_timeouts_and_priorities_out_of_range_are_refused(store, policy):
     tasks = TaskRunner(store)
     tasks.add(Kind("thing", run=Recorder().run, stop=Recorder().stop))
     with pytest.raises(ValueError):

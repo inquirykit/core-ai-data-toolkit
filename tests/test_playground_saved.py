@@ -37,7 +37,8 @@ def test_conversations_are_saved_listed_replaced_and_deleted(client):
     assert saved["title"] == "Capitals" and saved["columns"][0]["log"][1]["model"] == "org/a"
     assert saved["created"] == saved["updated"]
 
-    listed = client.get("/playground/conversations").json()["conversations"]
+    # Only this test's: another test of this process (the API's schema tests) may have saved some.
+    listed = [c for c in client.get("/playground/conversations").json()["conversations"] if c["id"] == saved["id"]]
     assert listed == [{"id": saved["id"], "title": "Capitals", "created": saved["created"], "updated": saved["updated"],
                        "models": ["org/a", "org/b"], "turns": 2}]
     assert client.get(f"/playground/conversations/{saved['id']}").json()["settings"]["system"] == "Be brief."
@@ -49,7 +50,7 @@ def test_conversations_are_saved_listed_replaced_and_deleted(client):
 
     assert client.delete(f"/playground/conversations/{saved['id']}").status_code == 204
     assert client.get(f"/playground/conversations/{saved['id']}").status_code == 404
-    assert client.get("/playground/conversations").json()["conversations"] == []
+    assert saved["id"] not in {c["id"] for c in client.get("/playground/conversations").json()["conversations"]}
 
     bad = {**CHAT, "columns": [{"model": "m", "log": [{"role": "system", "content": "x"}]}]}
     assert client.post("/playground/conversations", json=bad).status_code == 422
@@ -60,16 +61,18 @@ def test_presets_are_saved_by_name(client):
     r = client.post("/playground/presets", json={"name": "Terse", "system": "One word answers.", "temperature": 0.1, "max_tokens": 16})
     assert r.status_code == 201, r.text
     terse = r.json()
-    client.post("/playground/presets", json={"name": "Chatty", "system": "Elaborate."})
-    presets = client.get("/playground/presets").json()["presets"]
+    chatty = client.post("/playground/presets", json={"name": "Chatty", "system": "Elaborate."}).json()
+    # Only this test's: another test of this process (the API's schema tests) may have saved some.
+    mine = {terse["id"], chatty["id"]}
+    presets = [p for p in client.get("/playground/presets").json()["presets"] if p["id"] in mine]
     assert [p["name"] for p in presets] == ["Chatty", "Terse"]
     assert presets[0]["temperature"] == 0.7 and presets[0]["max_tokens"] == 256, "defaults"
 
     r = client.put(f"/playground/presets/{terse['id']}", json={"name": "Terse", "system": "Two words.", "temperature": 0.1, "max_tokens": 16})
     assert r.status_code == 200 and r.json()["system"] == "Two words."
-    for p in client.get("/playground/presets").json()["presets"]:
-        assert client.delete(f"/playground/presets/{p['id']}").status_code == 204
-    assert client.get("/playground/presets").json()["presets"] == []
+    for id in mine:
+        assert client.delete(f"/playground/presets/{id}").status_code == 204
+    assert not mine & {p["id"] for p in client.get("/playground/presets").json()["presets"]}
 
 
 def test_the_saved_chats_are_the_admins(client, monkeypatch):

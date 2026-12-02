@@ -196,8 +196,10 @@ def test_the_routes(client, monkeypatch):
     assert {"alert.fired", "alert.resolved", "import.finished", "vectors.finished", "copy.finished"} <= set(
         client.get("/queue/webhooks").json()["events"])
 
-    # A check reads now and changes nothing: no backup was ever made.
-    assert client.post("/admin/alerts/check", json=body).json() == {"value": None, "holds": True, "error": None}
+    # A check reads now and changes nothing. It holds while no backup was ever made; one an earlier test of this process
+    # made is seconds old.
+    checked = client.post("/admin/alerts/check", json=body).json()
+    assert checked["error"] is None and checked["holds"] is (checked["value"] is None), checked
     assert client.get("/admin/alerts").json()["rules"][0]["state"] == "unknown"
 
     assert client.delete("/admin/alerts/backup-age").status_code == 204

@@ -143,7 +143,7 @@ def test_a_run_a_busy_model_stopped_is_tried_again_from_its_last_page(client, ti
         return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
 
     monkeypatch.setattr(Classifier, "predict", busy_once)
-    monkeypatch.setattr(workflow_runner, "RETRY_DELAY_S", 1)
+    monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 1)
     body = spec([read(), CLASSIFY, write("K", "busy")], [edge("A", "B"), edge("B", "K")], page_size=1)
     workflow = client.post("/workflows", json=body).json()
     run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()

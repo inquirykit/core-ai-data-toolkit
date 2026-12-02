@@ -13,14 +13,14 @@ change adds a vector field with a model to a table that holds rows
 (``vector_added``, which api/app.py hands the table store), and by an admin
 (``fill``). Its requests are of low priority, as a workflow run's: a client's
 for the same model go first. They leave no traces. A fill a model with no
-room stopped (Unavailable) is tried again later, RETRIES times.
+room stopped (Unavailable) is tried again later (tasks/runner.py's ON_BUSY).
 """
 
 from typing import Any
 
 from core.errors import Forbidden, NotFound, Refused, Unavailable
 from db.tables import TableStore
-from tasks.runner import Kind, TaskFailed, TaskRunner, public
+from tasks.runner import ON_BUSY, Kind, TaskFailed, TaskRunner, public
 
 # The kind of task a fill is.
 KIND = "vectors"
@@ -28,9 +28,6 @@ KIND = "vectors"
 PAGE = 64
 # Days an ended fill is kept (TaskRunner.prune deletes it then).
 KEEP_DAYS = 7
-# Times a fill a busy model stopped is tried again, the first after RETRY_DELAY_S (the wait doubles each time).
-RETRIES = 3
-RETRY_DELAY_S = 60.0
 
 
 def _ref(workspace: str, table: str) -> str:
@@ -52,7 +49,7 @@ class VectorFill:
         there, Forbidden for one the service keeps, Refused for one without a vector field with a model."""
         await self.tables.without_vectors(workspace, table)
         await self.tasks.submit(KIND, ref=_ref(workspace, table), params={"workspace": workspace, "table": table},
-                                priority="low", retries=RETRIES, retry_delay_s=RETRY_DELAY_S)
+                                priority="low", **ON_BUSY)
         return await self.state(workspace, table)
 
     async def vector_added(self, workspace: str, table: str) -> None:

@@ -84,6 +84,9 @@ LOADED_FIRST_S = 600.0
 DUE_ROWS = 256
 # The most retries a task can be given (the longest wait before one is the store's MAX_RETRY_DELAY_S).
 MAX_RETRIES = 10
+# What the kinds whose work asks a model give their tasks, so one a busy model stopped (Unavailable) is tried again:
+# after a minute, then two, then four.
+ON_BUSY = {"retries": 3, "retry_delay_s": 60.0}
 
 
 class Retries(BaseModel):

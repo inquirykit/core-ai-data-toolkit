@@ -202,7 +202,8 @@ class Schedulable:
     """A kind of task that can be scheduled.
 
     ``check(name, params)`` gives back the name and params a schedule keeps, checked (a ValueError, or a Refused,
-    for what is wrong). ``submit(name, params, **fields)`` queues the task and returns its row; ``fields`` are the
+    for what is wrong). ``submit(name, params, **fields)`` queues the task and returns its row, or None when there is
+    nothing to do this time (a workflow's new rows, when none came); ``fields`` are the
     schedule's ``schedule_id``, ``webhook_url``, ``priority``, ``retries``, ``retry_delay_s`` and ``timeout_s``.
     ``delete(task)`` deletes an ended task a schedule made, with what it made, once the schedule's ``keep_last`` keeps
     it no longer (NotFound when it is gone already). A kind without one keeps every one, and its schedules no
@@ -211,7 +212,7 @@ class Schedulable:
 
     kind: str
     check: Callable[[str, dict[str, Any]], tuple[str, dict[str, Any]]]
-    submit: Callable[..., Awaitable[dict[str, Any]]]
+    submit: Callable[..., Awaitable[dict[str, Any] | None]]
     delete: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
 
 
@@ -325,7 +326,7 @@ class Scheduler:
             with contextlib.suppress(NotFound):  # another of its tasks, ending at the same time, deleted it
                 await schedulable.delete(old)
 
-    def _submit(self, row: dict[str, Any]) -> Awaitable[dict[str, Any]]:
+    def _submit(self, row: dict[str, Any]) -> Awaitable[dict[str, Any] | None]:
         """Submit the schedule's task, with its priority, webhook and retries."""
         return self.kinds[row["kind"]].submit(
             row["job"], row["params"], schedule_id=row["id"], webhook_url=row["webhook_url"], priority=row["priority"],
@@ -356,7 +357,8 @@ class Scheduler:
             else:
                 try:
                     task = await self._submit(row)
-                    submitted.append(task)
+                    if task is not None:
+                        submitted.append(task)
                 except Exception as e:  # whatever it is, this schedule's alone: the ones due after it still run
                     # A refusal (a workflow gone, a model no longer allowed) says why in a line; anything else is a bug.
                     logger.warning("Schedule %s (%s) could not submit its task: %s", row["id"], row["name"], e,

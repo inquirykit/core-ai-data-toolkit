@@ -916,6 +916,27 @@ def test_a_trigger_is_a_schedule_of_its_own_kind_kept_with_the_workflow(client, 
     assert client.get(f"/workflows/{workflow['id']}").status_code == 404
 
 
+def test_a_trigger_reading_only_new_rows_queues_no_run_while_nothing_is_new(client, tickets):
+    body = spec([read(only_new=True), write("K", "seen")], [edge("A", "K")], trigger={"interval_s": 3600})
+    workflow = client.post("/workflows", json=body).json()
+    scheduler, store = client.app.state.workflows.scheduler, client.app.state.tasks.store
+    schedule_id = trigger_of(client, workflow["id"])["id"]
+
+    def tick():
+        client.portal.call(store.mark_schedule_run, schedule_id, 0, None, 1.0)
+        return client.portal.call(scheduler.tick)
+
+    [task] = tick()
+    assert finished(client, task["id"])["rows"] == len(TICKETS)
+    assert tick() == []
+    assert client.put("/db/wf/tickets/6", json={"body": "new one"}).status_code == 201
+    [task] = tick()
+    assert finished(client, task["id"])["rows"] == 1
+    # Asked for, a run goes, new rows or not.
+    assert finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])["rows"] == 0
+    client.delete(f"/workflows/{workflow['id']}")
+
+
 def test_workflows_page_by_name_with_a_cursor(client, tickets):
     made = [client.post("/workflows", json={**spec([read(), write("K", "paged")], [edge("A", "K")]),
                                             "name": f"zz paged {i}"}).json() for i in range(3)]

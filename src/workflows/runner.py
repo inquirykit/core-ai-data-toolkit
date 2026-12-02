@@ -192,9 +192,15 @@ class WorkflowRunner:
     async def _saved(self, id: str) -> WorkflowSpec:
         return _spec_of(await self.store.get(id))
 
-    async def _scheduled(self, name: str, params: dict[str, Any], **fields: Any) -> dict[str, Any]:
-        """A schedule's run (tasks/schedule.py): its task's row. A workflow gone, or one a check now refuses, raises,
-        and the scheduler logs it and skips this time."""
+    async def _scheduled(self, name: str, params: dict[str, Any], **fields: Any) -> dict[str, Any] | None:
+        """A schedule's run (tasks/schedule.py): its task's row, or None for one that reads only new rows when none
+        came since the last run. A workflow gone, or one a check now refuses, raises, and the scheduler logs it and
+        skips this time."""
+        saved = await self.store.get(name)
+        graph = specs.check(_spec_of(saved))
+        read = graph.settings[graph.source]
+        if read.only_new and await self.tables.last_write(read.workspace, read.table) <= saved["last_read"]:
+            return None
         run = await self.start(name, priority=fields.get("priority") or "low", schedule_id=fields.get("schedule_id"))
         return await self.tasks.get(run["id"])
 

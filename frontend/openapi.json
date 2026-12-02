@@ -18609,7 +18609,7 @@
   "info": {
     "description": "A self-hosted service for small AI models and the data work around them",
     "title": "Core AI & Data toolkit",
-    "version": "0.7alpha4"
+    "version": "0.7alpha5"
   },
   "openapi": "3.1.0",
   "paths": {

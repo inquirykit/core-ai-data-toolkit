@@ -1,7 +1,7 @@
 # Core AI & Data toolkit
 
 ![status: alpha](https://img.shields.io/badge/status-alpha-orange)
-![version: 0.7alpha4](https://img.shields.io/badge/version-0.7alpha4-blue)
+![version: 0.7alpha5](https://img.shields.io/badge/version-0.7alpha5-blue)
 
 A self-hosted service for small, efficient AI models (text encoders,
 classifiers, question answering, speech, small vision and chat models) and the
@@ -13,7 +13,7 @@ It is built for models that fit beside each other on one machine and for quick
 scripts, not for large LLMs. For those, run a dedicated server (Ollama,
 LM Studio, vLLM) and let the toolkit forward to it.
 
-> **Status: alpha (0.7alpha4).** This is under active development. APIs,
+> **Status: alpha (0.7alpha5).** This is under active development. APIs,
 > settings and stored data change without notice between versions.
 
 ## What it does

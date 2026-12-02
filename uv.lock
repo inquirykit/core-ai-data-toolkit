@@ -42,7 +42,7 @@ wheels = [
 
 [[package]]
 name = "ai-toolkit"
-version = "0.7a4"
+version = "0.7a5"
 source = { virtual = "." }
 default-groups = ["cpu", "dev"]
 dependencies = [

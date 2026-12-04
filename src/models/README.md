@@ -54,7 +54,7 @@ The service checks both sides: a request that does not fit is refused before `pr
 | Method | Required | What it does |
 |---|---|---|
 | `load()` | yes | Loads the model onto `self.device`. Every attribute it sets is dropped again when the model is unloaded, which is what frees its memory. |
-| `predict(request)` | yes | Answers one request. `request` is the task's input model, already validated, with its defaults filled in; return the output model. `max_length` is `None` when the client left it out, so apply your model's own default. For `text-generation`, `/v1/chat/completions` sends a plain transcript as `request.text` and also the chat as `request.messages`; use `messages` to format it yourself, for example with the tokenizer's chat template. Add an `on_text` parameter to stream: call it with each new piece of text and stop generating once it returns False; `models.base.text_streaming(tokenizer, on_text)` gives the `generate()` arguments that do both. |
+| `predict(request)` | yes | Answers one request. `request` is the task's input model, already validated, with its defaults filled in; return the output model. `max_length` is `None` when the client left it out, so apply your model's own default. For `text-generation`, `/v1/chat/completions` sends a plain transcript as `request.text` and also the chat as `request.messages`; use `messages` to format it yourself, for example with the tokenizer's chat template. Add an `on_text` parameter to stream: call it with each new piece of text and stop generating once it returns False; `models.families._shared.text_streaming(tokenizer, on_text)` gives the `generate()` arguments that do both. |
 | `unload()` | no | Extra cleanup, for things other than dropping attributes (closing a file or a client, for example). |
 | `estimate_bytes()` | no | The memory the model will need, asked before loading so the cache can make room. The default reads the safetensors headers of its `weights_source` and sizes them in `self.dtype`; return `None` if unknown, and the cache counts what loading took. |
 | `weights_source(model_id)` | no | A classmethod: the Hub ID or local folder the model loads its files from (`load_pretrained()` and the size estimate read it), or `None` when it loads none here. The default is the model ID; the trained classifiers answer their job's folder. |
@@ -148,13 +148,13 @@ A dedicated route is only needed to match an external API's request format, as `
 
 ```
 models/
-├── base.py         # BaseModel and shared torch helpers
+├── base.py         # BaseModel: what a model file subclasses
 ├── contracts.py    # Task contracts: each task's input and output model
 ├── registry.py     # @register, discovery and (model_id, task) -> class
 ├── manager.py      # ModelManager: load, run, unload, list
 ├── cache.py        # LRU cache with memory-aware eviction and per-model locks
 ├── servers/        # Models served by OpenAI-compatible servers (MODEL_SERVERS_FILE and /admin)
-└── families/       # The model files, found at first use:
+└── families/       # The model files, found at first use (but _shared.py, the helpers several share):
     ├── generic/    # Fallbacks for any Hub ID: text tasks, vision-language (Qwen3.5, LFM2.5-VL, ...), embeddings, speech
     ├── vision/     # Apple FastVLM (text + image)
     ├── decision/   # Typed decisions: vegaml, Strands Decider

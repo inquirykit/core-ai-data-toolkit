@@ -316,7 +316,7 @@ def test_greedy_generation_leaves_out_the_sampling_knobs():
 
 
 def test_length_batches_group_similar_lengths_within_size_and_budget():
-    from models.base import length_batches
+    from models.families._shared import length_batches
 
     # Shortest first, at most two per pass.
     assert length_batches([5, 100, 6, 7, 300], size=2, budget=400) == [[0, 2], [3, 1], [4]]

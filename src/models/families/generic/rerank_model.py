@@ -19,7 +19,7 @@ not only within one.
 from typing import Any
 
 from models import BaseModel, ModelCard, register
-from models.base import length_batches, to_device, token_counts
+from models.families._shared import length_batches, to_device, token_counts
 from models.contracts import RerankInput, RerankOutput
 
 

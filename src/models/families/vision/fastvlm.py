@@ -11,7 +11,8 @@ import io
 from typing import Any
 
 from models import BaseModel, ModelCard, register
-from models.base import generated_text, remote_code_allowed
+from models.base import remote_code_allowed
+from models.families._shared import generated_text
 from models.contracts import GeneratedText, VisionLanguageInput, data_url_bytes
 
 # Placeholder token id FastVLM's remote code expands into image features.

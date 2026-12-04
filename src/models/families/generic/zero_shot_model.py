@@ -13,7 +13,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from models import BaseModel, ModelCard, register
-from models.base import fit_max_length, length_batches
+from models.families._shared import fit_max_length, length_batches
 from models.contracts import TextClassificationOutput, ZeroShotClassificationInput
 
 

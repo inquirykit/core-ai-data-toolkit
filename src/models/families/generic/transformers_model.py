@@ -8,7 +8,7 @@ from typing import Any
 from collections.abc import Callable
 
 from models import BaseModel, ModelCard, register, toolcalls
-from models.base import answer_questions, fit_max_length, length_batches, text_streaming, with_stop_strings
+from models.families._shared import answer_questions, fit_max_length, length_batches, text_streaming, with_stop_strings
 from models.contracts import GeneratedText, TextClassificationOutput, TextGenerationInput, TokenLogprobs
 
 logger = logging.getLogger(__name__)

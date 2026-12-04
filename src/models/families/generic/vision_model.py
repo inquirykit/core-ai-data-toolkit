@@ -11,7 +11,7 @@ from typing import Any
 from collections.abc import Callable
 
 from models import BaseModel, ModelCard, register
-from models.base import generated_text, text_streaming
+from models.families._shared import generated_text, text_streaming
 from models.contracts import GeneratedText, VisionLanguageInput
 
 

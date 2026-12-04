@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from models import BaseModel, ModelCard, register
-from models.base import fit_max_length, length_batches
+from models.families._shared import fit_max_length, length_batches
 from models.contracts import Entity, TokenClassificationInput, TokenClassificationOutput
 
 # Where a tag's position comes from: BIO, BIOES and BILOU.

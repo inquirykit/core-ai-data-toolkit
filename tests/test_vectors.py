@@ -663,7 +663,7 @@ def test_rows_without_a_text_to_read_come_after_the_reranked_ones():
     async def rerank(model, query, documents):
         return [len(d) / 10 for d in documents], 7
 
-    store = Vectors()
+    store = Vectors.__new__(Vectors)  # no database: _reranked reads only these two
     store.rerank, store.embed_max_chars = rerank, None
     field = Field("v", "vector", dimensions=2, model="m", from_="text")
     hits = [{"row": {"id": "a", "text": "ab"}, "score": 0.5}, {"row": {"id": "b", "text": " "}, "score": 0.9},

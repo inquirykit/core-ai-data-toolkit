@@ -52,6 +52,7 @@ from collections.abc import Sequence
 from core.errors import TooLarge
 
 from .engine import SEQUENCE, Conn, Where, on_long_pool, on_pool, quote
+from .workspaces import Workspaces
 from .schema import EMPTY, NAME, REF, Conflict, Field, TableError, TableSchema, ordered, row_type
 
 # How many steps an expanded path takes at most (author.team.lead), and how many rows of one table a step back
@@ -91,8 +92,8 @@ def expand_tree(text: str) -> dict[str, Any]:
     return tree
 
 
-class Refs:
-    """TableStore's ref fields: their checks, deletes and expansions (a mixin: tables.py builds the store)."""
+class Refs(Workspaces):
+    """TableStore's ref fields: their checks, deletes and expansions (a part of TableStore: tables.py)."""
 
     # ------------------------------------------------------------------ the joins
     def _ref_lock(self, workspace: str) -> threading.RLock:

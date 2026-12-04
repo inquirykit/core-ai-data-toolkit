@@ -11,19 +11,29 @@ import asyncio
 import functools
 import logging
 import re
+import threading
 import time
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
-from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Protocol
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 
 from core.errors import Forbidden
 
 from .actions import ActionSpec
-from .engine import on_pool, quote
+from .engine import Database, Gate, Store, on_pool, quote
 from .schema import (edges_of, row_type,
     check_name, check_workspace_name, Conflict, EDGES, EMPTY,
     encode_cursor, Field, WORKSPACES, NotFound,
     TableError, TABLES, TableSchema)
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
+    from .engine import Conn
+    from .refs import Plan
+    from .rows import Filters, Row
+    from .schema import Search
+    from .vectors import Embed, Prompts, Rerank
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +54,10 @@ class Managed:
     """A workspace the service keeps its own data in: what keeps it, and its tables with their schemas."""
     owner: str
     tables: dict[str, TableSchema]
+
+
+# The rows a table with a vector field holds at most unless told otherwise (VECTOR_MAX_ROWS is the service's).
+VECTOR_MAX_ROWS = 100_000
 
 
 # What keeps a workspace the database marks as managed when no store of this run declares it (one a store of an
@@ -67,8 +81,111 @@ class FileKeeper(Protocol):
         that leaves it empty."""
 
 
-class Workspaces:
-    """TableStore's workspaces, owners, listing and descriptions (a mixin: tables.py builds the store)."""
+class Workspaces(Store):
+    """The base of TableStore's parts (tables.py): the state they share, made here, and the workspaces, owners,
+    listing and descriptions."""
+
+    def __init__(self, database: Database, vector_max_rows: int = VECTOR_MAX_ROWS,
+                 embed_max_chars: int | None = None, *, embed: "Embed | None" = None,
+                 prompts: "Prompts | None" = None, rerank: "Rerank | None" = None):
+        super().__init__(database)
+        # What vector fields with a model embed with (api/app.py gives the model manager's); None refuses those writes
+        # (Unavailable).
+        self.embed = embed
+        # An embedding model's own prompts, which a vector field made without its prompts takes; None: it has none.
+        self.prompts = prompts
+        # What a search with a reranker reads its candidates with; None refuses those searches (Unavailable).
+        self.rerank = rerank
+        self.vector_max_rows = vector_max_rows
+        # The longest text the embedder takes (MAX_INPUT_CHARS), so a row with a longer one is refused by name.
+        self.embed_max_chars = embed_max_chars
+        # What keeps the buckets' bytes; None refuses making a bucket (Unavailable).
+        self.files: FileKeeper | None = None
+        # Told that a workspace was dropped, while the schema lock is still held (so it is not made again meanwhile):
+        # what is kept beside a workspace goes with it (views/, which db/ cannot import: api/app.py adds Views.forget).
+        # Blocking; a failure is logged, as the workspace is gone already.
+        self.on_drop: list[Callable[[str], None]] = []
+        # Told (workspace, table) once a schema change made a vector field with a model: the rows there have none yet
+        # (ingest/'s fill, which db/ cannot import: api/app.py adds VectorFill.vector_added). A failure is logged.
+        self.on_vector_added: list[Callable[[str, str], Awaitable[None]]] = []
+        # Loaded once, kept current by this process's schema changes. Once loaded it is read without the lock,
+        # which only schema changes take, so a slow one (a scan of every row, an index build, a drop) holds up the
+        # other schema changes and not every request.
+        self._schemas: Schemas | None = None
+        self._loaded = False
+        # workspace -> its edge types
+        self._edge_types: dict[str, set] = {}
+        # (workspace, table) -> the write its full-text index holds up to (None: no index), when it was last built
+        # and how long that took (time.time(), seconds), and a lock per table for its rebuilds (rows.py).
+        self._fulltext_seq: dict[tuple[str, str], int | None] = {}
+        self._fulltext_built: dict[tuple[str, str], tuple[float, float]] = {}
+        self._rebuild_locks: dict[tuple[str, str], threading.Lock] = {}
+        # (workspace, table) -> the lock its actions run under, one at a time (rows.py).
+        self._acting: dict[tuple[str, str], threading.Lock] = {}
+        self._schema_lock = threading.RLock()
+        # (workspace, table) of tables a write made and dropped again as it failed (ddl.py's _making), until one is
+        # made again: a write that found one there before the drop runs again to make it (rows.py's _fits), where
+        # one an admin dropped is gone for it. Changed under the schema lock.
+        self._unmade: set[tuple[str, str]] = set()
+        # (workspace, table) -> its gate: its writes share it, a change of its schema has it alone (ddl.py). Got under
+        # a lock of their own, as writes never take the schema lock.
+        self._gates: dict[tuple[str, str], Gate] = {}
+        self._gates_lock = threading.Lock()
+        # workspace -> its ref lock (refs.py), got under the gates' lock.
+        self._ref_locks: dict[str, threading.RLock] = {}
+        # Workspaces the service keeps its own data in, as its stores declare them: made by the service, written
+        # only by their store, admin-only through /db (api/table_routes.py), never made or dropped there.
+        self.managed: dict[str, Managed] = {}
+        # The workspaces the database marks as managed, declared by a store of this run or not (UNDECLARED).
+        self._marked: set = set()
+        # Kept tables: a prefix of table names -> what keeps every table so named, in any workspace (``keep``).
+        self.kept: dict[str, str] = {}
+
+    if TYPE_CHECKING:
+        # What the parts call of each other, for the type checker: each is made in the part named.
+
+        # ddl.py
+        def _gate(self, workspace: str, table: str) -> Gate: ...
+        def _making(self, workspace: str, tables: Sequence[str], edge_types: Sequence[str],
+                    owner: str | None = None) -> AbstractContextManager[None]: ...
+        def _create_table(self, workspace: str, table: str, schema: TableSchema = ..., *,
+                          owner: str | None = None) -> dict[str, Any]: ...
+        def _set_schema(self, workspace: str, table: str, new: TableSchema, *,
+                        owner: str | None = None) -> TableSchema: ...
+        def _drop_table(self, workspace: str, table: str, *, owner: str | None = None, if_empty: bool = False,
+                        whole_workspace: bool = False) -> bool: ...
+        def _drop_edge_type(self, workspace: str, edge_type: str, *, owner: str | None = None) -> None: ...
+
+        # refs.py
+        def _ref_lock(self, workspace: str) -> threading.RLock: ...
+        def _joined(self, workspace: str) -> set: ...
+        def _check_ref_targets(self, workspace: str, table: str, schema: TableSchema) -> None: ...
+        def _check_unreferenced(self, workspace: str, table: str) -> None: ...
+        def _check_ref_rows(self, db: Conn, workspace: str, table: str, old: TableSchema,
+                            new: TableSchema) -> None: ...
+        def _settle_refs(self, db: Conn, workspace: str, written: dict[str, Sequence[str]],
+                         deleted: dict[str, Sequence[str]]) -> None: ...
+        def _plan(self, workspace: str, table: str, tree: dict[str, Any]) -> Plan: ...
+        def _expand_rows(self, workspace: str, rows: list[Row], plan: Plan, count: list[int]) -> None: ...
+
+        # rows.py
+        def _writing(self, workspace: str = "", tables: Iterable[str] = ()) -> AbstractContextManager[Conn]: ...
+        def _read_rows(self, workspace: str, table: str, rest: str, params: dict[str, Any], *, vector: bool = False,
+                       source: str | None = None) -> list[Row]: ...
+        def _bulk_get(self, workspace: str, table: str, ids: list[str]) -> list[dict[str, Any]]: ...
+        def _delete_ids(self, db: Conn, workspace: str, table: str, ids: list[str]) -> None: ...
+        def _filtered(self, workspace: str, table: str, filters: Filters, search: str | None,
+                      rank: Search | None = None) -> tuple[str | None, str, dict[str, Any]]: ...
+        def _count(self, workspace: str, table: str, filters: Filters = (), search: str | None = None) -> int: ...
+
+        # vectors.py
+        def _check_room(self, workspace: str, table: str, schema: TableSchema, ids: Sequence[str],
+                        db=None) -> None: ...
+        async def _probed(self, workspace: str, table: str, schema: TableSchema,
+                          owner: str | None) -> TableSchema: ...
+        async def _embedded(self, workspace: str, puts: dict[str, list[Row]], owner: str | None, patch: bool = False,
+                            touched: Sequence[str] = (),
+                            refused: list[tuple[int, str]] | None = None) -> dict[str, list[Row]]: ...
 
     def manage(self, workspace: str, owner: str, tables: dict[str, TableSchema]) -> None:
         """Keep ``workspace`` for a store of the service's, with these tables: made, or brought up to date, when

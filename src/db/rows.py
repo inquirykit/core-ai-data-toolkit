@@ -57,6 +57,7 @@ from core.errors import Refused
 
 from .actions import check_inc, resolved, saved
 from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
+from .workspaces import Workspaces
 from .refs import expand_tree
 from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
     Field, filter_by, IGNORE, MAX_ANY_WORDS, merge_patch, OPERATORS, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
@@ -128,8 +129,8 @@ def words_held(words: str, text: str) -> tuple[str, dict[str, Any]]:
     return "(" + " AND ".join(f"contains({words}, ' ' || $_word{i} || ' ')" for i in range(len(found))) + ")", params
 
 
-class Rows:
-    """TableStore's reads and writes of rows (a mixin: tables.py builds the store)."""
+class Rows(Workspaces):
+    """TableStore's reads and writes of rows (a part of TableStore: tables.py)."""
 
     @contextmanager
     def _writing(self, workspace: str = "", tables: Iterable[str] = ()) -> Iterator[Conn]:

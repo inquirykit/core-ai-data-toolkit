@@ -47,11 +47,10 @@ from .schema import (row_type, any_words,
     check_name, check_row, EMPTY,
     Field, MAX_K, NotFound, TableError, TableSchema)
 from .rows import Filters, Row
+from .workspaces import Workspaces
 
 logger = logging.getLogger(__name__)
 
-# The rows a table with a vector field holds at most unless told otherwise (VECTOR_MAX_ROWS is the service's).
-VECTOR_MAX_ROWS = 100_000
 # A search reads every vector of its table, about 2 ns a number: past this many (some 4 ms) it is a long call, so a
 # large table's searches never hold the threads quick reads need, and a small table's never wait behind a long query.
 LONG_SEARCH_NUMBERS = 2_000_000
@@ -85,8 +84,8 @@ Prompts = Callable[[str], Awaitable[dict[str, str]]]
 Rerank = Callable[[str, str, list[str]], Awaitable[tuple[list[float], int]]]
 
 
-class Vectors:
-    """TableStore's vector fields: embedding, room, nearest rows (a mixin: tables.py builds the store)."""
+class Vectors(Workspaces):
+    """TableStore's vector fields: embedding, room, nearest rows (a part of TableStore: tables.py)."""
 
     def _check_room(self, workspace: str, table: str, schema: TableSchema, ids: Sequence[str], db=None) -> None:
         """TooLarge if writing rows with these ids would add rows to a table with a vector field past

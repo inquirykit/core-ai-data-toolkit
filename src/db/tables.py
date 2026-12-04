@@ -75,18 +75,14 @@ as ``files`` does for buckets, since db/ cannot import those packages; and
 written before have no vectors (ingest/ fills them).
 """
 
-import threading
-from collections.abc import Awaitable, Callable
-
 from .ddl import SCAN_BATCH, Ddl  # noqa: F401
-from .engine import Database, Gate, Store
 from .refs import BACK_LIMIT, EXPAND_DEPTH, Refs  # noqa: F401
 from .rows import Filters, Rows, decoded, split_words, words_held  # noqa: F401
 from .actions import ActionName, ActionSpec  # noqa: F401
 from .schema import TableSchema  # noqa: F401
-from .vectors import PROBE, VECTOR_MAX_ROWS, Embed, Prompts, Rerank, Vectors  # noqa: F401
-from .workspaces import (DEFAULT, FILES, KEPT_PREFIX, UNDECLARED, FileKeeper, Managed, Schemas,  # noqa: F401
-                         Workspaces)
+from .vectors import PROBE, Embed, Prompts, Rerank, Vectors  # noqa: F401
+from .workspaces import (DEFAULT, FILES, KEPT_PREFIX, UNDECLARED, VECTOR_MAX_ROWS, FileKeeper, Managed,  # noqa: F401
+                         Schemas, Workspaces)
 # Also importable from here: what the packages above use of schema.py, which they do not import (tests/test_layers.py,
 # PUBLIC: db/ is theirs as db, db.tables, db.graph and db.specs).
 from .schema import (EMPTY, Conflict, Field, QueryText, TableError, check_id, check_name, decode_cursor, decode_place,  # noqa: F401
@@ -96,62 +92,6 @@ from .schema import (DIRECTIONS, FIELD, FILTER, GRAPH_MAX_EDGES, GRAPH_MAX_NODES
                      MAX_K, MAX_NAME, MAX_PROMPT, MAX_SEARCH, NAME, ON_DELETE, SIMILARITIES, TYPES)
 
 
-class TableStore(Workspaces, Ddl, Refs, Rows, Vectors, Store):
-    """The /db tables of every workspace, as the module's docstring tells: its parts are the mixins it is made of,
-    which share the state made here."""
-
-    def __init__(self, database: Database, vector_max_rows: int = VECTOR_MAX_ROWS,
-                 embed_max_chars: int | None = None, *, embed: Embed | None = None,
-                 prompts: Prompts | None = None, rerank: Rerank | None = None):
-        super().__init__(database)
-        # What vector fields with a model embed with (api/app.py gives the model manager's); None refuses those writes
-        # (Unavailable).
-        self.embed = embed
-        # An embedding model's own prompts, which a vector field made without its prompts takes; None: it has none.
-        self.prompts = prompts
-        # What a search with a reranker reads its candidates with; None refuses those searches (Unavailable).
-        self.rerank = rerank
-        self.vector_max_rows = vector_max_rows
-        # The longest text the embedder takes (MAX_INPUT_CHARS), so a row with a longer one is refused by name.
-        self.embed_max_chars = embed_max_chars
-        # What keeps the buckets' bytes; None refuses making a bucket (Unavailable).
-        self.files: FileKeeper | None = None
-        # Told that a workspace was dropped, while the schema lock is still held (so it is not made again meanwhile):
-        # what is kept beside a workspace goes with it (views/, which db/ cannot import: api/app.py adds Views.forget).
-        # Blocking; a failure is logged, as the workspace is gone already.
-        self.on_drop: list[Callable[[str], None]] = []
-        # Told (workspace, table) once a schema change made a vector field with a model: the rows there have none yet
-        # (ingest/'s fill, which db/ cannot import: api/app.py adds VectorFill.vector_added). A failure is logged.
-        self.on_vector_added: list[Callable[[str, str], Awaitable[None]]] = []
-        # Loaded once, kept current by this process's schema changes. Once loaded it is read without the lock,
-        # which only schema changes take, so a slow one (a scan of every row, an index build, a drop) holds up the
-        # other schema changes and not every request.
-        self._schemas: Schemas | None = None
-        self._loaded = False
-        # workspace -> its edge types
-        self._edge_types: dict[str, set] = {}
-        # (workspace, table) -> the write its full-text index holds up to (None: no index), when it was last built
-        # and how long that took (time.time(), seconds), and a lock per table for its rebuilds (rows.py).
-        self._fulltext_seq: dict[tuple[str, str], int | None] = {}
-        self._fulltext_built: dict[tuple[str, str], tuple[float, float]] = {}
-        self._rebuild_locks: dict[tuple[str, str], threading.Lock] = {}
-        # (workspace, table) -> the lock its actions run under, one at a time (rows.py).
-        self._acting: dict[tuple[str, str], threading.Lock] = {}
-        self._schema_lock = threading.RLock()
-        # (workspace, table) of tables a write made and dropped again as it failed (ddl.py's _making), until one is
-        # made again: a write that found one there before the drop runs again to make it (rows.py's _fits), where
-        # one an admin dropped is gone for it. Changed under the schema lock.
-        self._unmade: set[tuple[str, str]] = set()
-        # (workspace, table) -> its gate: its writes share it, a change of its schema has it alone (ddl.py). Got under
-        # a lock of their own, as writes never take the schema lock.
-        self._gates: dict[tuple[str, str], Gate] = {}
-        self._gates_lock = threading.Lock()
-        # workspace -> its ref lock (refs.py), got under the gates' lock.
-        self._ref_locks: dict[str, threading.RLock] = {}
-        # Workspaces the service keeps its own data in, as its stores declare them: made by the service, written
-        # only by their store, admin-only through /db (api/table_routes.py), never made or dropped there.
-        self.managed: dict[str, Managed] = {}
-        # The workspaces the database marks as managed, declared by a store of this run or not (UNDECLARED).
-        self._marked: set = set()
-        # Kept tables: a prefix of table names -> what keeps every table so named, in any workspace (``keep``).
-        self.kept: dict[str, str] = {}
+class TableStore(Ddl, Refs, Rows, Vectors):
+    """The /db tables of every workspace, as the module's docstring tells: its parts are the classes it is made of, each
+    on Workspaces, which makes the state they share."""

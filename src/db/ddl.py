@@ -32,6 +32,7 @@ from core.errors import TooLarge, Unavailable
 
 from .actions import ActionSpec, check_actions, saved
 from .engine import Clash, Conn, Gate, conflicted, db_message, on_pool, quote, retried
+from .workspaces import Workspaces
 from .schema import (column_type, edges_of, fts_schema, row_type, row_type_name,
     BUCKET, check_name, Conflict, EMPTY, INDEXABLE, NotFound, observe, TableError, TABLES, TableSchema)
 
@@ -59,8 +60,8 @@ def converted(value: str, kind: str) -> str:
     return f"json_transform_strict({value}, '{_structure(kind)}')"
 
 
-class Ddl:
-    """TableStore's tables, edge types, schemas and indexes (a mixin: tables.py builds the store)."""
+class Ddl(Workspaces):
+    """TableStore's tables, edge types, schemas and indexes (a part of TableStore: tables.py)."""
 
     def _ensure(self, workspace: str, tables: Sequence[str], graph: bool | None = None) -> None:
         """Make the tables missing among ``tables``, as graph tables (whose rows edges can join) if ``graph``.

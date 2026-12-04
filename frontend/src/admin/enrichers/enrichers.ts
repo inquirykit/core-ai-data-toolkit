@@ -6,13 +6,35 @@
 import { parseHash } from "../../shared/browser";
 import type { Status } from "../../shared/types";
 import { fmtAgo, fmtMs, statusOf } from "../../shared/format";
-import {
-  type EnricherInfo,
-  type EnricherSpec,
-  type EnricherTerms,
-  type EnrichResult,
-  type EnrichStatus,
-} from "../../shared/types";
+import type { Schemas } from "../../shared/api";
+
+// --------------------------------------------------------------- API types
+// The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
+export type EntityType = Schemas["EntityType"];
+/** Every type, in order: keyed by the API's, so tsc fails on one missing. */
+const ENTITY_TYPE_ORDER: Record<EntityType, null> = {
+  ipv4: null, ipv6: null, cidr: null, asn: null, domain: null, url: null, email: null, phone: null, md5: null, sha1: null,
+  sha256: null, cve: null, crypto_wallet: null, generic: null,
+};
+
+export const ENTITY_TYPES = Object.keys(ENTITY_TYPE_ORDER) as EntityType[];
+/** An enricher's request, as the API's answers carry it: every field, defaults included. */
+type EnricherRequest = Schemas["RequestSpec-Output"];
+/** PUT /enrichers/{name} body; what the file holds. */
+export type EnricherSpec = Omit<Schemas["EnricherInfo"], "builtin" | "overridden" | "secret_set" | "allowed" | "usable" | "state" | "request"> & {
+  request: EnricherRequest;
+};
+
+export type EnricherTerms = EnricherSpec["terms"];
+/** One entry of GET /enrichers, and the reply of GET/PUT /enrichers/{name}. */
+export type EnricherInfo = Schemas["EnricherInfo"];
+export type EnricherList = Schemas["EnricherList"];
+export type EnrichResult = Schemas["EnrichResult"];
+export type EnrichStatus = EnrichResult["status"];
+/** The bodies of POST /enrich and POST /enrichers/{name}/test */
+export type EnrichBody = Schemas["EnrichRequest"];
+export type EnricherTestBody = Schemas["TestRequest"];
+export type EnricherTest = Schemas["EnricherTest"];
 
 // ------------------------------------------------------------------ hash
 export type EnricherLocation =

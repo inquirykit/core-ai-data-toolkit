@@ -8,7 +8,7 @@ import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { Facts, Notice, StatusDot, SubmitButton } from "../../shared/components";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { VerifyReport } from "../../shared/types";
+import type { VerifyReport } from "./evidence";
 import { issuesBySeq, verifySummary, workspaceQuery } from "./evidence";
 
 type IssueGroup = ReturnType<typeof issuesBySeq>[number];

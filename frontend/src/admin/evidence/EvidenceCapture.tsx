@@ -12,7 +12,7 @@ import { errorText } from "../../shared/query";
 import { CodeBlock, Disclosure, Facts, Notice, StatusLabel, SubmitButton, type Fact } from "../../shared/components";
 import { fmtBytes, fmtIso } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Capture, CaptureRecord } from "../../shared/types";
+import type { Capture, CaptureRecord } from "./evidence";
 import { pretty } from "../../shared/json";
 import { DEFAULT_WORKSPACE, enrichmentLine, evidenceHash, shortHash, workspaceQuery } from "./evidence";
 import { DetailSkeleton } from "../layout";

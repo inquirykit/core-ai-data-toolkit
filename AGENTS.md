@@ -185,7 +185,8 @@ frontend    React pages, typed from the API's schema                          th
   `shared/components.tsx`. The shadcn components in `frontend/src/components/ui/` are owned here.
 - An admin section is an entry in `shared/nav.ts` plus its view in `admin/sections.tsx`; tsc fails when one lacks
   the other. One set up once and seldom opened is a tab of Settings (`under: "settings"`), not a menu entry. A section with parts gets a folder `admin/<name>/`: its view `<Name>Section.tsx`, its parts, and its
-  logic in `<name>.ts` beside its test. A large one groups its parts by area in subfolders, each area's logic beside
+  logic in `<name>.ts` beside its test, with its names for the API's types (`shared/types.ts` keeps those more than one
+  section reads). A large one groups its parts by area in subfolders, each area's logic beside
   its test, and keeps at its top what the areas share (`admin/data/`: `tables/`, `graph/`, `views/`, `query/`,
   `buckets/`).
 

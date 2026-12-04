@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { CodeBlock, Facts, Field, Notice, SubmitButton } from "../../shared/components";
-import type { EnricherTest, EnricherTestBody, EntityType } from "../../shared/types";
+import type { EnricherTest, EnricherTestBody, EntityType } from "./enrichers";
 import { OutputValue, ResultCard, type TypeChoice, TypeSelect } from "./EnrichersLookup";
 
 /** Runs the saved enricher against one value, without the cache, and shows the request it made. */

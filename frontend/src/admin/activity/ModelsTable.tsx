@@ -1,7 +1,7 @@
 // The "By model" tab of Activity & logs: each model's figures over the range shown.
 import { fmtAgo, fmtInt, fmtMs, fmtPct } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Timeline } from "../../shared/types";
+import type { Timeline } from "./activity";
 
 type ModelFigures = Timeline["models"][number];
 

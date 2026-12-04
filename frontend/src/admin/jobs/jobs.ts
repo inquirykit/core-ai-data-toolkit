@@ -8,7 +8,22 @@
 
 import { AUTOGLUON_PREFIX, modelHref, TRAINED_PREFIX } from "../../shared/model-browser/catalog";
 import { cadenceBody, cadenceForm, type CadenceForm } from "../../shared/tasks";
-import type { Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule, ScheduleBody, WebhookDelivery, WebhookTest } from "../../shared/types";
+import type { Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule } from "../../shared/types";
+import type { Schemas } from "../../shared/api";
+
+// --------------------------------------------------------------- API types
+// The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
+/** The body of POST /jobs */
+export type SubmitJobBody = Schemas["SubmitJob"];
+/** The body of POST /jobs/schedules and PUT /jobs/schedules/{id}: one of ``cron`` and ``interval_s`` */
+export type ScheduleBody = Schemas["ScheduleSpec"];
+export type Webhooks = Schemas["Webhooks"];
+/** One event's delivery to one URL, retried with backoff */
+export type WebhookDelivery = Schemas["WebhookDelivery"];
+export type WebhookTest = Schemas["WebhookTestResult"];
+/** A URL saved in /admin, told of the events it names; the body of PUT /queue/webhooks/endpoints/{name} is ``EndpointBody`` */
+export type WebhookEndpoint = Schemas["WebhookEndpoint"];
+export type EndpointBody = Schemas["Endpoint"];
 
 // ------------------------------------------------------------------- jobs
 /** The latest jobs the Jobs section lists. */

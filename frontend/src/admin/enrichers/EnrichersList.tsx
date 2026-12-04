@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { StatusDot } from "../../shared/components";
-import type { EnricherInfo, EnricherList } from "../../shared/types";
+import type { EnricherInfo, EnricherList } from "./enrichers";
 import { enricherHash, origin, usability, type EnricherLocation } from "./enrichers";
 import { ListCard, NavRow, NewLink, NoRows } from "../layout";
 

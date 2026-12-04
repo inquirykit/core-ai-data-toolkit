@@ -7,7 +7,7 @@ import { EmptyCard, StatusDot } from "../../shared/components";
 import { fmtAgo, plural } from "../../shared/format";
 import { errorText, poll } from "../../shared/query";
 import { POLL_IDLE_MS } from "../../shared/tasks";
-import type { AlertMeasure, AlertRule } from "../../shared/types";
+import type { AlertMeasure, AlertRule } from "./alerts";
 import { DetailSkeleton, ListCard, MasterDetail, NavRow, NewLink, NoRows } from "../layout";
 import { AlertEditor } from "./AlertsEditor";
 import { alertHash, fmtCondition, fmtValue, locationFromHash, stateTone, type AlertLocation } from "./alerts";

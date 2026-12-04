@@ -23,10 +23,10 @@ import { errorText, poll, useReloadOn } from "../../shared/query";
 import { cadenceBody, cadenceForm, describeCadence, POLL_ACTIVE_MS, taskStatus, type CadenceForm } from "../../shared/tasks";
 import { Pager, useCursorPages } from "../layout";
 import { CadenceFields, ConfirmButton, Field, Notice, Pane, SelectField, StatusBadge, StatusLabel, SubmitButton } from "../../shared/components";
-import type { Status } from "../../shared/types";
+import type { Priority, Schedule, Status } from "../../shared/types";
 import { fmtAgo, fmtClock, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Dataset, Example, Priority, Run, Schedule, Threshold } from "../../shared/types";
+import type { Dataset, Example, Run, Threshold } from "./evals";
 import {
   compareHref,
   DATASET,

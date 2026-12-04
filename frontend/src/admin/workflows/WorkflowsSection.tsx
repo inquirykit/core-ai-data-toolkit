@@ -7,7 +7,7 @@ import { EmptyCard } from "../../shared/components";
 import { fmtAgo, fmtClock } from "../../shared/format";
 import { DataGrid } from "../../shared/grid";
 import { errorText } from "../../shared/query";
-import type { WorkflowInfo } from "../../shared/types";
+import type { WorkflowInfo } from "./workflows";
 import { DetailSkeleton, LoadedCard, Pager, useCursorPages } from "../layout";
 import { locationFromHash, workflowHash, type WorkflowLocation } from "./workflows";
 import { describeCadence } from "../../shared/tasks";

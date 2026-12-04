@@ -9,17 +9,24 @@ import type { Edge, Node, XYPosition } from "@xyflow/react";
 import { parseHash } from "../../shared/browser";
 import { fmtInt, plural } from "../../shared/format";
 import { valueKey } from "../../shared/form-schema";
-import type {
-  WorkflowEdge,
-  WorkflowEdgeCount,
-  WorkflowNode,
-  WorkflowNodeCount,
-  WorkflowNodeType,
-  WorkflowRun,
-  WorkflowSpec,
-  WorkflowTrigger,
-} from "../../shared/types";
 import { cadenceBody, cadenceForm, isActive, POLL_ACTIVE_MS, type CadenceForm } from "../../shared/tasks";
+import type { Schemas } from "../../shared/api";
+
+// --------------------------------------------------------------- API types
+// The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
+/** A workflow as it is saved and sent: its nodes, edges, page size and trigger */
+export type WorkflowSpec = Schemas["WorkflowSpec"];
+export type WorkflowNode = Schemas["Node"];
+export type WorkflowEdge = Schemas["Edge"];
+export type WorkflowTrigger = Schemas["Trigger"];
+/** A saved workflow: its spec with its id, schedule and times */
+export type WorkflowInfo = Schemas["WorkflowInfo"];
+/** A node type of the editor's palette, with its settings' JSON Schema */
+export type WorkflowNodeType = Schemas["WorkflowNodeType"];
+export type WorkflowRun = Schemas["WorkflowRun"];
+export type WorkflowDryRun = Schemas["WorkflowDryRun"];
+export type WorkflowNodeCount = Schemas["WorkflowNodeCount"];
+export type WorkflowEdgeCount = Schemas["WorkflowEdgeCount"];
 
 // ------------------------------------------------------------------- hash
 export type WorkflowLocation = { view: "list" } | { view: "new" } | { view: "edit"; id: string };

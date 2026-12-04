@@ -11,7 +11,8 @@ import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { CodeBlock, ConfirmButton, Disclosure, Facts, Field, Notice, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
-import type { EnrichBody, EnrichResponse, EnrichResult, EntityType } from "../../shared/types";
+import type { EnrichResponse } from "../../shared/types";
+import type { EnrichBody, EnrichResult, EntityType } from "./enrichers";
 import { fmtFreshness, fmtOutput, statusLabel } from "./enrichers";
 
 /** The type a lookup names, or "" to detect it. */

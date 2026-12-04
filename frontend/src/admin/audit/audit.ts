@@ -3,7 +3,12 @@
 // entry's outcome and key.
 
 import type { Status } from "../../shared/types";
-import type { AuditEntry } from "../../shared/types";
+import type { Schemas } from "../../shared/api";
+
+// --------------------------------------------------------------- API types
+// The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
+/** A change made through the API, as the audit log keeps it (GET /admin/audit) */
+export type AuditEntry = Schemas["AuditEntry"];
 
 export type AuditMethod = "" | "POST" | "PUT" | "PATCH" | "DELETE";
 export type AuditOutcome = "" | "ok" | "refused" | "failed";

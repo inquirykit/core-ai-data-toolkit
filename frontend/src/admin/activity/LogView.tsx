@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { StatusDot } from "../../shared/components";
 import { fmtTime } from "../../shared/format";
-import type { LogLine } from "../../shared/types";
+import type { LogLine } from "./activity";
 
 /** Each level's colour: the dot of its lines and of the level filter's options. */
 export const LEVEL_COLOR: Record<LogLine["level"], string> = {

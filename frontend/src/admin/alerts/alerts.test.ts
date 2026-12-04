@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AlertMeasure } from "../../shared/types";
+import type { AlertMeasure } from "./alerts";
 import { alertHash, fmtCheck, fmtCondition, fmtFilters, fmtValue, locationFromHash, sentRule } from "./alerts";
 
 const ERROR_RATE: AlertMeasure = {

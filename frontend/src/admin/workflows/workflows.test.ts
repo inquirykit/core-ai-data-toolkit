@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cadenceForm } from "../../shared/tasks";
-import type { WorkflowNodeType, WorkflowSpec } from "../../shared/types";
+import type { WorkflowNodeType, WorkflowSpec } from "./workflows";
 import {
   COLUMN,
   edgeLabel,

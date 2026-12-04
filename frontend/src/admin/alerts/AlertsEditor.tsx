@@ -8,7 +8,7 @@ import { useApi } from "../../shared/api";
 import { ConfirmButton, Facts, Notice, StatusDot, SubmitButton } from "../../shared/components";
 import { fmtAgo, fmtClock } from "../../shared/format";
 import type { UiSchema } from "../../shared/schema-form";
-import type { AlertBody, AlertMeasure, AlertRule } from "../../shared/types";
+import type { AlertBody, AlertMeasure, AlertRule } from "./alerts";
 import { SpecFooter, useSpecEditor } from "../spec-editor";
 import { ALERTS, alertHash, fmtCheck, fmtCondition, fmtFilters, fmtValue, NEW_RULE, sentRule, stateTone } from "./alerts";
 

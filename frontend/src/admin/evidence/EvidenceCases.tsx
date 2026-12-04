@@ -10,7 +10,7 @@ import { errorText } from "../../shared/query";
 import { Notice, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtIso, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Annotation, CaptureSummary, EvidenceCase } from "../../shared/types";
+import type { Annotation, CaptureSummary, EvidenceCase } from "./evidence";
 import { CASES, captureLabel, DEFAULT_WORKSPACE, evidenceHash, shortHash, timestampState, workspaceQuery } from "./evidence";
 import { ListCard, LoadedCard, NavRow } from "../layout";
 import { LedgerCard } from "./EvidenceLedger";

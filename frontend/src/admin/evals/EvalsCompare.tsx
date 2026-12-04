@@ -12,7 +12,7 @@ import { errorText } from "../../shared/query";
 import { EmptyCard } from "../../shared/components";
 import { fmtInt, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Comparison, Dataset } from "../../shared/types";
+import type { Comparison, Dataset } from "./evals";
 import { TONE_CLASS, evalsHref, fmtScore, inputPreview, metricLabel, outputPreview, referencePreview, scoreTone } from "./evals";
 import { MetricChip } from "./EvalsRun";
 import { EntityChips, ReportChips } from "./EvalsReport";

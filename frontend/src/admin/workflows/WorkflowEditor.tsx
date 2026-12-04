@@ -17,7 +17,7 @@ import { plural } from "../../shared/format";
 import { poll } from "../../shared/query";
 import { cadenceBody } from "../../shared/tasks";
 import type { TasksResponse } from "../../shared/task-io/schema";
-import type { WorkflowDryRun, WorkflowInfo, WorkflowNodeType, WorkflowRun } from "../../shared/types";
+import type { WorkflowDryRun, WorkflowInfo, WorkflowNodeType, WorkflowRun } from "./workflows";
 import { WorkflowCanvas } from "./WorkflowCanvas";
 import { WorkflowRuns } from "./WorkflowRuns";
 import {

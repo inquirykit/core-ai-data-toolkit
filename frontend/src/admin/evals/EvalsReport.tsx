@@ -9,7 +9,7 @@
 import { cn } from "@/lib/utils";
 import { fmtInt } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { RunSummary } from "../../shared/types";
+import type { RunSummary } from "./evals";
 import { TONE_CLASS, fmtShare, scoreTone } from "./evals";
 
 export type ClassificationReport = NonNullable<RunSummary["classification"]>;

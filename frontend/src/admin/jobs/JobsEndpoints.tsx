@@ -13,7 +13,7 @@ import { ConfirmButton, Field, Heading, Notice, SubmitButton } from "../../share
 import { formValue } from "../../shared/form-schema";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { SchemaForm, useApiSchema, type FormSchema, type SchemaFormHandle, type UiSchema } from "../../shared/schema-form";
-import type { EndpointBody, WebhookEndpoint, Webhooks } from "../../shared/types";
+import type { EndpointBody, WebhookEndpoint, Webhooks } from "./jobs";
 import { fmtEndpointEvents, fmtWebhookTest, WEBHOOKS } from "./jobs";
 
 export function EndpointsBlock({ webhooks }: { webhooks: Webhooks }) {

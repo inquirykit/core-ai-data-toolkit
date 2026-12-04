@@ -12,7 +12,7 @@ import { EmptyCard, SelectInput, StatusLabel } from "../../shared/components";
 import { fmtAgo, fmtClock, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { errorText } from "../../shared/query";
-import type { AuditEntry } from "../../shared/types";
+import type { AuditEntry } from "./audit";
 import {
   ACTOR_OPTIONS,
   actorLabel,

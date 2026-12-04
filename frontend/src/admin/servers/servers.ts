@@ -4,9 +4,23 @@
 
 import { parseHash } from "../../shared/browser";
 import type { KV } from "../../shared/components";
-import type { Status } from "../../shared/types";
+import type { ModelEntry, ModelServerInfo, Status } from "../../shared/types";
 import { parseJsonObject } from "../../shared/json";
-import type { Backend, BackendProbe, ModelEntry, ModelServerInfo, ModelTask, Provider } from "../../shared/types";
+import type { Schemas } from "../../shared/api";
+
+// --------------------------------------------------------------- API types
+// The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
+/** GET /admin/model-servers, and the reply of every change to it. */
+export type ModelServers = Schemas["ModelServers"];
+export type ProviderInfo = Schemas["ProviderInfo"];
+/** One backend as given: what it leaves out is its provider's setting, or the default. */
+export type Backend = Schemas["Backend"];
+export type ModelTask = ModelEntry["task"];
+/** PUT /admin/model-servers/providers/{name} body. */
+export type Provider = Schemas["Provider"];
+/** POST /admin/model-servers/probe */
+export type ModelServerProbe = Schemas["ModelServerProbe"];
+export type BackendProbe = Schemas["BackendProbe"];
 
 /** What the section shows, the entries and the providers (GET /admin/model-servers): what every change here changes. */
 export const MODEL_SERVERS = ["get", "/admin/model-servers"] as const;

@@ -4,7 +4,7 @@ import { useApi } from "../../shared/api";
 import { useHash } from "../../shared/browser";
 import { errorText } from "../../shared/query";
 import { EmptyCard } from "../../shared/components";
-import { ENTITY_TYPES } from "../../shared/types";
+import { ENTITY_TYPES } from "./enrichers";
 import { locationFromHash } from "./enrichers";
 import { DetailSkeleton, MasterDetail } from "../layout";
 import { EnricherEditor } from "./EnrichersEditor";

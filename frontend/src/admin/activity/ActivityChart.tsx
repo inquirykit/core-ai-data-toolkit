@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent } fro
 import type { ECharts } from "echarts/core";
 import { alpha, EChart, TOOLTIP_BOX, tooltipHtml, useChartColors, type ChartEvents, type ChartOption, type TooltipRow } from "../../shared/echart";
 import { fmtCompact, fmtMs, fmtTime, statusOf } from "../../shared/format";
-import type { ModelEvent, Timeline } from "../../shared/types";
+import type { ModelEvent, Timeline } from "./activity";
 import { clusterByX, fmtBucket, fmtStamp, panRange, zoomRange, type Range } from "./activity";
 import { bucketRows, isolated, mid, stackedColumns, useWidth } from "../charts";
 import { EVENT_STYLE } from "./EventsFeed";

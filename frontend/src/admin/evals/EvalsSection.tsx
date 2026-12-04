@@ -12,7 +12,7 @@ import { useHash } from "../../shared/browser";
 import { errorText } from "../../shared/query";
 import { EmptyCard, Field, Notice, SubmitButton } from "../../shared/components";
 import { fmtInt, plural } from "../../shared/format";
-import type { Dataset } from "../../shared/types";
+import type { Dataset } from "./evals";
 import { DATASETS, evalsFromHash, evalsHref } from "./evals";
 import { CompareView } from "./EvalsCompare";
 import { DatasetView } from "./EvalsDataset";

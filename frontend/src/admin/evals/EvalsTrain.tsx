@@ -15,7 +15,7 @@ import { Notice, SelectField, SubmitButton } from "../../shared/components";
 import { formSchema } from "../../shared/form-schema";
 import { plural } from "../../shared/format";
 import { SchemaForm, type SchemaFormHandle } from "../../shared/schema-form";
-import type { Dataset, TrainingTask } from "../../shared/types";
+import type { Dataset, TrainingTask } from "./evals";
 import { trainingSchema } from "./evals";
 
 /** What a model learns from the examples: the task its training file is written for (keyed by the API's, so tsc

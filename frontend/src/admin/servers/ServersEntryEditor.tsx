@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { ConfirmButton, Field, Heading, Notice, SelectField, SubmitButton } from "../../shared/components";
-import type { ModelServerInfo, ModelServerProbe, ModelServers } from "../../shared/types";
+import type { ModelServerInfo } from "../../shared/types";
+import type { ModelServerProbe, ModelServers } from "./servers";
 import { emptyBackend, entryForm, entryFromForm, formKey, MODEL_SERVERS, ORIGIN, serversHash, validateEntry, type BackendForm, type EntryForm } from "./servers";
 import { BackendEditor } from "./ServersBackendEditor";
 

@@ -12,7 +12,7 @@ import { useApi } from "../../shared/api";
 import { Facts, Field, Heading, Notice, StatusDot, SubmitButton, StatusBadge } from "../../shared/components";
 import { fmtAgo, fmtClock } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { WebhookDelivery, Webhooks } from "../../shared/types";
+import type { WebhookDelivery, Webhooks } from "./jobs";
 import { fmtDeliveryTries, fmtWebhookTest } from "./jobs";
 import { EndpointsBlock } from "./JobsEndpoints";
 import { LoadedCard } from "../layout";

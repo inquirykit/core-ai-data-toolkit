@@ -15,7 +15,7 @@ import {
   viewOf,
   zoomRange,
 } from "./activity";
-import type { LogLine, RequestRow } from "../../shared/types";
+import type { LogLine, RequestRow } from "./activity";
 
 const NOW = 1_700_000_000;
 

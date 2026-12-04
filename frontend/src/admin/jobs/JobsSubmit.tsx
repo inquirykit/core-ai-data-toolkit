@@ -13,7 +13,8 @@ import { useApi } from "../../shared/api";
 import { Field, Notice, SelectField, SubmitButton } from "../../shared/components";
 import { formSchema } from "../../shared/form-schema";
 import { SchemaForm, type SchemaFormHandle } from "../../shared/schema-form";
-import type { JobType, Priority, SubmitJobBody } from "../../shared/types";
+import type { JobType, Priority } from "../../shared/types";
+import type { SubmitJobBody } from "./jobs";
 import { EMPTY_RETRY_FORM, JOBS, QUEUE, retryBody, validateRetryForm, type RetryForm } from "./jobs";
 import { PRIORITY_OPTIONS } from "../../shared/tasks";
 

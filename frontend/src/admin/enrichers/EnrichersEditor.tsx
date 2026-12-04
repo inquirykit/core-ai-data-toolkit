@@ -11,7 +11,7 @@ import { useApi } from "../../shared/api";
 import { formValue } from "../../shared/form-schema";
 import type { UiSchema } from "../../shared/schema-form";
 import { ConfirmButton, Notice, StatusDot, SubmitButton } from "../../shared/components";
-import type { EnricherInfo, EnricherSpec, EntityType } from "../../shared/types";
+import type { EnricherInfo, EnricherSpec, EntityType } from "./enrichers";
 import { enricherHash, NEW_SPEC, origin, sentSpec, TERMS, usability, type EditedSpec } from "./enrichers";
 import { SpecFooter, useSpecEditor } from "../spec-editor";
 import { TestCard } from "./EnrichersTest";

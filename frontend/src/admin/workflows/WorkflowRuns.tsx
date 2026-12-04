@@ -12,7 +12,7 @@ import { CodeBlock, Disclosure, Facts, StatusLabel, SubmitButton, type Fact } fr
 import { fmtAgo, fmtClock, fmtInt } from "../../shared/format";
 import { DataGrid } from "../../shared/grid";
 import { errorText } from "../../shared/query";
-import type { WorkflowRun, WorkflowSpec } from "../../shared/types";
+import type { WorkflowRun, WorkflowSpec } from "./workflows";
 import { LoadedCard } from "../layout";
 import { isActive, taskStatus } from "../../shared/tasks";
 import { modelsRan, sameAsSaved, WORKFLOW_RUNS } from "./workflows";

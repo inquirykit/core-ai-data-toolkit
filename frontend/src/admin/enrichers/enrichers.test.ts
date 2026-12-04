@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EnricherSpec } from "../../shared/types";
+import type { EnricherSpec } from "./enrichers";
 import { enricherHash, fmtFreshness, fmtOutput, locationFromHash, origin, sentSpec, statusLabel, usability } from "./enrichers";
 
 const spec: EnricherSpec = {

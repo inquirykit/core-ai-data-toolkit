@@ -3,7 +3,21 @@
 // log filter. No React here, so it is tested directly (activity.test.ts).
 
 import { parseHash } from "../../shared/browser";
-import type { LogLine, RequestRow } from "../../shared/types";
+import type { Schemas } from "../../shared/api";
+import type { operations } from "../../shared/api-schema";
+
+// --------------------------------------------------------------- API types
+// The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
+/** GET /admin/timeline: the request metrics of GET /admin/stats over any range. */
+export type Timeline = Schemas["Timeline"];
+export type ModelEvent = Schemas["ModelEvent"];
+export type RequestRow = Schemas["RequestRow"];
+export type LogLine = Schemas["LogLine"];
+export type Logs = Schemas["Logs"];
+export type Trace = Schemas["Trace"];
+/** GET /admin/requests?feedback=: which feedback a request's first input got. */
+export type FeedbackFilter = NonNullable<NonNullable<operations["recent_requests_admin_requests_get"]["parameters"]["query"]>["feedback"]>;
+export type TraceCapture = Schemas["TraceCapture"];
 
 /** Unix seconds. */
 export interface Range {

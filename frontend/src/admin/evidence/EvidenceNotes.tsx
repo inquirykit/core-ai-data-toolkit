@@ -10,7 +10,7 @@ import { downloadResponse } from "../../shared/browser";
 import { SubmitButton } from "../../shared/components";
 import { fmtIso, plural } from "../../shared/format";
 import { errorText } from "../../shared/query";
-import type { Annotation } from "../../shared/types";
+import type { Annotation } from "./evidence";
 import { LoadedCard } from "../layout";
 import { workspaceQuery } from "./evidence";
 

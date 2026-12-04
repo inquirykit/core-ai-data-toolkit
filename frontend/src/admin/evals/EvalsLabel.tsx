@@ -20,7 +20,7 @@ import { errorText } from "../../shared/query";
 import { ConfirmButton, Field, Notice, Pane, SelectField, SubmitButton } from "../../shared/components";
 import { fmtInt } from "../../shared/format";
 import { entitySegments } from "../../shared/task-io/build";
-import type { Dataset, Run } from "../../shared/types";
+import type { Dataset, Run } from "./evals";
 import {
   DATASET,
   DATASETS,

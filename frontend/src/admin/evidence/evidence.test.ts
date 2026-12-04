@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { queryString } from "../../shared/api";
-import type { VerifyReport } from "../../shared/types";
+import type { VerifyReport } from "./evidence";
 import {
   captureLabel,
   enrichmentLine,

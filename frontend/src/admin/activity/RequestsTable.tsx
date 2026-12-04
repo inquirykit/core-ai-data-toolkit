@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { StatusLabel } from "../../shared/components";
 import { fmtMs, fmtTime, statusOf } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { RequestRow, Status } from "../../shared/types";
+import type { Status } from "../../shared/types";
+import type { RequestRow } from "./activity";
 import { GOOD_FEEDBACK, type RequestItem } from "./activity";
 
 /** A request's outcome: its label and colour, here and in the trace dialog. */

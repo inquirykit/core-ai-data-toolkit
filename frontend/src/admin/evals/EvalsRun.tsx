@@ -21,7 +21,7 @@ import { POLL_ACTIVE_MS, taskStatus } from "../../shared/tasks";
 import { ConfirmButton, EmptyCard, Field, Pane, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtInt, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { Dataset, MetricsInfo, Run, RunItem, RunSummary } from "../../shared/types";
+import type { Dataset, MetricsInfo, Run, RunItem, RunSummary } from "./evals";
 import {
   DATASET,
   DATASETS,

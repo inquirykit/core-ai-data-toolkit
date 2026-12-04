@@ -13,7 +13,7 @@ import { ConfirmButton, Field, Notice, StatusDot, SubmitButton } from "../../sha
 import { formValue } from "../../shared/form-schema";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { SchemaForm, useApiSchema, type SchemaFormHandle, type UiSchema } from "../../shared/schema-form";
-import type { ModelServers, Provider, ProviderInfo } from "../../shared/types";
+import type { ModelServers, Provider, ProviderInfo } from "./servers";
 import { HOSTED_PROVIDER_PRESETS, MODEL_SERVERS, ORIGIN, PROVIDER_PRESETS, providerNameProblem } from "./servers";
 
 export function ProvidersCard({ data }: { data: ModelServers }) {

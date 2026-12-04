@@ -30,7 +30,7 @@ import {
   thresholdText,
   trainingSchema,
 } from "./evals";
-import type { Run } from "../../shared/types";
+import type { Run } from "./evals";
 
 describe("hashes", () => {
   it("reads the evals location", () => {

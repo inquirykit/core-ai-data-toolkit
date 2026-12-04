@@ -4,7 +4,7 @@ import { CircleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Facts } from "../../shared/components";
-import type { ModelServers } from "../../shared/types";
+import type { ModelServers } from "./servers";
 import { ProvidersCard } from "./ServersProviders";
 
 export function OverviewView({ data }: { data: ModelServers }) {

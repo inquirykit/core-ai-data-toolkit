@@ -7,8 +7,52 @@
 
 import { parseHash } from "../../shared/browser";
 import { plural } from "../../shared/format";
-import type { Status } from "../../shared/types";
-import type { CaptureSummary, EnrichmentItem, VerifyReport } from "../../shared/types";
+import type { EnrichResponse, Status } from "../../shared/types";
+import type { Schemas } from "../../shared/api";
+
+// --------------------------------------------------------------- API types
+// The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
+export type EvidenceCase = Schemas["EvidenceCase"];
+export type CaptureSummary = Schemas["CaptureSummary"];
+export type Annotation = Schemas["Annotation"];
+/** A capture an evidence search found (GET /evidence/search), from any case of the workspace */
+export type SearchHit = Schemas["SearchHit"];
+export type VerifyReport = Schemas["VerifyReport"];
+
+// The signed record itself is a format of its own (evidence/record.py), which the API serves as it is.
+interface CaptureArtifact {
+  name: string;
+  mediaType: string;
+  size: number;
+  sha256: string;
+}
+
+/** The signed record (schema evidence-capture/record/v3; v2 before workspaces) */
+export type CaptureRecord = {
+  schema: string;
+  seq: number;
+  captureId: string;
+  /** The workspace whose chain it is in; v2 records have none (they are the default workspace's) */
+  workspaceId?: string;
+  caseId: string;
+  receivedAt: string;
+  prevRecordHash: string;
+  service: { name: string; version: string; signingKeySha256: string };
+  artifacts: CaptureArtifact[];
+  /** What the extension sent, verbatim */
+  client: Record<string, unknown>;
+  enrichment: { skipped: true } | { startedAt: string; finishedAt: string; items: EnrichmentItem[] };
+};
+
+export interface EnrichmentItem {
+  value: string;
+  type: string;
+  results?: EnrichResponse;
+  error?: string;
+}
+
+/** GET /evidence/captures/{id} */
+export type Capture = Omit<Schemas["Capture"], "record"> & { record: CaptureRecord };
 
 // ------------------------------------------------------------------ hash
 export interface EvidenceLocation {

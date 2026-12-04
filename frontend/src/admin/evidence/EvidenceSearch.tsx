@@ -11,7 +11,7 @@ import { errorText } from "../../shared/query";
 import { SelectInput } from "../../shared/components";
 import { fmtIso, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import type { EvidenceCase, SearchHit } from "../../shared/types";
+import type { EvidenceCase, SearchHit } from "./evidence";
 import { captureLabel, EMPTY_SEARCH, evidenceHash, marked, searchHash, searchQuery, searchTerms, type EvidenceSearch, type SearchSort } from "./evidence";
 import { LoadedCard, NavRow, Pager, useCursorPages } from "../layout";
 

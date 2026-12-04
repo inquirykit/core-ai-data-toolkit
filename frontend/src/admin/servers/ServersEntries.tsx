@@ -3,7 +3,8 @@
 import { ServerCog } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StatusDot } from "../../shared/components";
-import type { ModelServerInfo, ModelServers } from "../../shared/types";
+import type { ModelServerInfo } from "../../shared/types";
+import type { ModelServers } from "./servers";
 import { backendLabel, ORIGIN, serversHash, STATUS_COLOR, type ServersLocation } from "./servers";
 import { ListCard, NavRow, NewLink, NoRows } from "../layout";
 

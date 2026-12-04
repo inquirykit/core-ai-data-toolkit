@@ -2,7 +2,8 @@
 // kind's label and colour (EVENT_STYLE) is also the chart's and the legend's.
 import { StatusLabel } from "../../shared/components";
 import { fmtMs, fmtTime, statusOf } from "../../shared/format";
-import type { ModelEvent, Status } from "../../shared/types";
+import type { Status } from "../../shared/types";
+import type { ModelEvent } from "./activity";
 
 /**
  * Each kind of model event: its label and colour (status hues, so the chart and the feed agree). Still tuples,

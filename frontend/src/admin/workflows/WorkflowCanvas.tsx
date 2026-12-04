@@ -27,7 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { TaskInfo } from "../../shared/task-io/schema";
-import type { WorkflowNodeType } from "../../shared/types";
+import type { WorkflowNodeType } from "./workflows";
 import { NodePanel } from "./NodePanel";
 import { COLUMN, edgeLabel, flowEdge, freePlace, linkProblem, nextNodeId, nodeBadge, nodeSummary, outputsOf, type Counts, type StepEdge, type StepNode } from "./workflows";
 

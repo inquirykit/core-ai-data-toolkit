@@ -21,7 +21,7 @@ import { useDebounced, useHash } from "../../shared/browser";
 import { Segmented, SelectInput, StatusDot } from "../../shared/components";
 import { fmtInt, fmtMs, fmtPct, plural } from "../../shared/format";
 import { errorText, poll } from "../../shared/query";
-import type { FeedbackFilter, LogLine, Logs, ModelEvent, Timeline, TraceCapture } from "../../shared/types";
+import type { FeedbackFilter, LogLine, Logs, ModelEvent, Timeline, TraceCapture } from "./activity";
 import {
   contextSpan,
   DEFAULT_SPAN,

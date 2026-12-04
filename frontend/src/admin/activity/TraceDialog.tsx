@@ -14,7 +14,7 @@ import { useApi, ApiError } from "../../shared/api";
 import { errorText } from "../../shared/query";
 import { Field, Pane, Segmented, SelectField, StatusLabel, SubmitButton } from "../../shared/components";
 import { fmtMs, plural, statusOf } from "../../shared/format";
-import type { Trace, TraceCapture } from "../../shared/types";
+import type { Trace, TraceCapture } from "./activity";
 import { DATASETS, evalsHref } from "../evals/evals";
 import { GOOD_FEEDBACK } from "./activity";
 import { STATUS_STYLE } from "./RequestsTable";

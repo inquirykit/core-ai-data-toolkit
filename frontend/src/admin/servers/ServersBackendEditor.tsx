@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { CodeEditor } from "../../shared/code-editor";
 import { Disclosure, Field, KVRows, SelectField, SelectInput, StatusDot, type SelectOption } from "../../shared/components";
-import type { BackendProbe, ProviderInfo } from "../../shared/types";
+import type { BackendProbe, ProviderInfo } from "./servers";
 import { BACKEND_KINDS, PROBE, type BackendForm, type BackendKind } from "./servers";
 
 export function BackendEditor(props: {

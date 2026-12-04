@@ -6,7 +6,22 @@
 import { parseHash } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
 import { taskStatus } from "../../shared/tasks";
-import type { Dataset, MetricSummary, Run, Threshold } from "../../shared/types";
+import type { Schemas } from "../../shared/api";
+import type { operations } from "../../shared/api-schema";
+
+// --------------------------------------------------------------- API types
+// The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
+/** POST /admin/datasets/{id}/training-file?task=: what a model learns from a dataset's examples. */
+export type TrainingTask = NonNullable<NonNullable<operations["write_training_file_admin_datasets__dataset_id__training_file_post"]["parameters"]["query"]>["task"]>;
+export type Dataset = Schemas["Dataset"];
+export type Example = Schemas["DatasetExample"];
+export type Run = Schemas["Run"];
+export type Threshold = Schemas["Threshold"];
+export type RunItem = Schemas["RunItem"];
+export type MetricSummary = Schemas["MetricSummary"];
+export type RunSummary = Schemas["RunSummary"];
+export type Comparison = Schemas["Comparison"];
+export type MetricsInfo = Schemas["MetricsInfo"];
 
 // ------------------------------------------------------------------ hashes
 export interface EvalsLocation {

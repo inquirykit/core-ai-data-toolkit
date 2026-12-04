@@ -65,10 +65,6 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo }) {
   const { dataset } = props;
   const [tab, setTab] = useState(dataset.examples && !dataset.runs ? "examples" : dataset.runs ? "runs" : "examples");
 
-  const query = useQuery({
-    queryKey: [...DATASET, dataset.id],
-    queryFn: ({ signal }) => client.get("/admin/datasets/{dataset_id}", { params: { path: { dataset_id: dataset.id } }, signal }),
-  });
   // A page of the runs, newest first, polled on every tab while one of them has an activity: more will happen to it
   // (queued, running or being judged).
   const runPages = useCursorPages(dataset.id);
@@ -79,13 +75,20 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo }) {
   });
   const shownRuns = runPage.data?.runs ?? null;
   const nextRuns = runPage.data?.next ?? undefined;
+  // Polled with the page, for its counts: runs are made and deleted meanwhile (by a schedule, its keep_last, a client).
+  const query = useQuery({
+    queryKey: [...DATASET, dataset.id],
+    queryFn: ({ signal }) => client.get("/admin/datasets/{dataset_id}", { params: { path: { dataset_id: dataset.id } }, signal }),
+    ...poll(shownRuns?.some((r) => !!r.activity) ? POLL_ACTIVE_MS : 0),
+  });
   // The newest runs, as many as one page takes, to pick from (a finished run to compare or take suggestions from, a
-  // schedule's newest run): read as a tab opens and as a run of the page starts or ends, not with each poll.
+  // schedule's newest run): read as a tab opens and as a run of the page starts, moves on (queued, running, judged)
+  // or ends, not with each poll.
   const picks = useQuery({
     queryKey: [...DATASET, dataset.id, "runs"],
     queryFn: ({ signal }) => client.get("/admin/runs", { params: { query: { dataset_id: dataset.id, limit: 500 } }, signal }),
   });
-  useReloadOn(shownRuns?.flatMap((r) => (r.activity ? [r.id] : [])).join(" ") ?? "", picks.refetch);
+  useReloadOn(shownRuns?.flatMap((r) => (r.activity ? [`${r.id}:${r.activity.kind}`] : [])).join(" ") ?? "", picks.refetch);
   const runs = picks.data?.runs ?? null;
   // The examples change only by what is done here (or by traces saved to the dataset): a page loaded once, not with
   // each poll.

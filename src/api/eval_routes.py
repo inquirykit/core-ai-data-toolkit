@@ -8,18 +8,17 @@ example. Every route needs the admin key.
 """
 
 import asyncio
-import json
 from collections import Counter
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import Field, StringConstraints
 
 from core.bodies import NoExtra
 from core.config import Config
 from evals.runner import RunTemplate
-from evals.store import TRAINING
+from evals.store import TRAINING, Example, parse_jsonl
 from tasks.schedule import KEEP_LAST, Cadence
 from evals.scoring import DEFAULT_RUBRIC, METRICS, Judge
 from core.errors import NotFound, Refused
@@ -57,13 +56,6 @@ class AcceptSuggestions(NoExtra):
 class UpdateExample(NoExtra):
     reference: Any = Field(..., description="The expected answer, as a label or text, or the expected result; null takes "
                                             "it away, so the example is to label again")
-
-
-class Example(NoExtra):
-    input: dict[str, Any] = Field(..., description="The request input, as POST /inference takes it")
-    reference: Any | None = Field(None, description="The expected answer: text, or the expected result")
-    task: str | None = Field(None, max_length=64)
-    tags: list[str] = Field(default_factory=list, max_length=16)
 
 
 class AddExamples(NoExtra):
@@ -118,28 +110,12 @@ async def list_examples(store: deps.Evals, dataset_id: str, limit: int = Query(1
     return {**responses.page("examples", examples, after), "total": dataset["examples"]}
 
 
-def _parse_jsonl(text: str) -> list[dict[str, Any]]:
-    examples = []
-    for n, line in enumerate(text.splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError as e:
-            raise Refused(f"Line {n} is not JSON: {e}") from None
-        if not isinstance(row, dict) or not isinstance(row.get("input"), dict):
-            raise Refused(f"Line {n} needs an object with an \"input\" object")
-        examples.append(Example(input=row["input"], reference=row.get("reference"), task=row.get("task"),
-                                tags=list(row.get("tags") or [])[:16]).model_dump())
-    return examples
-
-
 @router.post("/datasets/{dataset_id}/examples", **responses.answering(responses.ExamplesAdded))
 async def add_examples(store: deps.Evals, requests: deps.Monitoring, dataset_id: str, body: AddExamples):
     """Add examples given directly, copied from traces, or parsed from JSON Lines; any mix."""
     examples = [e.model_dump() for e in body.examples]
     if body.jsonl:
-        examples += await asyncio.to_thread(_parse_jsonl, body.jsonl)
+        examples += await asyncio.to_thread(parse_jsonl, body.jsonl)
     if not examples and not body.trace_ids:
         raise Refused("Give examples, trace_ids or jsonl")
     added = 0
@@ -191,11 +167,12 @@ async def delete_example(store: deps.Evals, dataset_id: str, example_id: str):
 
 @router.get("/datasets/{dataset_id}/export", response_class=PlainTextResponse)
 async def export_dataset(store: deps.Evals, dataset_id: str):
-    """The examples as JSON Lines."""
+    """The examples as JSON Lines, sent a page at a time as they are read, which POST .../examples takes back (its
+    ``jsonl``)."""
     dataset = await store.dataset(dataset_id)
-    text = await store.export(dataset_id)
+    lines = await store.export(dataset_id)
     name = "".join(c if c.isalnum() or c in "-_" else "_" for c in dataset["name"]) or "dataset"
-    return PlainTextResponse(text, media_type="application/jsonl",
+    return StreamingResponse(lines, media_type="application/jsonl",
                              headers={"Content-Disposition": f'attachment; filename="{name}.jsonl"'})
 
 

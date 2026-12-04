@@ -327,7 +327,8 @@ export interface paths {
         };
         /**
          * Export Dataset
-         * @description The examples as JSON Lines.
+         * @description The examples as JSON Lines, sent a page at a time as they are read, which POST .../examples takes back (its
+         *     ``jsonl``).
          */
         get: operations["export_dataset_admin_datasets__dataset_id__export_get"];
         put?: never;

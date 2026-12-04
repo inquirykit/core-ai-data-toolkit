@@ -34,6 +34,9 @@ import uuid
 from typing import Any
 from collections.abc import AsyncIterator
 
+from pydantic import Field
+
+from core.bodies import NoExtra
 from core.errors import NotFound, Refused
 from db import Database, DocumentStore, Where, on_long_pool, on_pool
 from db.tables import (TableSchema, TableStore, decode_cursor, decode_place, decoded, encode_cursor, encode_place,
@@ -77,6 +80,8 @@ TABLES: dict[str, TableSchema] = {
 }
 # Examples are read this many at a time (runs, exports, training files).
 EXAMPLE_PAGE = 500
+# What an export keeps of each example.
+EXPORTED = ("id", "task", "input", "reference", "tags", "source_model_id", "source_output")
 # The order of a dataset's examples, oldest first, which its pages and its runs go in, and its items' pages too (by
 # their example's). A page goes on after the last one's place in it (Where.after), never from an offset, so an
 # example deleted meanwhile does not make it skip another. Not by _seq: an example rewritten (labeled) gets a new one,
@@ -182,6 +187,33 @@ def _loads(raw: Any) -> Any:
         return json.loads(raw)
     except (TypeError, ValueError):
         return raw
+
+
+# An example to add: what POST .../examples takes, and each line of an export (parse_jsonl). A comment, not a
+# docstring, which the API's schema would show.
+class Example(NoExtra):
+    input: dict[str, Any] = Field(..., description="The request input, as POST /inference takes it")
+    reference: Any | None = Field(None, description="The expected answer: text, or the expected result")
+    task: str | None = Field(None, max_length=64)
+    tags: list[str] = Field(default_factory=list, max_length=16)
+
+
+def parse_jsonl(text: str) -> list[dict[str, Any]]:
+    """The examples of JSON Lines as ``EvalStore.export`` writes them (its other keys are dropped); Refused naming the
+    first line that is not one."""
+    examples = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError as e:
+            raise Refused(f"Line {n} is not JSON: {e}") from None
+        if not isinstance(row, dict) or not isinstance(row.get("input"), dict):
+            raise Refused(f"Line {n} needs an object with an \"input\" object")
+        examples.append(Example(input=row["input"], reference=row.get("reference"), task=row.get("task"),
+                                tags=list(row.get("tags") or [])[:16]).model_dump())
+    return examples
 
 
 class EvalStore(DocumentStore):
@@ -468,15 +500,17 @@ class EvalStore(DocumentStore):
                     rows.append({"text": text, "label": label(as_text)})
         return rows
 
-    async def export(self, dataset_id: str) -> str:
-        """The examples as JSON Lines, one object per line, as POST .../examples takes them back."""
+    async def export(self, dataset_id: str) -> AsyncIterator[str]:
+        """The examples as JSON Lines, one object per line, as parse_jsonl reads them back: a page of lines at a time,
+        to be sent as they come, so a dataset of any size takes one page of memory. NotFound before any is read."""
         await self.dataset(dataset_id)
-        lines = []
-        async for page in self.every_example(dataset_id):
-            lines += [json.dumps({k: e.get(k) for k in ("id", "task", "input", "reference", "tags", "source_model_id",
-                                                         "source_output")}, ensure_ascii=False, default=str)
-                      for e in page]
-        return "\n".join(lines) + ("\n" if lines else "")
+
+        async def lines() -> AsyncIterator[str]:
+            async for page in self.every_example(dataset_id):
+                yield "".join(json.dumps({k: e.get(k) for k in EXPORTED}, ensure_ascii=False, default=str) + "\n"
+                              for e in page)
+
+        return lines()
 
     # ------------------------------------------------------------------ runs
     @on_pool

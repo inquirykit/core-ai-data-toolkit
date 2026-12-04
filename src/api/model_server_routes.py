@@ -12,21 +12,22 @@ a client of these routes.
 A provider's API key is for its URL: the URL cannot change while it has one, a
 new provider cannot take one already set, and no enricher or remote may name it
 (settings.check_secret_name), so the admin key alone cannot send a key to
-another host. A key is never answered, only whether one is set.
+another host. A key is never answered, only whether one is set. These rules
+are ServerStore's (models/servers/entries.py); the routes run its edits on a
+thread, since it reads and writes the files.
 """
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.config import Config
 from models import ModelManager, servers
 from models.servers import (
-    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, key_variable,
-    new_commands, provider_key, tasks,
+    REMOTE_TASKS, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, key_variable, provider_key, tasks,
 )
-from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError
+from core.errors import NotFound
 from . import audit, deps, responses
 from .settings import SecretRequest, save_secret
 
@@ -44,9 +45,9 @@ def _store() -> ServerStore:
     return ServerStore.from_config()
 
 
-def _listing(manager: ModelManager, store: ServerStore, notes: list[str] = ()) -> dict[str, Any]:
+async def _listing(manager: ModelManager, store: ServerStore, notes: list[str] = ()) -> dict[str, Any]:
     """Everything the Model servers section shows."""
-    effective = store.effective()
+    effective = await asyncio.to_thread(store.effective)
     serving = {e.info.model_id: e.model.backend for e in manager.cache.entries.values() if e.model.backend}
     providers = []
     for name, provider in sorted(effective.providers.items()):
@@ -71,7 +72,7 @@ def _listing(manager: ModelManager, store: ServerStore, notes: list[str] = ()) -
         "file": str(store.file),
         "file_exists": store.file.is_file(),
         "saved_file": str(store.saved),
-        "commands_allowed": Config.MODEL_SERVERS_ALLOW_COMMANDS,
+        "commands_allowed": store.allow_commands,
         "tasks": tasks(),
         "remote_tasks": list(REMOTE_TASKS),
         "providers": providers,
@@ -81,18 +82,12 @@ def _listing(manager: ModelManager, store: ServerStore, notes: list[str] = ()) -
     }
 
 
-async def _apply(manager: ModelManager, store: ServerStore) -> list[str]:
-    """Serve what the files say now; notes on what that did."""
+async def _applied(manager: ModelManager, store: ServerStore) -> dict[str, Any]:
+    """Serve what the files say now, and the listing, with notes on what that did."""
     loaded = {e.info.model_id for e in manager.cache.entries.values()}
     changed = await servers.reload(manager.cache)
-    return [f"{m} was unloaded; its next request loads it from the new entry" for m in changed if m in loaded]
-
-
-def _save(write) -> None:
-    try:
-        write()
-    except OSError as e:
-        raise ServiceError(f"Could not write the saved model servers file: {e.strerror or e}", status=500) from e
+    notes = [f"{m} was unloaded; its next request loads it from the new entry" for m in changed if m in loaded]
+    return await _listing(manager, store, notes)
 
 
 @router.get("", **responses.answering(responses.ModelServers))
@@ -100,7 +95,7 @@ async def list_model_servers(manager: deps.Manager) -> dict[str, Any]:
     """The providers and models in effect: the file's, each replaced by the one saved from /admin. Each says where it
     comes from (``file``, ``saved``, ``replaced``), each model its status and serving backend, and the entries that
     could not be read are listed as problems."""
-    return _listing(manager, _store())
+    return await _listing(manager, _store())
 
 
 @router.put("/providers/{name}", **responses.answering(responses.ModelServers))
@@ -108,20 +103,9 @@ async def put_provider(manager: deps.Manager, name: str, provider: Provider) -> 
     """Create or replace a provider; every backend on it uses the new settings. 409 for a new URL while it has an API
     key, which was given for the old one, and for a new provider whose key is already set, which was given for no URL
     here: such a provider goes in the file."""
-    if not PROVIDER_NAME.match(name):
-        raise Refused("A provider name is lower case letters, digits, _ and - (up to 63)")
     store = _store()
-    effective = store.effective()
-    if any(other != name and key_variable(other) == key_variable(name) for other in effective.providers):
-        raise Conflict(f"{name} would share its API key with a provider of nearly the same name: choose another")
-    before = effective.providers.get(name)
-    if provider_key(name) and before is None:
-        raise Conflict(f"{key_variable(name)} is set, and not for {provider.url}: add {name} to {store.file}, or choose "
-                       "another name")
-    if provider_key(name) and before.url != provider.url:
-        raise Conflict(f"The API key of {name} was given for {before.url}: remove it before changing the URL")
-    _save(lambda: store.save_provider(name, provider))
-    return _listing(manager, store, await _apply(manager, store))
+    await asyncio.to_thread(store.save_provider, name, provider)
+    return await _applied(manager, store)
 
 
 @router.delete("/providers/{name}", **responses.answering(responses.ModelServers))
@@ -129,20 +113,10 @@ async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> 
     """Remove a saved provider, or the saved changes to one in the file (which comes back). 409 while a model's backends
     use it. Its saved API key goes too, unless the file's version has the same URL."""
     store = _store()
-    effective = store.effective()
-    origin = effective.origin("providers", name) if name in effective.providers else None
-    if origin is None:
-        raise NotFound(f"No provider named {name!r}")
-    if origin == "file":
-        raise Refused(f"{name} is in {store.file}; remove it there")
-    users = effective.users(name)
-    if origin == "saved" and users:
-        raise Conflict(f"{', '.join(users)} use {name}; change their backends first")
-    restored = effective.file.providers.get(name)
-    if restored is None or restored.url != effective.providers[name].url:
+    if await asyncio.to_thread(store.provider_key_goes, name):
         await save_secret(keys, key_variable(name), "")
-    _save(lambda: store.delete_provider(name))
-    return _listing(manager, store, await _apply(manager, store))
+    await asyncio.to_thread(store.delete_provider, name)
+    return await _applied(manager, store)
 
 
 @router.put("/providers/{name}/key", **responses.answering(responses.ModelServers))
@@ -151,46 +125,27 @@ async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, bo
     request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without
     a master key (SECRETS_MASTER_KEY)."""
     store = _store()
-    if name not in store.effective().providers:
+    if name not in (await asyncio.to_thread(store.effective)).providers:
         raise NotFound(f"No provider named {name!r}")
     await save_secret(keys, key_variable(name), body.value.strip())
-    return _listing(manager, store)
+    return await _listing(manager, store)
 
 
 @router.put("/models/{model_id:path}", **responses.answering(responses.ModelServers))
 async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> dict[str, Any]:
     """Create or replace a model's entry: its task and its backends, in the order they are tried. 403 for a command
     (``cmd``, ``env``) the file does not give, unless MODEL_SERVERS_ALLOW_COMMANDS."""
-    if not MODEL_ID.match(model_id):
-        raise Refused("A model ID is letters, digits and ._:/@+- (up to 200)")
     store = _store()
-    effective = store.effective()
-    spec = ServerSpec.model_validate({**entry.model_dump(exclude_unset=True), "model_id": model_id})
-    missing = sorted({b.provider for b in spec.backends if b.provider and b.provider not in effective.providers})
-    if missing:
-        raise Refused(f"No provider named {', '.join(missing)}")
-    if not Config.MODEL_SERVERS_ALLOW_COMMANDS:
-        added = new_commands(spec, effective.file.models.get(model_id), effective.models.get(model_id))
-        if added:
-            raise Forbidden(
-                f"MODEL_SERVERS_ALLOW_COMMANDS is off, so /admin cannot add commands ({'; '.join(added)}). "
-                f"Put them in {store.file}, or turn the setting on."
-            )
-    _save(lambda: store.save_model(spec))
-    return _listing(manager, store, await _apply(manager, store))
+    await asyncio.to_thread(store.save_model, model_id, entry)
+    return await _applied(manager, store)
 
 
 @router.delete("/models/{model_id:path}", **responses.answering(responses.ModelServers))
 async def delete_model(manager: deps.Manager, model_id: str) -> dict[str, Any]:
     """Remove a saved entry, or the saved changes to one in the file (which comes back)."""
     store = _store()
-    effective = store.effective()
-    if model_id not in effective.models:
-        raise NotFound(f"No model server entry for {model_id}")
-    if effective.origin("models", model_id) == "file":
-        raise Refused(f"{model_id} is in {store.file}; remove it there")
-    _save(lambda: store.delete_model(model_id))
-    return _listing(manager, store, await _apply(manager, store))
+    await asyncio.to_thread(store.delete_model, model_id)
+    return await _applied(manager, store)
 
 
 @router.post("/probe", **responses.answering(responses.ModelServerProbe))

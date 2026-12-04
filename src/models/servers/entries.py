@@ -42,17 +42,22 @@ after the provider (``key_variable``), which /admin saves encrypted
 (core/keystore.py) and fills at startup.
 """
 
+import functools
 import json
 import os
 import re
 import shlex
+import threading
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError
 
 from .. import contracts
 
@@ -385,18 +390,34 @@ class Effective:
         return [m for m, spec in self.models.items() if any(b.provider == provider for b in spec.backends)]
 
 
-class ServerStore:
-    """Reads MODEL_SERVERS_FILE and the saved file (on every call: they are small), and writes the saved one."""
+# The saved file's edits, one at a time in this process: each reads the file, checks the change against what is in
+# effect and writes the file whole (through one .tmp file), and the routes run them on threads, each with a store of
+# its own.
+_EDITING = threading.Lock()
 
-    def __init__(self, file: Path, saved: Path):
+
+def _one_at_a_time(edit: Callable) -> Callable:
+    @functools.wraps(edit)
+    def locked(*args: Any) -> Any:
+        with _EDITING:
+            return edit(*args)
+    return locked
+
+
+class ServerStore:
+    """Reads MODEL_SERVERS_FILE and the saved file (on every call: they are small), and writes the saved one: the
+    edits /admin makes, each checked against what is in effect."""
+
+    def __init__(self, file: Path, saved: Path, allow_commands: bool = False):
         self.file = Path(file)
         self.saved = Path(saved)
+        self.allow_commands = allow_commands
 
     @classmethod
     def from_config(cls) -> "ServerStore":
         from core.config import Config
 
-        return cls(Config.MODEL_SERVERS_FILE, Config.MODEL_SERVERS_SAVED_FILE)
+        return cls(Config.MODEL_SERVERS_FILE, Config.MODEL_SERVERS_SAVED_FILE, Config.MODEL_SERVERS_ALLOW_COMMANDS)
 
     def read_file(self) -> Layer:
         if not self.file.is_file():
@@ -424,30 +445,93 @@ class ServerStore:
         return Effective(self.read_file(), self.read_saved())
 
     # ------------------------------------------------------------ writing
-    def _change(self, table: str, name: str, value: dict[str, Any] | None) -> bool:
-        """Set (or with None remove) one saved entry, keeping the rest of the file as it is; True if it changed."""
-        raw = self._saved_raw()
-        entries = raw.setdefault(table, {})
-        if value is None:
-            if name not in entries:
-                return False
-            del entries[name]
-        else:
-            entries[name] = value
-        self.saved.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.saved.with_name(self.saved.name + ".tmp")
-        tmp.write_text(json.dumps(raw, indent=2) + "\n")
-        os.replace(tmp, self.saved)
-        return True
-
-    def save_model(self, spec: ServerSpec) -> None:
-        self._change("models", spec.model_id, dump_entry(spec))
-
-    def delete_model(self, model_id: str) -> bool:
-        return self._change("models", model_id, None)
-
+    @_one_at_a_time
     def save_provider(self, name: str, provider: Provider) -> None:
+        """Create or replace a saved provider; every backend on it uses the new settings. A provider's API key is for
+        its URL, so Conflict for a new URL while it has one, and for a new provider whose key is already set, which was
+        given for no URL here: such a provider goes in the file."""
+        if not PROVIDER_NAME.match(name):
+            raise Refused("A provider name is lower case letters, digits, _ and - (up to 63)")
+        effective = self.effective()
+        if any(other != name and key_variable(other) == key_variable(name) for other in effective.providers):
+            raise Conflict(f"{name} would share its API key with a provider of nearly the same name: choose another")
+        before = effective.providers.get(name)
+        if provider_key(name) and before is None:
+            raise Conflict(f"{key_variable(name)} is set, and not for {provider.url}: add {name} to {self.file}, or "
+                           "choose another name")
+        if provider_key(name) and before.url != provider.url:
+            raise Conflict(f"The API key of {name} was given for {before.url}: remove it before changing the URL")
         self._change("providers", name, provider.model_dump(mode="json", exclude_unset=True))
 
-    def delete_provider(self, name: str) -> bool:
-        return self._change("providers", name, None)
+    def provider_key_goes(self, name: str) -> bool:
+        """Whether deleting provider ``name`` takes its API key with it: unless the file's version, which comes back,
+        has the same URL. Refuses what delete_provider would, so that a key is not removed for a delete refused."""
+        effective = self._deletable_provider(name)
+        restored = effective.file.providers.get(name)
+        return restored is None or restored.url != effective.providers[name].url
+
+    @_one_at_a_time
+    def delete_provider(self, name: str) -> None:
+        """Remove a saved provider, or the saved changes to one in the file (which comes back). Conflict while a
+        model's backends use it."""
+        self._deletable_provider(name)
+        self._change("providers", name, None)
+
+    def _deletable_provider(self, name: str) -> Effective:
+        effective = self.effective()
+        if name not in effective.providers:
+            raise NotFound(f"No provider named {name!r}")
+        origin = effective.origin("providers", name)
+        if origin == "file":
+            raise Refused(f"{name} is in {self.file}; remove it there")
+        users = effective.users(name)
+        if origin == "saved" and users:
+            raise Conflict(f"{', '.join(users)} use {name}; change their backends first")
+        return effective
+
+    @_one_at_a_time
+    def save_model(self, model_id: str, entry: ModelEntry) -> None:
+        """Create or replace a model's saved entry. Forbidden for a command (``cmd``, ``env``) neither the file's entry
+        nor the one in effect gives, unless ``allow_commands`` (MODEL_SERVERS_ALLOW_COMMANDS): commands run on this
+        host."""
+        if not MODEL_ID.match(model_id):
+            raise Refused("A model ID is letters, digits and ._:/@+- (up to 200)")
+        effective = self.effective()
+        spec = ServerSpec.model_validate({**entry.model_dump(exclude_unset=True), "model_id": model_id})
+        missing = sorted({b.provider for b in spec.backends if b.provider and b.provider not in effective.providers})
+        if missing:
+            raise Refused(f"No provider named {', '.join(missing)}")
+        if not self.allow_commands:
+            added = new_commands(spec, effective.file.models.get(model_id), effective.models.get(model_id))
+            if added:
+                raise Forbidden(
+                    f"MODEL_SERVERS_ALLOW_COMMANDS is off, so /admin cannot add commands ({'; '.join(added)}). "
+                    f"Put them in {self.file}, or turn the setting on."
+                )
+        self._change("models", model_id, dump_entry(spec))
+
+    @_one_at_a_time
+    def delete_model(self, model_id: str) -> None:
+        """Remove a saved entry, or the saved changes to one in the file (which comes back)."""
+        effective = self.effective()
+        if model_id not in effective.models:
+            raise NotFound(f"No model server entry for {model_id}")
+        if effective.origin("models", model_id) == "file":
+            raise Refused(f"{model_id} is in {self.file}; remove it there")
+        self._change("models", model_id, None)
+
+    def _change(self, table: str, name: str, value: dict[str, Any] | None) -> None:
+        """Set (or with None remove) one saved entry, keeping the rest of the file as it is."""
+        try:
+            raw = self._saved_raw()
+            entries = raw.setdefault(table, {})
+            if value is None:
+                entries.pop(name, None)
+            else:
+                entries[name] = value
+            self.saved.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.saved.with_name(self.saved.name + ".tmp")
+            tmp.write_text(json.dumps(raw, indent=2) + "\n")
+            os.replace(tmp, self.saved)
+        except OSError as e:
+            raise ServiceError(f"Could not write the saved model servers file: {e.strerror or e}", status=500) from e

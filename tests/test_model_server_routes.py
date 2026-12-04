@@ -2,6 +2,8 @@ import json
 import os
 import shutil
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -13,7 +15,7 @@ from core.config import Config
 from core.keystore import KeyStore
 from models import servers
 from models.servers import ServerModel
-from models.servers.entries import ServerStore, is_key_variable, key_variable, new_commands, parse_entry
+from models.servers.entries import Provider, ServerStore, is_key_variable, key_variable, new_commands, parse_entry
 from tests.fakes import FakeModel, registered, sample_result
 from tests.test_model_server import CMD, clean_registry, start_fake  # noqa: F401  (clean_registry: autouse)
 
@@ -55,7 +57,7 @@ def test_saved_entries_replace_the_files_and_deleting_brings_them_back(files):
     assert effective.models["local/chat"].description == "From the file"
     assert "file: models.broken" in effective.problems and "broken" not in effective.models
 
-    store.save_model(parse_entry("local/chat", {"task": "text-generation", "backends": [
+    store.save_model("local/chat", parse_entry("local/chat", {"task": "text-generation", "backends": [
         {"provider": "ollama", "upstream_model": "qwen3.5:4b"}, {"cmd": list(CMD)},
     ]}))
     effective = store.effective()
@@ -65,7 +67,26 @@ def test_saved_entries_replace_the_files_and_deleting_brings_them_back(files):
     assert json.loads(saved.read_text())["models"]["local/chat"]["backends"][0] == {
         "provider": "ollama", "upstream_model": "qwen3.5:4b",
     }
-    assert store.delete_model("local/chat") and store.effective().origin("models", "local/chat") == "file"
+    store.delete_model("local/chat")
+    assert store.effective().origin("models", "local/chat") == "file"
+
+
+def test_edits_made_at_once_all_keep(files):
+    """Each edit reads the saved file, checks the change against it and writes it whole, as the routes do on threads:
+    one at a time, or one would undo another's (or the two would write one .tmp file)."""
+    file, saved = files
+    names = [f"p{i}" for i in range(8)]
+    ready = threading.Barrier(len(names))
+
+    def put(name):
+        ready.wait()
+        ServerStore(file, saved).save_provider(name, Provider(url="http://127.0.0.1:9"))
+
+    for _ in range(5):
+        with ThreadPoolExecutor(len(names)) as pool:
+            list(pool.map(put, names))
+        assert set(names) <= set(json.loads(saved.read_text())["providers"])
+        saved.unlink()
 
 
 def test_only_commands_already_given_count_as_known():

@@ -2,8 +2,11 @@
 // too), how the pages look, the settings /admin may change, and the
 // configuration and the process, folded on the Overview.
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CollapsibleCard, Facts, StylePicker, ThemeToggle } from "../../shared/components";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CollapsibleCard, Facts } from "../../shared/components";
 import { fmtDuration, fmtGB } from "../../shared/format";
+import { ThemeToggle } from "../../shared/Shell";
+import { STYLES, useTheme, type StyleChoice } from "../../shared/theme";
 import type { AdminConfig, Stats } from "../../shared/types";
 import { SettingsEditor } from "./SettingsEditor";
 import { Warnings } from "./Warnings";
@@ -75,5 +78,24 @@ function ConfigAndProcess({ config, stats, open }: { config: AdminConfig; stats:
         <div>{stats && <KeyValues entries={processEntries(stats)} />}</div>
       </div>
     </CollapsibleCard>
+  );
+}
+
+/** The style the pages are drawn in (theme.ts): each in light and dark, so it sits beside the ThemeToggle. */
+function StylePicker() {
+  const { style, setStyle } = useTheme();
+  return (
+    <Select value={style} onValueChange={(value) => setStyle(value as StyleChoice)}>
+      <SelectTrigger size="sm" aria-label="Style" className="min-w-0">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {STYLES.map((name) => (
+          <SelectItem key={name} value={name}>
+            {name[0].toUpperCase() + name.slice(1)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

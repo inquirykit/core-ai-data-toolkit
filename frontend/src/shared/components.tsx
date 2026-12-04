@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
-import { ChartNetwork, Check, ChevronRight, CircleAlert, CircleCheck, Copy, KeyRound, LoaderCircle, Monitor, Moon, Plus, Sun, Trash2, X, type LucideIcon } from "lucide-react";
+import { Fragment, useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Check, ChevronRight, CircleAlert, CircleCheck, Copy, LoaderCircle, Plus, Trash2, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
 import {
@@ -15,124 +15,20 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { pretty } from "./json";
 import { fromItem, toItem } from "./select";
 import { INTERVAL_UNITS, progressValue, taskStatus, type CadenceForm, type CadenceKind, type IntervalUnit } from "./tasks";
 import type { Status, Task } from "./types";
-import { STYLES, useTheme, type StyleChoice, type ThemeChoice } from "./theme";
 
-const EASE = [0.22, 1, 0.36, 1] as const;
-
-/** The product name with its mark, linking to the dashboard. The mark is lucide's ChartNetwork in the brand's gradient,
- * still (public/favicon.svg draws it too). The styles (styles/) redraw the mark and the name through ``brand-mark``
- * and ``brand-name``. */
-export function Brand({ className }: { className?: string }) {
-  return (
-    <a
-      className={cn(
-        "group flex shrink-0 items-center gap-2.5 rounded-md px-2 py-1.5 font-semibold tracking-tight text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        className,
-      )}
-      href="/admin#/overview"
-    >
-      <span className="brand-mark grid size-7 place-items-center" aria-hidden="true">
-        <ChartNetwork className="size-full" color="url(#brand-gradient)">
-          <defs>
-            <linearGradient id="brand-gradient" gradientUnits="userSpaceOnUse" x1="2" y1="0" x2="22" y2="0">
-              <stop offset="0" style={{ stopColor: "var(--brand-1)" }} />
-              <stop offset="1" style={{ stopColor: "var(--brand-2)" }} />
-            </linearGradient>
-          </defs>
-        </ChartNetwork>
-      </span>
-      <span className="brand-name leading-tight max-md:hidden">
-        AI <span className="font-light text-muted-foreground">&amp;</span> Data <span className="font-normal text-muted-foreground">Toolkit</span>
-      </span>
-    </a>
-  );
-}
-
-/** The bar at the top of a page without the menu (setup). ``children`` go on the right. */
-export function Header({ page, children }: { page: string; children?: ReactNode }) {
-  return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-md backdrop-saturate-150 lg:px-6">
-      <Brand className="-ml-2" />
-      <span className="h-4 w-px bg-border" aria-hidden="true" />
-      <span className="mr-auto text-sm text-muted-foreground">{page}</span>
-      {children}
-      <ThemeToggle />
-    </header>
-  );
-}
-
-const THEMES: [ThemeChoice, string, typeof Sun][] = [
-  ["light", "Light", Sun],
-  ["dark", "Dark", Moon],
-  ["system", "System", Monitor],
-];
-
-/** Light, dark or the system's: three small icon buttons. */
-export function ThemeToggle() {
-  const { choice, setTheme } = useTheme();
-  return (
-    <ToggleGroupPrimitive.Root
-      type="single"
-      value={choice}
-      onValueChange={(value) => value && setTheme(value as ThemeChoice)}
-      aria-label="Theme"
-      className="inline-flex h-8 w-fit items-center gap-0.5 rounded-lg bg-muted p-0.5"
-    >
-      {THEMES.map(([value, label, Icon]) => (
-        <Tooltip key={value}>
-          <TooltipTrigger asChild>
-            <ToggleGroupPrimitive.Item
-              value={value}
-              aria-label={label}
-              className="relative grid h-7 w-7 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:text-foreground"
-            >
-              {choice === value && (
-                <motion.span
-                  layoutId="theme-pill"
-                  className="absolute inset-0 rounded-md bg-background shadow-xs dark:bg-input/40"
-                  transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                />
-              )}
-              <Icon className="relative size-3.5" />
-            </ToggleGroupPrimitive.Item>
-          </TooltipTrigger>
-          <TooltipContent>{label}</TooltipContent>
-        </Tooltip>
-      ))}
-    </ToggleGroupPrimitive.Root>
-  );
-}
-
-/** The style the pages are drawn in (theme.ts): each in light and dark, so it sits beside the ThemeToggle (Settings). */
-export function StylePicker() {
-  const { style, setStyle } = useTheme();
-  return (
-    <Select value={style} onValueChange={(value) => setStyle(value as StyleChoice)}>
-      <SelectTrigger size="sm" aria-label="Style" className="min-w-0">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {STYLES.map((name) => (
-          <SelectItem key={name} value={name}>
-            {name[0].toUpperCase() + name.slice(1)}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
+/** The easing of the pages' entrances. */
+export const EASE = [0.22, 1, 0.36, 1] as const;
 
 /** A label above its control (input, select, textarea), the shadcn way. */
 export function Field(props: { label: ReactNode; hint?: ReactNode; className?: string; children: ReactNode }) {
@@ -343,76 +239,6 @@ export function TaskProgress({ task }: { task: Pick<Task, "status" | "progress">
       aria-label={`${Math.round(value * 100)}% done`}
       indicatorClassName={cn(task.status === "failed" && "bg-critical", task.status === "cancelled" && "bg-warning")}
     />
-  );
-}
-
-export function LoginForm(props: {
-  title: string;
-  description: ReactNode;
-  submitLabel: string;
-  message: string;
-  onSubmit(key: string): void;
-}) {
-  const [key, setKey] = useState("");
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    props.onSubmit(key);
-    setKey("");
-  };
-  return (
-    <section className="mx-auto w-full max-w-sm px-4 py-[12vh]">
-      <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.45, ease: EASE }}
-      >
-        <Card className="shadow-lg">
-          <CardHeader>
-            <span
-              className="mb-3 grid size-10 place-items-center rounded-xl bg-linear-135 from-brand-1 to-brand-2 text-white shadow-[0_6px_16px_-4px_var(--brand-1)]"
-              aria-hidden="true"
-            >
-              <KeyRound className="size-5" />
-            </span>
-            <CardTitle className="text-lg">{props.title}</CardTitle>
-            <CardDescription className="leading-relaxed">{props.description}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="grid gap-3" onSubmit={submit}>
-              <Input
-                type="password"
-                autoComplete="current-password"
-                aria-label={props.title}
-                aria-invalid={Boolean(props.message) || undefined}
-                placeholder="••••••••••••"
-                required
-                autoFocus
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-              />
-              <AnimatePresence initial={false}>
-                {props.message && (
-                  <motion.p
-                    key={props.message}
-                    className="flex items-center gap-1.5 text-sm text-destructive"
-                    initial={{ opacity: 0, x: -6 }}
-                    animate={{ opacity: 1, x: [0, -4, 4, -2, 0] }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.35 }}
-                  >
-                    <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-                    {props.message}
-                  </motion.p>
-                )}
-              </AnimatePresence>
-              <Button type="submit" className="w-full">
-                {props.submitLabel}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </motion.div>
-    </section>
   );
 }
 

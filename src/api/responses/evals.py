@@ -106,6 +106,8 @@ class Run(Out):
     measured: float | None = None
     # The schedule that made it, if one did
     schedule_id: str | None = None
+    # POSTed to when it ends, besides WEBHOOK_URLS
+    webhook_url: str | None = None
     # Which of its dataset's examples it answers, when the dataset has a split; null for a run made before runs had one
     split: Literal[RUN_SPLITS] | None = None  # type: ignore[valid-type]
     # The dataset's test share when the run was made, which its side is by; null for a run of every example
@@ -129,6 +131,7 @@ class Score(Out):
     judge: str | None
     # The other run, for a pairwise judgment
     against: str | None
+    created: float
 
 
 class RunItem(Out):

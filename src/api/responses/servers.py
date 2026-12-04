@@ -72,6 +72,8 @@ class BackendProbe(Out):
     # "unlisted": answers without listing the model, so used only when nothing else can serve it
     state: Literal["ok", "unlisted", "unavailable"]
     detail: str
+    # It is another toolkit
+    peer: bool = False
 
 
 class ModelServerProbe(Out):

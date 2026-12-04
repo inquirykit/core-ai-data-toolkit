@@ -10,7 +10,7 @@ SMALL = {
     # The service's own settings, specs and registries: as many as an admin makes, or the code declares.
     "/admin/config", "/admin/evals/metrics", "/admin/evals/schedules", "/admin/model-servers", "/admin/traces/{trace_id}", "/enrichers",
     "/enrichers/{name}", "/jobs/types", "/jobs/schedules", "/queue/webhooks", "/models/catalog", "/models/estimate",
-    "/models/types", "/v1/models", "/remotes", "/workflows/nodes", "/workflows/{id}", "/workflows/runs/{run_id}",
+    "/models/types", "/models/status", "/v1/models", "/remotes", "/workflows/nodes", "/workflows/{id}", "/workflows/runs/{run_id}",
     "/admin/datasets", "/admin/datasets/{dataset_id}",
     "/admin/backups",  # the newest BACKUP_KEEP archives
     "/admin/alerts",  # an admin's handful of rules, and the measures the code declares

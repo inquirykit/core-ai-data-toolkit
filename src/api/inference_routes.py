@@ -254,7 +254,7 @@ async def pin_model(manager: deps.Manager, model_id: str, task: str, request: Pi
     return {"message": f"Model {model_id}:{task} {'pinned' if request.pinned else 'unpinned'}"}
 
 
-@admin_router.get("/models/status")
+@admin_router.get("/models/status", **responses.answering(responses.CacheStatus))
 async def get_models_status(manager: deps.Manager):
     """Cache contents, memory use, loads pending, and per model its queue and expected wait"""
     return manager.get_cache_status()

@@ -28,6 +28,9 @@ class ModelStats(Out):
     last_request: float | None
     p50_ms: float | None
     p95_ms: float | None
+    # Tokens of generation requests, as their models reported them; None when none did
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
 
 
 class Totals(Out):
@@ -41,6 +44,9 @@ class Totals(Out):
     sources: dict[str, int]
     p50_ms: float | None
     p95_ms: float | None
+    # Tokens of generation requests, as their models reported them; None when none did
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
 
 
 class Timeline(Out):
@@ -64,6 +70,8 @@ class LoadedModel(Out):
     memory_usage: float | None
     # Requests holding the model now, running or waiting
     in_use: int
+    # Of those, the ones beyond what it runs at once (the metrics' model_queued)
+    queued: int
     # Requests waiting for the model now: for one of its slots, and for a batch when it batches
     waiting: int
     # How long a request arriving now would wait for the model, in ms; None before one has finished
@@ -97,6 +105,8 @@ class CacheStatus(Out):
     device_memory_gb: float | None
     free_memory_gb: float | None
     max_memory_gb: float
+    # Models being loaded now
+    loads_pending: int
     # Only beside a CUDA GPU, whose memory the figures above are: the models in RAM, which have the budget too.
     ram_used_gb: float | None = None
     free_ram_gb: float | None = None
@@ -157,6 +167,8 @@ class ModelEvent(Out):
     model_key: str
     duration_ms: float | None
     detail: str | None
+    # The service's process that recorded it: a restart changes it
+    pid: int | None = None
 
 
 class ModelEvents(Out):
@@ -213,6 +225,9 @@ class RequestRow(Out):
     inputs: int | None = None
     # The first words of its input and output, while its trace is kept
     preview: str | None
+    # Tokens of generation requests, as their models reported them; None when none did
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
     # That trace's feedback (POST /traces/{trace_id}/feedback): its score, and whether it gave a correction
     feedback_score: float | None = None
     corrected: bool = False

@@ -4264,6 +4264,11 @@ export interface components {
             /** Label */
             label: string;
             /**
+             * Peer
+             * @default false
+             */
+            peer?: boolean;
+            /**
              * State
              * @enum {string}
              */
@@ -4396,6 +4401,8 @@ export interface components {
             free_memory_gb: number | null;
             /** Free Ram Gb */
             free_ram_gb?: number | null;
+            /** Loads Pending */
+            loads_pending: number;
             /** Max Memory Gb */
             max_memory_gb: number;
             /** Memory Backend */
@@ -6841,6 +6848,8 @@ export interface components {
             peer?: boolean;
             /** Pinned */
             pinned: boolean;
+            /** Queued */
+            queued: number;
             /** Revision */
             revision?: string | null;
             /** Task */
@@ -6960,6 +6969,8 @@ export interface components {
             kind: "load" | "load_failed" | "evict" | "unload" | "pin" | "unpin" | "limits";
             /** Model Key */
             model_key: string;
+            /** Pid */
+            pid?: number | null;
             /** Ts */
             ts: number;
         };
@@ -7083,6 +7094,8 @@ export interface components {
             client_errors: number;
             /** Cold Starts */
             cold_starts: number;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
             /** Errors */
             errors: number;
             /** Last Request */
@@ -7095,6 +7108,8 @@ export interface components {
             p50_ms: number | null;
             /** P95 Ms */
             p95_ms: number | null;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
             /** Requests */
             requests: number;
             /** Task */
@@ -7832,6 +7847,8 @@ export interface components {
             backend: string | null;
             /** Cold */
             cold: boolean;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
             /**
              * Corrected
              * @default false
@@ -7853,6 +7870,8 @@ export interface components {
             model_id: string;
             /** Preview */
             preview: string | null;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
             /** Session */
             session: string | null;
             /** Source */
@@ -8335,6 +8354,8 @@ export interface components {
             threshold?: components["schemas"]["Threshold"] | null;
             /** Total */
             total: number;
+            /** Webhook Url */
+            webhook_url?: string | null;
         };
         /** RunAction */
         RunAction: {
@@ -8462,6 +8483,8 @@ export interface components {
             threshold?: components["schemas"]["Threshold"] | null;
             /** Total */
             total: number;
+            /** Webhook Url */
+            webhook_url?: string | null;
         };
         /** RunView */
         RunView: {
@@ -8836,6 +8859,8 @@ export interface components {
         Score: {
             /** Against */
             against: string | null;
+            /** Created */
+            created: number;
             /** Example Id */
             example_id: string;
             /** Id */
@@ -10308,6 +10333,8 @@ export interface components {
         Totals: {
             /** Client Errors */
             client_errors: number;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
             /** Error Rate */
             error_rate: number;
             /** Errors */
@@ -10318,6 +10345,8 @@ export interface components {
             p50_ms: number | null;
             /** P95 Ms */
             p95_ms: number | null;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
             /** Requests */
             requests: number;
             /** Requests Per Min */
@@ -11149,6 +11178,8 @@ export interface components {
              * @default 100
              */
             page_size: number;
+            /** Resets */
+            resets: number | null;
             /** @description Runs it on a cron expression or every interval_s seconds */
             trigger: components["schemas"]["Trigger"] | null;
             /** Updated */
@@ -18853,7 +18884,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CacheStatus"];
                 };
             };
             /** @description The body or a parameter does not fit */

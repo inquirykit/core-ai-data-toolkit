@@ -16,6 +16,8 @@ class WorkflowInfo(WorkflowSpec):
     id: str
     # The source table's write number runs with only_new have read up to (0: none yet)
     last_read: int
+    # Times last_read was set back to 0 (POST /workflows/{id}/reset)
+    resets: int | None = None
     created: float
     updated: float
 

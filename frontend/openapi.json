@@ -979,6 +979,11 @@
             "title": "Label",
             "type": "string"
           },
+          "peer": {
+            "default": false,
+            "title": "Peer",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "ok",
@@ -1378,6 +1383,10 @@
             ],
             "title": "Free Ram Gb"
           },
+          "loads_pending": {
+            "title": "Loads Pending",
+            "type": "integer"
+          },
           "max_memory_gb": {
             "title": "Max Memory Gb",
             "type": "number"
@@ -1417,6 +1426,7 @@
           "device_memory_gb",
           "free_memory_gb",
           "max_memory_gb",
+          "loads_pending",
           "model_details"
         ],
         "title": "CacheStatus",
@@ -7519,6 +7529,10 @@
             "title": "Pinned",
             "type": "boolean"
           },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
           "revision": {
             "anyOf": [
               {
@@ -7563,6 +7577,7 @@
           "last_used",
           "memory_usage",
           "in_use",
+          "queued",
           "waiting",
           "estimated_wait_ms",
           "avg_request_ms",
@@ -7871,6 +7886,17 @@
           "model_key": {
             "title": "Model Key",
             "type": "string"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pid"
           },
           "ts": {
             "title": "Ts",
@@ -8200,6 +8226,17 @@
             "title": "Cold Starts",
             "type": "integer"
           },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
           "errors": {
             "title": "Errors",
             "type": "integer"
@@ -8244,6 +8281,17 @@
               }
             ],
             "title": "P95 Ms"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
           },
           "requests": {
             "title": "Requests",
@@ -9944,6 +9992,17 @@
             "title": "Cold",
             "type": "boolean"
           },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
           "corrected": {
             "default": false,
             "title": "Corrected",
@@ -10015,6 +10074,17 @@
               }
             ],
             "title": "Preview"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
           },
           "session": {
             "anyOf": [
@@ -11168,6 +11238,17 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
           }
         },
         "required": [
@@ -11604,6 +11685,17 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
           }
         },
         "required": [
@@ -12430,6 +12522,10 @@
             ],
             "title": "Against"
           },
+          "created": {
+            "title": "Created",
+            "type": "number"
+          },
           "example_id": {
             "title": "Example Id",
             "type": "string"
@@ -12505,7 +12601,8 @@
           "label",
           "rationale",
           "judge",
-          "against"
+          "against",
+          "created"
         ],
         "title": "Score",
         "type": "object"
@@ -15807,6 +15904,17 @@
             "title": "Client Errors",
             "type": "integer"
           },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
           "error_rate": {
             "title": "Error Rate",
             "type": "number"
@@ -15840,6 +15948,17 @@
               }
             ],
             "title": "P95 Ms"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
           },
           "requests": {
             "title": "Requests",
@@ -18035,6 +18154,17 @@
             "title": "Page Size",
             "type": "integer"
           },
+          "resets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets"
+          },
           "trigger": {
             "anyOf": [
               {
@@ -18061,6 +18191,7 @@
           "invokable",
           "id",
           "last_read",
+          "resets",
           "created",
           "updated"
         ],
@@ -32055,7 +32186,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CacheStatus"
+                }
               }
             },
             "description": "Successful Response"

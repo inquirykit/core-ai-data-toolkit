@@ -77,7 +77,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from pydantic import BaseModel, Field
 
 from db.tables import decode_cursor, encode_cursor
-from core.errors import NotFound
+from core.errors import Conflict, NotFound, ServiceError, Unavailable
 
 from core.priorities import PRIORITIES
 from .store import CANCELLED, FINISHED, MAX_RETRY_DELAY_S, QUEUED, RETRY_DELAY_S, RUNNING, Ended, TaskStore
@@ -522,10 +522,10 @@ class TaskRunner:
                 this.uncancel()
             self._ending.add(this)
             ended = await self._settle(kind, id, self._outcome(row, running, e))
-            # A failure of its own (not one it said, nor one of a stop it was asked) is logged with its traceback, once
-            # the store has said it is no cancel: work stopped for one may fail as it goes.
+            # A failure of its own (not one it said, a refusal, nor one of a stop it was asked) is logged with its
+            # traceback, once the store has said it is no cancel: work stopped for one may fail as it goes.
             if ((ended is None or ended["status"] != CANCELLED) and running.why not in ASKED
-                    and not isinstance(e, (TaskFailed, TaskCancelled))):
+                    and not isinstance(e, (TaskFailed, TaskCancelled, ServiceError))):
                 logger.error("Task %s (%s) failed", id, kind.name, exc_info=e)
         else:
             self._ending.add(this)
@@ -544,13 +544,16 @@ class TaskRunner:
 
     def _outcome(self, row: dict[str, Any], running: Running, e: BaseException) -> Ended:
         """How a run that raised ``e`` ended: as it was stopped, if it was (its timeout: failed; a cancel: cancelled),
-        else as it says (TaskCancelled, TaskFailed), else failed."""
+        else as it says (TaskCancelled, TaskFailed), else failed. A refusal (core/errors.py) fails in its own words,
+        tried again only when it said "not now" (Unavailable, Conflict): any other would be refused again."""
         if running.why == "timeout":
             return Ended("failed", error=self._timeout_error(row))
         if running.why == "cancel" or isinstance(e, TaskCancelled):
             return Ended("cancelled")
         if isinstance(e, TaskFailed):
             return Ended("failed", error=str(e), retry=e.retry)
+        if isinstance(e, ServiceError):
+            return Ended("failed", error=str(e), retry=isinstance(e, (Unavailable, Conflict)))
         return Ended("failed", error=f"{type(e).__name__}: {e}")
 
     async def _settle(self, kind: Kind, id: str, ended: Ended) -> dict[str, Any] | None:

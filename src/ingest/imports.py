@@ -63,7 +63,7 @@ from typing import Any
 from collections.abc import AsyncIterator
 
 from core.datafiles import Rows, Unreadable
-from core.errors import Forbidden, NotFound, Refused, TooLarge, Unavailable
+from core.errors import Conflict, NotFound, Refused, ServiceError, TooLarge, Unavailable
 from core.uploads import receive
 from db.tables import TableStore
 from tasks.runner import FINISHED, ON_BUSY, Kind, TaskFailed, TaskRunner
@@ -208,18 +208,12 @@ class Imports:
         # otherwise make it again with the next batch.
         made = bool(counts["written"])
         errors: list[str] = state.get("errors", [])
-        try:
-            await self.tables.check_writable(workspace, table)
-            schema = await self.tables.schema(workspace, table, 0)
-        except (Forbidden, NotFound, Refused) as e:
-            raise TaskFailed(str(e), retry=False) from None
+        await self.tables.check_writable(workspace, table)
+        schema = await self.tables.schema(workspace, table, 0)
         fields = {f["name"]: f for f in schema["fields"]}
         started_ms = int(task["created"] * 1000)
         salt = int(hashlib.sha256(task["id"].encode()).hexdigest()[:9], 16)
-        try:
-            reader = await asyncio.to_thread(_reader, path, params["format"], self.max_bytes)
-        except Unreadable as e:
-            raise TaskFailed(str(e), retry=False) from None
+        reader = await asyncio.to_thread(_reader, path, params["format"], self.max_bytes)
         try:
             columns = _columns(reader)
             await asyncio.to_thread(reader.skip, done)
@@ -243,10 +237,9 @@ class Imports:
                 done += len(batch)
                 await self.tasks.checkpoint(task["id"], {"done": done, **counts, "errors": errors}, reader.fraction(),
                                             f"{counts['written']} rows written, {counts['skipped']} skipped")
-        except (Unreadable, Forbidden, NotFound, Refused) as e:
-            raise TaskFailed(f"{e} ({counts['written']} rows written before)", retry=False) from None
-        except Unavailable as e:
-            raise TaskFailed(f"{e} ({counts['written']} rows written before)") from None
+        except ServiceError as e:
+            written = f"{e} ({counts['written']} rows written before)"
+            raise TaskFailed(written, retry=isinstance(e, (Unavailable, Conflict))) from None
         finally:
             await asyncio.to_thread(reader.close)
         return {**counts, "errors": errors}

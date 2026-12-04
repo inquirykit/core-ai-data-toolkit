@@ -9,6 +9,7 @@ import pytest
 from tasks import runner as tasks_module, store as store_module
 from tasks.store import CANCELLED, FAILED, QUEUED, RUNNING, SUCCEEDED, Ended, TaskStore, after
 from tasks.runner import Kind, TaskCancelled, TaskFailed, TaskRunner
+from core.errors import Conflict, NotFound, Unavailable
 from models import memory
 from models.manager import ModelManager
 from tests.fakes import FakeModel, registered
@@ -1213,3 +1214,34 @@ def test_a_stop_waits_for_a_task_still_telling_its_kind_it_ended(store):
 
     asyncio.run(scenario())
     assert heard == ["succeeded"]
+
+
+def test_a_refusal_fails_without_a_retry_but_a_busy_service_is_tried_again(store, monkeypatch, caplog):
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.01)
+    raised = {"gone": NotFound("Workflow 'w' not found"), "busy": Unavailable("The model is busy"),
+              "not now": Conflict("Its weights are being deleted")}
+    starts = []
+
+    async def run(task):
+        starts.append(task["ref"])
+        raise raised[task["ref"]]
+
+    async def scenario():
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run))
+        await tasks.start()
+        gone = await tasks.submit("thing", ref="gone", retries=2)
+        busy = await tasks.submit("thing", ref="busy", retries=2)
+        later = await tasks.submit("thing", ref="not now", retries=2)
+        for task in (gone, busy, later):
+            await until_async(lambda: _status(store, task["id"], FAILED))
+        await tasks.stop()
+        return [await tasks.get(t["id"]) for t in (gone, busy, later)]
+
+    gone, busy, later = asyncio.run(scenario())
+    assert gone["retried"] == 0 and gone["error"] == "Workflow 'w' not found"
+    assert busy["retried"] == 2 and busy["error"] == "The model is busy"
+    assert later["retried"] == 2
+    assert starts.count("gone") == 1 and starts.count("busy") == 3
+    # A refusal is the task's error, not the service's: no traceback in the log.
+    assert not [r for r in caplog.records if r.name == "tasks.runner" and r.levelname == "ERROR"]

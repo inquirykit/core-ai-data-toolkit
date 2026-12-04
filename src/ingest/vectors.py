@@ -19,9 +19,8 @@ with no room, or one that did not load (Unavailable), is tried again later
 
 from typing import Any
 
-from core.errors import Forbidden, NotFound, Refused, Unavailable
 from db.tables import TableStore
-from tasks.runner import ON_BUSY, Kind, TaskFailed, TaskRunner, public
+from tasks.runner import ON_BUSY, Kind, TaskRunner, public
 
 # The kind of task a fill is.
 KIND = "vectors"
@@ -66,24 +65,19 @@ class VectorFill:
         return {"missing": missing, "task": public(task) if task is not None else None}
 
     async def _run(self, task: dict[str, Any]) -> dict[str, Any]:
-        """One fill (its task's run): ``{filled, too_long}``. TaskFailed when the table or its field is gone or
+        """One fill (its task's run): ``{filled, too_long}``. A refusal when the table or its field is gone or
         changed, or the model refused."""
         workspace, table = task["params"]["workspace"], task["params"]["table"]
         done = {"after": "", "filled": 0, "too_long": 0, **(task.get("state") or {})}
-        try:
-            left = await self.tables.without_vectors(workspace, table)
-            total = done["filled"] + done["too_long"] + left
-            while True:
-                page = await self.tasks.stoppable(task, self.tables.fill_vectors(workspace, table, done["after"], PAGE))
-                if page["last"] is None:
-                    break
-                done = {"after": page["last"], "filled": done["filled"] + page["filled"],
-                        "too_long": done["too_long"] + page["too_long"]}
-                read = done["filled"] + done["too_long"]
-                await self.tasks.checkpoint(task["id"], done, min(read / total, 1.0) if total else None,
-                                            f"{done['filled']} rows embedded")
-        except (NotFound, Forbidden, Refused) as e:
-            raise TaskFailed(str(e), retry=False) from None
-        except Unavailable as e:
-            raise TaskFailed(str(e)) from None
+        left = await self.tables.without_vectors(workspace, table)
+        total = done["filled"] + done["too_long"] + left
+        while True:
+            page = await self.tasks.stoppable(task, self.tables.fill_vectors(workspace, table, done["after"], PAGE))
+            if page["last"] is None:
+                break
+            done = {"after": page["last"], "filled": done["filled"] + page["filled"],
+                    "too_long": done["too_long"] + page["too_long"]}
+            read = done["filled"] + done["too_long"]
+            await self.tasks.checkpoint(task["id"], done, min(read / total, 1.0) if total else None,
+                                        f"{done['filled']} rows embedded")
         return {"filled": done["filled"], "too_long": done["too_long"]}

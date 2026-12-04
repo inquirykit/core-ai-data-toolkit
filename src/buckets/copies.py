@@ -214,10 +214,7 @@ class Copies:
         if naming is None:
             return  # its remote was cleared, or the bucket dropped: nothing to copy
         done["remote"] = naming[0]
-        try:
-            spec = await self.remotes.get(naming[0])
-        except NotFound as e:
-            raise TaskFailed(str(e), retry=False) from None
+        spec = await self.remotes.get(naming[0])
         try:
             op = await asyncio.to_thread(self.remotes.operator, spec)
             if (await self._copy_files(task_id, spec, op, naming, workspace, bucket, stop, done)

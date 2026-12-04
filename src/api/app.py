@@ -20,7 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
                key_routes, playground_routes, table_routes, view_routes, file_routes, remote_routes, job_routes,
                eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes,
-               backup_routes, trace_routes, alert_routes)
+               backup_routes, trace_routes, alert_routes, settings_routes)
 from . import audit
 from . import pages
 from access import ClientKeys, KeyUsage, Limiter, usage
@@ -564,8 +564,8 @@ def create_app() -> FastAPI:
     # In this order: a path two routers could match goes to the first.
     # The views' routes come before the files' and /db's, which would take _views for a table's name; the file routes
     # before /db's, which would take a bucket's _remote for a row's id.
-    for module in (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
-                   key_routes, playground_routes, view_routes, file_routes, remote_routes, table_routes, job_routes,
+    for module in (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, settings_routes,
+                   setup_routes, key_routes, playground_routes, view_routes, file_routes, remote_routes, table_routes, job_routes,
                    eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes,
                    queue_routes, backup_routes, trace_routes, alert_routes):
         # A module with routes of both levels has a router for each (api/deps.py): the admin's first, as its paths

@@ -153,7 +153,8 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/inference`, `/inference/batch`, `/tasks`, `/models/...` | `inference_routes.py` | client; admin to load, unload and pin, to delete downloaded weights, and for `/models/status` and `/models/estimate` |
 | `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions` | `openai_routes.py` | client |
 | `/v1/decisions` (Perplexity's Decisions API, below) | `decision_routes.py` | client |
-| `/admin/stats`, `timeline`, `events`, `requests`, `traces/{id}`, `logs`, `config`, `restart`, `audit` | `admin_routes.py` | admin |
+| `/admin/stats`, `timeline`, `events`, `requests`, `traces/{id}`, `logs`, `audit` | `admin_routes.py` | admin |
+| `/admin/config` (the settings: read, change and save to `.env`), `/admin/restart` | `settings_routes.py` | admin |
 | `/admin/setup` | `setup_routes.py` | none; saving needs the setup code from the server log |
 | `/admin/keys` (the client keys: make, list, change their grants, revoke; each one's usage by route) | `key_routes.py` | admin; making one needs `ADMIN_API_KEY` set |
 | `/playground/limits`, `conversations`, `presets` | `playground_routes.py` | admin |

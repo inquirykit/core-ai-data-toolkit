@@ -8,30 +8,26 @@
 // depends on the range.
 
 import { useMemo, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Eraser, Info, Radio, ZoomOut } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, Info, Radio, ZoomOut } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApi, type ApiClient } from "../../shared/api";
 import { useDebounced, useHash } from "../../shared/browser";
 import { Segmented, SelectInput, StatusDot } from "../../shared/components";
 import { fmtInt, fmtMs, fmtPct, plural } from "../../shared/format";
 import { errorText, poll } from "../../shared/query";
-import type { FeedbackFilter, LogLine, Logs, ModelEvent, Timeline, TraceCapture } from "./activity";
+import type { FeedbackFilter, ModelEvent, Timeline, TraceCapture } from "./activity";
 import {
   contextSpan,
   DEFAULT_SPAN,
-  LOG_LEVELS,
   PRESETS,
   bucketsFor,
-  filterLogs,
   fmtRange,
   fromRequestRow,
-  mergeLogs,
   panRange,
   presetOf,
   presetView,
@@ -39,7 +35,6 @@ import {
   traceFromHash,
   viewOf,
   zoomRange,
-  type LogLevel,
   type Range,
   type RequestItem,
   type View,
@@ -47,7 +42,7 @@ import {
 import { ActivityChart } from "./ActivityChart";
 import { ActivityLegend } from "./ActivityLegend";
 import { useWidth } from "../charts";
-import { LEVEL_COLOR, LogView } from "./LogView";
+import { LogToolbar, LogView, useServerLog } from "./LogView";
 import { ModelsTable } from "./ModelsTable";
 import { EventsFeed } from "./EventsFeed";
 import { RecentRequests } from "./RequestsTable";
@@ -59,9 +54,6 @@ const REFRESH_MS = 5000;
 const CONTEXT_REFRESH_MS = 60_000;
 /** How many requests of the range the table lists. */
 const REQUEST_LIMIT = 200;
-const LOG_LIMIT = 2000;
-// How often the log is read while another tab shows, for the count on its tab: only the lines since the last read.
-const LOG_COUNT_MS = 30_000;
 /** The chart's side margins (ActivityChart M.l + M.r), to size the plot. */
 const CHART_MARGINS = 64;
 
@@ -93,14 +85,7 @@ interface Fetched {
 }
 
 /** What shows before the first load. */
-const NO_LINES: LogLine[] = [];
 const NOTHING: Fetched = { key: "", at: 0, data: null, events: [], requests: [], searched: false, capture: null };
-
-/** The server log so far: each load adds the lines after the last one. */
-interface FetchedLogs {
-  lines: LogLine[];
-  info: Pick<Logs, "capacity" | "level">;
-}
 
 /**
  * The requests of a range, those whose kept input or output holds the words searched for, and whether (and how
@@ -142,11 +127,8 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
   const tag = useDebounced(tagInput.trim(), TYPING_PAUSE_MS);
   const keyId = useDebounced(keyInput.trim(), TYPING_PAUSE_MS);
   const open = useHash(traceFromHash);
-  const [logLevel, setLogLevel] = useState<LogLevel>("INFO");
-  const [logSearch, setLogSearch] = useState("");
-  const [follow, setFollow] = useState(true);
-  const [clearedBefore, setClearedBefore] = useState(0);
   const [tab, setTab] = useState("requests");
+  const log = useServerLog(tab === "logs");
   const [chartRef, chartWidth] = useWidth<HTMLDivElement>();
   const buckets = bucketsFor(Math.max(0, chartWidth - CHART_MARGINS));
   const live = view.until == null;
@@ -185,20 +167,6 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
     }).data ?? null;
   const fetched = activity.data ?? NOTHING;
   const activityError = errorText(activity.error);
-  // The log, whatever the range, polled while its tab shows, and now and then for its tab's count: each load asks for the
-  // lines after the last one the cache holds.
-  const queries = useQueryClient();
-  const logsLoad = useQuery({
-    queryKey: ["admin", "logs"],
-    queryFn: async ({ signal, queryKey }): Promise<FetchedLogs> => {
-      const lines = queries.getQueryData<FetchedLogs>(queryKey)?.lines ?? [];
-      const log = await client.get("/admin/logs", { params: { query: { after_id: lines.length ? lines[lines.length - 1].id : 0, limit: LOG_LIMIT } }, signal });
-      return { lines: mergeLogs(lines, log.lines, log.capacity), info: { capacity: log.capacity, level: log.level } };
-    },
-    ...poll(tab === "logs" ? REFRESH_MS : LOG_COUNT_MS),
-  });
-  const logs = logsLoad.data?.lines ?? NO_LINES;
-  const logsInfo = logsLoad.data?.info ?? null;
   // A load moves a live range's end to when it was made; so does picking a range.
   const range = useMemo(() => rangeOf(view, Math.max(clock, fetched.at)), [view, clock, fetched.at]);
 
@@ -218,10 +186,6 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
   const { data, events, requests, searched, capture } = fetched;
   const totals = data?.totals;
   const failed = totals ? totals.client_errors + totals.errors : 0;
-  const visibleLogs = useMemo(
-    () => filterLogs(logs.filter((l) => l.id > clearedBefore), logLevel, logSearch),
-    [logs, clearedBefore, logLevel, logSearch],
-  );
 
   return (
     <>
@@ -322,7 +286,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
           value={tab}
           onValueChange={(t) => {
             setTab(t);
-            if (t === "logs") void logsLoad.refetch();
+            if (t === "logs") void log.refetch();
           }}
           className="gap-0"
         >
@@ -338,7 +302,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
                 Model events <Count n={events.length} more={events.length >= 500} />
               </TabsTrigger>
               <TabsTrigger value="logs">
-                Server log <Count n={visibleLogs.length} />
+                Server log <Count n={log.visible.length} />
               </TabsTrigger>
             </TabsList>
             {tab === "requests" && (
@@ -388,41 +352,7 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
                 />
               </div>
             )}
-            {tab === "logs" && (
-              <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-                <SelectInput
-                  size="sm"
-                  className="w-32"
-                  aria-label="Lowest level shown"
-                  value={logLevel}
-                  onChange={(v) => setLogLevel(v as LogLevel)}
-                  options={LOG_LEVELS.map((level) => ({
-                    value: level,
-                    label: (
-                      <>
-                        <StatusDot color={LEVEL_COLOR[level]} /> {level === "DEBUG" ? "All levels" : `${level} and up`}
-                      </>
-                    ),
-                  }))}
-                />
-                <Input
-                  type="search"
-                  aria-label="Search the log"
-                  placeholder="Search…"
-                  className="h-8 w-52 text-sm"
-                  value={logSearch}
-                  onChange={(e) => setLogSearch(e.target.value)}
-                />
-                <label className="flex items-center gap-2 text-sm">
-                  <Switch checked={follow} onCheckedChange={setFollow} aria-label="Follow new lines" />
-                  Follow
-                </label>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setClearedBefore(logs.length ? logs[logs.length - 1].id : 0)}>
-                  <Eraser aria-hidden="true" />
-                  Clear
-                </Button>
-              </div>
-            )}
+            {tab === "logs" && <LogToolbar log={log} />}
           </div>
 
           <TabsContent value="requests">
@@ -445,10 +375,10 @@ export function ActivitySection(props: { monitoring: boolean | null }) {
           </TabsContent>
 
           <TabsContent value="logs">
-            <LogView lines={visibleLogs} follow={follow} onScrollAway={() => setFollow(false)} />
+            <LogView log={log} />
             <Footnote>
-              {logsInfo
-                ? `The newest ${fmtInt(logsInfo.capacity)} lines of this server process since it started. Its LOG_LEVEL is ${logsInfo.level}: nothing below that is logged.`
+              {log.info
+                ? `The newest ${fmtInt(log.info.capacity)} lines of this server process since it started. Its LOG_LEVEL is ${log.info.level}: nothing below that is logged.`
                 : "Loading…"}
             </Footnote>
           </TabsContent>

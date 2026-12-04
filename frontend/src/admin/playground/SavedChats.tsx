@@ -239,7 +239,8 @@ export function SavedDialog(props: {
                 count={null}
                 hasPrevious={pages.hasPrevious}
                 hasNext={!!next}
-                loading={conversations.isFetching}
+                // Not while a delete is under way, which may itself go back a page.
+                loading={conversations.isFetching || busy}
                 onPrevious={pages.previous}
                 onNext={() => pages.next(next)}
               />

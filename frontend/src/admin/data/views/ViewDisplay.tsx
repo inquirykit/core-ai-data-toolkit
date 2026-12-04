@@ -6,7 +6,7 @@
 // downloads, images as thumbnails fetched with the page's key. A chart can be
 // read as a table too, and a display that names fields the answer lacks says
 // so, then shows the answer as a table, rather than draw nothing.
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChartBar, ChartLine, ChartPie, Download, FileIcon, Files, Hash, Network, Table2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -335,13 +335,25 @@ function FileGallery({ workspace, bucket, rows }: { workspace: string; bucket: s
   );
 }
 
-/** An image file's thumbnail: its bytes fetched with the page's key, shown from a blob URL, let go when it leaves. */
+/**
+ * An image file's thumbnail: its bytes fetched with the page's key once it scrolls into sight, not every image of the
+ * view as it opens, shown from a blob URL, let go when it leaves.
+ */
 function Thumbnail({ workspace, bucket, file }: { workspace: string; bucket: string; file: FileRow }) {
   const client = useApi();
+  const box = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (seen || !box.current) return;
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setSeen(true));
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [seen]);
   const bytes = useQuery({
     queryKey: ["db", "thumbnail", workspace, bucket, file.id],
     queryFn: async () => (await client.raw("get", "/db/{workspace}/{bucket}/_files/{file_id}", { params: { path: { workspace, bucket, file_id: file.id } } })).blob(),
     staleTime: Infinity,
+    enabled: seen,
   });
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -350,6 +362,6 @@ function Thumbnail({ workspace, bucket, file }: { workspace: string; bucket: str
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [bytes.data]);
-  if (!url) return <Skeleton className="size-10 rounded-md" />;
-  return <img src={url} alt={file.name ?? ""} className="size-10 rounded-md border object-cover" loading="lazy" />;
+  if (!url) return <Skeleton ref={box} className="size-10 rounded-md" />;
+  return <img src={url} alt={file.name ?? ""} className="size-10 rounded-md border object-cover" />;
 }

@@ -491,7 +491,8 @@ def test_merge_patch_and_cursor_helpers():
     assert decode_cursor(encode_cursor(200)) == 200
     # A place keeps a float as it was, so a page goes on exactly after its last row.
     assert decode_place(encode_place(1764160000.1234567, "e9"), float, str) == (1764160000.1234567, "e9")
-    for wrong in (encode_cursor(2), encode_place("e9", 1.5), encode_place(1.5), "not a cursor"):
+    for wrong in (encode_cursor(2), encode_place("e9", 1.5), encode_place(1.5), "not a cursor", encode_place(10 ** 400, "e9"),
+                  encode_place(1.5, "\ud800")):
         with pytest.raises(TableError):
             decode_place(wrong, float, str)
 

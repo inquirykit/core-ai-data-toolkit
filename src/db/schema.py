@@ -700,8 +700,12 @@ def decode_place(cursor: str, *types: type) -> tuple:
 
 
 def _is_a(value: Any, kind: type) -> bool:
+    """Whether ``value`` is of ``kind`` and fits the database: a whole number its integers hold, a string without a
+    lone surrogate (a bad escape in the cursor's JSON)."""
     if kind is float:
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return isinstance(value, float) or (isinstance(value, int) and not isinstance(value, bool) and abs(value) < 2 ** 63)
+    if kind is str:
+        return isinstance(value, str) and value.encode("utf-8", "replace").decode() == value
     return isinstance(value, kind)
 
 

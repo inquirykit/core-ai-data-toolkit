@@ -328,7 +328,7 @@ def test_a_schedule_keeps_its_newest_ended_tasks_and_its_kind_deletes_the_older_
 
     tasks = TaskRunner(TaskStore(own_db, TableStore(own_db)))
     scheduler = schedule.Scheduler(tasks)
-    made, deleted = [], []
+    made, deleted = [], set()
 
     async def run(task):
         return None
@@ -338,8 +338,9 @@ def test_a_schedule_keeps_its_newest_ended_tasks_and_its_kind_deletes_the_older_
         return await tasks.submit(name, ref=made[-1], schedule_id=fields["schedule_id"])
 
     async def delete(task):
-        deleted.append(task["ref"])
+        # Counted once it is gone, and once: two tasks ending together may each prune the same one.
         await tasks.delete(task["id"])
+        deleted.add(task["ref"])
 
     async def ended(n):
         """Until ``n`` tasks have ended, those deleted among them."""
@@ -365,14 +366,15 @@ def test_a_schedule_keeps_its_newest_ended_tasks_and_its_kind_deletes_the_older_
             for n in range(5, 7):
                 await scheduler.run(plain["id"])
                 await ended(n)
-            # The oldest of echo's went as its third and fourth ended; plain's both stay.
+            # The oldest of echo's went as its third and fourth ended (in either order: each end's prune runs after the
+            # task is stored as ended, so the fourth's may pass the third's); plain's both stay.
             await until_async(lambda: len(deleted) >= 2, what=lambda: f"deleted: {deleted}")
-            assert deleted == ["echo0", "echo1"]
+            assert deleted == {"echo0", "echo1"}
             # A task of a schedule that is gone: what it made stays.
             await scheduler.delete(echo["id"])
             await tasks.submit("echo", ref="late", schedule_id=echo["id"])
             await ended(7)
-            assert deleted == ["echo0", "echo1"]
+            assert deleted == {"echo0", "echo1"}
         finally:
             await tasks.stop()
 

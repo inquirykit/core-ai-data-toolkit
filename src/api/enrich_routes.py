@@ -11,7 +11,7 @@ from fastapi import APIRouter, Response
 from pydantic import Field
 
 from core.bodies import NoExtra
-from enrichers import EnricherSpec, EnrichService, EntityType
+from enrichers import EnricherSpec, EntityType
 from enrichers.spec import NAME
 from core.errors import NotFound, Refused
 from . import audit, deps
@@ -35,13 +35,6 @@ class EnrichRequest(NoExtra):
 class TestRequest(NoExtra):
     value: str = Field(..., min_length=1, max_length=MAX_VALUE_CHARS)
     type: EntityType | None = None
-
-
-async def _entry(service: EnrichService, name: str):
-    entry = await service.store.get(name)
-    if entry is None:
-        raise NotFound(f"No enricher named {name!r}")
-    return entry
 
 
 @router.post("/enrich", **responses.answering(responses.EnrichResponse))
@@ -74,7 +67,7 @@ async def forget_cache(service: deps.Enrichers, enricher: str | None = None):
 @router.get("/enrichers/{name}", **responses.answering(responses.EnricherInfo))
 async def get_enricher(service: deps.Enrichers, name: str) -> dict[str, Any]:
     """One enricher, as GET /enrichers lists it."""
-    return service.describe(await _entry(service, name))
+    return service.describe(await service.get(name))
 
 
 @admin_router.put("/enrichers/{name}", **responses.answering(responses.EnricherInfo))
@@ -85,20 +78,13 @@ async def put_enricher(service: deps.Enrichers, name: str, spec: EnricherSpec) -
         raise Refused("Names are lower case letters, digits and _")
     if spec.name != name:
         raise Refused(f"The body names {spec.name!r}, the path {name!r}")
-    entry = await service.store.save(spec)
-    # The definition changed, so its cached results no longer describe it.
-    await service.cache.forget(name)
-    return service.describe(entry)
+    return service.describe(await service.save(spec))
 
 
 @admin_router.delete("/enrichers/{name}", status_code=204, response_class=Response)
 async def delete_enricher(service: deps.Enrichers, name: str):
     """Remove an enricher, or the saved changes of a built-in one (which comes back as shipped)."""
-    entry = await _entry(service, name)
-    if entry.builtin and not entry.overridden:
-        raise Refused("A built-in enricher cannot be deleted; disable it instead")
-    await service.store.delete(name)
-    await service.cache.forget(name)
+    await service.delete(name)
 
 
 @admin_router.put("/enrichers/{name}/secret", **responses.answering(responses.SecretSaved))
@@ -106,8 +92,7 @@ async def put_secret(service: deps.Enrichers, keys: deps.Keys, name: str, body: 
     """Save the enricher's API key, encrypted; it takes effect at once. 400 when the enricher names a setting of
     the service, a provider's key or a variable its child processes get, 503 without a master key
     (SECRETS_MASTER_KEY)."""
-    entry = await _entry(service, name)
-    variable = entry.spec.secret
+    variable = (await service.get(name)).spec.secret
     if not variable:
         raise Refused(f"{name} names no secret")
     value = body.value.strip()
@@ -119,11 +104,4 @@ async def put_secret(service: deps.Enrichers, keys: deps.Keys, name: str, body: 
 @audit.reads
 async def test_enricher(service: deps.Enrichers, name: str, body: TestRequest) -> dict[str, Any]:
     """Run the enricher on a value now: no cache, even when disabled. Shows the request it sent, its key masked."""
-    entry = await _entry(service, name)
-    type_, value = service.resolve_value(body.value, body.type)
-    if type_ not in entry.spec.inputs:
-        raise Refused(f"{name} takes {', '.join(t.value for t in entry.spec.inputs)}, and {value!r} is {type_.value}",
-        )
-    sent = service.masked_request(entry.spec, type_, value)
-    result = await service.run_one(entry, type_, value, force=True)
-    return {"value": value, "type": type_.value, "result": result, "request": sent}
+    return await service.test(name, body.value, body.type)

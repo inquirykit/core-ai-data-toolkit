@@ -22,6 +22,7 @@ from urllib.parse import quote, urljoin
 
 import httpx
 
+from core.errors import NotFound, Refused
 from core.net import check_public
 from .cache import ResultCache
 from .classify import classify, normalise
@@ -109,6 +110,37 @@ class EnrichService:
             "usable": entry.usable(self.terms_allowed),
             "state": self.state(spec),
         }
+
+    # ------------------------------------------------------------------ editing
+    async def get(self, name: str) -> Entry:
+        entry = await self.store.get(name)
+        if entry is None:
+            raise NotFound(f"No enricher named {name!r}")
+        return entry
+
+    async def save(self, spec: EnricherSpec) -> Entry:
+        """Create or replace an enricher; its cached results no longer describe it, so they go."""
+        entry = await self.store.save(spec)
+        await self.cache.forget(spec.name)
+        return entry
+
+    async def delete(self, name: str) -> None:
+        """Remove an enricher, or a built-in's saved changes (it comes back as shipped), and its cached results."""
+        entry = await self.get(name)
+        if entry.builtin and not entry.overridden:
+            raise Refused("A built-in enricher cannot be deleted; disable it instead")
+        await self.store.delete(name)
+        await self.cache.forget(name)
+
+    async def test(self, name: str, value: str, type_: EntityType | None) -> dict[str, Any]:
+        """Run one enricher on a value now (no cache, even when disabled), with the request it sent, its key masked."""
+        entry = await self.get(name)
+        type_, value = self.resolve_value(value, type_)
+        if type_ not in entry.spec.inputs:
+            raise Refused(f"{name} takes {', '.join(t.value for t in entry.spec.inputs)}, and {value!r} is {type_.value}")
+        sent = self.masked_request(entry.spec, type_, value)
+        result = await self.run_one(entry, type_, value, force=True)
+        return {"value": value, "type": type_.value, "result": result, "request": sent}
 
     # ------------------------------------------------------------------ running
     def resolve_value(self, value: str, type_: EntityType | None) -> tuple[EntityType, str]:

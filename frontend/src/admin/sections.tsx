@@ -2,10 +2,7 @@
 // entry without a view here, or a view the menu does not list, fails tsc.
 // AdminApp draws the one the hash names, with what it loads for them all, waiting for its script.
 import type { ReactNode } from "react";
-import { Card } from "@/components/ui/card";
-import { lazyPart, parseHash } from "../shared/browser";
-import { modelFromParams } from "../shared/model-browser/catalog";
-import { ModelBrowserPanel } from "../shared/model-browser/ModelBrowser";
+import { lazyPart } from "../shared/browser";
 import type { Section } from "../shared/nav";
 import type { AdminConfig, Stats } from "../shared/types";
 import type { CatalogInfo } from "./catalog";
@@ -23,6 +20,7 @@ const EvalsSection = lazyPart(() => import("./evals/EvalsSection").then((m) => (
 const EvidenceSection = lazyPart(() => import("./evidence/EvidenceSection").then((m) => ({ default: m.EvidenceSection })));
 const JobsSection = lazyPart(() => import("./jobs/JobsSection").then((m) => ({ default: m.JobsSection })));
 const KeysSection = lazyPart(() => import("./keys/KeysSection").then((m) => ({ default: m.KeysSection })));
+const ModelsSection = lazyPart(() => import("./ModelsSection").then((m) => ({ default: m.ModelsSection })));
 const PlaygroundSection = lazyPart(() => import("./playground/PlaygroundSection").then((m) => ({ default: m.PlaygroundSection })));
 const RemotesSection = lazyPart(() => import("./remotes/RemotesSection").then((m) => ({ default: m.RemotesSection })));
 const RunningSection = lazyPart(() => import("./RunningSection").then((m) => ({ default: m.RunningSection })));
@@ -46,22 +44,9 @@ export interface SectionView {
   fill?: boolean;
 }
 
-/** The loaded models' keys, which change when one is loaded or unloaded. */
-const loadedKeys = (stats: Stats | null) => (stats ? Object.keys(stats.cache.model_details).sort().join("|") : "");
-
 export const SECTIONS: Record<Section, SectionView> = {
   overview: { windowed: true, render: (d) => <OverviewSection config={d.config} stats={d.stats} /> },
-  models: {
-    render: (d) => {
-      // #/models?model=<id>&task=<task> opens on that model's details (a trained model's job links there).
-      const open = modelFromParams(parseHash(location.hash).params);
-      return (
-        <Card className="h-[calc(100svh-8rem)] min-h-[520px] gap-0 overflow-hidden py-0">
-          <ModelBrowserPanel key={open ? `${open.id}\n${open.task}` : ""} startOn={open} load refreshKey={loadedKeys(d.stats)} />
-        </Card>
-      );
-    },
-  },
+  models: { render: (d) => <ModelsSection stats={d.stats} /> },
   running: { windowed: true, render: (d) => <RunningSection stats={d.stats} catalog={d.catalog} /> },
   servers: { render: () => <ServersSection /> },
   playground: { fill: true, render: () => <PlaygroundSection /> },

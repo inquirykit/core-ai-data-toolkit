@@ -1,13 +1,12 @@
 // /admin#/settings: the warnings about exposing the service (on the Overview
 // too), how the pages look, the settings /admin may change, and the
 // configuration and the process, folded on the Overview.
-import { TriangleAlert } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CollapsibleCard, Facts, StylePicker, ThemeToggle } from "../../shared/components";
 import { fmtDuration, fmtGB } from "../../shared/format";
 import type { AdminConfig, Stats } from "../../shared/types";
 import { SettingsEditor } from "./SettingsEditor";
+import { Warnings } from "./Warnings";
 
 export function SettingsSection({ config, stats }: { config: AdminConfig; stats: Stats | null }) {
   return (
@@ -76,22 +75,5 @@ function ConfigAndProcess({ config, stats, open }: { config: AdminConfig; stats:
         <div>{stats && <KeyValues entries={processEntries(stats)} />}</div>
       </div>
     </CollapsibleCard>
-  );
-}
-
-export function Warnings({ warnings }: { warnings: string[] }) {
-  if (!warnings.length) return null;
-  return (
-    <Alert variant="warning" role="note">
-      <TriangleAlert aria-hidden="true" />
-      <AlertTitle>Check before exposing this service</AlertTitle>
-      <AlertDescription>
-        <ul className="grid list-disc gap-0.5 pl-4">
-          {warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-        </ul>
-      </AlertDescription>
-    </Alert>
   );
 }

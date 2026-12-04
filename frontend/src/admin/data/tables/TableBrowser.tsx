@@ -21,23 +21,7 @@ import { downloadResponse } from "../../../shared/browser";
 import { errorText } from "../../../shared/query";
 import { ConfirmButton, Notice, Segmented } from "../../../shared/components";
 import { fmtInt, plural } from "../../../shared/format";
-import {
-  columnsOf,
-  countQuery,
-  dataHash,
-  keeperOf,
-  listQuery,
-  nextSort,
-  type FieldInfo,
-  type ListQuery,
-  type Workspace,
-  type Row,
-  type Sort,
-  type TableInfo,
-  type TableView,
-  vectorField,
-  WORKSPACE_CHANGED,
-} from "../data";
+import { columnsOf, countQuery, dataHash, type FieldInfo, keeperOf, listQuery, type ListQuery, nextSort, type Row, type Sort, type TableInfo, tableKey, type TableView, vectorField, type Workspace, WORKSPACE_CHANGED } from "../data";
 import { type NearestQuery } from "./vectors";
 import { EXPORTS, type ExportFormat } from "./imports";
 import { ImportButton, TableImports } from "./TableImport";
@@ -79,10 +63,10 @@ export function TableBrowser(props: {
   const queries = useQueryClient();
   // Every load of the table is keyed under this: its rows and a row's edges. A write to it invalidates them, and the
   // workspace's counts; Refresh loads them all again.
-  const tableKey = ["db", "rows", workspace, table];
-  const loading = useIsFetching({ queryKey: tableKey }) > 0;
+  const loads = tableKey(workspace, table);
+  const loading = useIsFetching({ queryKey: loads }) > 0;
   const refresh = () => {
-    for (const queryKey of [tableKey, ...WORKSPACE_CHANGED]) void queries.invalidateQueries({ queryKey });
+    for (const queryKey of [loads, ...WORKSPACE_CHANGED]) void queries.invalidateQueries({ queryKey });
   };
 
   const drop = useAction(
@@ -259,7 +243,7 @@ function TableRows(props: {
     [filters, search, sort, limit, pages.cursor],
   );
   const rows = useQuery({
-    queryKey: ["db", "rows", workspace, table, "page", query],
+    queryKey: tableKey(workspace, table, "page", query),
     queryFn: ({ signal }) => {
       const path = { workspace, table };
       return Promise.all([
@@ -278,7 +262,7 @@ function TableRows(props: {
   // An import that ended changed the rows, and the workspace's counts.
   const queries = useQueryClient();
   const imported = useCallback(() => {
-    for (const queryKey of [["db", "rows", workspace, table], ...WORKSPACE_CHANGED]) void queries.invalidateQueries({ queryKey });
+    for (const queryKey of [tableKey(workspace, table), ...WORKSPACE_CHANGED]) void queries.invalidateQueries({ queryKey });
   }, [queries, workspace, table]);
 
   // Every row the filters and the search select, as a file: read a page at a time by the server, saved here whole.

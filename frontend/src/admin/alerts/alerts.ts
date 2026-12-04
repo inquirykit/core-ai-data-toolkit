@@ -4,6 +4,7 @@
 import { parseHash } from "../../shared/browser";
 import { fmtDuration } from "../../shared/format";
 import type { Schemas } from "../../shared/api";
+import { key } from "../../shared/api";
 
 // --------------------------------------------------------------- API types
 // The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
@@ -14,7 +15,7 @@ export type AlertBody = Schemas["Rule"];
 export type AlertCheck = Schemas["AlertCheck"];
 
 /** The rules (GET /admin/alerts), with their states: what a save or a delete changes. */
-export const ALERTS = ["get", "/admin/alerts"] as const;
+export const ALERTS = key("/admin/alerts");
 
 export type AlertLocation = { view: "intro" } | { view: "new" } | { view: "edit"; name: string };
 

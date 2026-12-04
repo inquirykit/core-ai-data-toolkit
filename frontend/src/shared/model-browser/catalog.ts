@@ -2,6 +2,8 @@
 // return, filtering, and the words and bar for a load plan. The .tsx files here draw it.
 import type { Schemas } from "../api";
 import { fmtGB } from "../format";
+import { key } from "../api";
+import { CATALOG } from "../keys";
 
 export type CatalogTask = Schemas["CatalogTask"];
 export type CatalogModel = Schemas["CatalogModel"];
@@ -12,7 +14,7 @@ export type LoadPlan = Schemas["LoadPlan"];
  * catalog) and the cache the dashboard's stats show. A request to a model not in memory loads it first, so a run
  * changes them too.
  */
-export const LOADING_CHANGES = [["get", "/models/catalog"], ["get", "/admin/stats"]] as const;
+export const LOADING_CHANGES = [CATALOG, key("/admin/stats")] as const;
 
 export type StatusFilter = "all" | "loaded" | "on_disk";
 

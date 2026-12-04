@@ -15,7 +15,7 @@ import { useApi } from "../../shared/api";
 import { useDebounced } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
 import { errorText } from "../../shared/query";
-import { dataHash, describeField, type FieldInfo, type Row, type TableInfo } from "./data";
+import { dataHash, describeField, type FieldInfo, type Row, type TableInfo, tableKey } from "./data";
 import { backColumn, backLabel, idsOf, namedIds, referrers, tableRefs, withRef, type Referrer } from "./refs";
 
 /** The most ids one read of names or counts takes (POST .../_names, .../_referrers): past it, a row is shown by its id. */
@@ -82,7 +82,7 @@ export function useRefCells(workspace: string, table: string, tables: TableInfo[
   const fields = tables.find((t) => t.name === table)?.fields;
   const refs = useMemo(() => tableRefs(fields ?? []), [fields]);
   const named = useMemo(() => referrers(tables, table), [tables, table]);
-  const key = ["db", "rows", workspace, table];
+  const key = tableKey(workspace, table);
   const names = useRefNames(workspace, refs, rows, key);
   const counts = useRefCounts(workspace, table, named, rows, key);
   const heads = useMemo(
@@ -167,7 +167,7 @@ export function RowRefs(props: {
   const parsed = useMemo(() => parseJsonObject(props.text), [props.text]);
   const row = parsed.ok ? (parsed.value as Row) : null;
   const rows = useMemo(() => (row ? [row] : null), [row]);
-  const key = ["db", "rows", workspace, props.table, "editor"];
+  const key = tableKey(workspace, props.table, "editor");
   const names = useRefNames(workspace, refs, rows, key);
   const named = useMemo(() => referrers(tables, props.table), [tables, props.table]);
   // Only a row that is there is named: not a new one, nor one whose id is being typed.
@@ -253,7 +253,7 @@ function RefPicker(props: { workspace: string; to: string; taken: string[]; onPi
   // A scan of the table a search: once typing pauses, not at each key.
   const settled = useDebounced(typed, TYPING_PAUSE_MS);
   const found = useQuery({
-    queryKey: ["db", "rows", workspace, to, "pick", settled],
+    queryKey: tableKey(workspace, to, "pick", settled),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       client.get("/db/{workspace}/{table}/_names", { params: { path: { workspace, table: to }, query: { _q: settled.trim() || undefined, _limit: PICK_LIMIT } }, signal }),

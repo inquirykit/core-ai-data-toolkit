@@ -19,8 +19,9 @@ import { fmtAgo, fmtBytes, fmtInt } from "../../../shared/format";
 import { DataGrid, type GridColumn } from "../../../shared/grid";
 import { errorText, poll, useReloadOn } from "../../../shared/query";
 import { copiedCell, copyBehind, copying, copyStatus, shortHash, uploadReport, type BucketFile, type BucketRemote } from "./buckets";
-import { listQuery, WORKSPACE_CHANGED } from "../data";
+import { listQuery, tableKey, WORKSPACE_CHANGED } from "../data";
 import { PAGE_SIZES, Pager, useCursorPages } from "../../layout";
+import { REMOTES } from "../../../shared/keys";
 
 export function BucketFiles(props: { workspace: string; bucket: string; readOnly: boolean }) {
   const client = useApi();
@@ -28,7 +29,7 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
   const { workspace, bucket } = props;
   const path = { workspace, bucket };
   // What an upload or a delete changes: the bucket's loads (its files, its remote's counts) and the workspace's counts.
-  const changes = [["db", "rows", workspace, bucket], ...WORKSPACE_CHANGED];
+  const changes = [tableKey(workspace, bucket), ...WORKSPACE_CHANGED];
   const [limit, setLimit] = useState(25);
   const pages = useCursorPages(limit);
   const picker = useRef<HTMLInputElement>(null);
@@ -37,7 +38,7 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
 
   const files = useQuery({
     // Under the table's key, which its page invalidates when anything changes.
-    queryKey: ["db", "rows", workspace, bucket, "files", limit, pages.cursor],
+    queryKey: tableKey(workspace, bucket, "files", limit, pages.cursor),
     queryFn: ({ signal }) =>
       Promise.all([
         client.get("/db/{workspace}/{table}", {
@@ -220,7 +221,7 @@ function RemoteBar(props: {
   const queries = useQueryClient();
   const state = useQuery({
     // Under the table's key, which its page invalidates when anything changes (an upload queues a copy).
-    queryKey: ["db", "rows", workspace, bucket, "remote"],
+    queryKey: tableKey(workspace, bucket, "remote"),
     queryFn: ({ signal }) => client.get("/db/{workspace}/{bucket}/_remote", { params: { path }, signal }),
     ...poll((d?: BucketRemote) => (copying(d) ? 2000 : 0)),
   });
@@ -229,12 +230,12 @@ function RemoteBar(props: {
   const { onRemote } = props;
   const named = current?.remote ?? null;
   useEffect(() => onRemote(named), [named, onRemote]);
-  useReloadOn(current?.copied ?? null, () => queries.invalidateQueries({ queryKey: ["db", "rows", workspace, bucket, "files"] }));
+  useReloadOn(current?.copied ?? null, () => queries.invalidateQueries({ queryKey: tableKey(workspace, bucket, "files") }));
 
   const choose = useAction(
     async (remote: string) => {
       const next = await client.put("/db/{workspace}/{bucket}/_remote", { params: { path }, body: { remote: remote || null } });
-      queries.setQueryData(["db", "rows", workspace, bucket, "remote"], next);
+      queries.setQueryData(tableKey(workspace, bucket, "remote"), next);
       return next;
     },
     {
@@ -242,14 +243,14 @@ function RemoteBar(props: {
         remote ? `Each file of ${bucket} is copied to ${remote}.` : `${bucket} has no remote now: what was copied stays at the remote.`,
       failed: "Could not change the remote",
       // The remotes list the buckets that name them; the workspace lists the bucket's remote.
-      invalidates: [["get", "/remotes"], ["db", "rows", workspace, bucket], ...WORKSPACE_CHANGED],
+      invalidates: [REMOTES, tableKey(workspace, bucket), ...WORKSPACE_CHANGED],
     },
   );
 
   const again = useAction(
     async (remote: string) => {
       const next = await client.put("/db/{workspace}/{bucket}/_remote", { params: { path }, body: { remote } });
-      queries.setQueryData(["db", "rows", workspace, bucket, "remote"], next);
+      queries.setQueryData(tableKey(workspace, bucket, "remote"), next);
       return next;
     },
     { success: (_next, remote) => `Copying ${bucket} to ${remote}.`, failed: "Could not start the copy" },

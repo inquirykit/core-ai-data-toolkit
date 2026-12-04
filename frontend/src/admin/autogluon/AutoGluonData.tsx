@@ -14,6 +14,7 @@ import { fmtBytes, fmtInt, fmtPct } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { errorText } from "../../shared/query";
 import { cleanFileName, DATA_FILES, type ColumnSummary, type FileSummary } from "./autogluon";
+import { key } from "../../shared/api";
 
 /**
  * Choose a data file: one uploaded before, from the select, or a new one, uploaded at once. A file of the same
@@ -46,7 +47,7 @@ export function DataPicker(props: { label: string; value: string; onChange(path:
       await client.delete("/jobs/data/{path}", { params: { path: { path } } });
       if (props.value === path) props.onChange("");
     },
-    { success: (_, path) => `Deleted ${path}`, failed: (path) => `Could not delete ${path}`, invalidates: [["get", "/jobs/data"]] },
+    { success: (_, path) => `Deleted ${path}`, failed: (path) => `Could not delete ${path}`, invalidates: [key("/jobs/data")] },
   );
 
   function chosen(file: File) {

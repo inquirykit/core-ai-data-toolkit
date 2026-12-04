@@ -15,9 +15,10 @@ import type { EnricherInfo, EnricherSpec, EntityType } from "./enrichers";
 import { enricherHash, NEW_SPEC, origin, sentSpec, TERMS, usability, type EditedSpec } from "./enrichers";
 import { SpecFooter, useSpecEditor } from "../spec-editor";
 import { TestCard } from "./EnrichersTest";
+import { key } from "../../shared/api";
 
 /** The list the section finds the enricher shown in (GET /enrichers): what a save, a delete or a key changes. */
-const ENRICHERS = ["get", "/enrichers"] as const;
+const ENRICHERS = key("/enrichers");
 
 /**
  * How the editor lays out and words an enricher's fields, beyond what its schema (EnricherSpec) says: the sections,

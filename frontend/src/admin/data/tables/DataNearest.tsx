@@ -17,7 +17,7 @@ import { Notice, SelectInput } from "../../../shared/components";
 import { DataGrid, type GridColumn } from "../../../shared/grid";
 import { errorText } from "../../../shared/query";
 import { fmtInt } from "../../../shared/format";
-import { columnsOf, describeField, type FieldInfo, type Row, type TableInfo } from "../data";
+import { columnsOf, describeField, type FieldInfo, type Row, type TableInfo, tableKey } from "../data";
 import { distanceMeaning, fmtDistance, nearestQuery, type NearestForm, type NearestQuery } from "./vectors";
 import { RowEditor } from "../DataRowEditor";
 import { Cell } from "../DataRows";
@@ -141,7 +141,7 @@ export function NearestRows(props: {
   const client = useApi();
   const { workspace, table, query } = props;
   const found = useQuery({
-    queryKey: ["db", "rows", workspace, table, "nearest", query],
+    queryKey: tableKey(workspace, table, "nearest", query),
     queryFn: ({ signal }) => client.post("/db/{workspace}/{table}/_search", { params: { path: { workspace, table } }, body: query, signal }),
   });
   const hits: Hit[] = useMemo(() => found.data?.results ?? [], [found.data]);

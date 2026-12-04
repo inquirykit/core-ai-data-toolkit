@@ -13,12 +13,13 @@ import { errorText } from "../../shared/query";
 import { EmptyCard, Field, Notice, SubmitButton } from "../../shared/components";
 import { fmtInt, plural } from "../../shared/format";
 import type { Dataset } from "./evals";
-import { DATASETS, evalsFromHash, evalsHref } from "./evals";
+import { evalsFromHash, evalsHref } from "./evals";
 import { CompareView } from "./EvalsCompare";
 import { DatasetView } from "./EvalsDataset";
 import { RunView } from "./EvalsRun";
 import { DetailSkeleton, ListCard, MasterDetail, NavRow, NoRows } from "../layout";
 import type { CatalogInfo } from "../catalog";
+import { DATASETS } from "../../shared/keys";
 
 export function EvalsSection({ catalog }: { catalog: CatalogInfo }) {
   const client = useApi();

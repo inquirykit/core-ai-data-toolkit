@@ -12,6 +12,8 @@ import { Notice, SelectInput, SubmitButton } from "../../../shared/components";
 import { errorText } from "../../../shared/query";
 import { ParamsForm } from "../ParamsForm";
 import { actionsBody, EXAMPLE, type TableActions } from "./actions";
+import { key } from "../../../shared/api";
+import { tableKey } from "../data";
 
 const NO_VALUES = {};
 
@@ -35,7 +37,7 @@ export function ActionsEditor(props: { workspace: string; table: string; readOnl
     {
       notice: true,
       success: () => `Saved the actions of ${props.table}.`,
-      invalidates: [["get", "/db/{workspace}/{table}/_actions"]],
+      invalidates: [key("/db/{workspace}/{table}/_actions")],
     },
   );
 
@@ -94,7 +96,7 @@ function TryAction(props: { workspace: string; table: string; actions: TableActi
       const path = { workspace: props.workspace, table: props.table, row_id: rowId.trim(), name: chosen };
       setRow(await client.post("/db/{workspace}/{table}/{row_id}/_actions/{name}", { params: { path }, body: { params } }));
     },
-    { notice: true, invalidates: [["db", "rows", props.workspace, props.table]] },
+    { notice: true, invalidates: [tableKey(props.workspace, props.table)] },
   );
 
   return (

@@ -8,8 +8,9 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi, type Schemas } from "../../shared/api";
 import { Notice, SelectInput, SubmitButton } from "../../shared/components";
-import { NAME_INPUT, WORKSPACES } from "../data/data";
+import { NAME_INPUT } from "../data/data";
 import { evidenceHash } from "./evidence";
+import { WORKSPACES } from "../../shared/keys";
 
 /** A workspace as GET /db lists it: the Data section's. */
 type Workspace = Schemas["WorkspaceEntry"];

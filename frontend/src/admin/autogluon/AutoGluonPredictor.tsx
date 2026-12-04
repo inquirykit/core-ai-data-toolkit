@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAction } from "../../shared/action";
-import { useApi } from "../../shared/api";
+import { key, useApi } from "../../shared/api";
 import { downloadResponse } from "../../shared/browser";
 import { CodeBlock, ConfirmButton, CopyButton, Disclosure, Facts, Notice, SelectField, SubmitButton, StatusBadge, TaskProgress } from "../../shared/components";
 import { fmtAgo, fmtInt, fmtSeconds } from "../../shared/format";
@@ -61,7 +61,7 @@ function HeaderCard({ predictor }: { predictor: Predictor }) {
   const client = useApi();
   const { job } = predictor;
   // The page is its training job's (GET /jobs/{id}).
-  const cancel = useAction(() => client.post("/jobs/{id}/cancel", { params: { path: { id: job.id } } }), { invalidates: [["get", "/jobs/{id}"]] });
+  const cancel = useAction(() => client.post("/jobs/{id}/cancel", { params: { path: { id: job.id } } }), { invalidates: [key("/jobs/{id}")] });
   const remove = useAction(
     async () => {
       await client.delete("/jobs/{id}", { params: { path: { id: job.id } } });

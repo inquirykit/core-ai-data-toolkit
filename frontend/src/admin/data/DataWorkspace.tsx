@@ -17,7 +17,7 @@ import { useApi } from "../../shared/api";
 import { CodeBlock, ConfirmButton, CopyButton, Notice, Segmented, SubmitButton } from "../../shared/components";
 import { fmtAgo, fmtBytes, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NAME_INPUT, NEW_ENTRY, vectorField, WORKSPACE_CHANGED, WORKSPACES, type TableInfo, type Workspace } from "./data";
+import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NAME_INPUT, NEW_ENTRY, vectorField, WORKSPACE_CHANGED, type TableInfo, type Workspace } from "./data";
 import { joinLabel } from "./graph/edges";
 import { useEdgeTypes } from "./graph/DataEdgeType";
 import { PinToggle, type Pins } from "./DataPins";
@@ -25,6 +25,7 @@ import { useWorkspaceViews } from "./views/DataViews";
 import { ViewIcon } from "./views/ViewDisplay";
 import { describeView, type DashboardInfo, type ViewInfo } from "./views/views";
 import { SAMPLES, sampleTransaction, type SampleKey } from "./samples";
+import { WORKSPACES } from "../../shared/keys";
 
 export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins: Pins }) {
   const client = useApi();

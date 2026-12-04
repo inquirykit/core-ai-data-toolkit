@@ -12,8 +12,9 @@ import { useApi, type ApiClient } from "../../shared/api";
 import { ConfirmButton, SubmitButton } from "../../shared/components";
 import { LoadedCard } from "../layout";
 import { editableRows, inputText, parsed, waiting, type SettingRow, type SettingValue } from "./settings";
+import { key } from "../../shared/api";
 
-const CHANGES = [["get", "/admin/config"], ["admin", "start"], ["get", "/admin/stats"]] as const;
+const CHANGES = [key("/admin/config"), ["admin", "start"], key("/admin/stats")] as const;
 // How long a restart may take before the page stops waiting for it.
 const RESTART_WAIT_MS = 180_000;
 

@@ -22,7 +22,6 @@ import {
   fmtUntil,
   formFromSchedule,
   JOBS,
-  QUEUE,
   SCHEDULES,
   scheduleBody,
   sortSchedules,
@@ -33,6 +32,7 @@ import {
 import { JobFields, RetryFields } from "./JobsSubmit";
 import { LoadedCard } from "../layout";
 import { describeCadence, PRIORITY_OPTIONS } from "../../shared/tasks";
+import { QUEUE } from "../../shared/keys";
 
 export function SchedulesCard(props: {
   schedules: Schedule[] | null;

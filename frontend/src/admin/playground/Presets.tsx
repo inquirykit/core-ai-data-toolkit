@@ -10,9 +10,10 @@ import { ConfirmButton, Field, Notice, SelectField, SubmitButton } from "../../s
 import type { Limits } from "../../shared/types";
 import { settingsProblem, type Settings } from "./chat";
 import type { Preset, PresetBody } from "./saved";
+import { key } from "../../shared/api";
 
 /** The saved presets (GET /playground/presets): what saving one changes. */
-const PRESETS = ["get", "/playground/presets"] as const;
+const PRESETS = key("/playground/presets");
 
 /**
  * The settings card's presets: a list of the saved ones to fill the system

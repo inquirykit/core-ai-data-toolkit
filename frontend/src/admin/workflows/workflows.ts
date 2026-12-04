@@ -11,6 +11,7 @@ import { fmtInt, plural } from "../../shared/format";
 import { valueKey } from "../../shared/form-schema";
 import { cadenceBody, cadenceForm, isActive, POLL_ACTIVE_MS, type CadenceForm } from "../../shared/tasks";
 import type { Schemas } from "../../shared/api";
+import { key } from "../../shared/api";
 
 // --------------------------------------------------------------- API types
 // The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
@@ -53,11 +54,11 @@ export function workflowHash(loc: WorkflowLocation): string {
 // The keys the section's loads are cached under, each a prefix of every load of its kind: what a write invalidates.
 
 /** The workflows, each page of them (GET /workflows). */
-export const WORKFLOWS = ["get", "/workflows"] as const;
+export const WORKFLOWS = key("/workflows");
 /** A saved workflow's spec (GET /workflows/{id}). */
-export const WORKFLOW = ["get", "/workflows/{id}"] as const;
+export const WORKFLOW = key("/workflows/{id}");
 /** A workflow's runs (GET /workflows/{id}/runs). */
-export const WORKFLOW_RUNS = ["get", "/workflows/{id}/runs"] as const;
+export const WORKFLOW_RUNS = key("/workflows/{id}/runs");
 
 // ------------------------------------------------------------------ graph
 export type NodeKind = WorkflowNode["type"];

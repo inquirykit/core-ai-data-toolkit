@@ -19,6 +19,8 @@ import type { LoadedModel, ModelStats, Stats, Status, Task } from "../shared/typ
 import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
 import { LoadedCard } from "./layout";
 import { isActive, pollInterval } from "../shared/tasks";
+import { key } from "../shared/api";
+import { QUEUE } from "../shared/keys";
 
 export function RunningSection(props: { stats: Stats | null; catalog: CatalogInfo }) {
   const { stats, catalog } = props;
@@ -57,7 +59,7 @@ function QueueCard() {
     async (t: Task) => {
       await client.post("/queue/{id}/cancel", { params: { path: { id: t.id } } });
     },
-    { failed: (t) => `Could not cancel the ${t.kind} task ${t.id}`, invalidates: [["get", "/queue"]] },
+    { failed: (t) => `Could not cancel the ${t.kind} task ${t.id}`, invalidates: [QUEUE] },
   );
   const columns: GridColumn<Task>[] = [
     { key: "kind", label: "Kind", render: (t) => t.kind },
@@ -157,7 +159,7 @@ function LimitsCard(props: { stats: Stats }) {
       setEdited(false);
     },
     // The stats hold the limits, models may have been unloaded to fit them, and Settings shows the value.
-    { notice: true, invalidates: [...LOADING_CHANGES, ["get", "/admin/config"]] },
+    { notice: true, invalidates: [...LOADING_CHANGES, key("/admin/config")] },
   );
 
   const device = deviceMemory(props.stats);

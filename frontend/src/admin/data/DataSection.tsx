@@ -27,7 +27,6 @@ import {
   type WorkspaceEntry,
   NAME_INPUT,
   pageOf,
-  WORKSPACES,
 } from "./data";
 import { DashboardPage } from "./views/DataDashboard";
 import { EdgeTypeBrowser } from "./graph/DataEdgeType";
@@ -40,6 +39,7 @@ import { TableBrowser } from "./tables/TableBrowser";
 // Lazy, as the workflow canvas is: React Flow loads only when a diagram is opened.
 const WorkspaceDiagram = lazyPart(() => import("./diagram/DataDiagram").then((m) => ({ default: m.WorkspaceDiagram })));
 import { DetailSkeleton, ListCard, MasterDetail, NavRow, NoRows } from "../layout";
+import { WORKSPACES } from "../../shared/keys";
 
 /**
  * /admin#/data: workspaces with their tables, graph, vectors, buckets and views on the left, and after them, folded

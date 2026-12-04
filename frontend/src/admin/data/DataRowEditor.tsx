@@ -17,7 +17,7 @@ import { CodeEditor } from "../../shared/code-editor";
 import { useApi } from "../../shared/api";
 import { ConfirmButton, CopyButton, Notice, SubmitButton } from "../../shared/components";
 import { errorText } from "../../shared/query";
-import { dataHash, parseRow, preview, without, WORKSPACE_CHANGED, type FieldInfo, type Row, type TableInfo } from "./data";
+import { dataHash, type FieldInfo, parseRow, preview, type Row, type TableInfo, tableKey, without, WORKSPACE_CHANGED } from "./data";
 import { RowRefs } from "./DataRefs";
 import { EdgeEnd } from "./DataRows";
 
@@ -55,7 +55,7 @@ export function RowEditor(props: {
   const waiting = Boolean(row && row !== "new" && !read && !whole.error);
   // What a save or a delete changes: every load of the table (its rows, a search, a row's refs), and the workspace's
   // counts; a first row makes the table.
-  const changes = [["db", "rows", props.workspace, props.table], ...WORKSPACE_CHANGED];
+  const changes = [tableKey(props.workspace, props.table), ...WORKSPACE_CHANGED];
 
   const save = useAction(
     async () => {
@@ -194,7 +194,7 @@ function RowEdges(props: { workspace: string; table: string; id: string; onFollo
   const { workspace, table, id } = props;
   // Keyed under the table's loads, so its page's Refresh reloads it too.
   const edges = useQuery({
-    queryKey: ["db", "rows", workspace, table, "edges-of", id],
+    queryKey: tableKey(workspace, table, "edges-of", id),
     queryFn: ({ signal }) =>
       client.get("/db/{workspace}/{table}/{row_id}/_edges", { params: { path: { workspace, table, row_id: id }, query: { _limit: ROW_EDGES } }, signal }),
   });

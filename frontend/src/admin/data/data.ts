@@ -1,6 +1,8 @@
 import type { Schemas } from "../../shared/api";
 import { parseHash } from "../../shared/browser";
 import { parseJsonObject } from "../../shared/json";
+import { key } from "../../shared/api";
+import { WORKSPACES } from "../../shared/keys";
 
 // What the Data section's pages share that is not drawing: where the hash points,
 // the keys of the loads every page reads, the groups the sidebar lists a
@@ -299,17 +301,16 @@ export function dataHash(loc: DataLocation): string {
 }
 
 // ------------------------------------------------------------------- loads
-// The keys of the loads every page reads, each a prefix of every load of its kind: what a write invalidates. A
-// table's own loads (its rows, a row's relationships, a bucket's files) are under ["db", "rows", workspace, table],
-// which its page builds.
+// The keys of the loads every page reads, each a prefix of every load of its kind: what a write invalidates.
 
-/** The workspaces (GET /db, each page and filter), with their tables' and edge types' names. */
-export const WORKSPACES = ["get", "/db"] as const;
+/** A table's own loads (its rows, a row's relationships, a bucket's files), ``more`` naming one of them: the table's key alone is every one. */
+export const tableKey = (workspace: string, table: string, ...more: unknown[]) => ["db", "rows", workspace, table, ...more];
+
 /**
  * What a change in a workspace changes: the list, which names its tables and edge types, and the workspace read
  * whole (GET /db/{workspace}), with their counts, sizes and schemas.
  */
-export const WORKSPACE_CHANGED = [WORKSPACES, ["get", "/db/{workspace}"]] as const;
+export const WORKSPACE_CHANGED = [WORKSPACES, key("/db/{workspace}")] as const;
 
 // ------------------------------------------------------------------ sidebar
 /** A workspace with the tables and edge types the sidebar lists under it. */

@@ -23,7 +23,6 @@ export type ModelServerProbe = Schemas["ModelServerProbe"];
 export type BackendProbe = Schemas["BackendProbe"];
 
 /** What the section shows, the entries and the providers (GET /admin/model-servers): what every change here changes. */
-export const MODEL_SERVERS = ["get", "/admin/model-servers"] as const;
 
 // ------------------------------------------------------------------ hash
 export type ServersLocation =

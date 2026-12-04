@@ -21,7 +21,6 @@ import type { Dataset, Run, Threshold } from "./evals";
 import {
   compareHref,
   DATASET,
-  DATASETS,
   evalsHref,
   parseObject,
   runProgress,
@@ -35,6 +34,8 @@ import {
 import { MODEL_IDS_LIST, type CatalogInfo } from "../catalog";
 import { Verdict } from "./EvalsRun";
 import { PRIORITY_OPTIONS } from "../../shared/tasks";
+import { key } from "../../shared/api";
+import { DATASETS } from "../../shared/keys";
 
 /** The runs' columns; with ``split``, for a dataset that holds examples out, each says which it answered. */
 const runColumns = (split: boolean): GridColumn<Run>[] => [
@@ -208,7 +209,7 @@ export function RunsTab(props: { dataset: Dataset; shown: Run[] | null; pager: R
 }
 
 /** GET /admin/evals/schedules, which a schedule made or deleted invalidates. */
-const SCHEDULES = ["get", "/admin/evals/schedules"] as const;
+const SCHEDULES = key("/admin/evals/schedules");
 
 /** The dataset's schedules, each making a run from its template on its cadence, with its newest run among ``runs``;
  * nothing while it has none. */

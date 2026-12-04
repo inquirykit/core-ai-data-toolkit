@@ -11,10 +11,10 @@ import { poll } from "../../../shared/query";
 import { isActive, pollInterval, taskStatus } from "../../../shared/tasks";
 import type { Task } from "../../../shared/types";
 import { IMPORT_FILES, importFormat, importResult, importSummary } from "./imports";
+import { QUEUE } from "../../../shared/keys";
 
 // The newest imports of the table shown.
 const SHOWN = 3;
-const QUEUE: ["get", "/queue"] = ["get", "/queue"];
 
 /** The Import button: a file picked is sent whole, its format by its name. */
 export function ImportButton(props: { workspace: string; table: string }) {

@@ -16,8 +16,10 @@ import { CodeBlock, Disclosure, Facts, SubmitButton } from "../../shared/compone
 import { fmtBytes } from "../../shared/format";
 import { errorText } from "../../shared/query";
 import type { Job, JobType } from "../../shared/types";
-import { MODEL_SERVERS, serversHash } from "../servers/servers";
-import { envsToSetUp, JOBS, QUEUE, resultFacts, servable, servingEntry, trainedModelHref } from "./jobs";
+import { serversHash } from "../servers/servers";
+import { envsToSetUp, JOBS, resultFacts, servable, servingEntry, trainedModelHref } from "./jobs";
+import { key } from "../../shared/api";
+import { CATALOG, MODEL_SERVERS, QUEUE } from "../../shared/keys";
 
 /** Files past these are not listed here (GET /jobs/{id}/files lists them all). */
 const SHOWN_FILES = 30;
@@ -93,7 +95,7 @@ function ServeAs({ trained }: { trained: { model_id: string; task: string } }) {
       toast.success(`${id} is now served by ${trained.model_id}.`);
       setName("");
     },
-    { failed: () => `Could not serve it as ${name.trim()}`, invalidates: [MODEL_SERVERS, ["get", "/models/catalog"], ["get", "/models/list"]] },
+    { failed: () => `Could not serve it as ${name.trim()}`, invalidates: [MODEL_SERVERS, CATALOG, key("/models/list")] },
   );
   return (
     <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void serve.run(e)}>

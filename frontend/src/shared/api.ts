@@ -30,6 +30,9 @@ export type InferenceResponse = paths["/inference"]["post"]["responses"]["200"][
 
 export type Method = "get" | "put" | "post" | "delete" | "patch";
 
+/** The key prefix of every load of ``path`` (what ``client.useQuery("get", path, ...)`` keys under), for ``invalidates``: tsc refuses a path the API lacks. */
+export const key = <P extends PathsWithMethod<paths, "get">>(path: P) => ["get", path] as const;
+
 /** What a call of ``M`` on ``P`` takes, and the reply's body: its JSON, its text with ``parseAs: "text"``, nothing for 204. */
 type Init<M extends Method, P extends PathsWithMethod<paths, M>> = MaybeOptionalInit<paths[P], M>;
 type Reply<M extends Method, P extends PathsWithMethod<paths, M>, I> =

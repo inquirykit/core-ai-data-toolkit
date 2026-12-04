@@ -23,7 +23,6 @@ import { entitySegments } from "../../shared/task-io/build";
 import type { Dataset, Run } from "./evals";
 import {
   DATASET,
-  DATASETS,
   EXAMPLES,
   entitiesOf,
   entityReference,
@@ -42,6 +41,7 @@ import {
   withSpan,
   type Span,
 } from "./evals";
+import { DATASETS } from "../../shared/keys";
 
 /** What a reference set, or a dataset's split changed, changes: the queue, the examples and the dataset's counts. */
 const LABELED = [TO_LABEL, EXAMPLES, DATASET, DATASETS];

@@ -10,6 +10,7 @@ import { AUTOGLUON_PREFIX, modelHref, TRAINED_PREFIX } from "../../shared/model-
 import { cadenceBody, cadenceForm, type CadenceForm } from "../../shared/tasks";
 import type { Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule } from "../../shared/types";
 import type { Schemas } from "../../shared/api";
+import { key } from "../../shared/api";
 
 // --------------------------------------------------------------- API types
 // The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
@@ -30,11 +31,10 @@ export type EndpointBody = Schemas["Endpoint"];
 export const JOBS_LIMIT = 50;
 
 /** Every load of the jobs (GET /jobs, each page and filter): what a job submitted, cancelled or deleted changes. */
-export const JOBS = ["get", "/jobs"] as const;
+export const JOBS = key("/jobs");
 /** Every load of the queue (GET /queue), where the menu counts the jobs queued or running: what a job started changes too. */
-export const QUEUE = ["get", "/queue"] as const;
 /** The schedules (GET /jobs/schedules), with each one's next and last run. */
-export const SCHEDULES = ["get", "/jobs/schedules"] as const;
+export const SCHEDULES = key("/jobs/schedules");
 
 /**
  * Where the model a job trained opens: an AutoGluon predictor on its page, any other (a fine-tuned classifier) in the
@@ -275,7 +275,7 @@ export function fmtUntil(ts: number, now = Date.now() / 1000): string {
 
 // ------------------------------------------------------------ endpoints
 /** Where events go (GET /queue/webhooks), with its endpoints and deliveries: what saving or deleting one changes. */
-export const WEBHOOKS = ["get", "/queue/webhooks"] as const;
+export const WEBHOOKS = key("/queue/webhooks");
 
 /** The events an endpoint hears, in words: "every event" when it names none. */
 export function fmtEndpointEvents(events: string[]): string {

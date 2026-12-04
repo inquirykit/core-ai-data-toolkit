@@ -13,9 +13,9 @@ import { ConfirmButton, Notice, StatusDot, SubmitButton } from "../../shared/com
 import { SpecFooter, useSpecEditor } from "../spec-editor";
 import { dataHash } from "../data/data";
 import { fmtSteps, newSpec, PRESETS, readiness, remoteHash, sentSpec, type EditedSpec, type RemoteInfo, type RemoteSpec, type RemoteTest } from "./remotes";
+import { REMOTES } from "../../shared/keys";
 
 /** The list the section finds the remote shown in (GET /remotes): what a save or a delete changes. */
-const REMOTES = ["get", "/remotes"] as const;
 
 /**
  * How the editor lays out and words a remote's fields, beyond what its schema (RemoteSpec) says. While a bucket

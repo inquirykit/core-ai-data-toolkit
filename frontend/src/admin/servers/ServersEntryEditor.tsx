@@ -12,8 +12,9 @@ import { useApi } from "../../shared/api";
 import { ConfirmButton, Field, Heading, Notice, SelectField, SubmitButton } from "../../shared/components";
 import type { ModelServerInfo } from "../../shared/types";
 import type { ModelServerProbe, ModelServers } from "./servers";
-import { emptyBackend, entryForm, entryFromForm, formKey, MODEL_SERVERS, ORIGIN, serversHash, validateEntry, type BackendForm, type EntryForm } from "./servers";
+import { emptyBackend, entryForm, entryFromForm, formKey, ORIGIN, serversHash, validateEntry, type BackendForm, type EntryForm } from "./servers";
 import { BackendEditor } from "./ServersBackendEditor";
+import { MODEL_SERVERS } from "../../shared/keys";
 
 /**
  * The form for one entry (``loaded`` null for a new one): its task and its

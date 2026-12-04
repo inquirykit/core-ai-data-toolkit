@@ -8,6 +8,7 @@ import { parseJsonObject } from "../../shared/json";
 import { taskStatus } from "../../shared/tasks";
 import type { Schemas } from "../../shared/api";
 import type { operations } from "../../shared/api-schema";
+import { key } from "../../shared/api";
 
 // --------------------------------------------------------------- API types
 // The section's names for the API's answers; shared/types.ts keeps those more than one section reads.
@@ -54,13 +55,12 @@ export const compareHref = (dataset: string, a: string, b: string): string =>
 // The keys the section's loads are cached under, each a prefix of every load of its kind: what a write invalidates.
 
 /** The datasets, with their counts and label choices (GET /admin/datasets). */
-export const DATASETS = ["get", "/admin/datasets"] as const;
 /** A dataset's own load, with its runs; then the dataset's ID. */
 export const DATASET = ["evals", "dataset"] as const;
 /** A page of a dataset's examples. */
-export const EXAMPLES = ["get", "/admin/datasets/{dataset_id}/examples"] as const;
+export const EXAMPLES = key("/admin/datasets/{dataset_id}/examples");
 /** A dataset's queue of examples to label. */
-export const TO_LABEL = ["get", "/admin/datasets/{dataset_id}/to-label"] as const;
+export const TO_LABEL = key("/admin/datasets/{dataset_id}/to-label");
 /** A run's loads: then the run's ID (its summary; "items" and a page's cursor for its items), or "siblings" and the
  * dataset's ID for the dataset's other runs. */
 export const RUN = ["evals", "run"] as const;

@@ -17,7 +17,6 @@ import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Dataset, Example } from "./evals";
 import {
   DATASET,
-  DATASETS,
   EXAMPLES,
   inputPreview,
   outputPreview,
@@ -25,6 +24,7 @@ import {
   parseReference,
   referencePreview,
 } from "./evals";
+import { DATASETS } from "../../shared/keys";
 
 /** What an example added, imported, deleted or given another reference changes: the examples, and the counts the header and the list show. */
 const EXAMPLES_CHANGED = [EXAMPLES, DATASET, DATASETS];

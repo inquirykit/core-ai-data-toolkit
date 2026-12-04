@@ -14,6 +14,7 @@ import { fmtInt, plural } from "../../../shared/format";
 import { dataHash, WORKSPACE_CHANGED, type Workspace } from "../data";
 import { joinLabel } from "./edges";
 import { EdgeRows } from "./DataGraphRows";
+import { key } from "../../../shared/api";
 
 /** GET /db/{ws}/_edges, keyed under the workspace's edge loads: the workspace page and every edge type page read it. */
 export function useEdgeTypes(workspace: string) {
@@ -33,7 +34,7 @@ export function EdgeTypeBrowser(props: { workspace: Workspace; type: string }) {
 
   // Refresh: its edges, the tables it joins, and the workspace's counts.
   const refresh = () => {
-    const keys = [["db", "edges", workspace, type], ["get", "/db/{workspace}/_edges"], ...WORKSPACE_CHANGED];
+    const keys = [["db", "edges", workspace, type], key("/db/{workspace}/_edges"), ...WORKSPACE_CHANGED];
     for (const queryKey of keys) void queries.invalidateQueries({ queryKey });
   };
 

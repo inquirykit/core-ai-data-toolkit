@@ -44,13 +44,14 @@ import {
   type ViewResult,
   type ViewSpec,
 } from "./views";
+import { key } from "../../../shared/api";
 
 /** The pages' loads of a workspace's views and dashboards, and the views' runs: what saving or deleting one changes. */
 export const VIEWS_CHANGED = [
-  ["get", "/db/{workspace}/_views"],
-  ["get", "/db/{workspace}/_views/{name}"],
-  ["get", "/db/{workspace}/_dashboards"],
-  ["get", "/db/{workspace}/_dashboards/{name}"],
+  key("/db/{workspace}/_views"),
+  key("/db/{workspace}/_views/{name}"),
+  key("/db/{workspace}/_dashboards"),
+  key("/db/{workspace}/_dashboards/{name}"),
   ["post", "/db/{workspace}/_views/{name}"],
 ] as const;
 

@@ -24,7 +24,6 @@ import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Dataset, MetricsInfo, Run, RunItem, RunSummary } from "./evals";
 import {
   DATASET,
-  DATASETS,
   RUN,
   TONE_CLASS,
   evalsHref,
@@ -41,6 +40,7 @@ import {
 import { MODEL_IDS_LIST } from "../catalog";
 import { DetailSkeleton, Pager, useCursorPages } from "../layout";
 import { ClassificationReportView, EntityReportView } from "./EvalsReport";
+import { DATASETS } from "../../shared/keys";
 
 const ITEMS_PAGE = 100;
 

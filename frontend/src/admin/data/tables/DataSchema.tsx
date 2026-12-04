@@ -20,26 +20,9 @@ import { useApi } from "../../../shared/api";
 import { Notice, SelectInput, StatusDot, SubmitButton } from "../../../shared/components";
 import { fmtInt } from "../../../shared/format";
 import { errorText, poll } from "../../../shared/query";
-import {
-  describeField,
-  fieldAsSent,
-  FIELD_TYPES,
-  fieldTypeLabel,
-  INDEXABLE,
-  inferField,
-  MAX_DIMENSIONS,
-  ON_DELETE,
-  onDeleteText,
-  PROMPTS,
-  SIMILARITIES,
-  VECTOR_OPTIONS,
-  WORKSPACE_CHANGED,
-  type FieldInfo,
-  type FieldType,
-  type ObservedField,
-  type SchemaInfo,
-} from "../data";
+import { describeField, FIELD_TYPES, fieldAsSent, type FieldInfo, type FieldType, fieldTypeLabel, INDEXABLE, inferField, MAX_DIMENSIONS, type ObservedField, ON_DELETE, onDeleteText, PROMPTS, type SchemaInfo, SIMILARITIES, tableKey, VECTOR_OPTIONS, WORKSPACE_CHANGED } from "../data";
 import { fillStatus, filling, type VectorFillState } from "./vectors";
+import { key } from "../../../shared/api";
 
 type DraftField = FieldInfo & { key: string; isNew: boolean };
 
@@ -132,9 +115,9 @@ export function SchemaEditor(props: { workspace: string; table: string; readOnly
       // The schema, the table's rows (their columns) and the workspace, which holds each table's fields.
       // A vector field added to a table with rows queues the fill of their vectors.
       invalidates: [
-        ["get", "/db/{workspace}/{table}/_schema"],
-        ["get", "/db/{workspace}/{table}/_vectors"],
-        ["db", "rows", props.workspace, props.table],
+        key("/db/{workspace}/{table}/_schema"),
+        key("/db/{workspace}/{table}/_vectors"),
+        tableKey(props.workspace, props.table),
         ...WORKSPACE_CHANGED,
       ],
     },
@@ -472,7 +455,7 @@ function VectorFillBar(props: { workspace: string; table: string }) {
   const fill = useAction(() => client.post("/db/{workspace}/{table}/_vectors/fill", { params: { path } }), {
     success: () => `Embedding the rows of ${props.table} that have no vector.`,
     failed: "Could not start embedding the rows",
-    invalidates: [["get", "/db/{workspace}/{table}/_vectors"]],
+    invalidates: [key("/db/{workspace}/{table}/_vectors")],
   });
   const current = state.data;
   const status = current ? fillStatus(current) : null;

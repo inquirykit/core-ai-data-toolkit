@@ -43,9 +43,10 @@ import {
   type KeyFilter,
   type KeyUsageRow,
 } from "./keys";
+import { key } from "../../shared/api";
 
 /** The client keys, each page and filter of them (GET /admin/keys): what making, revoking or changing one changes. */
-const KEYS = ["get", "/admin/keys"] as const;
+const KEYS = key("/admin/keys");
 
 export function KeysSection() {
   const [made, setMade] = useState<ClientKeyMade | null>(null);

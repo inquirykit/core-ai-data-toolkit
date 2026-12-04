@@ -18,12 +18,13 @@ import { Pager, useCursorPages } from "../layout";
 import { ConfirmButton, SubmitButton } from "../../shared/components";
 import { fmtInt } from "../../shared/format";
 import type { Dataset, Run } from "./evals";
-import { DATASET, DATASETS, evalsHref, splitText } from "./evals";
+import { DATASET, evalsHref, splitText } from "./evals";
 import type { CatalogInfo } from "../catalog";
 import { LabelTab } from "./EvalsLabel";
 import { TrainDialog } from "./EvalsTrain";
 import { ExamplesTab } from "./EvalsExamples";
 import { RunsTab } from "./EvalsRuns";
+import { DATASETS } from "../../shared/keys";
 
 // Examples a page of the examples tab shows.
 const EXAMPLES_PAGE = 100;

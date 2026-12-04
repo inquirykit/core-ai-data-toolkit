@@ -89,7 +89,6 @@ export type Score = Schemas["Score"];
 export type RunItem = Schemas["RunItem"];
 export type MetricSummary = Schemas["MetricSummary"];
 export type RunSummary = Schemas["RunSummary"];
-export type DatasetDetail = Schemas["DatasetDetail"];
 export type CompareSide = Schemas["CompareSide"];
 export type CompareRow = Schemas["CompareRow"];
 export type Comparison = Schemas["Comparison"];

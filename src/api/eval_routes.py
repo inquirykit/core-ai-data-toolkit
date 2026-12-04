@@ -84,15 +84,10 @@ async def create_dataset(store: deps.Evals, body: CreateDataset):
     return await store.create_dataset(body.name, body.description)
 
 
-@router.get("/datasets/{dataset_id}", **responses.answering(responses.DatasetDetail))
-async def get_dataset(
-    store: deps.Evals,
-    runs: deps.Runs,
-    dataset_id: str,
-):
-    """A dataset with its runs and what each run is doing now."""
-    dataset = await store.dataset(dataset_id)
-    return {**dataset, "run_list": await runs.runs(dataset_id)}
+@router.get("/datasets/{dataset_id}", **responses.answering(responses.Dataset))
+async def get_dataset(store: deps.Evals, dataset_id: str):
+    """A dataset, with how many examples and runs it has (GET /admin/runs?dataset_id= pages its runs)."""
+    return await store.dataset(dataset_id)
 
 
 @router.patch("/datasets/{dataset_id}", **responses.answering(responses.Dataset))

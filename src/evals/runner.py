@@ -261,10 +261,6 @@ class RunExecutor:
             await self.store.replace_scores(run_id, metric, rows[metric])
         return scoring.summarize(await self.store.score_counts(run_id))
 
-    async def runs(self, dataset_id: str | None = None) -> list[dict[str, Any]]:
-        """Every run (of one dataset), newest first, each as it is now (``state``)."""
-        return await self.with_status(await self.store.runs(dataset_id))
-
     async def page(self, dataset_id: str | None, limit: int, cursor: str | None
                    ) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the runs (EvalStore.run_page), each as it is now (``state``)."""

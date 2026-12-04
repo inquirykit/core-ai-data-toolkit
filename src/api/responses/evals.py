@@ -117,10 +117,6 @@ class Runs(Out):
     next: str | None = None
 
 
-class DatasetDetail(Dataset):
-    run_list: list[Run]
-
-
 class Score(Out):
     id: str
     run_id: str

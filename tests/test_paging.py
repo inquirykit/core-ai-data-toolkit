@@ -11,7 +11,7 @@ SMALL = {
     "/admin/config", "/admin/evals/metrics", "/admin/evals/schedules", "/admin/model-servers", "/admin/traces/{trace_id}", "/enrichers",
     "/enrichers/{name}", "/jobs/types", "/jobs/schedules", "/queue/webhooks", "/models/catalog", "/models/estimate",
     "/models/types", "/v1/models", "/remotes", "/workflows/nodes", "/workflows/{id}", "/workflows/runs/{run_id}",
-    "/admin/datasets",
+    "/admin/datasets", "/admin/datasets/{dataset_id}",
     "/admin/backups",  # the newest BACKUP_KEEP archives
     "/admin/alerts",  # an admin's handful of rules, and the measures the code declares
     # A workspace's or a table's schema, a dashboard's items, a file's columns and first rows.
@@ -27,7 +27,6 @@ SMALL = {
 }
 # Lists that grow with use and are answered whole (or cut at a cap without a ``next``): to page, then take off here.
 NOT_PAGED_YET = {
-    "/admin/datasets/{dataset_id}",  # its run_list: every run of the dataset
     "/evidence/cases/{case_id}/captures",
     "/jobs/data", "/jobs/{id}/files",  # cut at 2,000 files
     "/playground/presets",  # cut at 1,000

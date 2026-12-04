@@ -488,7 +488,7 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     rest = client.get(f"/admin/runs/compare/{run_a['id']}/{run_b['id']}", params={"limit": 2, "cursor": first["next"]}).json()
     assert first["rows"] + rest["rows"] == compare["rows"] and rest.get("next") is None
     assert rest["rows"][0]["a"]["scores"] and rest["a"]["summary"] == compare["a"]["summary"]
-    assert client.get(f"/admin/datasets/{dataset['id']}").json()["run_list"][0]["id"] == run_b["id"]
+    assert client.get("/admin/runs", params={"dataset_id": dataset["id"]}).json()["runs"][0]["id"] == run_b["id"]
 
 
 def test_every_item_is_read_once_though_an_example_goes_meanwhile(evals_store, monkeypatch):

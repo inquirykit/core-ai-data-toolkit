@@ -3552,78 +3552,6 @@
         "title": "Dataset",
         "type": "object"
       },
-      "DatasetDetail": {
-        "properties": {
-          "created": {
-            "title": "Created",
-            "type": "number"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "examples": {
-            "title": "Examples",
-            "type": "integer"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Labels",
-            "type": "array"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "run_list": {
-            "items": {
-              "$ref": "#/components/schemas/Run"
-            },
-            "title": "Run List",
-            "type": "array"
-          },
-          "runs": {
-            "title": "Runs",
-            "type": "integer"
-          },
-          "tasks": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tasks",
-            "type": "array"
-          },
-          "test_examples": {
-            "title": "Test Examples",
-            "type": "integer"
-          },
-          "test_share": {
-            "title": "Test Share",
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "created",
-          "labels",
-          "examples",
-          "test_share",
-          "test_examples",
-          "runs",
-          "tasks",
-          "run_list"
-        ],
-        "title": "DatasetDetail",
-        "type": "object"
-      },
       "DatasetExample": {
         "properties": {
           "created": {
@@ -20058,7 +19986,7 @@
         ]
       },
       "get": {
-        "description": "A dataset with its runs and what each run is doing now.",
+        "description": "A dataset, with how many examples and runs it has (GET /admin/runs?dataset_id= pages its runs).",
         "operationId": "get_dataset_admin_datasets__dataset_id__get",
         "parameters": [
           {
@@ -20076,7 +20004,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DatasetDetail"
+                  "$ref": "#/components/schemas/Dataset"
                 }
               }
             },

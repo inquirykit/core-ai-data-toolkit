@@ -248,7 +248,7 @@ export interface paths {
         };
         /**
          * Get Dataset
-         * @description A dataset with its runs and what each run is doing now.
+         * @description A dataset, with how many examples and runs it has (GET /admin/runs?dataset_id= pages its runs).
          */
         get: operations["get_dataset_admin_datasets__dataset_id__get"];
         put?: never;
@@ -5188,31 +5188,6 @@ export interface components {
             labels: string[];
             /** Name */
             name: string;
-            /** Runs */
-            runs: number;
-            /** Tasks */
-            tasks: string[];
-            /** Test Examples */
-            test_examples: number;
-            /** Test Share */
-            test_share: number;
-        };
-        /** DatasetDetail */
-        DatasetDetail: {
-            /** Created */
-            created: number;
-            /** Description */
-            description: string;
-            /** Examples */
-            examples: number;
-            /** Id */
-            id: string;
-            /** Labels */
-            labels: string[];
-            /** Name */
-            name: string;
-            /** Run List */
-            run_list: components["schemas"]["Run"][];
             /** Runs */
             runs: number;
             /** Tasks */
@@ -12144,7 +12119,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DatasetDetail"];
+                    "application/json": components["schemas"]["Dataset"];
                 };
             };
             /** @description The body or a parameter does not fit */

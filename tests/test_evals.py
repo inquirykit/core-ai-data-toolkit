@@ -866,6 +866,20 @@ def test_a_test_share_holds_examples_out_of_training_and_runs_answer_its_side(cl
         assert detail["classification"]["count"] == total
 
 
+def test_an_export_takes_any_text_and_any_name_and_imports_back(client):
+    """JSON Lines are split at newlines only: a text may hold the other line breaks (U+2028, U+0085), which a JSON
+    string carries raw. A header is ASCII, so a name's other letters become _ in the file's name."""
+    d = client.post("/admin/datasets", json={"name": "pröbe"}).json()
+    text = "one\u2028two\u0085three\rfour"
+    client.post(f"/admin/datasets/{d['id']}/examples", json={"examples": [{"input": {"text": text}}]})
+    export = client.get(f"/admin/datasets/{d['id']}/export")
+    assert export.status_code == 200 and export.headers["content-disposition"].endswith('"pr_be.jsonl"')
+    copy = client.post("/admin/datasets", json={"name": "copy"}).json()
+    assert client.post(f"/admin/datasets/{copy['id']}/examples", json={"jsonl": export.text}).json()["added"] == 1
+    examples = client.get(f"/admin/datasets/{copy['id']}/examples").json()["examples"]
+    assert [e["input"]["text"] for e in examples] == [text]
+
+
 def test_runs_cancel_delete_and_validate(client, dataset):
     r = client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model"})
     run_id = r.json()["id"]

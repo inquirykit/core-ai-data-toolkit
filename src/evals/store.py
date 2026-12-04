@@ -202,7 +202,8 @@ def parse_jsonl(text: str) -> list[dict[str, Any]]:
     """The examples of JSON Lines as ``EvalStore.export`` writes them (its other keys are dropped); Refused naming the
     first line that is not one."""
     examples = []
-    for n, line in enumerate(text.splitlines(), 1):
+    # At newlines only: a JSON string carries the other line breaks (U+2028, U+0085...) raw, which splitlines() takes.
+    for n, line in enumerate(text.split("\n"), 1):
         if not line.strip():
             continue
         try:

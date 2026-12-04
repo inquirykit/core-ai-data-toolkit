@@ -171,7 +171,8 @@ async def export_dataset(store: deps.Evals, dataset_id: str):
     ``jsonl``)."""
     dataset = await store.dataset(dataset_id)
     lines = await store.export(dataset_id)
-    name = "".join(c if c.isalnum() or c in "-_" else "_" for c in dataset["name"]) or "dataset"
+    # A header is Latin-1 at most, so the file is named in ASCII.
+    name = "".join(c if c.isascii() and (c.isalnum() or c in "-_") else "_" for c in dataset["name"]) or "dataset"
     return StreamingResponse(lines, media_type="application/jsonl",
                              headers={"Content-Disposition": f'attachment; filename="{name}.jsonl"'})
 

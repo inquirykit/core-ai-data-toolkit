@@ -83,6 +83,9 @@ def test_compact_cuts_long_strings_and_keeps_only_media_hashes():
     embedded = compact({"embeddings": [[0.1] * 767 + [1]] * 3, "box": [0.5, 1.5], "ids": list(range(40))})
     assert embedded["embeddings"] == [{"$numbers": 768}] * 3 and embedded["box"] == [0.5, 1.5]
     assert embedded["ids"] == list(range(40)) and compacted(embedded)
+    # Under a vector's key too, whole numbers are ids; a float after them makes a vector (a sparse one's zeros).
+    assert compact({"embedding": list(range(40))})["embedding"] == list(range(40))
+    assert compact({"embedding": [0] * 40 + [0.5]})["embedding"] == {"$numbers": 41}
     # Only under a vector's key: a long completion's token_logprobs stay numbers.
     assert compact({"token_logprobs": [-0.5] * 40})["token_logprobs"] == [-0.5] * 40
     # Only a data URL is media: a long run of letters is text (a DNA sequence, a token), kept up to the budget.

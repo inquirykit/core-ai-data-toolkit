@@ -51,8 +51,14 @@ def storable(text: str) -> str:
 
 
 def _vector(items: list[Any]) -> bool:
-    """Whether ``items`` are a vector's numbers: floats (a JSON 0 or 1 among them parses as an int), not ids."""
-    return any(type(v) is float for v in items) and all(type(v) in (int, float) for v in items)
+    """Whether ``items`` are a vector's numbers: floats (a JSON 0 or 1 among them parses as an int), not ids. The first
+    MAX_NUMBERS + 1 decide, unless they are all whole (a sparse vector's zeros, as some servers write them): checking
+    every number of a reply of 256 vectors of 768 took 11 ms. So a list that starts with floats is a vector whatever
+    follows."""
+    kinds = set(map(type, items[:MAX_NUMBERS + 1]))
+    if kinds == {int}:
+        kinds = set(map(type, items))
+    return float in kinds and kinds <= {int, float}
 
 
 def compact(value: Any, max_chars: int = 8000, _depth: int = 0, _vectors: bool = False) -> Any:

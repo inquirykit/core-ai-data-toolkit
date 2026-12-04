@@ -15,6 +15,7 @@ import os
 import threading
 from pathlib import Path
 from typing import Optional
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -48,8 +49,11 @@ class EnricherStore(SpecStore):
 
     TABLE = "tk_enricher"
 
-    def __init__(self, database: Database, builtin_dir: Path = BUILTIN_DIR):
+    def __init__(self, database: Database, *, check_secret: Callable[[str], None],
+                 builtin_dir: Path = BUILTIN_DIR):
         super().__init__(database)
+        # Refuses a variable an enricher may not name as its secret (api/settings.py, check_secret_name).
+        self.check_secret = check_secret
         self.builtin = load_builtin(builtin_dir)
         self._saved: dict[str, EnricherSpec] | None = None
         self._lock = threading.Lock()
@@ -96,6 +100,8 @@ class EnricherStore(SpecStore):
             self._saved = {**self._saved, spec.name: spec}
 
     async def save(self, spec: EnricherSpec) -> "Entry":
+        if spec.secret:
+            self.check_secret(spec.secret)
         await self._put(spec)
         return await self.get(spec.name)
 

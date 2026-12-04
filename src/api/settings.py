@@ -95,10 +95,13 @@ def check_secret_name(variable: str) -> None:
                       "of its own")
 
 
-async def save_secret(keys: KeyStore, variable: str, value: str) -> None:
+async def save_secret(keys: KeyStore, variable: str, value: str, *, provider: bool = False) -> None:
     """Keep a key typed into /admin encrypted (core/keystore.py) and in this process's environment, where it takes effect
-    at once; empty removes it. A value in the .env file goes, so no plain copy stays. 409 when a real environment
-    variable would win over it, 503 without a master key."""
+    at once; empty removes it. A value in the .env file goes, so no plain copy stays. 400 for a variable no admin may
+    name (check_secret_name), but for a provider's own key (``provider``, from its key_variable), 409 when a real
+    environment variable would win over it, 503 without a master key."""
+    if not provider:
+        check_secret_name(variable)
     if Config.set_by_environment(variable):
         raise Conflict(f"{variable} is set in the server's environment, which wins over what is saved here")
     await asyncio.to_thread(keys.put, variable, value)

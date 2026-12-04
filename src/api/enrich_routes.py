@@ -16,7 +16,7 @@ from enrichers.spec import NAME
 from core.errors import NotFound, Refused
 from . import audit, deps
 from . import responses
-from .settings import SecretRequest, check_secret_name, save_secret
+from .settings import SecretRequest, save_secret
 
 router = APIRouter(tags=["enrichers"], dependencies=deps.CLIENT)
 # This module's routes that only the admin's key opens.
@@ -85,8 +85,6 @@ async def put_enricher(service: deps.Enrichers, name: str, spec: EnricherSpec) -
         raise Refused("Names are lower case letters, digits and _")
     if spec.name != name:
         raise Refused(f"The body names {spec.name!r}, the path {name!r}")
-    if spec.secret:
-        check_secret_name(spec.secret)
     entry = await service.store.save(spec)
     # The definition changed, so its cached results no longer describe it.
     await service.cache.forget(name)
@@ -112,8 +110,6 @@ async def put_secret(service: deps.Enrichers, keys: deps.Keys, name: str, body: 
     variable = entry.spec.secret
     if not variable:
         raise Refused(f"{name} names no secret")
-    # Checked again here: a built-in's may name one, or it was saved before the check.
-    check_secret_name(variable)
     value = body.value.strip()
     await save_secret(keys, variable, value)
     return {"secret": variable, "secret_set": bool(value)}

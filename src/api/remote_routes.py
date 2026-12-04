@@ -18,7 +18,6 @@ from buckets import RemoteSpec
 from core.errors import Refused
 from . import audit, deps
 from . import responses
-from .settings import check_secret_name
 
 router = APIRouter(prefix="/remotes", tags=["remotes"], dependencies=deps.ADMIN)
 
@@ -48,8 +47,6 @@ async def put_remote(remotes: deps.Remotes, name: str, spec: RemoteSpec):
     are behind are queued, in case it works now."""
     if spec.name != name:
         raise Refused(f"The body names {spec.name!r}, the path {name!r}")
-    for variable in spec.secrets.values():
-        check_secret_name(variable)
     return await remotes.put(spec)
 
 

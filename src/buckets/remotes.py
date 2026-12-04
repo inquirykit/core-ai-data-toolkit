@@ -51,7 +51,7 @@ import uuid
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Annotated, Any, BinaryIO
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from pydantic import Field, StringConstraints, field_validator
 
@@ -182,8 +182,11 @@ class Remotes(SpecStore):
 
     TABLE = REMOTE
 
-    def __init__(self, database: Database, namings: Namings, files_root: Path | None = None):
+    def __init__(self, database: Database, namings: Namings, files_root: Path | None = None, *,
+                 check_secret: Callable[[str], None]):
         super().__init__(database)
+        # Refuses a variable a remote may not name for a secret (api/settings.py, check_secret_name).
+        self.check_secret = check_secret
         self.namings = namings
         self.files_root = Path(files_root).resolve() if files_root is not None else None
         # What copies the buckets' files (copies.py; api/app.py sets it): asked for the copies of the buckets that
@@ -230,6 +233,8 @@ class Remotes(SpecStore):
         change of where its copies are (``_place``) while a bucket names it. Then the copies of the buckets that name
         it are asked for, in case it works now."""
         check(spec)
+        for variable in spec.secrets.values():
+            self.check_secret(variable)
         if spec.scheme == "fs" and "root" in spec.options:
             self._check_root(spec.name, spec.options["root"], Refused)
         async with self.naming:

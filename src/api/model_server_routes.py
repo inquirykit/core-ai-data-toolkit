@@ -114,7 +114,7 @@ async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> 
     use it. Its saved API key goes too, unless the file's version has the same URL."""
     store = _store()
     if await asyncio.to_thread(store.provider_key_goes, name):
-        await save_secret(keys, key_variable(name), "")
+        await save_secret(keys, key_variable(name), "", provider=True)
     await asyncio.to_thread(store.delete_provider, name)
     return await _applied(manager, store)
 
@@ -127,7 +127,7 @@ async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, bo
     store = _store()
     if name not in (await asyncio.to_thread(store.effective)).providers:
         raise NotFound(f"No provider named {name!r}")
-    await save_secret(keys, key_variable(name), body.value.strip())
+    await save_secret(keys, key_variable(name), body.value.strip(), provider=True)
     return await _listing(manager, store)
 
 

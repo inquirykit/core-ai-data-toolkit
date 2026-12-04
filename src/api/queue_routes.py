@@ -18,7 +18,7 @@ from tasks.runner import public
 from tasks.webhooks import Endpoint
 from . import audit, deps
 from . import responses
-from .settings import SecretRequest, check_secret_name, save_secret
+from .settings import SecretRequest, save_secret
 
 router = APIRouter(prefix="/queue", tags=["queue"], dependencies=deps.ADMIN)
 
@@ -70,8 +70,6 @@ async def put_endpoint(hooks: deps.Webhooks, name: str, endpoint: Endpoint) -> d
     service, a provider's key or a variable its child processes get."""
     if endpoint.name != name:
         raise Refused(f"The body names {endpoint.name!r}, the path {name!r}")
-    if endpoint.secret:
-        check_secret_name(endpoint.secret)
     return await hooks.save_endpoint(endpoint)
 
 
@@ -89,7 +87,6 @@ async def put_endpoint_secret(hooks: deps.Webhooks, keys: deps.Keys, name: str, 
     variable = (await hooks.get_endpoint(name)).get("secret")
     if not variable:
         raise Refused(f"{name} names no secret: give it one first")
-    check_secret_name(variable)
     value = body.value.strip()
     await save_secret(keys, variable, value)
     return {"secret": variable, "secret_set": bool(value)}

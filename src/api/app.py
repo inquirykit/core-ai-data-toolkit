@@ -22,6 +22,7 @@ from . import (public_routes, inference_routes, openai_routes, decision_routes, 
                eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes,
                backup_routes, trace_routes, alert_routes, settings_routes)
 from . import audit
+from .settings import check_secret_name
 from . import pages
 from access import ClientKeys, KeyUsage, Limiter, usage
 from access.limits import limited
@@ -333,7 +334,7 @@ def create_app() -> FastAPI:
     # Places outside the service that the buckets' files are copied to (S3, R2, B2, a folder...: buckets/remotes.py),
     # their specs in the database, and the copying, a kind of task (buckets/copies.py).
     namings = Namings(database, tables)
-    remotes = Remotes(database, namings, buckets.root)
+    remotes = Remotes(database, namings, buckets.root, check_secret=check_secret_name)
     copies = Copies(buckets, remotes, namings, tasks)
     # Each upload and delete asks for its bucket's copy, a file missing from disk is read back from the remote, and
     # saving a remote asks for the copies of the buckets that name it.
@@ -344,7 +345,8 @@ def create_app() -> FastAPI:
     imports = Imports(tables, tasks, Config.IMPORTS_DIR, Config.MAX_FILE_BYTES)
     # The tasks of the kinds that name an event (a finished job, eval run, workflow run) are POSTed to WEBHOOK_URLS and
     # to the endpoints saved in /admin that name it, each delivery a task, so a restart does not lose it.
-    webhooks = Webhooks(Config.WEBHOOK_URLS, Config.WEBHOOK_SECRET, tasks=tasks, endpoints=Endpoints(database),
+    webhooks = Webhooks(Config.WEBHOOK_URLS, Config.WEBHOOK_SECRET, tasks=tasks,
+                        endpoints=Endpoints(database, check_secret=check_secret_name),
                         allow_private=Config.WEBHOOK_ALLOW_PRIVATE)
     runs = RunExecutor(evals, model_manager, tasks, scheduler)
     # The vectors a table's rows lack, its vector field made after them: a kind of task, queued when such a field is
@@ -373,7 +375,7 @@ def create_app() -> FastAPI:
         serving=servers.serving,
     )
 
-    enricher_store = EnricherStore(database)
+    enricher_store = EnricherStore(database, check_secret=check_secret_name)
     enrichers = EnrichService(
         enricher_store,
         ResultCache(database, tables),

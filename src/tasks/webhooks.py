@@ -48,14 +48,14 @@ import re
 import time
 import uuid
 from typing import Any
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from pydantic import Field
 
 from core.bodies import NoExtra
 from core.errors import NotFound, Refused
 from core.net import check_public
-from db import on_pool
+from db import Database, on_pool
 from db.specs import SpecStore
 
 from .runner import Kind, TaskFailed, TaskRunner
@@ -160,6 +160,11 @@ class Endpoints(SpecStore):
 
     TABLE = ENDPOINT
 
+    def __init__(self, database: Database, *, check_secret: Callable[[str], None]):
+        super().__init__(database)
+        # Refuses a variable an endpoint may not name as its secret (api/settings.py, check_secret_name).
+        self.check_secret = check_secret
+
     @on_pool
     def list(self) -> list[dict[str, Any]]:
         return self._all("")
@@ -172,6 +177,8 @@ class Endpoints(SpecStore):
 
     @on_pool
     def save(self, endpoint: Endpoint) -> dict[str, Any]:
+        if endpoint.secret:
+            self.check_secret(endpoint.secret)
         return self._save("", endpoint.name, endpoint.model_dump())
 
     async def delete(self, name: str) -> None:

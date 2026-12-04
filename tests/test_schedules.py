@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 import tests.fake_jobs  # noqa: F401  registers the test-* jobs
 from api import app as app_module
+from api.settings import check_secret_name
 from tasks import schedule
 from tasks.runner import TaskRunner
 from tasks.store import Ended
@@ -554,14 +555,14 @@ def test_a_delivery_outlives_a_restart(own_db, receiver):
 
     async def scenario():
         # Two sent before the runner started: the service stopped first, and died while the second was going out.
-        await Webhooks([receiver], tasks=TaskRunner(store), endpoints=Endpoints(own_db)).send("job.finished", {"id": "j1"})
-        await Webhooks([receiver], tasks=TaskRunner(store), endpoints=Endpoints(own_db)).send("run.finished", {"id": "r1"})
+        await Webhooks([receiver], tasks=TaskRunner(store), endpoints=Endpoints(own_db, check_secret=check_secret_name)).send("job.finished", {"id": "j1"})
+        await Webhooks([receiver], tasks=TaskRunner(store), endpoints=Endpoints(own_db, check_secret=check_secret_name)).send("run.finished", {"id": "r1"})
         sent, _ = await store.due("webhook", time.time(), 100)
         assert await store.claim(sent[1]["id"])
 
         # The next start sends both.
         runner = TaskRunner(store)
-        hooks = Webhooks([receiver], tasks=runner, endpoints=Endpoints(own_db))
+        hooks = Webhooks([receiver], tasks=runner, endpoints=Endpoints(own_db, check_secret=check_secret_name))
         await runner.start()
         try:
             async def delivered():
@@ -587,7 +588,7 @@ def test_finished_deliveries_are_deleted_after_their_days(own_db):
 
     store = TaskStore(own_db, TableStore(own_db))
     runner = TaskRunner(store)
-    Webhooks(tasks=runner, endpoints=Endpoints(own_db))
+    Webhooks(tasks=runner, endpoints=Endpoints(own_db, check_secret=check_secret_name))
 
     async def scenario():
         delivered = await runner.submit("webhook", params={})
@@ -757,7 +758,7 @@ def test_deliveries_are_signed_as_standard_webhooks_sign(own_db):
     from tasks.webhooks import Endpoints, Webhooks
     import base64, hashlib, hmac
     tasks = TaskRunner(TaskStore(own_db, TableStore(own_db)))
-    hooks = Webhooks(["http://x"], secret="k", tasks=tasks, endpoints=Endpoints(own_db))
+    hooks = Webhooks(["http://x"], secret="k", tasks=tasks, endpoints=Endpoints(own_db, check_secret=check_secret_name))
     body = hooks.body("test", {"a": 1})
     headers = hooks.headers("test", body, message_id="msg_1", sent_at=1700000000)
     # Standard Webhooks: v1,<base64 HMAC of "id.timestamp.body">, with the id and time in their own headers.
@@ -765,11 +766,11 @@ def test_deliveries_are_signed_as_standard_webhooks_sign(own_db):
     signed = hmac.new(b"k", b"msg_1.1700000000." + body, hashlib.sha256).digest()
     assert headers["webhook-signature"] == "v1," + base64.b64encode(signed).decode()
     # Each message gets its own id; without a secret, no signature.
-    plain = Webhooks(["http://x"], tasks=tasks, endpoints=Endpoints(own_db))
+    plain = Webhooks(["http://x"], tasks=tasks, endpoints=Endpoints(own_db, check_secret=check_secret_name))
     first, second = plain.headers("test", body), plain.headers("test", body)
     assert first["webhook-id"].startswith("msg_") and first["webhook-id"] != second["webhook-id"]
     assert "webhook-signature" not in first
-    assert Webhooks(["http://x", " ", "http://y"], tasks=tasks, endpoints=Endpoints(own_db)).urls == ["http://x", "http://y"]
+    assert Webhooks(["http://x", " ", "http://y"], tasks=tasks, endpoints=Endpoints(own_db, check_secret=check_secret_name)).urls == ["http://x", "http://y"]
 
 
 def test_a_cron_run_more_than_an_hour_late_is_skipped(client):

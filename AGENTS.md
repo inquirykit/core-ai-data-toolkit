@@ -169,7 +169,8 @@ frontend    React pages, typed from the API's schema                          th
   (`core/keystore.py`), never to `.env`. Tests never reach the developer's credential store: they set a master key.
 - A variable an admin names to hold a secret (an enricher's `secret`, a remote's `secrets`) goes through
   `check_secret_name` (`api/settings.py`), which refuses the service's settings, the providers' keys and the names
-  every child gets (`procs.passed`).
+  every child gets (`procs.passed`). The store that saves such a spec is given it (`check_secret=`) and refuses on
+  save, and `save_secret` checks every variable but a provider's own key (`provider=True`), so no route calls it.
 
 ### Frontend
 - Every call goes through the typed client (`frontend/src/shared/api.ts`), by path as the API declares it

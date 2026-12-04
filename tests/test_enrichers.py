@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 from enrichers import EnricherSpec, EnrichService, EnricherStore, EntityType, ResultCache, classify
 from enrichers.spec import apply_filters, map_outputs, parse_rate, parse_ttl
 from enrichers.store import Entry
+from api.settings import check_secret_name
+from core.errors import Refused
 
 
 def spec(name="geo", **changes):
@@ -76,7 +78,7 @@ def test_classify_values():
 
 # ----------------------------------------------------------------- store
 def test_store_overrides_and_restores_builtins(own_db):
-    store = EnricherStore(own_db)
+    store = EnricherStore(own_db, check_secret=check_secret_name)
     assert {"ipwhois", "cve", "hashlookup"} <= set(run(store.all()))
     entry = run(store.get("ipwhois"))
     assert entry.builtin and not entry.overridden
@@ -84,13 +86,13 @@ def test_store_overrides_and_restores_builtins(own_db):
     saved = run(store.save(changed))
     assert saved.builtin and saved.overridden and not saved.spec.enabled
     # Kept in the database: a store opened later (the service restarted) has it.
-    assert run(EnricherStore(own_db).get("ipwhois")).spec.ttl == "2d"
+    assert run(EnricherStore(own_db, check_secret=check_secret_name).get("ipwhois")).spec.ttl == "2d"
     assert run(store.delete("ipwhois")) and run(store.get("ipwhois")).spec.enabled
     # The operator's own enrichers are not built-in; one saved that no longer fits the spec is skipped, not fatal.
     run(store.save(spec("mine")))
     assert not run(store.get("mine")).builtin
     run(store._run(store._save, "", "broken", {"name": "broken", "inputs": ["nonsense"]}))
-    assert "mine" in run(EnricherStore(own_db).all()) and "broken" not in run(EnricherStore(own_db).all())
+    assert "mine" in run(EnricherStore(own_db, check_secret=check_secret_name).all()) and "broken" not in run(EnricherStore(own_db, check_secret=check_secret_name).all())
 
 
 def test_reverse_ptr_filter():
@@ -166,7 +168,7 @@ class FakeSource:
 
 @pytest.fixture
 def service(own_db, cache):
-    store = EnricherStore(own_db)
+    store = EnricherStore(own_db, check_secret=check_secret_name)
     svc = EnrichService(store, cache, ["open", "attribution"], allow_private=True)
     source = FakeSource()
     svc._client = httpx.AsyncClient(transport=httpx.MockTransport(source))
@@ -257,7 +259,7 @@ def test_runner_rate_limit(service):
 
 
 def test_runner_refuses_private_hosts(own_db, cache):
-    svc = EnrichService(EnricherStore(own_db), cache, ["open"], allow_private=False)
+    svc = EnrichService(EnricherStore(own_db, check_secret=check_secret_name), cache, ["open"], allow_private=False)
     entry = Entry(spec(request={"url": "http://127.0.0.1:9/x"}), False, False)
     result = run(svc.run_one(entry, EntityType.IPV4, "1.1.1.1"))
     assert result["status"] == "error" and "not a public address" in result["error"]
@@ -353,22 +355,22 @@ def test_a_secrets_name_says_it_is_a_key(own_db, variable):
     One stored before the check is held to it too: it is skipped."""
     with pytest.raises(ValueError, match="secret"):
         spec(secret=variable)
-    store = EnricherStore(own_db)
+    store = EnricherStore(own_db, check_secret=check_secret_name)
     run(store._run(store._save, "", "mine", {**spec("mine").model_dump(mode="json"), "secret": variable}))
-    assert "mine" not in run(EnricherStore(own_db).all())
+    assert "mine" not in run(EnricherStore(own_db, check_secret=check_secret_name).all())
 
 
-def test_saving_a_key_checks_the_name_the_enricher_holds(client):
-    """An enricher saved before the check names ADMIN_API_KEY: its key route must not set it."""
+@pytest.mark.parametrize("variable", ["ADMIN_API_KEY", "PROVIDER_OPENAI_API_KEY"])
+def test_saving_a_key_checks_the_name_the_enricher_holds(client, variable):
+    """An enricher saved before the check names a setting or a provider's key: its key route must not set it."""
     from api import app as app_module
-    from core.config import Config
 
     store = app_module.app.state.enrichers.store
-    client.portal.call(store.save, spec("mine").model_copy(update={"secret": "ADMIN_API_KEY"}))
-    before = Config.ADMIN_API_KEY
-    r = client.put("/enrichers/mine/secret", json={"value": "the-admins-new-key"})
-    assert r.status_code == 400 and "ADMIN_API_KEY" in r.json()["detail"]
-    assert Config.ADMIN_API_KEY == before and os.environ.get("ADMIN_API_KEY") != "the-admins-new-key"
+    client.portal.call(store._put, spec("mine").model_copy(update={"secret": variable}))
+    before = os.environ.get(variable)
+    r = client.put("/enrichers/mine/secret", json={"value": "the-new-key"})
+    assert r.status_code == 400 and variable in r.json()["detail"]
+    assert os.environ.get(variable) == before
 
 
 def _spec_only(info):
@@ -401,3 +403,18 @@ def test_routes_enrich_and_test(client, monkeypatch):
     assert client.get("/enrichers/geo").json()["usable"] is True
     assert client.put("/enrichers/geo/secret", json={"value": ""}).json()["secret_set"] is False
     assert client.delete("/enrichers/cache").status_code == 204
+
+
+def test_the_stores_refuse_a_secret_no_admin_may_name_whoever_saves(own_db):
+    from buckets.remotes import RemoteSpec, Remotes
+    from tasks.webhooks import Endpoint, Endpoints
+
+    with pytest.raises(Refused, match="ADMIN_API_KEY"):
+        run(EnricherStore(own_db, check_secret=check_secret_name).save(spec("mine", secret="ADMIN_API_KEY")))
+    with pytest.raises(Refused, match="LD_PRELOAD"):
+        run(Endpoints(own_db, check_secret=check_secret_name).save(
+            Endpoint(name="hook", url="https://hooks.test/x", secret="LD_PRELOAD")))
+    remotes = Remotes(own_db, namings=None, check_secret=check_secret_name)  # type: ignore[arg-type]
+    with pytest.raises(Refused, match="WEBHOOK_SECRET"):
+        run(remotes.put(RemoteSpec(name="r2", scheme="s3", options={"bucket": "b"},
+                                   secrets={"secret_access_key": "WEBHOOK_SECRET"})))

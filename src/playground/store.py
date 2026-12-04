@@ -13,15 +13,23 @@ import uuid
 from typing import Any
 
 from core.errors import NotFound, Refused
-from db import Database, DocumentStore
-from db.tables import TableSchema, TableStore
+from db import Database, DocumentStore, Where, on_pool
+from db.tables import TableSchema, TableStore, decode_place, encode_place, schema_of, table_type
 from models.chat import ChatMessage, build_prompt
 
 WORKSPACE = "playground"
 CONVERSATIONS = "conversations"
 PRESETS = "presets"
-TABLES = {CONVERSATIONS: TableSchema(), PRESETS: TableSchema()}
-# The most rows of a table a list reads.
+TABLES = {CONVERSATIONS: schema_of("title:string", "created:number", "updated:number"), PRESETS: TableSchema()}
+CONVERSATION = table_type(WORKSPACE, CONVERSATIONS)
+# Saved conversations, most recently saved first. A page goes on after the last one's place in this order
+# (Where.after), so a chat saved meanwhile does not make it repeat one.
+CONVERSATION_ORDER = ("-updated", "id")
+# A saved conversation as the list shows it: its title and models, and how many turns the first column has.
+SUMMARY = ("id, title, created, updated, [coalesce(c ->> 'model', '') FOR c IN json_extract(_rest, '$.columns[*]')] "
+           "AS models, len(list_filter(json_extract_string(_rest, '$.columns[0].log[*].role'), lambda r: r = 'user')) "
+           "AS turns")
+# The most presets the list reads.
 MAX_SAVED = 1000
 
 
@@ -29,17 +37,6 @@ def _check_id(value: str) -> str:
     if not value or len(value) > 64 or "/" in value:
         raise Refused("bad id")
     return value
-
-
-def _summary(row: dict[str, Any]) -> dict[str, Any]:
-    """A saved conversation as the list shows it: its title and models, and how many turns the first column has."""
-    columns = row.get("columns") or []
-    first = columns[0]["log"] if columns else []
-    return {
-        "id": row["id"], "title": row["title"], "created": row["created"], "updated": row["updated"],
-        "models": [c.get("model") or "" for c in columns],
-        "turns": sum(1 for e in first if e.get("role") == "user"),
-    }
 
 
 class PlaygroundStore(DocumentStore):
@@ -57,11 +54,17 @@ class PlaygroundStore(DocumentStore):
             return []
         return rows
 
-    async def conversations(self) -> list[dict[str, Any]]:
-        """Saved conversations, most recently updated first, summed up (``get`` one for its turns)."""
-        rows = await self._rows(CONVERSATIONS)
-        rows.sort(key=lambda r: r.get("updated") or 0, reverse=True)
-        return [_summary(r) for r in rows]
+    @on_pool
+    def conversations(self, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
+        """A page of the saved conversations, most recently saved first, summed up (``get`` one for its turns), after
+        the page whose ``next`` is ``cursor``, and this page's next."""
+        where = Where().after(CONVERSATION_ORDER, decode_place(cursor, float, str) if cursor else None)
+        order = ", ".join(CONVERSATION_ORDER)
+        # The page is picked first, so only its chats are read for their models and turns.
+        rows = self._select(f"SELECT {SUMMARY} FROM (SELECT * FROM {CONVERSATION}{where} ORDER BY {order} "
+                            f"LIMIT {int(limit) + 1}) ORDER BY {order}", where.params)
+        last = rows[limit - 1] if len(rows) > limit else None
+        return rows[:limit], encode_place(-last["updated"], last["id"]) if last else None
 
     async def presets(self) -> list[dict[str, Any]]:
         """Saved prompt presets, by name."""

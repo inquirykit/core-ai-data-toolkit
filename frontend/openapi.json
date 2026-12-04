@@ -2855,6 +2855,17 @@
             },
             "title": "Conversations",
             "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
           }
         },
         "required": [
@@ -32417,8 +32428,40 @@
     },
     "/playground/conversations": {
       "get": {
-        "description": "Saved conversations, most recently updated first (titles and models; GET one for its turns).",
+        "description": "A page of the saved conversations, most recently saved first (titles and models; GET one for its turns).",
         "operationId": "list_conversations_playground_conversations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The previous page's next",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's next",
+              "title": "Cursor"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

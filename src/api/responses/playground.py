@@ -16,6 +16,7 @@ class ConversationSummary(Out):
 
 class Conversations(Out):
     conversations: list[ConversationSummary]
+    next: str | None = None
 
 
 class Preset(Out):

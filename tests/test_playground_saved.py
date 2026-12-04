@@ -57,6 +57,19 @@ def test_conversations_are_saved_listed_replaced_and_deleted(client):
     assert client.post("/playground/conversations", json={**CHAT, "columns": []}).status_code == 422
 
 
+def test_the_list_pages_the_most_recently_saved_first(client):
+    ids = [client.post("/playground/conversations", json={**CHAT, "title": f"Chat {n}"}).json()["id"] for n in range(5)]
+    client.put(f"/playground/conversations/{ids[0]}", json={**CHAT, "title": "Chat 0 again"})
+    walked, cursor = [], None
+    while True:
+        page = client.get("/playground/conversations", params={"limit": 2, "cursor": cursor}).json()
+        assert len(page["conversations"]) <= 2
+        walked += [c["id"] for c in page["conversations"]]
+        if not (cursor := page.get("next")):
+            break
+    assert [i for i in walked if i in ids] == [ids[0], *reversed(ids[1:])]
+
+
 def test_presets_are_saved_by_name(client):
     r = client.post("/playground/presets", json={"name": "Terse", "system": "One word answers.", "temperature": 0.1, "max_tokens": 16})
     assert r.status_code == 201, r.text

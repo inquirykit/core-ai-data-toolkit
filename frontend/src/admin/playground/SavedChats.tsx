@@ -23,8 +23,12 @@ import { EmptyState, Field, Notice, SelectField, SubmitButton, type NoticeState 
 import { fmtAgo, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { errorText } from "../../shared/query";
+import { Pager, useCursorPages } from "../layout";
 import { letter } from "./chat";
 import { lastReply, type Conversation, type ConversationSummary, type ExampleBody } from "./saved";
+
+// Saved conversations a page of the list shows.
+const SAVED_PAGE = 50;
 
 /**
  * The saved conversations: a list to load, rename or delete them from, and
@@ -43,18 +47,19 @@ export function SavedDialog(props: {
 }) {
   const client = useApi();
   const { open } = props;
-  // Read again each time it opens: Save may have added one.
-  const conversations = client.useQuery("get", "/playground/conversations", undefined, { enabled: open, select: (d) => d.conversations });
+  // Read again each time it opens, from the first page: Save may have added one.
+  const pages = useCursorPages(open);
+  const params = { params: { query: { limit: SAVED_PAGE, cursor: pages.cursor } } };
+  const conversations = client.useQuery("get", "/playground/conversations", params, { enabled: open });
   const queries = useQueryClient();
-  /** Show a change the server has made without asking for the list again. */
+  const pageKey = client.queryOptions("get", "/playground/conversations", params).queryKey;
+  /** Show a change the server has made without asking for the page again. */
   const change = (rows: (list: ConversationSummary[]) => ConversationSummary[]) =>
-    queries.setQueryData<{ conversations: ConversationSummary[] }>(
-      client.queryOptions("get", "/playground/conversations").queryKey,
-      (d) => d && { ...d, conversations: rows(d.conversations) },
-    );
+    queries.setQueryData<{ conversations: ConversationSummary[] }>(pageKey, (d) => d && { ...d, conversations: rows(d.conversations) });
   const listError = errorText(conversations.error);
+  const next = conversations.data?.next ?? undefined;
   // null until the first load; empty after a failure.
-  const list = conversations.isPending ? null : listError ? [] : (conversations.data ?? []);
+  const list = conversations.isPending ? null : listError ? [] : (conversations.data?.conversations ?? []);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [confirmLoad, setConfirmLoad] = useState<ConversationSummary | null>(null);
   const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
@@ -95,6 +100,9 @@ export function SavedDialog(props: {
     act.run(async () => {
       await client.delete("/playground/conversations/{conversation_id}", { params: { path: { conversation_id: row.id } } });
       change((rows) => rows.filter((r) => r.id !== row.id));
+      // The page fills up again from the chats after it; one left empty goes back a page.
+      if (list?.length === 1 && pages.hasPrevious) pages.previous();
+      else void queries.invalidateQueries({ queryKey: pageKey, exact: true });
       props.onDeleted(row.id);
       toast.success(`Deleted "${row.title}".`);
     });
@@ -216,11 +224,25 @@ export function SavedDialog(props: {
                 <DataGrid columns={columns} rows={list} rowKey={(row) => row.id} headerClassName="bg-muted/50" empty="Nothing saved yet" />
               </div>
             ) : (
-              !shown.text && (
+              !shown.text &&
+              !pages.hasPrevious && (
                 <EmptyState icon={Bookmark}>
                   <p>Nothing saved yet. Save lets you come back to a chat later.</p>
                 </EmptyState>
               )
+            )}
+            {/* Outside the list, so a page that failed to load still has its way back. */}
+            {(pages.hasPrevious || next) && (
+              <Pager
+                start={pages.index * SAVED_PAGE}
+                shown={list?.length ?? 0}
+                count={null}
+                hasPrevious={pages.hasPrevious}
+                hasNext={!!next}
+                loading={conversations.isFetching}
+                onPrevious={pages.previous}
+                onNext={() => pages.next(next)}
+              />
             )}
             <Notice notice={shown} />
           </>

@@ -3054,7 +3054,7 @@ export interface paths {
         };
         /**
          * List Conversations
-         * @description Saved conversations, most recently updated first (titles and models; GET one for its turns).
+         * @description A page of the saved conversations, most recently saved first (titles and models; GET one for its turns).
          */
         get: operations["list_conversations_playground_conversations_get"];
         put?: never;
@@ -4868,6 +4868,8 @@ export interface components {
         Conversations: {
             /** Conversations */
             conversations: components["schemas"]["ConversationSummary"][];
+            /** Next */
+            next?: string | null;
         };
         /** CreateDataset */
         CreateDataset: {
@@ -19065,7 +19067,11 @@ export interface operations {
     };
     list_conversations_playground_conversations_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                /** @description The previous page's next */
+                cursor?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;

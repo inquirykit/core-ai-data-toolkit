@@ -17,7 +17,7 @@ last reply as the input, that reply as the reference.
 
 from typing import Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.bodies import NoExtra
@@ -85,9 +85,9 @@ class ExampleBody(NoExtra):
 
 
 @router.get("/conversations", **responses.answering(responses.Conversations))
-async def list_conversations(saved: deps.Playground):
-    """Saved conversations, most recently updated first (titles and models; GET one for its turns)."""
-    return {"conversations": await saved.conversations()}
+async def list_conversations(saved: deps.Playground, limit: int = Query(50, ge=1, le=500), cursor: deps.Cursor = None):
+    """A page of the saved conversations, most recently saved first (titles and models; GET one for its turns)."""
+    return responses.page("conversations", *await saved.conversations(limit, cursor))
 
 
 @router.post("/conversations", **responses.answering(Conversation), status_code=201)

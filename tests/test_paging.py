@@ -30,7 +30,7 @@ NOT_PAGED_YET = {
     "/admin/datasets/{dataset_id}",  # its run_list: every run of the dataset
     "/evidence/cases/{case_id}/captures",
     "/jobs/data", "/jobs/{id}/files",  # cut at 2,000 files
-    "/playground/conversations", "/playground/presets",  # cut at 1,000
+    "/playground/presets",  # cut at 1,000
     "/remotes/{name}",  # its missing files
 }
 

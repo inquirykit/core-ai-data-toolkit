@@ -5,10 +5,10 @@ import type { Schemas } from "../../shared/api";
 import type { Column, Entry, Settings } from "./chat";
 
 export type ConversationSummary = Schemas["ConversationSummary"];
-export type SavedSettings = Schemas["SavedSettings-Input"];
+export type SavedSettings = Schemas["SavedSettings"];
 /** A turn as stored: assistant entries carry the model that answered. */
-export type SavedEntry = Schemas["SavedEntry-Input"];
-export type SavedColumn = Schemas["SavedColumn-Input"];
+export type SavedEntry = Schemas["SavedEntry"];
+export type SavedColumn = Schemas["SavedColumn"];
 /** What POST and PUT /playground/conversations take. */
 export type ConversationBody = Schemas["ConversationBody"];
 export type Conversation = Schemas["Conversation"];

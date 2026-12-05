@@ -87,10 +87,8 @@ export function SavedDialog(props: {
 
   const rename = (id: string, title: string) =>
     act.run(async () => {
-      // PUT replaces the whole conversation, so it is read first.
-      const path = { conversation_id: id };
-      const { settings, columns } = await client.get("/playground/conversations/{conversation_id}", { params: { path } });
-      const saved = await client.put("/playground/conversations/{conversation_id}", { params: { path }, body: { title, settings, columns } });
+      // PATCH changes the title alone: a chat saved under higher limits than today's is renamed as it is.
+      const saved = await client.patch("/playground/conversations/{conversation_id}", { params: { path: { conversation_id: id } }, body: { title } });
       change((rows) => rows.map((r) => (r.id === id ? { ...r, title: saved.title, updated: saved.updated } : r)));
       setRenaming(null);
       props.onRenamed(saved);

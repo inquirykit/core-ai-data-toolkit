@@ -2755,14 +2755,12 @@
         "type": "object"
       },
       "Conversation": {
-        "description": "A saved conversation, as GET, POST and PUT answer with it.",
+        "description": "A saved conversation, as GET, POST, PUT and PATCH answer with it.",
         "properties": {
           "columns": {
             "items": {
-              "$ref": "#/components/schemas/SavedColumn-Output"
+              "$ref": "#/components/schemas/ConversationColumn"
             },
-            "maxItems": 16,
-            "minItems": 1,
             "title": "Columns",
             "type": "array"
           },
@@ -2775,11 +2773,9 @@
             "type": "string"
           },
           "settings": {
-            "$ref": "#/components/schemas/SavedSettings-Output"
+            "$ref": "#/components/schemas/ConversationSettings"
           },
           "title": {
-            "maxLength": 200,
-            "minLength": 1,
             "title": "Title",
             "type": "string"
           },
@@ -2789,10 +2785,10 @@
           }
         },
         "required": [
+          "id",
           "title",
           "settings",
           "columns",
-          "id",
           "created",
           "updated"
         ],
@@ -2804,7 +2800,7 @@
         "properties": {
           "columns": {
             "items": {
-              "$ref": "#/components/schemas/SavedColumn-Input"
+              "$ref": "#/components/schemas/SavedColumn"
             },
             "maxItems": 16,
             "minItems": 1,
@@ -2812,7 +2808,7 @@
             "type": "array"
           },
           "settings": {
-            "$ref": "#/components/schemas/SavedSettings-Input"
+            "$ref": "#/components/schemas/SavedSettings"
           },
           "title": {
             "maxLength": 200,
@@ -2826,6 +2822,50 @@
           "columns"
         ],
         "title": "ConversationBody",
+        "type": "object"
+      },
+      "ConversationColumn": {
+        "properties": {
+          "log": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationTurn"
+            },
+            "title": "Log",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "log"
+        ],
+        "title": "ConversationColumn",
+        "type": "object"
+      },
+      "ConversationSettings": {
+        "properties": {
+          "max_tokens": {
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "system": {
+            "title": "System",
+            "type": "string"
+          },
+          "temperature": {
+            "title": "Temperature",
+            "type": "number"
+          }
+        },
+        "required": [
+          "system",
+          "temperature",
+          "max_tokens"
+        ],
+        "title": "ConversationSettings",
         "type": "object"
       },
       "ConversationSummary": {
@@ -2867,6 +2907,39 @@
           "turns"
         ],
         "title": "ConversationSummary",
+        "type": "object"
+      },
+      "ConversationTurn": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "ConversationTurn",
         "type": "object"
       },
       "Conversations": {
@@ -9998,6 +10071,22 @@
         "title": "RemoteTest",
         "type": "object"
       },
+      "RenameBody": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "RenameBody",
+        "type": "object"
+      },
       "RequestRow": {
         "properties": {
           "backend": {
@@ -11803,11 +11892,11 @@
         "title": "Runs",
         "type": "object"
       },
-      "SavedColumn-Input": {
+      "SavedColumn": {
         "properties": {
           "log": {
             "items": {
-              "$ref": "#/components/schemas/SavedEntry-Input"
+              "$ref": "#/components/schemas/SavedEntry"
             },
             "maxItems": 2000,
             "title": "Log",
@@ -11823,31 +11912,7 @@
         "title": "SavedColumn",
         "type": "object"
       },
-      "SavedColumn-Output": {
-        "properties": {
-          "log": {
-            "items": {
-              "$ref": "#/components/schemas/SavedEntry-Output"
-            },
-            "maxItems": 2000,
-            "title": "Log",
-            "type": "array"
-          },
-          "model": {
-            "default": "",
-            "maxLength": 256,
-            "title": "Model",
-            "type": "string"
-          }
-        },
-        "required": [
-          "model",
-          "log"
-        ],
-        "title": "SavedColumn",
-        "type": "object"
-      },
-      "SavedEntry-Input": {
+      "SavedEntry": {
         "properties": {
           "content": {
             "maxLength": 20000,
@@ -11883,44 +11948,7 @@
         "title": "SavedEntry",
         "type": "object"
       },
-      "SavedEntry-Output": {
-        "properties": {
-          "content": {
-            "maxLength": 20000,
-            "title": "Content",
-            "type": "string"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "maxLength": 256,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The model that answered (assistant turns)",
-            "title": "Model"
-          },
-          "role": {
-            "enum": [
-              "user",
-              "assistant"
-            ],
-            "title": "Role",
-            "type": "string"
-          }
-        },
-        "required": [
-          "role",
-          "content",
-          "model"
-        ],
-        "title": "SavedEntry",
-        "type": "object"
-      },
-      "SavedSettings-Input": {
+      "SavedSettings": {
         "properties": {
           "max_tokens": {
             "default": 256,
@@ -11943,37 +11971,6 @@
             "type": "number"
           }
         },
-        "title": "SavedSettings",
-        "type": "object"
-      },
-      "SavedSettings-Output": {
-        "properties": {
-          "max_tokens": {
-            "default": 256,
-            "maximum": 1024.0,
-            "minimum": 1.0,
-            "title": "Max Tokens",
-            "type": "integer"
-          },
-          "system": {
-            "default": "",
-            "maxLength": 20000,
-            "title": "System",
-            "type": "string"
-          },
-          "temperature": {
-            "default": 0.7,
-            "maximum": 2.0,
-            "minimum": 0.0,
-            "title": "Temperature",
-            "type": "number"
-          }
-        },
-        "required": [
-          "system",
-          "temperature",
-          "max_tokens"
-        ],
         "title": "SavedSettings",
         "type": "object"
       },
@@ -32781,6 +32778,72 @@
           }
         ],
         "summary": "Get Conversation"
+      },
+      "patch": {
+        "description": "Rename a saved conversation: only its title changes, so one saved under higher limits than today's is renamed\nas it is; 404 if it was deleted.",
+        "operationId": "rename_conversation_playground_conversations__conversation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Rename Conversation"
       },
       "put": {
         "description": "Replace a saved conversation (its turns, title and settings); 404 if it was deleted.",

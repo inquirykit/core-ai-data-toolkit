@@ -57,6 +57,29 @@ def test_conversations_are_saved_listed_replaced_and_deleted(client):
     assert client.post("/playground/conversations", json={**CHAT, "columns": []}).status_code == 422
 
 
+def test_a_chat_saved_under_higher_limits_is_still_read_and_renamed(client):
+    """MAX_GENERATION_LENGTH (or MAX_INPUT_CHARS) lowered since a chat was saved: reading it back answers it as it
+    was saved, and a rename changes its title alone, so nothing it holds is checked against today's limits."""
+    store = client.app.state.playground
+    over = {**CHAT, "settings": {**CHAT["settings"], "max_tokens": Config.MAX_GENERATION_LENGTH + 1}}
+    over["columns"] = [{"model": "org/a", "log": [{"role": "user", "content": "x" * (Config.MAX_INPUT_CHARS + 1)}]}]
+    row = client.portal.call(store.create, "conversations", over)
+    try:
+        r = client.get(f"/playground/conversations/{row['id']}")
+        assert r.status_code == 200, r.text
+        assert r.json()["settings"]["max_tokens"] == Config.MAX_GENERATION_LENGTH + 1
+        r = client.patch(f"/playground/conversations/{row['id']}", json={"title": "Renamed"})
+        assert r.status_code == 200, r.text
+        assert r.json()["title"] == "Renamed" and r.json()["columns"] == over["columns"]
+        assert r.json()["updated"] >= row["updated"]
+        assert client.patch("/playground/conversations/nope", json={"title": "x"}).status_code == 404
+        assert client.patch(f"/playground/conversations/{row['id']}", json={"title": ""}).status_code == 422
+        # A whole save is checked against today's limits.
+        assert client.put(f"/playground/conversations/{row['id']}", json=over).status_code == 422
+    finally:
+        client.portal.call(store.delete, "conversations", row["id"])
+
+
 def test_the_list_pages_the_most_recently_saved_first(client):
     ids = [client.post("/playground/conversations", json={**CHAT, "title": f"Chat {n}"}).json()["id"] for n in range(5)]
     client.put(f"/playground/conversations/{ids[0]}", json={**CHAT, "title": "Chat 0 again"})

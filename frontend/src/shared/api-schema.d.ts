@@ -3099,7 +3099,12 @@ export interface paths {
         delete: operations["delete_conversation_playground_conversations__conversation_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Rename Conversation
+         * @description Rename a saved conversation: only its title changes, so one saved under higher limits than today's is renamed
+         *     as it is; 404 if it was deleted.
+         */
+        patch: operations["rename_conversation_playground_conversations__conversation_id__patch"];
         trace?: never;
     };
     "/playground/conversations/{conversation_id}/example": {
@@ -4840,16 +4845,16 @@ export interface components {
         };
         /**
          * Conversation
-         * @description A saved conversation, as GET, POST and PUT answer with it.
+         * @description A saved conversation, as GET, POST, PUT and PATCH answer with it.
          */
         Conversation: {
             /** Columns */
-            columns: components["schemas"]["SavedColumn-Output"][];
+            columns: components["schemas"]["ConversationColumn"][];
             /** Created */
             created: number;
             /** Id */
             id: string;
-            settings: components["schemas"]["SavedSettings-Output"];
+            settings: components["schemas"]["ConversationSettings"];
             /** Title */
             title: string;
             /** Updated */
@@ -4858,10 +4863,26 @@ export interface components {
         /** ConversationBody */
         ConversationBody: {
             /** Columns */
-            columns: components["schemas"]["SavedColumn-Input"][];
-            settings?: components["schemas"]["SavedSettings-Input"];
+            columns: components["schemas"]["SavedColumn"][];
+            settings?: components["schemas"]["SavedSettings"];
             /** Title */
             title: string;
+        };
+        /** ConversationColumn */
+        ConversationColumn: {
+            /** Log */
+            log: components["schemas"]["ConversationTurn"][];
+            /** Model */
+            model: string;
+        };
+        /** ConversationSettings */
+        ConversationSettings: {
+            /** Max Tokens */
+            max_tokens: number;
+            /** System */
+            system: string;
+            /** Temperature */
+            temperature: number;
         };
         /** ConversationSummary */
         ConversationSummary: {
@@ -4877,6 +4898,18 @@ export interface components {
             turns: number;
             /** Updated */
             updated: number;
+        };
+        /** ConversationTurn */
+        ConversationTurn: {
+            /** Content */
+            content: string;
+            /** Model */
+            model?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
         };
         /** Conversations */
         Conversations: {
@@ -7849,6 +7882,11 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["RemoteStep"][];
         };
+        /** RenameBody */
+        RenameBody: {
+            /** Title */
+            title: string;
+        };
         /** RequestRow */
         RequestRow: {
             /** Backend */
@@ -8516,27 +8554,17 @@ export interface components {
             runs: components["schemas"]["Run"][];
         };
         /** SavedColumn */
-        "SavedColumn-Input": {
+        SavedColumn: {
             /** Log */
-            log?: components["schemas"]["SavedEntry-Input"][];
+            log?: components["schemas"]["SavedEntry"][];
             /**
              * Model
              * @default
              */
             model?: string;
         };
-        /** SavedColumn */
-        "SavedColumn-Output": {
-            /** Log */
-            log: components["schemas"]["SavedEntry-Output"][];
-            /**
-             * Model
-             * @default
-             */
-            model: string;
-        };
         /** SavedEntry */
-        "SavedEntry-Input": {
+        SavedEntry: {
             /** Content */
             content: string;
             /**
@@ -8550,23 +8578,8 @@ export interface components {
              */
             role: "user" | "assistant";
         };
-        /** SavedEntry */
-        "SavedEntry-Output": {
-            /** Content */
-            content: string;
-            /**
-             * Model
-             * @description The model that answered (assistant turns)
-             */
-            model: string | null;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "user" | "assistant";
-        };
         /** SavedSettings */
-        "SavedSettings-Input": {
+        SavedSettings: {
             /**
              * Max Tokens
              * @default 256
@@ -8582,24 +8595,6 @@ export interface components {
              * @default 0.7
              */
             temperature?: number;
-        };
-        /** SavedSettings */
-        "SavedSettings-Output": {
-            /**
-             * Max Tokens
-             * @default 256
-             */
-            max_tokens: number;
-            /**
-             * System
-             * @default
-             */
-            system: string;
-            /**
-             * Temperature
-             * @default 0.7
-             */
-            temperature: number;
         };
         /**
          * Schedule
@@ -19273,6 +19268,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    rename_conversation_playground_conversations__conversation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
             };
             /** @description The body or a parameter does not fit */
             422: {

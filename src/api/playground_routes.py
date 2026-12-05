@@ -68,13 +68,8 @@ class ConversationBody(NoExtra):
     columns: list[SavedColumn] = Field(..., min_length=1, max_length=16)
 
 
-class Conversation(ConversationBody):
-    """A saved conversation, as GET, POST and PUT answer with it."""
-    model_config = ConfigDict(**responses.OPEN, json_schema_serialization_defaults_required=True)
-
-    id: str
-    created: float
-    updated: float
+class RenameBody(NoExtra):
+    title: str = Field(..., min_length=1, max_length=200)
 
 
 class ExampleBody(NoExtra):
@@ -90,22 +85,29 @@ async def list_conversations(saved: deps.Playground, limit: int = Query(50, ge=1
     return responses.page("conversations", *await saved.conversations(limit, cursor))
 
 
-@router.post("/conversations", **responses.answering(Conversation), status_code=201)
+@router.post("/conversations", **responses.answering(responses.Conversation), status_code=201)
 async def create_conversation(saved: deps.Playground, body: ConversationBody):
     """Save a conversation."""
     return await saved.create(CONVERSATIONS, body.model_dump())
 
 
-@router.get("/conversations/{conversation_id}", **responses.answering(Conversation))
+@router.get("/conversations/{conversation_id}", **responses.answering(responses.Conversation))
 async def get_conversation(saved: deps.Playground, conversation_id: str):
     """A saved conversation, with its turns."""
     return await saved.get(CONVERSATIONS, conversation_id)
 
 
-@router.put("/conversations/{conversation_id}", **responses.answering(Conversation))
+@router.put("/conversations/{conversation_id}", **responses.answering(responses.Conversation))
 async def replace_conversation(saved: deps.Playground, conversation_id: str, body: ConversationBody):
     """Replace a saved conversation (its turns, title and settings); 404 if it was deleted."""
     return await saved.replace(CONVERSATIONS, conversation_id, body.model_dump())
+
+
+@router.patch("/conversations/{conversation_id}", **responses.answering(responses.Conversation))
+async def rename_conversation(saved: deps.Playground, conversation_id: str, body: RenameBody):
+    """Rename a saved conversation: only its title changes, so one saved under higher limits than today's is renamed
+    as it is; 404 if it was deleted."""
+    return await saved.replace(CONVERSATIONS, conversation_id, {"title": body.title})
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204, response_class=Response)

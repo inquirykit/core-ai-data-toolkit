@@ -302,3 +302,21 @@ def test_a_flush_gives_up_after_its_bound():
     release.set()
     assert writer.flush(timeout=5)
     writer.close()
+
+
+def test_a_marker_is_shared_only_until_an_item_is_put():
+    """Waits that start with nothing put since the last marker share it; one that starts after an item was put gets
+    a marker behind that item, never the earlier one."""
+    from db import BatchWriter
+
+    release = threading.Event()
+    writer = BatchWriter(lambda items: release.wait(10), "test-marking-writer")
+    writer.put(1)
+    first = writer.mark()
+    assert writer.mark() is first
+    writer.put(2)
+    second = writer.mark()
+    assert second is not first and writer.mark() is second
+    release.set()
+    assert second.wait(5) and first.is_set()
+    writer.close()

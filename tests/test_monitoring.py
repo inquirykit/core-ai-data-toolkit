@@ -348,3 +348,71 @@ def test_a_range_of_requests_is_tallied_by_the_database_as_python_would(store, o
     since, until = min(r["ts"] for r in rows) - 1, max(r["ts"] for r in rows) + 1
     for buckets in (1, 7, 60):
         assert asyncio.run(store.summary(since, until, buckets)) == summarize(map(of_request, rows), since, until, buckets)
+
+
+def test_feedback_on_a_trace_never_written_holds_no_thread(store, monkeypatch):
+    """Made-up trace ids while the writer is stuck: each feedback waits a bounded time for the writer, on the event
+    loop, then is a 404; meanwhile the database's pool is free for every other store's reads, and the loop's default
+    executor (uploads, bucket files, /metrics) for its other work."""
+    import os
+    import threading
+
+    from core.errors import NotFound
+    from monitoring import store as store_module
+
+    monkeypatch.setattr(store_module, "FEEDBACK_WAIT_S", 0.5)
+    release = threading.Event()
+    write = store.writer.write
+    monkeypatch.setattr(store.writer, "write", lambda items: (release.wait(10), write(items)))
+    store.record_request("m", "text-classification", "ok", 3.0, False, calls=[("t1", {"text": "hi"}, {"label": "x"})])
+
+    async def run():
+        many = min(32, (os.cpu_count() or 1) + 4)  # the default executor's threads
+        feedbacks = [asyncio.ensure_future(store.give_feedback(f"made-up-{i}", {"score": 1}, key_id="k", own=True))
+                     for i in range(many)]
+        await asyncio.sleep(0.1)
+        await asyncio.wait_for(store.summary(time.time() - 60, time.time()), 2)
+        await asyncio.wait_for(asyncio.to_thread(lambda: None), 0.3)
+        outcomes = await asyncio.wait_for(asyncio.gather(*feedbacks, return_exceptions=True), 5)
+        assert all(isinstance(o, NotFound) for o in outcomes), outcomes
+
+    try:
+        asyncio.run(run())
+    finally:
+        release.set()
+
+
+def test_waits_for_the_writer_share_one_marker_and_do_not_poll(own_db, monkeypatch):
+    """A burst of waits while the writer is stuck (made-up trace ids) queues one marker, not one each, so the markers
+    take no row's place, and the waits sleep until the writer wakes them rather than polling the loop."""
+    import threading
+
+    store = MonitoringStore(own_db, max_queue=100)
+    release = threading.Event()
+    write = store.writer.write
+    monkeypatch.setattr(store.writer, "write", lambda items: (release.wait(10), write(items)))
+    store.record_request("m", "text-classification", "ok", 3.0, False)
+
+    async def run():
+        sleeps = 0
+        sleep = asyncio.sleep
+
+        async def counted(delay, *args):
+            nonlocal sleeps
+            sleeps += 1
+            return await sleep(delay, *args)
+
+        monkeypatch.setattr(asyncio, "sleep", counted)
+        waits = [asyncio.ensure_future(store.written(5)) for _ in range(500)]
+        await sleep(0.1)
+        assert store.writer._queue.qsize() <= 2 and sleeps == 0  # the stuck row, unless taken, and one marker
+        store.record_request("m", "text-classification", "ok", 3.0, False)
+        assert store.dropped == 0
+        release.set()
+        assert all(await asyncio.gather(*waits))
+
+    try:
+        asyncio.run(run())
+    finally:
+        release.set()
+        store.close()

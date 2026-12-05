@@ -52,6 +52,9 @@ FEEDBACK_WHERE: dict[str, str] = {"any": "f.trace_id IS NOT NULL", "good": f"f.s
                                   "bad": f"f.score < {GOOD_FEEDBACK}", "corrected": "f.correction IS NOT NULL"}
 # The first characters of a request's input and output a list shows.
 PREVIEW_CHARS = 240
+# How long feedback on a trace not yet in the table waits for the writer: a trace just recorded is written well
+# within it, and a made-up id is a 404 after it.
+FEEDBACK_WAIT_S = 5.0
 SCHEMA: dict[str, dict[str, Any]] = {
     REQUEST: {
         "props": {
@@ -490,27 +493,29 @@ class MonitoringStore(QueuedStore):
 
     traces = on_pool(_traces)
 
-    @on_pool
-    def give_feedback(self, trace_id: str, feedback: dict[str, Any], key_id: str | None = None,
-                      own: bool = False) -> dict[str, Any]:
+    async def give_feedback(self, trace_id: str, feedback: dict[str, Any], key_id: str | None = None,
+                            own: bool = False) -> dict[str, Any]:
         """Keep ``feedback`` (its score, correction and comment) on a trace, in place of any it had, as given by
         ``key_id`` (None: the admin, or no key); NotFound when the trace is not kept, or, with ``own``, when no
         request of ``key_id``'s made it. A trace still on the writer's queue is written first, so a client may give
-        feedback as soon as it has the reply."""
-        def sender() -> dict[str, Any] | None:
-            return self._one(f"SELECT r.key_id FROM {TRACE} t JOIN {REQUEST} r ON r.id = t.request_id WHERE t.id = $id",
-                             {"id": trace_id})
-
-        found = sender()
-        if found is None:
-            self.flush()
-            found = sender()
+        feedback as soon as it has the reply; that wait is at most FEEDBACK_WAIT_S, on the event loop, so a made-up
+        trace id holds no thread."""
+        found = await self._run(self._sender, trace_id)
+        if found is None and await self.written(FEEDBACK_WAIT_S):
+            found = await self._run(self._sender, trace_id)
         if found is None or (own and found["key_id"] != key_id):
             raise NotFound(f"No trace {trace_id!r}")
         row = {"trace_id": trace_id, "ts": time.time(), **feedback, "key_id": key_id}
+        await self._run(self._keep_feedback, row)
+        return row
+
+    def _sender(self, trace_id: str) -> dict[str, Any] | None:
+        return self._one(f"SELECT r.key_id FROM {TRACE} t JOIN {REQUEST} r ON r.id = t.request_id WHERE t.id = $id",
+                         {"id": trace_id})
+
+    def _keep_feedback(self, row: dict[str, Any]) -> None:
         values = self._values(FEEDBACK, row)
         # One statement, so two first feedbacks at once are one row (the later), not a duplicate key.
         self._command(f"INSERT INTO {FEEDBACK} ({', '.join(values)}) VALUES ({', '.join(f'${k}' for k in values)}) "
                       f"ON CONFLICT (trace_id) DO UPDATE SET "
                       f"{', '.join(f'{k} = excluded.{k}' for k in values if k != 'trace_id')}", values)
-        return row

@@ -25,6 +25,7 @@ migrations of data: the data is test data, made again by a fresh database.
 """
 
 import asyncio
+import contextlib
 import functools
 import itertools
 import json
@@ -629,7 +630,43 @@ _STOP = object()
 
 
 class _Written(threading.Event):
-    """A flush's marker on a BatchWriter's queue."""
+    """A flush's marker on a BatchWriter's queue. A wait on the event loop is woken by the writer when it is set
+    (``until``), so it neither polls nor holds a thread."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._guard = threading.Lock()
+        self._woken: set[tuple[asyncio.AbstractEventLoop, asyncio.Future]] = set()
+
+    def set(self) -> None:
+        with self._guard:
+            super().set()
+            woken, self._woken = self._woken, set()
+        for loop, future in woken:
+            with contextlib.suppress(RuntimeError):  # its loop has closed
+                loop.call_soon_threadsafe(_done, future)
+
+    async def until(self, timeout: float) -> bool:
+        """Wait on the event loop until it is set, at most ``timeout`` seconds: whether it was."""
+        loop = asyncio.get_running_loop()
+        waiter = (loop, loop.create_future())
+        with self._guard:
+            if self.is_set():
+                return True
+            self._woken.add(waiter)
+        try:
+            await asyncio.wait_for(waiter[1], timeout)
+            return True
+        except TimeoutError:
+            return False
+        finally:
+            with self._guard:
+                self._woken.discard(waiter)
+
+
+def _done(future: asyncio.Future) -> None:
+    if not future.done():
+        future.set_result(None)
 
 
 class BatchWriter:
@@ -648,13 +685,19 @@ class BatchWriter:
         self._queue: queue.Queue[Any] = queue.Queue(maxsize=max_queue)
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        # The last marker queued while nothing was put after it, which a wait may share (``mark``); a put clears it.
+        self._marking = threading.Lock()
+        self._shared: _Written | None = None
 
     def put(self, item: Any) -> None:
         self._ensure()
-        try:
-            self._queue.put_nowait(item)
-        except queue.Full:
-            self.dropped += 1
+        with self._marking:
+            try:
+                self._queue.put_nowait(item)
+            except queue.Full:
+                self.dropped += 1
+                return
+            self._shared = None
 
     def _ensure(self) -> None:
         with self._lock:
@@ -701,16 +744,31 @@ class BatchWriter:
             logger.error("%s could not write %d of %d rows: %s", self.name, len(lost), len(items), lost[0],
                          exc_info=lost[0])
 
+    def mark(self) -> _Written | None:
+        """A marker behind everything put so far, set once those are written; None when the queue is full. Waits
+        with nothing put between them share one, so a burst of them takes one place on the queue, not one each."""
+        self._ensure()
+        with self._marking:
+            if self._shared is None:
+                written = _Written()
+                try:
+                    self._queue.put_nowait(written)
+                except queue.Full:
+                    return None
+                self._shared = written
+            return self._shared
+
     def flush(self, timeout: float = 30) -> bool:
         """Block until everything put so far is written, or ``timeout`` seconds have passed: whether it was. It waits
         for a marker queued behind those items, not for an empty queue, which a busy service may never have."""
-        self._ensure()
-        written = _Written()
         deadline = time.monotonic() + timeout
-        try:
-            self._queue.put(written, timeout=timeout)
-        except queue.Full:
-            return False
+        written = self.mark()
+        if written is None:  # the queue is full: wait for room
+            written = _Written()
+            try:
+                self._queue.put(written, timeout=timeout)
+            except queue.Full:
+                return False
         return written.wait(max(0.0, deadline - time.monotonic()))
 
     def close(self, timeout: float = 10) -> None:
@@ -764,6 +822,12 @@ class QueuedStore(DocumentStore):
     def flush(self, timeout: float = 30) -> bool:
         """Block until everything recorded so far is written, or ``timeout`` seconds have passed: whether it was."""
         return self.writer.flush(timeout)
+
+    async def written(self, timeout: float) -> bool:
+        """``flush`` on the event loop, holding no thread: whether everything recorded so far was written within
+        ``timeout`` seconds. False at once when the queue is full: it is so far behind that it would not be."""
+        written = self.writer.mark()
+        return written is not None and await written.until(timeout)
 
     def close(self) -> None:
         """Write what is queued and stop the writer. Recording again restarts it."""

@@ -1294,6 +1294,17 @@
             "title": "Count",
             "type": "integer"
           },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          },
           "remote": {
             "anyOf": [
               {
@@ -1332,6 +1343,7 @@
           "count",
           "copied",
           "waiting",
+          "missing",
           "task"
         ],
         "title": "BucketRemote",

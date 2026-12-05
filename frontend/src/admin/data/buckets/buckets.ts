@@ -9,7 +9,7 @@ export type BucketFile = Schemas["BucketFile"];
 export type BucketRemote = Schemas["BucketRemote"];
 
 /** How the bucket's copy to its remote stands, in a line with the color of its dot. */
-export function copyStatus(state: Pick<BucketRemote, "remote" | "waiting" | "task">): Status {
+export function copyStatus(state: Pick<BucketRemote, "remote" | "waiting" | "task"> & Partial<Pick<BucketRemote, "missing">>): Status {
   const task = state.task;
   if (!state.remote) return { label: "No remote: its files are on this disk only", color: "var(--muted-foreground)" };
   if (task?.status === "failed") return { label: `Copying failed: ${task.error ?? "no reason given"}`, color: "var(--critical)" };
@@ -17,19 +17,28 @@ export function copyStatus(state: Pick<BucketRemote, "remote" | "waiting" | "tas
     return { label: `Retry ${task.retried} of ${task.retries} waits: ${task.error ?? ""}`.trim(), color: "var(--warning)" };
   }
   if (task?.status === "running") return { label: `Copying: ${task.message ?? "under way"}`, color: "var(--warning)" };
-  if (state.waiting) return { label: `${state.waiting === 1 ? "A file waits" : `${state.waiting} files wait`} to be copied`, color: "var(--warning)" };
+  const gone = state.missing ?? 0;
+  if (state.waiting && gone === state.waiting) {
+    return { label: `${gone === 1 ? "A file has" : `${gone} files have`} no bytes on disk, so not copied`, color: "var(--critical)" };
+  }
+  if (state.waiting) {
+    // Counted among the first waiting files only: at least so many.
+    const without = gone ? `, at least ${gone} of them with no bytes on disk` : "";
+    return { label: `${state.waiting === 1 ? "A file waits" : `${state.waiting} files wait`} to be copied${without}`, color: "var(--warning)" };
+  }
   return { label: "Every file is copied", color: "var(--good)" };
 }
 
 /**
- * Whether the bucket's copy is behind with nothing copying it now: files wait, or its last copy failed, was cancelled
- * or waits for a retry. Then the admin gets Copy now, which names its remote again: that starts its copy at once.
+ * Whether the bucket's copy is behind with nothing copying it now: files wait whose bytes are on disk (a copy skips the
+ * others), or its last copy failed, was cancelled or waits for a retry. Then the admin gets Copy now,
+ * which names its remote again: that starts its copy at once.
  */
-export function copyBehind(state: Pick<BucketRemote, "remote" | "waiting" | "task">): boolean {
+export function copyBehind(state: Pick<BucketRemote, "remote" | "waiting" | "task"> & Partial<Pick<BucketRemote, "missing">>): boolean {
   const task = state.task;
   if (!state.remote || task?.status === "running") return false;
   if (task?.status === "queued") return task.retried > 0;
-  return Boolean(state.waiting) || task?.status === "failed" || task?.status === "cancelled";
+  return (state.waiting ?? 0) > (state.missing ?? 0) || task?.status === "failed" || task?.status === "cancelled";
 }
 
 /** A copy that is queued or running: the bucket's page asks again until it ends. */

@@ -32,6 +32,10 @@ describe("a bucket's files", () => {
       color: "var(--critical)",
     });
     expect(copyStatus({ remote: "r2", waiting: 3, task: task("queued", { retried: 1, error: "refused" }) }).label).toBe("Retry 1 of 5 waits: refused");
+    expect(copyStatus({ remote: "r2", waiting: 2, missing: 2, task: task("succeeded") })).toEqual({ label: "2 files have no bytes on disk, so not copied", color: "var(--critical)" });
+    expect(copyStatus({ remote: "r2", waiting: 3, missing: 2, task: task("succeeded") }).label).toBe(
+      "3 files wait to be copied, at least 2 of them with no bytes on disk",
+    );
     expect(copying({ task: task("running") })).toBe(true);
     expect(copying({ task: task("failed") })).toBe(false);
     expect(copying(undefined)).toBe(false);
@@ -46,6 +50,8 @@ describe("a bucket's files", () => {
     expect(copyBehind({ remote: "r2", waiting: 2, task: task("queued") })).toBe(false);
     expect(copyBehind({ remote: "r2", waiting: 2, task: task("running") })).toBe(false);
     expect(copyBehind({ remote: "r2", waiting: 0, task: task("succeeded") })).toBe(false);
+    expect(copyBehind({ remote: "r2", waiting: 1, missing: 1, task: task("succeeded") })).toBe(false);
+    expect(copyBehind({ remote: "r2", waiting: 2, missing: 1, task: task("succeeded") })).toBe(true);
     expect(copyBehind({ remote: null, waiting: null, task: task("failed") })).toBe(false);
   });
 

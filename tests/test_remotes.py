@@ -14,6 +14,7 @@ pytest.importorskip("opendal")
 
 import tests.fake_jobs  # noqa: E402,F401  registers test-env
 from api import app as app_module  # noqa: E402
+import buckets.copies as copies_module  # noqa: E402
 import buckets.remotes as remotes_module  # noqa: E402
 from buckets.remotes import Stopped, _said, key_of  # noqa: E402
 from core import procs  # noqa: E402
@@ -334,7 +335,7 @@ def test_files_are_copied_deleted_there_and_read_back(client, workspace, tmp_pat
     assert not local.exists()
 
     # Without a remote, missing bytes are a 404, as before.
-    assert set_remote(client, workspace, None) == {"remote": None, "count": 3, "copied": None, "waiting": None,
+    assert set_remote(client, workspace, None) == {"remote": None, "count": 3, "copied": None, "waiting": None, "missing": None,
                                                    "task": state(client, workspace)["task"]}
     r = client.get(f"/db/{workspace}/docs/_files/{lost['id']}")
     assert r.status_code == 404 and "missing from disk" in r.json()["detail"]
@@ -386,6 +387,61 @@ def test_a_copy_lists_the_remote_only_when_a_file_was_deleted(client, workspace,
     monkeypatch.undo()
     set_remote(client, workspace, None)
     assert client.delete("/remotes/rm_list").status_code == 204
+
+
+def test_a_file_whose_bytes_are_missing_leaves_its_bucket_not_behind_until_they_are_back(client, workspace, tmp_path):
+    copies = app_module.app.state.copies
+    fs_remote(client, "rm_missing", tmp_path / "remote")
+    row = upload(client, workspace, b"bytes removed by hand")
+    path = app_module.app.state.buckets.root / workspace / "docs" / row["id"]
+    kept = path.read_bytes()
+    path.unlink()
+    set_remote(client, workspace, "rm_missing")
+
+    def ended():
+        s = state(client, workspace)
+        return s if s["task"] and s["task"]["status"] == "succeeded" else None
+
+    s = waits.until(ended, 20, lambda: str(state(client, workspace)))
+    # It waits still, its bytes missing, which the state says; the hourly look queues no copy for it again and again.
+    assert (s["waiting"], s["missing"], s["task"]["result"]["skipped"]) == (1, 1, 1)
+    assert client.portal.call(copies._behind, workspace, "docs") is False
+    # Its bytes put back (from a backup), it is behind again, and the page's Copy now copies it.
+    path.write_bytes(kept)
+    assert state(client, workspace)["missing"] == 0
+    assert client.portal.call(copies._behind, workspace, "docs") is True
+    set_remote(client, workspace, "rm_missing")
+    all_copied(client, workspace, 1)
+    set_remote(client, workspace, None)
+    assert client.delete("/remotes/rm_missing").status_code == 204
+
+
+def test_files_waiting_are_looked_for_on_disk_only_once_a_copy_skipped_some(client, workspace, tmp_path, monkeypatch):
+    copies = app_module.app.state.copies
+    looked = []
+    real = copies._missing
+    monkeypatch.setattr(copies, "_missing", lambda *args: looked.append(len(args[2])) or real(*args))
+    fs_remote(client, "rm_look", tmp_path / "remote")
+    for i in range(3):
+        upload(client, workspace, f"waiting {i}".encode(), name=f"w{i}.txt")
+    # Named without a copy asked for: the files wait, and no copy skipped any.
+    client.portal.call(copies.namings.name, workspace, "docs", "rm_look")
+    s = state(client, workspace)
+    assert (s["waiting"], s["missing"]) == (3, None)
+    assert client.portal.call(copies._behind, workspace, "docs") is True
+    assert looked == []
+    # Once one skipped some, the state counts them among the first MISSING_CHECKS only.
+    monkeypatch.setattr(copies_module, "MISSING_CHECKS", 2)
+    gone = app_module.app.state.buckets.root / workspace / "docs"
+    for path in gone.iterdir():
+        path.unlink()
+    client.portal.call(copies.submit, workspace, "docs")
+    waits.until(lambda: state(client, workspace)["task"]["status"] == "succeeded", 20, "no copy ended")
+    looked.clear()
+    s = state(client, workspace)
+    assert (s["waiting"], s["missing"], s["task"]["result"]["skipped"]) == (3, 2, 3) and looked == [2]
+    set_remote(client, workspace, None)
+    assert client.delete("/remotes/rm_look").status_code == 204
 
 
 def test_a_new_remote_gets_every_file_and_the_old_keeps_its_copies(client, workspace, tmp_path):

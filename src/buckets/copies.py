@@ -10,8 +10,8 @@ kind "copy" (tasks/runner.py). A copy is asked for (``submit``):
   (``set_remote``: the page's Copy now);
 - when a remote that buckets name is saved (``remote_saved``);
 - at startup, and then hourly, for each bucket whose copy is behind
-  (``start``): files waiting, or a last copy that failed, was cancelled or
-  waits for a retry.
+  (``start``): files waiting with their bytes on disk, or a last copy
+  that failed, was cancelled or waits for a retry.
 
 So files uploaded while the remote failed are copied once it works again, at
 the latest an hour after the last retry gave up, or after a restart. An admin's
@@ -39,8 +39,12 @@ the wait doubling from RETRY_DELAY_S.
 
 Dropping a bucket, or its workspace, leaves its copies at the remote, as
 clearing its remote does: they are deleted there by hand. A file whose bytes
-are missing from disk is skipped, and stays waiting. A file deleted while its
-copy is being written leaves an object, which the next copy deletes.
+are missing from disk is skipped, and stays waiting; the copy counts it
+(``skipped``), and the bucket is not behind for it while its bytes stay
+missing, so no copy is asked for it hourly; once the copy skipped some, the
+bucket's state counts the waiting files with no bytes on disk (``missing``).
+A file deleted while its copy is being written leaves an object, which the
+next copy deletes.
 
 A file whose bytes are missing from disk is read back from the remote, if it
 was copied there, and checked against its row's size and SHA-256 (``fetch``,
@@ -58,7 +62,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from core.errors import NotFound, Unavailable
-from tasks.runner import CANCELLED, FAILED, QUEUED, Kind, TaskCancelled, TaskFailed, TaskRunner, public
+from tasks.runner import CANCELLED, FAILED, QUEUED, SUCCEEDED, Kind, TaskCancelled, TaskFailed, TaskRunner, public
 
 from .files import FILE_ID, BucketFiles
 from .naming import Naming, Namings
@@ -80,11 +84,18 @@ KEEP_DAYS = 7
 # Files waiting read at a time; ids checked against the rows at a time, when objects with no file are looked for.
 PAGE = 200
 CHECK_BATCH = 1000
+# The waiting files a bucket's state looks for on disk at most, once its last copy skipped some.
+MISSING_CHECKS = 1000
 # The shortest time between two progress notes of a copy.
 PROGRESS_S = 1.0
 
 def _ref(workspace: str, bucket: str) -> str:
     return f"{workspace}/{bucket}"
+
+
+def _skipped(task: dict[str, Any] | None) -> int:
+    """The files a copy that succeeded skipped, as their bytes were not on disk; 0 for any other task, or none."""
+    return int((task.get("result") or {}).get("skipped", 0)) if task and task["status"] == SUCCEEDED else 0
 
 
 class Copies:
@@ -132,13 +143,29 @@ class Copies:
                              "change, or within the hour", workspace, bucket)
 
     async def _behind(self, workspace: str, bucket: str) -> bool:
-        """Whether the bucket's copy is behind: files wait, or deletes, or its last copy failed, was cancelled or waits
-        for a retry."""
-        if await self.namings.uncopied(workspace, bucket, "", 1) or await self.namings.prune_due(workspace, bucket) != 0:
-            return True
+        """Whether the bucket's copy is behind: files wait whose bytes are on disk (one whose bytes are not would be
+        skipped again), or deletes, or its last copy failed, was cancelled or waits for a retry."""
         last = await self.tasks.find(KIND, _ref(workspace, bucket))
-        return last is not None and (last["status"] in (FAILED, CANCELLED)
-                                     or (last["status"] == QUEUED and last["retried"] > 0))
+        if last is not None and (last["status"] in (FAILED, CANCELLED)
+                                 or (last["status"] == QUEUED and last["retried"] > 0)):
+            return True
+        if await self.namings.prune_due(workspace, bucket) != 0:
+            return True
+        if not await self.namings.uncopied(workspace, bucket, "", 1):
+            return False
+        if not _skipped(last):
+            return True
+        # Its last copy skipped files with no bytes on disk: behind once one waits whose bytes are there (put back).
+        after = ""
+        while rows := await self.namings.uncopied(workspace, bucket, after, CHECK_BATCH):
+            after = rows[-1]["id"]
+            if await asyncio.to_thread(self._missing, workspace, bucket, rows) < len(rows):
+                return True
+        return False
+
+    def _missing(self, workspace: str, bucket: str, rows: list[dict[str, Any]]) -> int:
+        """How many of these files of the bucket have no bytes on disk. Blocking."""
+        return sum(not self.files.path(workspace, bucket, r["id"]).exists() for r in rows)
 
     async def start(self, started: bool = False) -> None:
         """At startup (``started``), once the task queue runs, then hourly (CHECK_S): ask for the copy of each bucket
@@ -182,15 +209,20 @@ class Copies:
         return await self.state(workspace, bucket)
 
     async def state(self, workspace: str, bucket: str) -> dict[str, Any]:
-        """The bucket's remote, its files, how many are copied there and waiting (null without a remote), and its
-        copy running here, else its latest (null before the first)."""
+        """The bucket's remote, its files, how many are copied there and waiting (null without a remote), and of
+        those, once its last copy skipped some, how many have no bytes on disk, among the first MISSING_CHECKS (null
+        otherwise); and its copy running here, else its latest (null before the first)."""
         await self.tables.check_bucket(workspace, bucket)
         remote = await self.namings.remote_of(workspace, bucket)
         count = await self.tables.count(workspace, bucket)
         waiting = await self.tables.count(workspace, bucket, [("copied", None)]) if remote is not None else None
         task = await self.tasks.current(KIND, _ref(workspace, bucket))
+        missing = None
+        if waiting and _skipped(task):
+            rows = await self.namings.uncopied(workspace, bucket, "", MISSING_CHECKS)
+            missing = await asyncio.to_thread(self._missing, workspace, bucket, rows)
         return {"remote": remote, "count": count, "copied": None if waiting is None else max(count - waiting, 0),
-                "waiting": waiting, "task": public(task) if task is not None else None}
+                "waiting": waiting, "missing": missing, "task": public(task) if task is not None else None}
 
     # ------------------------------------------------------------- copying
     async def _run(self, task: dict[str, Any]) -> dict[str, Any]:
@@ -279,8 +311,8 @@ class Copies:
             stop.set()
             raise
         except FileNotFoundError:
-            logger.info("The file %s of %s/%s has no bytes on disk: not copied to %s", file_id, workspace, bucket,
-                        spec["name"])
+            logger.warning("The file %s of %s/%s has no bytes on disk: not copied to %s", file_id, workspace, bucket,
+                           spec["name"])
             return False
         return True
 

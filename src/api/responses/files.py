@@ -33,5 +33,8 @@ class BucketRemote(Out):
     # Of them, copied to the remote, and waiting to be; null without a remote
     copied: int | None
     waiting: int | None
+    # Of those waiting, the files with no bytes on disk, which a copy skips: counted among the first 1,000 once the
+    # last copy skipped some, else null
+    missing: int | None
     # Its latest copy; null before the first
     task: Task | None

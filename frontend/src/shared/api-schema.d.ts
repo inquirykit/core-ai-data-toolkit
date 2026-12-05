@@ -4385,6 +4385,8 @@ export interface components {
             copied: number | null;
             /** Count */
             count: number;
+            /** Missing */
+            missing: number | null;
             /** Remote */
             remote: string | null;
             task: components["schemas"]["Task"] | null;

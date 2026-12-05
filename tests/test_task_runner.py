@@ -293,7 +293,8 @@ def test_each_kind_runs_up_to_its_own_limit_whatever_the_others_do(store):
         return running, stuck
 
     (slow_running, quick_running), slow_after = asyncio.run(scenario())
-    assert slow_running == ["s0"] and quick_running == ["q0", "q1"]
+    # The two quick ones start together, each after its own write: either may note itself first.
+    assert slow_running == ["s0"] and sorted(quick_running) == ["q0", "q1"]
     assert slow_after == ["s0"], "the quick ones finishing frees no room for a slow one"
 
 

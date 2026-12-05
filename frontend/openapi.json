@@ -20369,7 +20369,7 @@
         ]
       },
       "post": {
-        "description": "Add examples given directly, copied from traces, or parsed from JSON Lines; any mix.",
+        "description": "Add examples given directly, copied from traces, or parsed from JSON Lines; any mix. All or nothing: a trace\nnot found, or whose input was cut, adds none. A trace the dataset already has an example of is not copied again.",
         "operationId": "add_examples_admin_datasets__dataset_id__examples_post",
         "parameters": [
           {

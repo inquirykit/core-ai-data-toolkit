@@ -112,20 +112,19 @@ async def list_examples(store: deps.Evals, dataset_id: str, limit: int = Query(1
 
 @router.post("/datasets/{dataset_id}/examples", **responses.answering(responses.ExamplesAdded))
 async def add_examples(store: deps.Evals, requests: deps.Monitoring, dataset_id: str, body: AddExamples):
-    """Add examples given directly, copied from traces, or parsed from JSON Lines; any mix."""
+    """Add examples given directly, copied from traces, or parsed from JSON Lines; any mix. All or nothing: a trace
+    not found, or whose input was cut, adds none. A trace the dataset already has an example of is not copied again."""
     examples = [e.model_dump() for e in body.examples]
     if body.jsonl:
         examples += await asyncio.to_thread(parse_jsonl, body.jsonl)
     if not examples and not body.trace_ids:
         raise Refused("Give examples, trace_ids or jsonl")
-    added = 0
-    if examples:
-        added += await store.add_examples(dataset_id, examples)
+    traces = []
     if body.trace_ids:
         if requests is None:
             raise NotFound("The request history is off: MONITORING_RETENTION_DAYS is 0")
-        added += await store.add_from_traces(dataset_id, await requests.traces(body.trace_ids))
-    return {"added": added}
+        traces = await requests.traces(body.trace_ids)
+    return {"added": await store.add_examples(dataset_id, examples, traces)}
 
 
 @router.patch("/datasets/{dataset_id}/examples/{example_id}", **responses.answering(responses.DatasetExample))

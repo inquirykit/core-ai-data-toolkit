@@ -286,7 +286,8 @@ export interface paths {
         put?: never;
         /**
          * Add Examples
-         * @description Add examples given directly, copied from traces, or parsed from JSON Lines; any mix.
+         * @description Add examples given directly, copied from traces, or parsed from JSON Lines; any mix. All or nothing: a trace
+         *     not found, or whose input was cut, adds none. A trace the dataset already has an example of is not copied again.
          */
         post: operations["add_examples_admin_datasets__dataset_id__examples_post"];
         delete?: never;

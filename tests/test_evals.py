@@ -390,12 +390,32 @@ def test_datasets_gather_examples_from_traces_and_files(client):
     assert client.post(f"/admin/datasets/{other['id']}/examples", json={"jsonl": "not json"}).status_code == 400
     assert client.post(f"/admin/datasets/{other['id']}/examples", json={}).status_code == 400
     assert client.post(f"/admin/datasets/{other['id']}/examples", json={"trace_ids": ["nope"]}).status_code == 404
+    # A refused add adds nothing, not the examples given beside the trace it could not find.
+    given = {"examples": [{"input": {"text": "beside"}}]}
+    assert client.post(f"/admin/datasets/{other['id']}/examples", json={**given, "trace_ids": ["nope"]}).status_code == 404
+    assert client.post(f"/admin/datasets/{other['id']}/examples", json={**given, "trace_ids": [cut]}).status_code == 400
+    assert client.get(f"/admin/datasets/{other['id']}/examples").json()["total"] == 3
+    # A trace already copied is not copied again.
+    assert client.post(f"/admin/datasets/{other['id']}/examples",
+                       json={"trace_ids": [trace_id, trace_id]}).json()["added"] == 1
+    assert client.post(f"/admin/datasets/{other['id']}/examples", json={"trace_ids": [trace_id]}).json()["added"] == 0
+    assert client.get(f"/admin/datasets/{other['id']}/examples").json()["total"] == 4
 
     example_id = by_text["Capital of Spain?"]["id"]
     assert client.delete(f"/admin/datasets/{dataset['id']}/examples/{example_id}").status_code == 200
     assert client.get(f"/admin/datasets/{dataset['id']}/examples").json()["total"] == 2
     assert client.delete(f"/admin/datasets/{other['id']}").status_code == 200
     assert client.get(f"/admin/datasets/{other['id']}").status_code == 404
+
+
+def test_examples_beside_traces_are_not_added_while_the_request_history_is_off(client, monkeypatch):
+    dataset = client.post("/admin/datasets", json={"name": "history-off"}).json()
+    monkeypatch.setattr(client.app.state, "monitoring", None)
+    r = client.post(f"/admin/datasets/{dataset['id']}/examples",
+                    json={"examples": [{"input": {"text": "beside"}}], "trace_ids": ["any"]})
+    assert r.status_code == 404 and "off" in r.json()["detail"]
+    assert client.get(f"/admin/datasets/{dataset['id']}/examples").json()["total"] == 0
+    assert client.delete(f"/admin/datasets/{dataset['id']}").status_code == 200
 
 
 # -------------------------------------------------------------------- runs
@@ -982,6 +1002,19 @@ def test_a_run_cancelled_while_queued_is_reported_once(own_db):
 
     sent, status = asyncio.run(scenario())
     assert sent == [("run.finished", "cancelled")] and status == "cancelled"
+
+
+def test_one_trace_added_by_several_at_once_is_copied_once(own_db):
+    trace = {"id": "t1", "input": {"text": "hi"}, "task": "text-generation", "tags": [], "model_id": "m",
+             "status": "ok", "output": {"text": "yo"}, "feedback": None}
+
+    async def scenario():
+        store = eval_store(own_db)
+        dataset = await store.create_dataset("d")
+        added = await asyncio.gather(*[store.add_examples(dataset["id"], [], [trace]) for _ in range(4)])
+        return sorted(added), (await store.dataset(dataset["id"]))["examples"]
+
+    assert asyncio.run(scenario()) == ([0, 0, 0, 1], 1)
 
 
 def test_a_resumed_run_skips_the_examples_it_answered(own_db):

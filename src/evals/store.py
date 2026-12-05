@@ -29,10 +29,11 @@ import functools
 import hashlib
 import json
 import logging
+import threading
 import time
 import uuid
 from typing import Any
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 
 from pydantic import Field
 
@@ -227,6 +228,9 @@ class EvalStore(DocumentStore):
     def __init__(self, database: Database, tables: TableStore, max_chars: int = 8000):
         super().__init__(database, tables)
         self.max_chars = max_chars
+        # Held by an add of examples from its look for the traces copied already to its write, so adds of one trace
+        # at once copy it once (DuckDB lets two transactions insert side by side).
+        self._adding = threading.Lock()
 
     # -------------------------------------------------------------- datasets
     def _dataset_rows(self, db, where: str = "", params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -319,35 +323,40 @@ class EvalStore(DocumentStore):
             "source_output": as_map(example["source_output"]) if example.get("source_output") is not None else None,
         }
 
-    def _add_examples(self, dataset_id: str, examples: list[dict[str, Any]]) -> int:
-        """Each example: input (required), reference, task, tags."""
+    def _add_examples(self, dataset_id: str, examples: list[dict[str, Any]],
+                      traces: Sequence[dict[str, Any]] = ()) -> int:
+        """Each example: input (required), reference, task, tags; and one copied from each of ``traces`` (the request
+        log's: monitoring/store.py) the dataset has no example of yet: its input, and the output it got when it went
+        well. Refused for a trace whose input was cut when it was kept, before anything is added. A trace's feedback
+        labels its example: its correction is the reference, or, with a good score (GOOD_FEEDBACK), the output it
+        got."""
         db = self._db()
         self._dataset(dataset_id)
-        docs = [self._example_doc(dataset_id, e) for e in examples]
-        self._commit(db, lambda: self._t.write_rows(db, WORKSPACE, "examples", docs))
-        return len(docs)
+        with self._adding:
+            copied = {r["source_trace_id"] for r in self._rows(
+                db, f"SELECT source_trace_id FROM {EXAMPLE} WHERE dataset_id = $d AND source_trace_id = ANY($ids)",
+                {"d": dataset_id, "ids": [t["id"] for t in traces]})} if traces else set()
+            examples = list(examples)
+            for t in traces:
+                trace_id = t["id"]
+                if compacted(t["input"]):
+                    raise Refused(f"Trace {trace_id!r}'s input was cut when it was recorded (longer than "
+                                  f"TRACE_MAX_CHARS, or media): add the example with its whole input instead")
+                if trace_id in copied:
+                    continue
+                copied.add(trace_id)
+                output = t.get("output") if t.get("status") == "ok" else None
+                examples.append({
+                    "input": t["input"], "task": t["task"], "tags": t.get("tags") or [], "source_trace_id": trace_id,
+                    "source_model_id": t["model_id"], "source_output": output,
+                    "reference": _labelled(t.get("feedback"), output),
+                })
+            docs = [self._example_doc(dataset_id, e) for e in examples]
+            if docs:
+                self._commit(db, lambda: self._t.write_rows(db, WORKSPACE, "examples", docs))
+            return len(docs)
 
     add_examples = on_pool(_add_examples)
-
-    @on_pool
-    def add_from_traces(self, dataset_id: str, traces: list[dict[str, Any]]) -> int:
-        """Examples copied from ``traces`` (the request log's: monitoring/store.py): each its input, and the output it
-        got when it went well; Refused for one whose input was cut when it was kept. A trace's feedback labels its
-        example: its correction is the reference, or, with a good score (GOOD_FEEDBACK), the output it got."""
-        self._dataset(dataset_id)
-        examples = []
-        for t in traces:
-            trace_id = t["id"]
-            if compacted(t["input"]):
-                raise Refused(f"Trace {trace_id!r}'s input was cut when it was recorded (longer than TRACE_MAX_CHARS, "
-                                f"or media): add the example with its whole input instead")
-            output = t.get("output") if t.get("status") == "ok" else None
-            examples.append({
-                "input": t["input"], "task": t["task"], "tags": t.get("tags") or [], "source_trace_id": trace_id,
-                "source_model_id": t["model_id"], "source_output": output,
-                "reference": _labelled(t.get("feedback"), output),
-            })
-        return self._add_examples(dataset_id, examples)
 
     def _example_rows(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for r in rows:

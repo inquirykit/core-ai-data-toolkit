@@ -367,6 +367,25 @@ class TaskRunner:
         self._poke()
         return row
 
+    async def submit_many(self, kind: str, asks: Sequence[dict[str, Any]]) -> builtins.list[dict[str, Any]]:
+        """``submit`` of several tasks of ``kind``, each ask its keyword arguments, in one write: none is queued when
+        one is refused. Not for a ``one_per_ref`` kind, whose tasks of a ref merge (ValueError)."""
+        if kind not in self.kinds:
+            raise KeyError(f"No kind of task {kind!r} is declared")
+        if self.kinds[kind].one_per_ref:
+            raise ValueError(f"{kind} is one_per_ref: submit its tasks one at a time")
+        rows = []
+        for ask in asks:
+            ask = dict(ask)
+            if ask.get("priority", "normal") not in PRIORITIES:
+                raise ValueError(f"priority must be one of {', '.join(PRIORITIES)}")
+            policy = retry_policy(ask.pop("retries", 0), ask.pop("retry_delay_s", None), ask.pop("timeout_s", None))
+            rows.append({"id": ask.pop("id", None) or uuid.uuid4().hex[:16], "job": ask.pop("job", None),
+                         "params": ask.pop("params", None) or {}, **ask, **policy, "kind": kind})
+        made = await self.store.insert_many(rows) if rows else []
+        self._poke()
+        return made
+
     async def due_now(self, id: str) -> bool:
         """Start a queued task that waits for its retry as soon as its kind has room, not at its ``not_before``
         (something its owner was told has changed, so it may work now); False when it is not queued."""

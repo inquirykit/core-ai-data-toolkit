@@ -566,6 +566,10 @@ async def _status(store, id, status):
     return (await store.get(id))["status"] == status
 
 
+async def _state(store, id, state):
+    return (await store.get(id))["state"] == state
+
+
 def test_a_stop_cancels_the_work_a_run_awaits_through_stoppable(store):
     """A kind needs no stop of its own for work it awaits: a cancel cancels that work, the run's finally still runs
     (to record what is done), and work it would start after the stop is never begun."""
@@ -1201,7 +1205,8 @@ def test_a_tasks_state_survives_a_restart_and_a_retry(store):
         tasks.add(Kind("thing", run=run, on_interrupt="resume"))
         task = await tasks.submit("thing", ref="t", retries=1, retry_delay_s=1)
         await tasks.start()
-        await until_async(lambda: len(seen) == 1)
+        # Stopped once the first run's checkpoint is stored, not merely begun.
+        await until_async(lambda: _state(store, task["id"], {"page": 1}))
         await tasks.stop()
         tasks = TaskRunner(store)
         tasks.add(Kind("thing", run=run, on_interrupt="resume"))
@@ -1321,3 +1326,27 @@ def test_a_task_as_submitted_and_as_settled_is_the_task_as_read_back(store):
     assert set(made) == set(read)
     assert again["id"] == queued["id"] and again["priority"] == "high"
     assert settled is None and again_read["status"] in (RUNNING, SUCCEEDED, QUEUED)
+
+
+def test_tasks_submitted_together_are_one_write_and_each_as_submitted_alone(store):
+    async def scenario():
+        recorder = Recorder()
+        tasks = TaskRunner(store)
+        tasks.add(recorder.kind(tasks, "thing"))
+        tasks.add(Kind("once", run=recorder.run, one_per_ref=True))
+        made = await tasks.submit_many("thing", [{"ref": "a", "params": {"n": 1}, "retries": 2},
+                                                 {"ref": "b", "priority": "high"}])
+        read = [await tasks.get(row["id"]) for row in made]
+        with pytest.raises(ValueError, match="priority"):
+            await tasks.submit_many("thing", [{"ref": "c"}, {"ref": "d", "priority": "urgent"}])
+        with pytest.raises(ValueError, match="one_per_ref"):
+            await tasks.submit_many("once", [{"ref": "e"}])
+        await tasks.start()
+        await until_async(lambda: asyncio.sleep(0, sorted(recorder.order) == ["a", "b"]))
+        await tasks.stop()
+        return made, read, await tasks.list(10)
+
+    made, read, listed = asyncio.run(scenario())
+    assert made == read and [r["ref"] for r in made] == ["a", "b"]
+    assert made[0]["retries"] == 2 and made[0]["params"] == {"n": 1} and made[1]["priority"] == "high"
+    assert {r["ref"] for r in listed} == {"a", "b"}  # the refused ask wrote nothing

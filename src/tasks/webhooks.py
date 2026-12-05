@@ -312,13 +312,16 @@ class Webhooks:
         message = {"event": event, "message_id": f"msg_{uuid.uuid4().hex}",
                    # The job or run it tells of, for the list of deliveries.
                    "about": data.get("id") if isinstance(data, dict) else None}
+        asks = []
         for url, endpoint in targets.items():
             # An endpoint's name and its secret's variable, read again at each attempt (a key rotated meanwhile).
             mine = {"endpoint": endpoint["name"], "secret": endpoint.get("secret")} if endpoint else {}
             # Its body as it was when the event happened: a template changed later does not change it.
             body = self.body(event, data, endpoint.get("body") if endpoint else None, at).decode()
-            await self.tasks.submit(KIND, ref=url, params={**message, "body": body, "url": url, **mine},
-                                    retries=RETRIES, retry_delay_s=RETRY_DELAY_S, timeout_s=ATTEMPT_TIMEOUT_S)
+            asks.append({"ref": url, "params": {**message, "body": body, "url": url, **mine}, "retries": RETRIES,
+                         "retry_delay_s": RETRY_DELAY_S, "timeout_s": ATTEMPT_TIMEOUT_S})
+        # One write for them all: an event to N receivers costs about what one to one does.
+        await self.tasks.submit_many(KIND, asks)
         return len(targets)
 
     async def deliveries(self, limit: int = DELIVERIES) -> list[dict[str, Any]]:

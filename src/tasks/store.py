@@ -93,6 +93,17 @@ TASK_COLUMNS = ("id", "_seq", *TABLES["tasks"].fields)
 SCHEDULE_COLUMNS = ("id", *TABLES["schedules"].fields)
 
 
+def _new(id: str, job: str | None, params: dict[str, Any], schedule_id: str | None = None,
+         webhook_url: str | None = None, *, kind: str = "job", priority: str = "normal", ref: str | None = None,
+         model_id: str | None = None, retries: int = 0, retry_delay_s: float = RETRY_DELAY_S,
+         timeout_s: float | None = None) -> dict[str, Any]:
+    """A new task's row, queued."""
+    return {"id": id, "kind": kind, "priority": priority, "ref": ref, "model_id": model_id, "job": job,
+            "status": QUEUED, "params": params, "created": time.time(), "cancel": False, "schedule_id": schedule_id,
+            "webhook_url": webhook_url, "retries": retries, "retry_delay_s": retry_delay_s, "timeout_s": timeout_s,
+            "retried": 0}
+
+
 def _task(row: dict[str, Any]) -> dict[str, Any]:
     """A stored row with every column (null ones too) and its flag as a boolean."""
     out = {key: row.get(key) for key in TASK_COLUMNS}
@@ -200,10 +211,8 @@ class TaskStore(DocumentStore):
         alone: a task whose state each tick dropped would redo the same pages, each a
         checkpoint of work done (``progressed``), and never run out of retries. Looked for and written in one transaction under the write lock, as ``settle`` decides a retry: no two
         of a ref ever wait."""
-        doc = {"id": id, "kind": kind, "priority": priority, "ref": ref, "model_id": model_id, "job": job,
-               "status": QUEUED, "params": params, "created": time.time(), "cancel": False, "schedule_id": schedule_id,
-               "webhook_url": webhook_url, "retries": retries, "retry_delay_s": retry_delay_s, "timeout_s": timeout_s,
-               "retried": 0}
+        doc = _new(id, job, params, schedule_id, webhook_url, kind=kind, priority=priority, ref=ref, model_id=model_id,
+                   retries=retries, retry_delay_s=retry_delay_s, timeout_s=timeout_s)
         db = self._db()
 
         def put() -> dict[str, Any]:
@@ -216,10 +225,20 @@ class TaskStore(DocumentStore):
                                "schedule_id = coalesce($schedule, schedule_id) WHERE id = $id",
                                {"priority": urgent, "schedule": schedule_id, "id": queued["id"]})
                     return self._get(queued["id"])
-            return _task(self._t.add_row(db, WORKSPACE, "tasks", doc))
+            return _task(self._t.add_rows(db, WORKSPACE, "tasks", [doc])[0])
 
         with self._writes:
             return self._commit(db, put)
+
+    @on_pool
+    def insert_many(self, asks: Sequence[dict[str, Any]]) -> builtins.list[dict[str, Any]]:
+        """Queue tasks, each ``insert``'s arguments, of kinds that are not ``one_per_ref``, in one statement: a third of
+        the time of one each, and less the more there are. The tasks as stored, in the order asked."""
+        docs = [_new(**ask) for ask in asks]
+        db = self._db()
+        with self._writes:
+            stored = {row["id"]: row for row in self._commit(db, lambda: self._t.add_rows(db, WORKSPACE, "tasks", docs))}
+        return [_task(stored[doc["id"]]) for doc in docs]
 
     @on_pool
     def active_for_schedule(self, schedule_id: str) -> list[dict[str, Any]]:

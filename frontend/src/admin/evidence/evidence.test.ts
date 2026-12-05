@@ -96,7 +96,7 @@ describe("words", () => {
 });
 
 describe("verify report", () => {
-  const base: VerifyReport = { workspace: "default", ok: true, records: 3, timestamped: 2, headHash: "h", signingKeySha256: "k", issues: [] };
+  const base: VerifyReport = { workspace: "default", ok: true, records: 3, timestamped: 2, headHash: "h", signingKeySha256: "k", errors: 0, warnings: 0, issues: [] };
   it("summarizes", () => {
     expect(verifySummary({ ...base, records: 0, timestamped: 0 })).toBe("The ledger is empty.");
     expect(verifySummary(base)).toBe("All 3 records verify. 2 of 3 timestamped.");
@@ -105,7 +105,10 @@ describe("verify report", () => {
       { severity: "error", seq: 2, captureId: "b", message: "signature does not verify" },
       { severity: "warning", seq: 2, captureId: "b", message: "signed by a different key" },
     ];
-    expect(verifySummary({ ...base, ok: false, issues })).toBe("1 error in 3 records. 2 of 3 timestamped, 2 warnings.");
+    expect(verifySummary({ ...base, ok: false, errors: 1, warnings: 2, issues })).toBe("1 error in 3 records. 2 of 3 timestamped, 2 warnings.");
+    expect(verifySummary({ ...base, ok: false, errors: 1, warnings: 900, issues })).toBe(
+      "1 error in 3 records. 2 of 3 timestamped, 900 warnings. The first 3 are listed.",
+    );
     expect(issuesBySeq({ ...base, issues }).map(([seq, list]) => [seq, list.map((i) => i.severity)])).toEqual([
       [2, ["error", "warning"]],
       [3, ["warning"]],

@@ -10760,6 +10760,8 @@ export interface components {
         };
         /** VerifyReport */
         VerifyReport: {
+            /** Errors */
+            errors: number;
             /** Headhash */
             headHash: string | null;
             /** Issues */
@@ -10772,6 +10774,8 @@ export interface components {
             signingKeySha256: string;
             /** Timestamped */
             timestamped: number;
+            /** Warnings */
+            warnings: number;
             /** Workspace */
             workspace: string;
         };

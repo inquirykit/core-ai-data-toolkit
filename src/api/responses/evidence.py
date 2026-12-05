@@ -123,4 +123,8 @@ class VerifyReport(Out):
     timestamped: int
     headHash: str | None
     signingKeySha256: str
+    # The issues found, of each severity
+    errors: int
+    warnings: int
+    # The first 100 errors and the first 100 warnings, by seq
     issues: list[VerifyIssue]

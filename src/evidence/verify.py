@@ -6,6 +6,10 @@ and the time stamp tokens.
 A hash chain detects edits, reordering and deletions inside the log, but not
 the loss of the newest records: keep ``headHash`` somewhere else, or rely on
 each record's time stamp token, to cover that.
+
+The report counts the errors and the warnings, and lists the first
+``MAX_ISSUES`` of each, by seq: a ledger of records never time stamped has a
+warning each, which would bury the errors.
 """
 
 import json
@@ -14,6 +18,9 @@ from typing import Any
 from . import signing, tsa
 from .record import GENESIS_HASH, is_canonical, sha256_hex
 from .store import Ledger
+
+# The issues of each severity the report lists at most.
+MAX_ISSUES = 100
 
 
 async def verify(store: Ledger) -> dict[str, Any]:
@@ -69,14 +76,19 @@ def verify_all(store: Ledger) -> dict[str, Any]:
         # gives one error instead of a cascade through the rest of the log.
         prev_hash = row["record_hash"]
 
+    errors = [i for i in issues if i["severity"] == "error"]
+    warnings = [i for i in issues if i["severity"] == "warning"]
+    chosen = {id(i) for i in errors[:MAX_ISSUES] + warnings[:MAX_ISSUES]}
     return {
         "workspace": store.workspace,
-        "ok": not any(i["severity"] == "error" for i in issues),
+        "ok": not errors,
         "records": len(records),
         "timestamped": timestamped,
         "headHash": records[-1]["record_hash"] if records else None,
         "signingKeySha256": fingerprint,
-        "issues": issues,
+        "errors": len(errors),
+        "warnings": len(warnings),
+        "issues": [i for i in issues if id(i) in chosen],
     }
 
 

@@ -211,15 +211,15 @@ function fmtValue(value: unknown): string {
   return text.length > 60 ? `${text.slice(0, 60)}…` : text;
 }
 
-/** The verify report in a sentence. */
+/** The verify report in a sentence; it lists the first issues of each severity, and counts them all. */
 export function verifySummary(report: VerifyReport): string {
-  const errors = report.issues.filter((i) => i.severity === "error").length;
-  const warnings = report.issues.length - errors;
+  const { errors, warnings } = report;
   const records = plural(report.records, "record");
   if (!report.records) return "The ledger is empty.";
   const head = report.ok ? `All ${records} verify.` : `${plural(errors, "error")} in ${records}.`;
   const stamps = `${report.timestamped} of ${report.records} timestamped`;
-  return warnings ? `${head} ${stamps}, ${plural(warnings, "warning")}.` : `${head} ${stamps}.`;
+  const listed = report.issues.length < errors + warnings ? ` The first ${report.issues.length} are listed.` : "";
+  return (warnings ? `${head} ${stamps}, ${plural(warnings, "warning")}.` : `${head} ${stamps}.`) + listed;
 }
 
 /** Issues grouped by record, in log order, errors before warnings within a record. */

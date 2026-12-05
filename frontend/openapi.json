@@ -17037,6 +17037,10 @@
       },
       "VerifyReport": {
         "properties": {
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
           "headHash": {
             "anyOf": [
               {
@@ -17071,6 +17075,10 @@
             "title": "Timestamped",
             "type": "integer"
           },
+          "warnings": {
+            "title": "Warnings",
+            "type": "integer"
+          },
           "workspace": {
             "title": "Workspace",
             "type": "string"
@@ -17083,6 +17091,8 @@
           "timestamped",
           "headHash",
           "signingKeySha256",
+          "errors",
+          "warnings",
           "issues"
         ],
         "title": "VerifyReport",

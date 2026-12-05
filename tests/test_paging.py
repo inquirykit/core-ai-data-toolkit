@@ -22,7 +22,8 @@ SMALL = {
     "/admin/timeline", "/db/{workspace}/_graph", "/db/{workspace}/{table}/{row_id}/_traverse",
     "/db/{workspace}/{table}/_names",  # a picker's few rows (100 at most): typing narrows them, never a next page
     "/admin/keys/usage",  # a row per key and route a range saw
-    # The browser extension reads these whole (its contract): a case's notes and to-dos are capped as written.
+    # The browser extension reads these whole (its contract): a case's notes and to-dos are capped as written, and the
+    # verify report lists the first issues of each severity.
     "/evidence/cases", "/evidence/cases/{case_id}/annotations", "/evidence/cases/{case_id}/todos", "/evidence/verify",
 }
 # Lists that grow with use and are answered whole (or cut at a cap without a ``next``): to page, then take off here.

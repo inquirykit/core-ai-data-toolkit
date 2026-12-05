@@ -359,6 +359,32 @@ def test_verify_detects_tampering(client):
     assert client.get("/evidence/verify").json()["ok"]
 
 
+def test_verify_lists_the_first_issues_of_each_severity_and_counts_the_rest(client, monkeypatch):
+    import importlib
+
+    for _ in range(3):
+        upload(client, metadata())
+    # The module, which evidence's verify (the function) hides.
+    monkeypatch.setattr(importlib.import_module("evidence.verify"), "MAX_ISSUES", 2)
+    report = client.get("/evidence/verify").json()
+    assert report["warnings"] == report["records"] - report["timestamped"] >= 3 and report["errors"] == 0
+    assert [i["severity"] for i in report["issues"]] == ["warning", "warning"]
+    assert report["issues"] == sorted(report["issues"], key=lambda i: i["seq"])
+    # The errors are listed whatever the warnings before them.
+    store = client.portal.call(client.app.state.evidence.ledger, "default")
+    db, captures = store._db(), store._captures
+    last = store._rows(db, f"SELECT seq, signature FROM {captures} ORDER BY seq DESC LIMIT 1")[0]
+    store._commit(db, lambda: db.execute(f"UPDATE {captures} SET signature = $s WHERE seq = $q",
+                                         {"s": "00" * 64, "q": last["seq"]}))
+    try:
+        report = client.get("/evidence/verify").json()
+        assert [(i["severity"], i["seq"]) for i in report["issues"] if i["severity"] == "error"] == [("error", last["seq"])]
+        assert report["errors"] == 1 and not report["ok"]
+    finally:
+        store._commit(db, lambda: db.execute(f"UPDATE {captures} SET signature = $s WHERE seq = $q",
+                                             {"s": last["signature"], "q": last["seq"]}))
+
+
 def test_annotations_stay_apart_from_the_record(client):
     a = upload(client, metadata()).json()
     cid = a["captureId"]

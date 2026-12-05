@@ -9,6 +9,8 @@ and job files import their heavy libraries inside run().
 """
 
 import os
+import threading
+import time
 from pathlib import Path
 from typing import Annotated, Any
 from collections.abc import Callable
@@ -18,6 +20,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 # Where job input files live (DATA_DIR/datasets). The service and the worker
 # both read it from the environment, which the runner sets in both.
 DATA_DIR_ENV = "JOB_DATA_DIR"
+# A job's progress goes to the service at most this often (seconds): a job may report once per row of millions, and
+# each report is a line through the pipe the service reads.
+PROGRESS_EVERY = 0.25
 
 
 def data_dir() -> Path:
@@ -72,6 +77,11 @@ class JobContext:
         self.num_cpus = num_cpus
         self.device = device
         self._emit = emit
+        # Progress held back by the throttle, the time the last went out, and the timer that sends the held one.
+        self._lock = threading.Lock()
+        self._pending: tuple[float | None, str] | None = None
+        self._sent = 0.0
+        self._timer: threading.Timer | None = None
 
     def path(self, *parts: str) -> Path:
         """A path inside the job's directory."""
@@ -81,11 +91,34 @@ class JobContext:
         """Report progress: ``fraction`` done (0 to 1, None if unknown) and what is happening.
 
         Anything the job prints or logs goes to its log (GET /jobs/{id}/log);
-        this is the short status line next to it.
+        this is the short status line next to it. Reports go out at most every PROGRESS_EVERY seconds; one held
+        back goes out when that time is up, so the last report is never lost.
         """
         if fraction is not None:
             fraction = min(max(float(fraction), 0.0), 1.0)
-        self._emit(type="progress", fraction=fraction, message=message[:500])
+        with self._lock:
+            self._pending = (fraction, message[:500])
+            wait = self._sent + PROGRESS_EVERY - time.monotonic()
+            if wait <= 0:
+                self._send()
+            elif self._timer is None:
+                self._timer = threading.Timer(wait, self.flush)
+                self._timer.daemon = True
+                self._timer.start()
+
+    def flush(self) -> None:
+        """Send the progress held back, if any: the worker calls it before the job's result or error."""
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            if self._pending is not None:
+                self._send()
+
+    def _send(self) -> None:
+        fraction, message = self._pending
+        self._pending, self._sent = None, time.monotonic()
+        self._emit(type="progress", fraction=fraction, message=message)
 
 
 class Job:

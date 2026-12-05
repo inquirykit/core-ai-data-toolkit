@@ -85,6 +85,22 @@ def test_a_job_runs_and_reports_progress_log_files_and_result(client):
     assert id in [j["id"] for j in client.get("/jobs?status=succeeded").json()["jobs"]]
 
 
+def test_progress_reported_once_per_row_reaches_the_service_a_few_times_and_ends_on_the_last(tmp_path):
+    from jobs.base import JobContext
+    sent = []
+    ctx = JobContext("j", tmp_path, 1, "cpu", emit=lambda **m: sent.append(m))
+    for i in range(100_000):
+        ctx.progress((i + 1) / 100_000, f"row {i}")
+    assert 1 <= len(sent) <= 5, len(sent)
+    # The last report comes by itself once the wait is over, without another call, and the worker sends it before the
+    # result in any case (flush).
+    waits.until(lambda: sent[-1]["message"] == "row 99999", what=lambda: f"last sent {sent[-1]}")
+    assert sent[-1]["fraction"] == 1.0
+    ctx.progress(None, "done")
+    ctx.flush()
+    assert sent[-1] == {"type": "progress", "fraction": None, "message": "done"}
+
+
 def test_events_stream_status_and_log_until_the_end(client):
     id = submit(client, "test-echo", text="streamed")
     with client.stream("GET", f"/jobs/{id}/events") as response:

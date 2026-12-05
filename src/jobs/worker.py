@@ -61,6 +61,7 @@ def main(argv: list) -> int:
 
     from jobs.base import JobContext
 
+    ctx = None
     try:
         cls = load_class(module, qualname)
         params = cls.Params.model_validate_json((workdir / "params.json").read_text())
@@ -77,10 +78,13 @@ def main(argv: list) -> int:
         if hasattr(result, "model_dump"):
             result = result.model_dump(mode="json")
         (workdir / "result.json").write_text(json.dumps(result, indent=2, default=str))
+        ctx.flush()
         emit(type="result", result=result)
         return 0
     except BaseException as e:  # KeyboardInterrupt and SystemExit too: report them, then fail
         traceback.print_exc()
+        if ctx is not None:
+            ctx.flush()
         emit(type="error", error=f"{type(e).__name__}: {e}"[:2000])
         return 1
 

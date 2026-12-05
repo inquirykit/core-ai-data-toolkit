@@ -17,6 +17,7 @@ from enrichers.spec import apply_filters, map_outputs, parse_rate, parse_ttl
 from enrichers.store import Entry
 from api.settings import check_secret_name
 from core.errors import Refused
+from tests.waits import until_async
 
 
 def spec(name="geo", **changes):
@@ -294,6 +295,64 @@ def test_what_a_redirect_keeps_the_key_for(service, monkeypatch, first, location
     s = spec(secret="GEO_KEY", request={"url": first, "headers": {"X-Api-Key": "{secret}"}})
     assert run(service.run_one(Entry(s, False, False), EntityType.IPV4, "1.1.1.1"))["status"] == "ok"
     assert ("x-api-key" in seen[-1].headers) is kept
+
+
+def test_lookups_of_one_value_at_once_share_one_request(service):
+    """A workflow's Enrich node asks for a page's rows at once: rows of one value wait for one request, not each its
+    own against the rate limit."""
+    asked = []
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        await asyncio.sleep(0.1)
+        return httpx.Response(200, json={"country": {"code": "NL"}, "asn": 1136})
+
+    service._client = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    entry = Entry(spec(rate_limit="5/min"), False, False)
+
+    async def lookups():
+        return await asyncio.gather(*(service.run_one(entry, EntityType.IPV4, "1.1.1.1") for _ in range(20)))
+
+    results = run(lookups())
+    assert len(asked) == 1 and {r["status"] for r in results} == {"ok"}
+    # Each caller has its own result to change.
+    results[0]["outputs"]["country"] = "changed"
+    assert results[1]["outputs"]["country"] == "NL"
+
+
+def test_a_shared_lookup_nobody_waits_for_any_more_is_stopped(service):
+    """Callers that give up (a cancelled workflow page, an evidence capture's timeout) stop the lookups they shared:
+    no request goes out after, the slots are free, and the next lookup of the value asks again."""
+    asked = []
+
+    async def never(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        await asyncio.sleep(3600)
+        return httpx.Response(200, json={})
+
+    service._client = httpx.AsyncClient(transport=httpx.MockTransport(never))
+    entry = Entry(spec(), False, False)
+    slots = service._semaphore._value
+
+    async def go():
+        page = asyncio.gather(*(service.run_one(entry, EntityType.IPV4, f"1.1.1.{i}") for i in range(3 * slots)))
+        await until_async(lambda: len(asked) == slots, what="the first lookups to be sent")
+        page.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await page
+        await asyncio.sleep(0.05)
+        assert len(asked) == slots and service._semaphore._value == slots and not service._asking
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(service.run_one(entry, EntityType.IPV4, "1.1.1.0"), 0.05)
+        assert asked[-1] == "/1.1.1.0" and len(asked) == slots + 1
+        # One left going when the service stops is stopped too.
+        going = asyncio.ensure_future(service.run_one(entry, EntityType.IPV4, "2.2.2.2"))
+        await until_async(lambda: asked[-1] == "/2.2.2.2", what="the lookup to be sent")
+        await service.close()
+        with pytest.raises(asyncio.CancelledError):
+            await going
+
+    run(go())
 
 
 def test_runner_refuses_private_hosts(own_db, cache):

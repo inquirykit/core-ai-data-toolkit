@@ -4,7 +4,8 @@ Runs enrichers: renders the request, sends it, maps the reply, caches it.
 Every enricher that takes the value's type runs at once (up to
 ``max_concurrency``), each with its own timeout, so one slow source does not
 hold the others. Per enricher there is a request counter for its
-``rate_limit`` and a cooldown set by a 429 from the source. A request goes
+``rate_limit`` and a cooldown set by a 429 from the source; lookups of one
+value at once (a workflow's page of rows) share one request. A request goes
 only to a public address: the host is resolved first and private, loopback
 and link-local addresses are refused (ENRICH_ALLOW_PRIVATE lifts that for
 sources on the local network), because the request templates are editable.
@@ -12,6 +13,8 @@ sources on the local network), because the request templates are editable.
 
 import asyncio
 import collections
+import copy
+import dataclasses
 import json
 import logging
 import os
@@ -69,6 +72,14 @@ class RateState:
             self.times.popleft()
 
 
+@dataclasses.dataclass
+class Asking:
+    """A lookup under way and how many callers wait for it."""
+
+    task: asyncio.Task[dict[str, Any]]
+    waiting: int = 0
+
+
 class EnrichService:
     def __init__(
         self,
@@ -84,6 +95,8 @@ class EnrichService:
         self.allow_private = allow_private
         self._semaphore = asyncio.Semaphore(max_concurrency)
         self._rates: dict[str, RateState] = collections.defaultdict(RateState)
+        # The lookups under way, by (enricher, type, value): a lookup of one of these awaits it rather than send its own.
+        self._asking: dict[tuple[str, str, str], Asking] = {}
         self._client: httpx.AsyncClient | None = None
 
     # ------------------------------------------------------------------ describing
@@ -191,6 +204,29 @@ class EnrichService:
             cached = await self.cache.get(spec.name, type_.value, value)
             if cached is not None:
                 return _result(spec, cached["status"], cached=True, **{k: v for k, v in cached.items() if k != "status"})
+        if force:
+            return await self._ask(spec, type_, value, force=True)
+        # One request for every lookup of the value at once (a page of rows): each would miss the cache and count
+        # against the rate limit. Shielded, so a caller that gives up does not cancel it for the others; stopped when
+        # the last of them gives up (a page cancelled, a capture's timeout), so it holds no slot for nobody.
+        key = (spec.name, type_.value, value)
+        asking = self._asking.get(key)
+        first = asking is None
+        if first:
+            asking = self._asking[key] = Asking(asyncio.ensure_future(self._ask(spec, type_, value)))
+        asking.waiting += 1
+        try:
+            result = await asyncio.shield(asking.task)
+        finally:
+            asking.waiting -= 1
+            if not asking.waiting:
+                asking.task.cancel()
+                if self._asking.get(key) is asking:
+                    del self._asking[key]
+        return result if first else copy.deepcopy(result)
+
+    async def _ask(self, spec: EnricherSpec, type_: EntityType, value: str, force: bool = False) -> dict[str, Any]:
+        """The source's answer for the value, now, cached unless ``force``."""
         blocked = self._rate_limited(spec)
         if blocked is not None:
             return _result(spec, RATE_LIMITED, error=blocked)
@@ -333,6 +369,9 @@ class EnrichService:
         return _result(spec, OK, outputs=map_outputs(spec.outputs, reply), raw=reply, http_status=status)
 
     async def close(self) -> None:
+        for asking in self._asking.values():
+            asking.task.cancel()
+        self._asking.clear()
         if self._client is not None:
             await self._client.aclose()
             self._client = None

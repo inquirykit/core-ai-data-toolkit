@@ -23,14 +23,17 @@ CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
 
 @router.get("/metrics", response_class=PlainTextResponse)
-async def metrics(request: Request, counts: deps.Metrics, manager: deps.Manager, tasks: deps.Tasks):
+async def metrics(request: Request, counts: deps.Metrics, manager: deps.Manager, tasks: deps.Tasks,
+                  audit: deps.Audit):
     """Request counts, latency histogram, token counts, model and memory gauges, the background tasks queued and
-    running by kind, and the data folder's free disk, in Prometheus format. Counters run from the process's start;
+    running by kind, the data folder's free disk, and the request log's and audit log's rows dropped by a full
+    queue, in Prometheus format. Counters run from the process's start;
     gauges are read from the cache, the queue and the host at each scrape."""
     cache = {"device": manager.device, **manager.get_cache_status()}
     # Every kind with both statuses, so a series reads 0 rather than going missing when the queue empties.
     now = {(kind, status): 0 for kind in tasks.kinds for status in (QUEUED, RUNNING)}
     now.update(await tasks.tally([QUEUED, RUNNING]))
     text = counts.render(cache, system.snapshot(), version=request.app.version, tasks=now,
-                         disk=shutil.disk_usage(Config.DATA_DIR))
+                         disk=shutil.disk_usage(Config.DATA_DIR),
+                         audit_dropped=audit.dropped if audit is not None else None)
     return PlainTextResponse(text, media_type=CONTENT_TYPE)

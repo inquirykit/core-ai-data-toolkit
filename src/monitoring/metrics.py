@@ -108,9 +108,11 @@ class Metrics:
 
     # -------------------------------------------------------------- rendering
     def render(self, cache: dict[str, Any], system: dict[str, Any], version: str = "",
-               tasks: dict[tuple[str, str], int] | None = None, disk: Any = None) -> str:
+               tasks: dict[tuple[str, str], int] | None = None, disk: Any = None,
+               audit_dropped: int | None = None) -> str:
         """The metrics in Prometheus' text exposition format (version 0.0.4); with ``tasks``, the background tasks by
-        (kind, status) now, and with ``disk`` (shutil.disk_usage of DATA_DIR), its disk's free and total bytes."""
+        (kind, status) now, with ``disk`` (shutil.disk_usage of DATA_DIR), its disk's free and total bytes, and with
+        ``audit_dropped`` (None: the audit log is off), the audit rows lost to a full queue."""
         lines: list[str] = []
 
         def metric(name: str, kind: str, help_text: str, samples: Iterable[tuple[dict[str, Any], float]], suffix: str = "") -> None:
@@ -190,4 +192,7 @@ class Metrics:
                    [({"state": "free"}, disk.free), ({"state": "total"}, disk.total)])
         metric("monitoring_dropped_total", "counter", "Monitoring rows dropped because the write queue was full.",
                [({}, self.dropped)])
+        if audit_dropped is not None:
+            metric("audit_dropped_total", "counter", "Audit log rows dropped because the write queue was full.",
+                   [({}, audit_dropped)])
         return "\n".join(lines) + "\n"

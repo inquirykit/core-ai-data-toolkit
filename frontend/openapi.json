@@ -31843,7 +31843,7 @@
     },
     "/metrics": {
       "get": {
-        "description": "Request counts, latency histogram, token counts, model and memory gauges, the background tasks queued and\nrunning by kind, and the data folder's free disk, in Prometheus format. Counters run from the process's start;\ngauges are read from the cache, the queue and the host at each scrape.",
+        "description": "Request counts, latency histogram, token counts, model and memory gauges, the background tasks queued and\nrunning by kind, the data folder's free disk, and the request log's and audit log's rows dropped by a full\nqueue, in Prometheus format. Counters run from the process's start;\ngauges are read from the cache, the queue and the host at each scrape.",
         "operationId": "metrics_metrics_get",
         "responses": {
           "200": {

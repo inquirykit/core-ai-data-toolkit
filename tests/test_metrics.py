@@ -100,6 +100,9 @@ def test_metrics_endpoint(client, monkeypatch):
     assert 'ai_toolkit_tasks{kind="backup",status="queued"} ' in r.text
     assert 'ai_toolkit_tasks{kind="webhook",status="running"} ' in r.text
     assert 'ai_toolkit_data_disk_bytes{state="free"} ' in r.text
+    # The audit log's rows lost to a full queue, beside the request log's.
+    assert 'ai_toolkit_monitoring_dropped_total ' in r.text
+    assert f'ai_toolkit_audit_dropped_total {client.app.state.audit.dropped}' in r.text
 
     monkeypatch.setattr(Config, "API_KEY", "secret")
     assert client.get("/metrics").status_code == 401

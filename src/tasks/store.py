@@ -206,7 +206,7 @@ class TaskStore(DocumentStore):
                "retried": 0}
         db = self._db()
 
-        def put() -> str:
+        def put() -> dict[str, Any]:
             if one_per_ref and ref is not None:
                 queued = self._one(f"SELECT id, priority FROM {TASK} WHERE kind = $kind AND ref = $ref "
                                    "AND status = $queued", {"kind": kind, "ref": ref, "queued": QUEUED})
@@ -215,12 +215,11 @@ class TaskStore(DocumentStore):
                     db.execute(f"UPDATE {TASK} SET state = NULL, priority = $priority, "
                                "schedule_id = coalesce($schedule, schedule_id) WHERE id = $id",
                                {"priority": urgent, "schedule": schedule_id, "id": queued["id"]})
-                    return queued["id"]
-            self._t.write_row(db, WORKSPACE, "tasks", doc)
-            return id
+                    return self._get(queued["id"])
+            return _task(self._t.add_row(db, WORKSPACE, "tasks", doc))
 
         with self._writes:
-            return self._get(self._commit(db, put))
+            return self._commit(db, put)
 
     @on_pool
     def active_for_schedule(self, schedule_id: str) -> list[dict[str, Any]]:
@@ -442,8 +441,8 @@ class TaskStore(DocumentStore):
             params = {**changes, "id": id, "running": RUNNING}
             if "result" in changes:
                 params["result"] = result
-            db.execute(f"UPDATE {TASK} SET {columns} WHERE id = $id AND status = $running", params)
-            return self._get(id)
+            changed = db.rows(f"UPDATE {TASK} SET {columns} WHERE id = $id AND status = $running RETURNING *", params)
+            return _task(changed[0]) if changed else self._get(id)
 
         with self._writes:
             return self._commit(db, end)

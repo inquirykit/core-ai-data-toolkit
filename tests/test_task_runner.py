@@ -1290,3 +1290,34 @@ def test_a_refusal_fails_without_a_retry_but_a_busy_service_is_tried_again(store
     assert starts.count("gone") == 1 and starts.count("busy") == 3
     # A refusal is the task's error, not the service's: no traceback in the log.
     assert not [r for r in caplog.records if r.name == "tasks.runner" and r.levelname == "ERROR"]
+
+
+def test_a_task_as_submitted_and_as_settled_is_the_task_as_read_back(store):
+    async def scenario():
+        tasks = TaskRunner(store)
+        release = asyncio.Event()
+
+        async def run(task):
+            await release.wait()
+            return {"ok": [1, 2]}
+
+        tasks.add(Kind("thing", run=run))
+        tasks.add(Kind("once", run=run, one_per_ref=True))
+        await tasks.start()
+        made = await tasks.submit("thing", ref="x", params={"a": {"b": [1, None]}}, retries=2, timeout_s=30,
+                                  webhook_url="https://hooks.test/x", priority="high")
+        read = await tasks.get(made["id"])
+        queued = await tasks.submit("once", ref="y")
+        again = await tasks.submit("once", ref="y", priority="high")
+        release.set()
+        await until_async(lambda: _status(store, made["id"], SUCCEEDED))
+        settled = await store.settle(made["id"], Ended("succeeded"))  # no longer running: None
+        await tasks.stop()
+        return made, read, queued, again, await tasks.get(again["id"]), settled
+
+    made, read, queued, again, again_read, settled = asyncio.run(scenario())
+    assert {k: v for k, v in made.items() if k not in ("status", "started", "message")} == \
+        {k: v for k, v in read.items() if k not in ("status", "started", "message")}
+    assert set(made) == set(read)
+    assert again["id"] == queued["id"] and again["priority"] == "high"
+    assert settled is None and again_read["status"] in (RUNNING, SUCCEEDED, QUEUED)

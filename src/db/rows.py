@@ -263,6 +263,13 @@ class Rows(Workspaces):
         """``write_rows`` of one row."""
         self._put(db, workspace, table, [row])
 
+    def add_row(self, db: Conn, workspace: str, table: str, row: Row) -> dict[str, Any]:
+        """``write_row`` of a row whose id is new, which none can have: a plain insert, without the replacing that
+        costs a write about twice as long (an error when the id is taken). The row as stored, its columns as a
+        ``SELECT *`` reads them (``decoded`` makes them the row). Blocking."""
+        insert, _, params = self._encoded(workspace, table, [row])
+        return db.rows(f"{insert} RETURNING *", params)[0]
+
     def _delete_ids(self, db: Conn, workspace: str, table: str, ids: list[str]) -> None:
         """Delete these rows, and the edges at them."""
         if self._schema(workspace, table).graph:

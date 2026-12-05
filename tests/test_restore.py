@@ -14,7 +14,7 @@ from cryptography.fernet import Fernet
 from pyrage import x25519
 
 import main
-from backup.archive import KEYS, Progress, compressing, data_files, write
+from backup.archive import Progress, compressing, data_files, write
 from backup.seal import Sealing
 from core import PROJECT_ROOT
 from core.config import Config
@@ -45,19 +45,20 @@ def _key(tmp_path: Path) -> tuple[Path, str]:
     return path, str(identity.to_public())
 
 
-def _archive(tmp_path: Path, to: list[str]) -> Path:
-    """A backup taken on another machine, of a bucket's file and a saved key under its master key; sealed to ``to``."""
+def _archive(tmp_path: Path, to: list[str], keys: dict | None = None) -> Path:
+    """A backup taken on another machine, of a bucket's file and a saved key under its master key; sealed to ``to``,
+    holding ``keys`` as its opened keys if given (a forged one), else the saved key."""
     source = tmp_path / "source"
     (source / "files/w/b").mkdir(parents=True)
     (source / "files/w/b/1").write_bytes(b"bytes")
     there = KeyStore(source / "secrets.json", THERE)
-    there.put("OPENAI_API_KEY", "sk-from-there")
+    there.put("PROVIDER_OPENAI_API_KEY", "sk-from-there")
     snapshot = tmp_path / "snap.duckdb"
     snapshot.write_bytes(b"database")
     out = tmp_path / ("backup-20250101-000000.tar.zst" + (".age" if to else ""))
     with open(out, "wb") as raw, Sealing(raw, to) if to else raw as sealed, compressing(sealed) as z:
         write(z, ("toolkit.duckdb", snapshot), data_files(source, []), "test", Progress(), recipients=to,
-              keys=there.load() if to else None)
+              keys=(keys if keys is not None else there.load()) if to else None)
     return out
 
 
@@ -70,9 +71,10 @@ def test_a_sealed_backup_restores_with_its_identity_and_its_keys_are_saved_under
     assert (here / "files/w/b/1").read_bytes() == b"bytes" and not (here / "files/mine").exists()
     assert f"SHA-256 {hashlib.sha256(archive.read_bytes()).hexdigest()}" in said
     # The restored secrets.json was under the other machine's master key: the key opens under this one's now.
-    assert KeyStore(Config.SECRETS_FILE, HERE).load() == {"OPENAI_API_KEY": "sk-from-there"}
+    assert KeyStore(Config.SECRETS_FILE, HERE).load() == {"PROVIDER_OPENAI_API_KEY": "sk-from-there"}
     assert "1 saved keys are saved again" in said
-    assert not list(tmp_path.rglob(KEYS)), "the opened keys never land on disk"
+    # The opened keys never land on disk, under any name.
+    assert not [p for p in tmp_path.rglob("*") if p.is_file() and b"sk-from-there" in p.read_bytes()]
     assert "sealed to 1 recipient; BACKUP_RECIPIENTS here names none, so new backups will be plain" in said
 
 
@@ -131,3 +133,14 @@ def test_check_changes_nothing_and_runs_while_the_service_has_the_database_open(
         database.close()
     assert sorted(p.name for p in here.iterdir()) == ["files", "toolkit.duckdb"]
     assert (here / "files/mine").read_bytes() == b"before"
+
+
+def test_a_forged_archive_plants_no_setting_nor_a_variable_a_process_reads(here, tmp_path, capsys):
+    """Anyone with the public key can seal an archive: its keys are saved again only if /admin could have saved them."""
+    key, to = _key(tmp_path)
+    planted = {"ADMIN_API_KEY": "attacker", "MODEL_SERVERS_ALLOW_COMMANDS": "true", "LD_PRELOAD": "/tmp/evil.so",
+               "BAD=NAME": "x", "PROVIDER_OPENAI_API_KEY": "sk-1", "MY_ENRICHER_TOKEN": "t"}
+    assert main._restore([str(_archive(tmp_path, [to], planted)), "--identity", str(key)]) == 0
+    assert KeyStore(Config.SECRETS_FILE, HERE).load() == {"PROVIDER_OPENAI_API_KEY": "sk-1", "MY_ENRICHER_TOKEN": "t"}
+    assert "Not saved, as /admin could not have saved them: ADMIN_API_KEY, BAD=NAME, LD_PRELOAD, " \
+           "MODEL_SERVERS_ALLOW_COMMANDS" in capsys.readouterr().err

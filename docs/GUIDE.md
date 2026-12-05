@@ -681,7 +681,9 @@ the API keys typed into `/admin` (encrypted with the master key), so keep it as 
 
 With `BACKUP_RECIPIENTS` set, each archive is sealed with [age](https://age-encryption.org) to public keys you hold,
 and named `.tar.zst.age`. The service can seal, never open: copied to a place you trust less, an archive gives
-nothing away. Make the key pair on another machine, with `age-keygen` (or `rage-keygen`):
+nothing away. It does not prove who made it, though (anyone with the public key can seal one): before restoring a
+copy fetched from such a place, compare its SHA-256, which `restore --check` prints, with the one the
+`backup.finished` webhook carried. Make the key pair on another machine, with `age-keygen` (or `rage-keygen`):
 
 ```bash
 age-keygen -o key.txt            # Public key: age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p

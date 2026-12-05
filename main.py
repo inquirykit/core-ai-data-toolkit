@@ -143,19 +143,44 @@ def _restore(args: list[str]) -> int:
 
 def _save_keys(keys: dict[str, str]) -> None:
     """Save the keys a sealed backup held again, under this machine's master key: the restored secrets.json holds them
-    under the master key of the machine the backup was taken on."""
-    from core.errors import Unavailable
-    from core.keystore import KeyStore
+    under the master key of the machine the backup was taken on. Only those /admin could have saved (save_secret): a
+    sealed archive does not prove who made it, and one made to plant a setting (ADMIN_API_KEY) or a variable a process
+    reads as it starts (LD_PRELOAD) has those left out, named."""
+    import re
 
+    from api.settings import check_secret_name
+    from core.errors import Refused
+    from core.keystore import KeyStore
+    from models.servers import is_key_variable
+
+    def may_save(name: object, value: object) -> bool:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            return False
+        if not isinstance(value, str) or "\x00" in value:
+            return False
+        if is_key_variable(name):  # a provider's own key
+            return True
+        try:
+            check_secret_name(name)
+        except Refused:
+            return False
+        return True
+
+    if not isinstance(keys, dict):
+        print("The backup's saved keys are not a map of names to keys: none were saved again.", file=sys.stderr)
+        return
+    taken = {name: value for name, value in keys.items() if may_save(name, value)}
+    if left := sorted(str(name) for name in keys if name not in taken):
+        print(f"Not saved, as /admin could not have saved them: {', '.join(left)}", file=sys.stderr)
     store = KeyStore(Config.SECRETS_FILE, Config.SECRETS_MASTER_KEY)
     try:
-        for name, value in keys.items():
+        for name, value in taken.items():
             store.put(name, value)
-    except Unavailable as e:
-        print(f"The backup's {len(keys)} saved keys were not saved again ({e}): type them into /admin again.",
+    except Exception as e:
+        print(f"The backup's {len(taken)} saved keys were not saved again ({e}): type them into /admin again.",
               file=sys.stderr)
         return
-    print(f"Its {len(keys)} saved keys are saved again under this machine's master key.")
+    print(f"Its {len(taken)} saved keys are saved again under this machine's master key.")
 
 
 if __name__ == "__main__":

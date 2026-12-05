@@ -359,8 +359,8 @@ def create_app() -> FastAPI:
                       settings_file=Config.ENV_FILE)
     # Alert rules over the request log (none with monitoring off), the task queue and DATA_DIR's disk, checked every
     # few seconds in lifespan; one firing or resolving is a webhook event. A row per rule, so no prune.
-    alerts = Alerts(database, AlertSources(tasks, Config.DATA_DIR, monitoring.window if monitoring else None),
-                    webhooks)
+    alerts = Alerts(database, AlertSources(tasks, Config.DATA_DIR, monitoring.window if monitoring else None,
+                                           Config.MONITORING_RETENTION_DAYS), webhooks)
     jobs = JobRunner(
         tasks,
         scheduler,

@@ -294,6 +294,31 @@ def test_a_rule_naming_a_kind_or_task_the_service_lacks_is_refused(world):
     assert asyncio.run(alerts.put(rule(name="old", measure="hours_since_ok", kind="backup", threshold=25)))
 
 
+def test_a_window_longer_than_the_request_log_keeps_is_refused(own_db, tmp_path):
+    """The request log keeps MONITORING_RETENTION_DAYS: a longer window would read less than it says, silently."""
+    requests = MonitoringStore(own_db)
+    tasks = TaskRunner(TaskStore(own_db, TableStore(own_db)))
+    alerts = Alerts(own_db, Sources(tasks, tmp_path, requests.window, requests_days=1), Heard())
+    with pytest.raises(Refused, match="longer than the request log keeps"):
+        asyncio.run(alerts.put(rule(name="slow", measure="p95_ms", window_s=2 * 86400)))
+    assert asyncio.run(alerts.put(rule(name="slow", measure="p95_ms", window_s=86400)))
+    # The task queue is not the request log.
+    assert asyncio.run(alerts.put(rule(name="failing", measure="tasks_failed", window_s=2 * 86400)))
+    # One saved while the log kept a week, read once it keeps a day (a restart): its check says why, and fires
+    # nothing; it can still be disabled.
+    week = Alerts(own_db, Sources(tasks, tmp_path, requests.window, requests_days=7), Heard())
+    quiet = rule(name="quiet", measure="requests", op="<", threshold=1, window_s=2 * 86400)
+    asyncio.run(week.put(quiet))
+    heard = Heard()
+    day = Alerts(own_db, Sources(tasks, tmp_path, requests.window, requests_days=1), heard)
+    asyncio.run(day.tick(time.time()))
+    saved = asyncio.run(day.get("quiet"))
+    assert saved["state"] == "unknown" and "longer than the request log keeps" in saved["error"]
+    assert heard.sent == []
+    assert asyncio.run(day.put(quiet.model_copy(update={"enabled": False})))["enabled"] is False
+    requests.close()
+
+
 def test_a_rule_takes_only_the_filters_its_measure_does():
     with pytest.raises(ValidationError, match="disk_free_gb takes no kind"):
         rule(measure="disk_free_gb", kind="backup")

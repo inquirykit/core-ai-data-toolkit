@@ -37,7 +37,7 @@ from db.specs import SpecStore
 from models import contracts
 from tasks.webhooks import Webhooks
 
-from .measures import MEASURES, Sources
+from .measures import MEASURES, Sources, check_window
 
 logger = logging.getLogger(__name__)
 
@@ -136,12 +136,17 @@ class Alerts(SpecStore):
         return found
 
     def known(self, rule: Rule) -> Rule:
-        """``rule``, Refused when it names a kind of task or a task the service has none of: mistyped, a measure would
-        read 0 (or "never") for ever, and the rule be silently wrong."""
+        """``rule``, Refused when it names a kind of task or a task the service has none of (mistyped, a measure would
+        read 0, or "never", for ever), or, enabled, when its window reaches back past the request log it reads: the
+        rule would be silently wrong."""
         if rule.kind and rule.kind not in self.sources.tasks.kinds:
             raise Refused(f"No kind of task {rule.kind!r}: the kinds are {', '.join(sorted(self.sources.tasks.kinds))}")
         if rule.task and rule.task not in contracts.defined():
             raise Refused(f"No task {rule.task!r} (GET /tasks lists them)")
+        # With the request log off, such a rule is kept, and its checks say the log is off. A disabled one is kept
+        # too, so a rule saved before the retention was lowered can still be switched off.
+        if rule.enabled and MEASURES[rule.measure].reads_requests and self.sources.requests:
+            check_window(self.sources, rule)
         return rule
 
     async def put(self, rule: Rule) -> dict[str, Any]:

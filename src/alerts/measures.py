@@ -12,7 +12,8 @@ rules, the routes and the page take it as they are.
 
 The sources are handed in (``Sources``): the request log's window reader,
 which create_app() takes from the monitoring store (None with monitoring off),
-since a domain package does not import another; the task runner; and DATA_DIR.
+since a domain package does not import another, and how many days it keeps;
+the task runner; and DATA_DIR.
 """
 
 import asyncio
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Awaitable, Callable
 
-from core.errors import Unavailable
+from core.errors import Refused, Unavailable
 from tasks.runner import FAILED, QUEUED, SUCCEEDED, TaskRunner
 
 # What the request log answers for a window (monitoring/store.py, window): requests, errors, p95_ms.
@@ -37,6 +38,8 @@ class Sources:
     tasks: TaskRunner
     data_dir: Path
     requests: RequestWindow | None = None
+    # How many days back the request log keeps (MONITORING_RETENTION_DAYS): a window must fit in them.
+    requests_days: float = math.inf
 
 
 @dataclass(frozen=True)
@@ -48,13 +51,24 @@ class Measure:
     # The rule's filters it takes, and those it needs.
     takes: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
-    # Whether it looks back over the rule's window_s.
+    # Whether it looks back over the rule's window_s, and whether it reads the request log.
     windowed: bool = False
+    reads_requests: bool = False
+
+
+def check_window(sources: Sources, rule: Any) -> None:
+    """Refused when the rule's window reaches back past what the request log keeps: it would read less than it says.
+    Checked when a rule is saved and at each read, since the retention may have been lowered since."""
+    days = sources.requests_days
+    if rule.window_s > days * 86400:
+        raise Refused(f"A window of {rule.window_s:g} s is longer than the request log keeps "
+                      f"(MONITORING_RETENTION_DAYS={days:g}, {days * 86400:g} s): it would read less than it says")
 
 
 async def _requests(sources: Sources, rule: Any, now: float) -> dict[str, Any]:
     if sources.requests is None:
         raise Unavailable("The request log is off (MONITORING_RETENTION_DAYS=0)")
+    check_window(sources, rule)
     return await sources.requests(now - rule.window_s, now, rule.model_id, rule.task)
 
 
@@ -93,11 +107,11 @@ async def _disk_free(sources: Sources, rule: Any, now: float) -> float | None:
 REQUESTS = ("model_id", "task")
 MEASURES: dict[str, Measure] = {
     "error_rate": Measure("Error rate", "%", "Requests that failed on the service's side, of all in the window",
-                          _error_rate, takes=REQUESTS, windowed=True),
+                          _error_rate, takes=REQUESTS, windowed=True, reads_requests=True),
     "p95_ms": Measure("Latency p95", "ms", "The 95th percentile of the requests' durations in the window",
-                      _p95, takes=REQUESTS, windowed=True),
+                      _p95, takes=REQUESTS, windowed=True, reads_requests=True),
     "requests": Measure("Requests", "requests", "How many requests came in the window (below a floor: traffic stopped)",
-                        _count, takes=REQUESTS, windowed=True),
+                        _count, takes=REQUESTS, windowed=True, reads_requests=True),
     "tasks_failed": Measure("Tasks failed", "tasks", "Background tasks (of one kind, or any) that failed in the window",
                             _failed, takes=("kind",), windowed=True),
     "tasks_queued": Measure("Tasks queued", "tasks", "Background tasks (of one kind, or any) waiting now",

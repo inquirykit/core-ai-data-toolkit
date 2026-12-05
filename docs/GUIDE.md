@@ -1150,7 +1150,9 @@ whose cell said 3 (a JSON list or object is one, `"30"` quoted is the text), and
 an empty cell is no value. In a `;` file whose numbers
 are written with a decimal comma, as many locales save one, `1,5` is the
 number 1.5 (`1.234,5` stays text). Column names become field
-names (`First Name` is `First_Name`); a column `id` is the row's id. A row with
+names (`First Name` is `First_Name`); a column `id` is the row's id (`ID` is a
+field like any other). A JSON row's `id` that is a number is its text (`5` is
+`"5"`), as a Parquet row's is. A row with
 an id replaces the row of that id; one without gets a new one, in the file's
 order. A row that does not fit is skipped, and the task's result counts the
 rows `written` and `skipped`, with the first `errors` by line. An import the

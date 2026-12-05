@@ -100,6 +100,20 @@ def test_json_lines_and_a_json_array_and_ids_replace(client):
     assert len(got) == 4
 
 
+def test_a_number_for_an_id_is_its_text_in_json_as_in_parquet(client):
+    task = imported(client, "numid", b'{"id": 5, "a": 1}\n{"id": "6", "a": 2}\n{"id": true, "a": 3}\n',
+                    content_type="application/jsonl")
+    assert (task["result"]["written"], task["result"]["skipped"]) == (2, 1)
+    assert {r["id"]: r["a"] for r in rows(client, "numid")} == {"5": 1, "6": 2}
+
+
+def test_only_a_csv_column_named_id_is_the_rows_id(client):
+    """As in JSON: an ID column (a field of a table exported, a customer's number) is a field like any other."""
+    task = imported(client, "upper", "\ufeffid,ID,First Name\nr1,7,Ann\n".encode())
+    assert task["result"]["written"] == 1
+    assert rows(client, "upper") == [{"id": "r1", "ID": 7, "First_Name": "Ann"}]
+
+
 def test_a_tsv_and_a_new_table(client):
     task = imported(client, "fresh", b"id\tword\nw1\thello world\n", "?_format=tsv")
     assert task["result"]["written"] == 1
@@ -196,8 +210,8 @@ def test_a_client_key_cannot_import(client, own_db, monkeypatch):
 
 
 def test_field_names_and_row_ids():
-    assert [field_name(c) for c in ["First Name", "2024", " a-b ", "ok_", "é"]] == \
-        ["First_Name", "f_2024", "a_b", "ok", "f_"]
+    assert [field_name(c) for c in ["First Name", "2024", " a-b ", "ok_", "é", "ID"]] == \
+        ["First_Name", "f_2024", "a_b", "ok", "f_", "ID"]
     a, b = row_id(1_700_000_000_000, 12345, 0), row_id(1_700_000_000_000, 12345, 1)
     assert a < b and len(a) == 32 and a[12] == "7" and a[16] in "89ab"
     assert row_id(1_700_000_000_000, 12345, 1) == b != row_id(1_700_000_000_000, 54321, 1)

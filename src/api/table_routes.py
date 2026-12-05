@@ -620,9 +620,9 @@ async def import_rows(
     """Queue the import of the request's body, a file of rows (CSV, TSV, JSON Lines, a JSON array or Parquet), into the
     table (made by its first rows if it is not there): the task (GET /queue?kind=import&ref=<workspace>/<table>
     follows it). The file is streamed to disk, then written a batch of rows at a time as PUT .../_bulk writes them,
-    each row checked against the table's schema. A CSV's first line names its columns (``id`` the row's id), each
-    cell read as its declared field's type, else as a filter reads it (a JSON list or object as one); a JSON row is
-    an object; a Parquet row's values are its columns' types (a list or a struct as JSON, a date as its ISO text, a
+    each row checked against the table's schema. A CSV's first line names its columns (``id``, so named, the row's
+    id), each cell read as its declared field's type, else as a filter reads it (a JSON list or object as one); a JSON
+    row is an object (an ``id`` that is a number is its text); a Parquet row's values are its columns' types (a list or a struct as JSON, a date as its ISO text, a
     null no value). A row with an id replaces the row of that id; one without gets a new one. A row that does not
     fit is skipped: the task's result counts the rows ``written`` and ``skipped``, with the first ``errors`` and
     their lines. An import the service stopped under goes on after its last batch, writing no row twice. 413 past

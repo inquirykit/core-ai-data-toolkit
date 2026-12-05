@@ -13,16 +13,17 @@ table not there yet is made by its first rows, as any write makes it.
 
 A CSV's first line names its columns. Each name is made a field's name: what is
 not a letter, a digit or _ becomes _, and one starting with a digit gets f_
-before it ("First Name" is First_Name). A column named id is the row's id. A
+before it ("First Name" is First_Name). A column named id is the row's id (ID
+is a field like any other, as in JSON). A
 cell is text, read by the field it fills as cells.py says: a declared field's as
 its type, an undeclared field's as a filter reads it, so ?n=3 finds the row
 whose CSV gave n 3. In a file whose numbers are written with a decimal comma
 (core/datafiles.py guesses it, for a ";" file), a cell written so ("-12,5") is
 a number, for a number field or an undeclared one, as a data file's summary and
 AutoGluon read it. An empty cell is no value. A JSON Lines or JSON row is an
-object, taken as written. A Parquet row is too: its columns by their names,
-their values as their types give them (parquet.py), a null no value, and an id
-that is a number as its text.
+object, taken as written, but for an id that is a number, which is its text. A
+Parquet row is too: its columns by their names, their values as their types
+give them (parquet.py), a null no value, and its id as text.
 
 A row without an id gets one made from the task's start and the row's place in
 the file: a UUIDv7, as the routes make, so the rows sort after those made
@@ -135,11 +136,12 @@ def _columns(rows: Rows | ParquetRows) -> dict[str, str] | None:
 def _batch(rows: Rows | ParquetRows, columns: dict[str, str] | None, fields: dict[str, dict[str, Any]],
            size: int) -> list[tuple[str, Row | str]]:
     """The next ``size`` rows of the file as the table's rows, each ``(where, row)``: a CSV's columns as their fields,
-    each cell of its field's type and an empty one no value; a Parquet row's id as text; or why it does not fit (a
-    text). None at the end. Blocking."""
+    each cell of its field's type and an empty one no value; a Parquet row's id, or a JSON row's that is a number, as
+    text; or why it does not fit (a text). None at the end. Blocking."""
     out = []
     for where, row in rows.batch(size):
-        if rows.format == "parquet" and isinstance(row, dict) and "id" in row:
+        if isinstance(row, dict) and "id" in row and (
+                rows.format == "parquet" or type(row["id"]) in (int, float)):  # not a bool
             row["id"] = str(row["id"])
         if columns is not None and isinstance(row, dict):
             try:

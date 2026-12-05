@@ -410,9 +410,12 @@ def test_only_new_reads_what_came_since_the_last_run_and_reset_reads_all_again(c
     assert start()["rows"] == 6
 
 
-def _held(gate):
-    """A classifier's answer once ``gate`` is set: a run waits on its first page until the test lets it go."""
+def _held(gate, asked=None):
+    """A classifier's answer once ``gate`` is set: a run waits on its first page until the test lets it go. ``asked``
+    is set as the classifier is asked: the run has read its workflow, which it does after it shows as running."""
     async def predict(self, request):
+        if asked is not None:
+            asked.set()
         while not gate.is_set():
             await asyncio.sleep(0.01)
         return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
@@ -423,13 +426,13 @@ def test_a_run_that_ends_leaves_a_change_of_table_or_a_reset_made_while_it_ran(c
     for i in range(3):
         assert client.put(f"/db/wf/other/{i}", json={"body": f"other {i}"}).status_code == 201
     assert client.put("/db/wf/tickets/9", json={"body": "the newest"}).status_code == 201
-    gate = threading.Event()
-    monkeypatch.setattr(Classifier, "predict", _held(gate))
+    gate, asked = threading.Event(), threading.Event()
+    monkeypatch.setattr(Classifier, "predict", _held(gate, asked))
     body = spec([read(only_new=True), CLASSIFY, write("K", "seen")], [edge("A", "B"), edge("B", "K")], page_size=1)
     workflow = client.post("/workflows", json=body).json()
     start = lambda: client.post(f"/workflows/{workflow['id']}/run", json={}).json()
     going = start()
-    until(lambda: client.get(f"/workflows/runs/{going['id']}").json()["status"] == "running")
+    assert asked.wait(10), "the run never reached its first page"
     other = {**body, "nodes": [read(only_new=True, table="other"), *body["nodes"][1:]]}
     assert client.put(f"/workflows/{workflow['id']}", json=other).json()["last_read"] == 0
     gate.set()
@@ -437,8 +440,9 @@ def test_a_run_that_ends_leaves_a_change_of_table_or_a_reset_made_while_it_ran(c
     assert finished(client, start()["id"])["rows"] == 3
     assert client.put("/db/wf/other/3", json={"body": "other 3"}).status_code == 201
     gate.clear()
+    asked.clear()
     going = start()
-    until(lambda: client.get(f"/workflows/runs/{going['id']}").json()["status"] == "running")
+    assert asked.wait(10), "the run never reached its first page"
     assert client.post(f"/workflows/{workflow['id']}/reset").json()["last_read"] == 0
     gate.set()
     assert finished(client, going["id"])["status"] == "succeeded"
@@ -446,8 +450,9 @@ def test_a_run_that_ends_leaves_a_change_of_table_or_a_reset_made_while_it_ran(c
     # Saved with only another name while a run goes: the run still says how far it read.
     assert client.put("/db/wf/other/4", json={"body": "other 4"}).status_code == 201
     gate.clear()
+    asked.clear()
     going = start()
-    until(lambda: client.get(f"/workflows/runs/{going['id']}").json()["status"] == "running")
+    assert asked.wait(10), "the run never reached its first page"
     assert client.put(f"/workflows/{workflow['id']}", json={**other, "name": "Renamed"}).status_code == 200
     gate.set()
     assert finished(client, going["id"])["status"] == "succeeded"

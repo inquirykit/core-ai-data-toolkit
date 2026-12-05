@@ -26,7 +26,7 @@ from typing import Any, BinaryIO
 from collections.abc import AsyncIterator
 
 from core.datafiles import duckdb_source
-from core.errors import NotFound, Refused
+from core.errors import NotFound, Refused, TooLarge
 from core.uploads import receive
 import builtins
 
@@ -126,11 +126,14 @@ class DataFiles:
         """``path``'s summary (``summarize``): NotFound when there is no such file."""
         return await asyncio.to_thread(lambda: summarize(existing(self.root, path), self.root))
 
-    async def save(self, name: str, chunks: AsyncIterator[bytes]) -> dict[str, Any]:
+    async def save(self, name: str, chunks: AsyncIterator[bytes], length: int | None = None) -> dict[str, Any]:
         """Keep what ``chunks`` yields as the file ``name``, replacing one of that name once all of it is there: its
-        path and size. TooLarge past ``max_bytes``, and nothing stays of an upload that does not end."""
+        path and size. TooLarge past ``max_bytes``, before a byte is read when ``length`` (the size the request says)
+        is past it, and nothing stays of an upload that does not end."""
         if not FILE_NAME.match(name):
             raise Refused("File name: letters, digits, '.', '_' and '-' only")
+        if length is not None and length > self.max_bytes:
+            raise TooLarge(f"File is larger than JOB_MAX_UPLOAD_BYTES ({self.max_bytes} bytes): {length} bytes")
         # Made here, not on a thread: a cancel comes only at an await, so none comes between the file's making and the
         # try that removes it.
         out, temp = _open_temp(self.root)

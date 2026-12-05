@@ -28,12 +28,11 @@ export function DataPicker(props: { label: string; value: string; onChange(path:
   const upload = useAction(
     async (file: File, name: string) => {
       await client.post("/jobs/data", {
-        body: { file: "" },
-        bodySerializer: () => {
-          const form = new FormData();
-          form.append("file", file, name);
-          return form;
-        },
+        params: { query: { name } },
+        // The schema says a binary string; the File goes as it is, its bytes streamed by the browser.
+        body: file as unknown as string,
+        bodySerializer: (body: unknown) => body as BodyInit,
+        headers: { "Content-Type": "application/octet-stream" },
       });
       setPending(null);
       await files.refetch();

@@ -2549,7 +2549,9 @@ export interface paths {
         put?: never;
         /**
          * Upload Data
-         * @description Upload a file (CSV, Parquet, ...) to DATA_DIR/datasets under its own name; a file of that name is replaced.
+         * @description Keep the request's body as the file ``name`` in DATA_DIR/datasets (CSV, Parquet, ...); a file of that name is
+         *     replaced once the new one is whole. The bytes are streamed to disk. 413 past JOB_MAX_UPLOAD_BYTES (at once when
+         *     the Content-Length says so).
          */
         post: operations["upload_data_jobs_data_post"];
         delete?: never;
@@ -4357,11 +4359,6 @@ export interface components {
              * @default 0
              */
             temperature?: number;
-        };
-        /** Body_upload_data_jobs_data_post */
-        Body_upload_data_jobs_data_post: {
-            /** File */
-            file: string;
         };
         /**
          * BucketFile
@@ -17959,14 +17956,18 @@ export interface operations {
     };
     upload_data_jobs_data_post: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The file's name: letters, digits, '.', '_' and '-' */
+                name: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
+        /** @description The file's bytes, as they are */
         requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["Body_upload_data_jobs_data_post"];
+                "application/octet-stream": string;
             };
         };
         responses: {

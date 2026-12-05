@@ -238,7 +238,7 @@ KEY=your-admin-key
 # Install the environment once; then upload the table
 curl -X POST localhost:8000/jobs -H "X-API-Key: $KEY" -H 'content-type: application/json' \
   -d '{"job": "setup-env", "params": {"name": "autogluon"}}'
-curl -X POST localhost:8000/jobs/data -H "X-API-Key: $KEY" -F file=@churn.csv
+curl -X POST 'localhost:8000/jobs/data?name=churn.csv' -H "X-API-Key: $KEY" --data-binary @churn.csv
 curl localhost:8000/jobs/data/churn.csv/summary -H "X-API-Key: $KEY"   # rows, columns, first rows
 
 # Train: 20% of the rows are held back to score on (test_share)

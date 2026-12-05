@@ -67,7 +67,7 @@ def test_types_show_schemas_and_whether_the_environment_is_ready(client):
 
 # --------------------------------------------------------------- lifecycle
 def test_a_job_runs_and_reports_progress_log_files_and_result(client):
-    assert client.post("/jobs/data", files={"file": ("input.csv", b"a,b\n1,2\n")}).status_code == 201
+    assert client.post("/jobs/data", params={"name": "input.csv"}, content=b"a,b\n1,2\n").status_code == 201
     assert {"path": "input.csv", "bytes": 8} in client.get("/jobs/data").json()["files"]
 
     id = submit(client, "test-echo", text="hello", data="input.csv")
@@ -104,7 +104,7 @@ def test_progress_reported_once_per_row_reaches_the_service_a_few_times_and_ends
 
 def test_a_data_file_is_kept_relative_so_a_schedule_finds_it_after_the_folder_moved(client, tmp_path, monkeypatch):
     from jobs.base import DATA_DIR_ENV
-    assert client.post("/jobs/data", files={"file": ("moved.csv", b"a\n1\n")}).status_code == 201
+    assert client.post("/jobs/data", params={"name": "moved.csv"}, content=b"a\n1\n").status_code == 201
     made = client.post("/jobs/schedules", json={"job": "test-echo", "name": "moves", "params": {"text": "x", "data": "moved.csv"},
                                                 "interval_s": 3600})
     assert made.status_code == 201, made.text
@@ -289,7 +289,7 @@ def test_a_data_files_summary_gives_its_columns_and_first_rows(client):
     import duckdb
 
     csv = "age;income;city;churn;day\n70;41.2;oslo;no;2026-01-01\n57;;rome;yes;2026-01-02\n31;12.5;oslo;no;2026-01-03\n"
-    assert client.post("/jobs/data", files={"file": ("summary.csv", csv.encode())}).status_code == 201
+    assert client.post("/jobs/data", params={"name": "summary.csv"}, content=csv.encode()).status_code == 201
     summary = client.get("/jobs/data/summary.csv/summary").json()
     assert summary["rows"] == 3 and [c["name"] for c in summary["columns"]] == ["age", "income", "city", "churn", "day"]
     columns = {c["name"]: c for c in summary["columns"]}
@@ -302,7 +302,7 @@ def test_a_data_files_summary_gives_its_columns_and_first_rows(client):
 
     # A spreadsheet's ";" file with decimal commas: split as training splits it, its numbers numbers.
     german = "datum;umsatz;preis\n" + "".join(f"2026-01-{d:02d};{d},5;1,25\n" for d in range(1, 29))
-    assert client.post("/jobs/data", files={"file": ("umsatz.csv", german.encode())}).status_code == 201
+    assert client.post("/jobs/data", params={"name": "umsatz.csv"}, content=german.encode()).status_code == 201
     columns = {c["name"]: c for c in client.get("/jobs/data/umsatz.csv/summary").json()["columns"]}
     assert list(columns) == ["datum", "umsatz", "preis"] and columns["umsatz"]["type"] == "DOUBLE"
     assert columns["umsatz"]["min"] == "1.5"
@@ -315,7 +315,7 @@ def test_a_data_files_summary_gives_its_columns_and_first_rows(client):
 
 def test_a_summary_reads_only_tables_inside_the_datasets_folder(client):
     (Config.JOB_DATA_DIR / "broken.parquet").write_bytes(b"not a parquet file")
-    assert client.post("/jobs/data", files={"file": ("photo.png", b"png")}).status_code == 201
+    assert client.post("/jobs/data", params={"name": "photo.png"}, content=b"png").status_code == 201
     assert client.get("/jobs/data/../jobs.db/summary").status_code in (400, 404)
     assert client.get("/jobs/data/missing.csv/summary").status_code == 404
     assert client.get("/jobs/data/photo.png/summary").status_code == 400
@@ -324,9 +324,9 @@ def test_a_summary_reads_only_tables_inside_the_datasets_folder(client):
 
 
 def test_uploads_keep_to_plain_names(client):
-    assert client.post("/jobs/data", files={"file": ("../evil.csv", b"x")}).status_code == 400
-    assert client.post("/jobs/data", files={"file": (".hidden", b"x")}).status_code == 400
-    assert client.post("/jobs/data", files={"file": ("gone.csv", b"x")}).status_code == 201
+    assert client.post("/jobs/data", params={"name": "../evil.csv"}, content=b"x").status_code == 400
+    assert client.post("/jobs/data", params={"name": ".hidden"}, content=b"x").status_code == 400
+    assert client.post("/jobs/data", params={"name": "gone.csv"}, content=b"x").status_code == 201
     assert client.delete("/jobs/data/gone.csv").status_code == 200
     assert client.delete("/jobs/data/gone.csv").status_code == 404
 
@@ -343,6 +343,23 @@ def test_an_upload_past_the_limit_leaves_nothing_and_keeps_the_old_file(tmp_path
         asyncio.run(files.save("a.csv", chunks(b"12345", b"678901")))
     assert (tmp_path / "a.csv").read_bytes() == b"12345678"
     assert [p.name for p in tmp_path.iterdir()] == ["a.csv"]  # no temporary file left
+    # A size said past the limit (the request's Content-Length) is refused before a byte is read.
+    read = []
+
+    async def counted():
+        read.append(1)
+        yield b"x"
+
+    with pytest.raises(TooLarge):
+        asyncio.run(files.save("b.csv", counted(), length=11))
+    assert read == [] and [p.name for p in tmp_path.iterdir()] == ["a.csv"]
+
+
+def test_an_upload_is_the_requests_body_refused_past_the_limit(client, monkeypatch):
+    monkeypatch.setattr(client.app.state.jobs.data, "max_bytes", 10)
+    r = client.post("/jobs/data", params={"name": "big.csv"}, content=b"x" * 11)
+    assert r.status_code == 413
+    assert "big.csv" not in {f["path"] for f in client.get("/jobs/data").json()["files"]}
 
 
 def test_the_data_files_stay_in_their_folder(tmp_path):

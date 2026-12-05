@@ -118,7 +118,7 @@ def test_an_import_reads_a_sample(sample, client):
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=IDS)
 def test_a_summary_reads_a_sample(sample, client):
-    assert client.post("/jobs/data", files={"file": (sample.name, sample.body)}).status_code == 201
+    assert client.post("/jobs/data", params={"name": sample.name}, content=sample.body).status_code == 201
     r = client.get(f"/jobs/data/{sample.name}/summary")
     if sample.refused:
         assert r.status_code == 400 and sample.refused in r.json()["detail"]

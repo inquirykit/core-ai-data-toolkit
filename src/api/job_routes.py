@@ -17,7 +17,7 @@ import codecs
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Path as PathParam, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, Path as PathParam, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import ConfigDict, Field
 
@@ -27,13 +27,13 @@ from tasks.runner import FINISHED, Retries, public
 from tasks.schedule import ScheduleSpec
 from . import deps
 from . import responses
+from .file_routes import BINARY
+from .uploads import said_length, streamed_body
 
 router = APIRouter(prefix="/jobs", tags=["jobs"], dependencies=deps.ADMIN)
 
 JobId = PathParam(..., pattern=r"^[0-9a-f]{8,32}$")
 EVENTS_POLL_S = 0.5
-# What an upload reads of its body at a time.
-UPLOAD_CHUNK = 1024 * 1024
 
 
 class SubmitJob(Retries):
@@ -87,15 +87,17 @@ async def summarize_data(runner: deps.Jobs, path: str):
     return await runner.data.summary(path)
 
 
-@router.post("/data", status_code=201, **responses.answering(responses.FileEntry))
-async def upload_data(runner: deps.Jobs, file: UploadFile = File(...)):
-    """Upload a file (CSV, Parquet, ...) to DATA_DIR/datasets under its own name; a file of that name is replaced."""
-
-    async def chunks():
-        while chunk := await file.read(UPLOAD_CHUNK):
-            yield chunk
-
-    return await runner.data.save(file.filename or "", chunks())
+@router.post(
+    "/data", status_code=201, **responses.answering(responses.FileEntry),
+    openapi_extra={"requestBody": {"required": True, "description": "The file's bytes, as they are", "content": BINARY}},
+)
+async def upload_data(runner: deps.Jobs, request: Request,
+                      name: str = Query(..., min_length=1, max_length=255,
+                                        description="The file's name: letters, digits, '.', '_' and '-'")):
+    """Keep the request's body as the file ``name`` in DATA_DIR/datasets (CSV, Parquet, ...); a file of that name is
+    replaced once the new one is whole. The bytes are streamed to disk. 413 past JOB_MAX_UPLOAD_BYTES (at once when
+    the Content-Length says so)."""
+    return await runner.data.save(name, streamed_body(request), said_length(request))
 
 
 @router.delete("/data/{path:path}", **responses.answering(responses.Deleted))

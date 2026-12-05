@@ -16,6 +16,7 @@ middleware in api/app.py calls it for every request.
 """
 
 import time
+from typing import Any
 
 from fastapi import Request
 
@@ -57,11 +58,26 @@ def audited(route, method: str) -> bool:
     return dependant is not None and deps.require_admin_key in _guards(dependant, set())
 
 
+# ``audited`` of each route and method of a change the requests named: a route's dependencies are fixed once the app
+# is built, and walking them cost every write. The route is kept with its answer, so its id is not reused while it is
+# here; only the four methods of a change are, whatever method a client sends.
+_KNOWN: dict[tuple[int, str], tuple[Any, bool]] = {}
+
+
+def _audited_once(route, method: str) -> bool:
+    if method not in WRITES:
+        return False
+    known = _KNOWN.get((id(route), method))
+    if known is None:
+        known = _KNOWN[(id(route), method)] = (route, audited(route, method))
+    return known[1]
+
+
 def record(log: AuditLog | None, request: Request, status: int, started: float) -> None:
     """Put the answered request in the log when it is one it keeps (``audited``); ``started`` is its
     time.time() when it came in."""
     route = request.scope.get("route")
-    if log is None or route is None or not audited(route, request.method):
+    if log is None or route is None or not _audited_once(route, request.method):
         return
     who = deps.caller(request)
     # Refused before it could change anything; counted by the hour instead (access/usage.py), so strangers cannot

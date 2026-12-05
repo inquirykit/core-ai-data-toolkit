@@ -45,6 +45,15 @@ def test_every_admin_change_and_every_delete_is_kept_but_reads_are_not():
         assert route not in kept, route
 
 
+def test_a_routes_dependencies_are_walked_once_not_on_every_request(client, monkeypatch):
+    asked = []
+    audited = audit.audited
+    monkeypatch.setattr(audit, "audited", lambda route, method: (asked.append(route.path), audited(route, method))[1])
+    for _ in range(3):
+        assert client.post("/models/load", json={}).status_code == 422
+    assert asked.count("/models/load") <= 1
+
+
 def test_an_entry_says_what_was_asked_with_which_key_and_how_it_went(client, monkeypatch):
     monkeypatch.setattr(Config, "API_KEY", "client-key")
     monkeypatch.setattr(Config, "ADMIN_API_KEY", "admin-key")

@@ -32,8 +32,6 @@ KIND = "backup"
 REF = "data"
 # A backup's file name: when it was begun, in UTC; a second one in the same second gets -2, -3...
 NAME = re.compile(r"backup-\d{8}-\d{6}(-\d+)?\.tar")
-# The folder of the backups' folder a snapshot of the database is written to, then packed (Database.snapshot_dir).
-SNAPSHOTS = ".snapshot"
 # A backup's ended task is kept this long (its archive is kept by ``keep``, not by it).
 KEEP_TASK_S = 30 * 86400
 # How often a running backup reports how far it has got.

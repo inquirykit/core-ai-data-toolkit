@@ -103,14 +103,28 @@ def test_a_backup_holds_the_data_and_restores_into_a_folder(client, tmp_path):
     extra = Config.JOBS_DIR / "backup-test" / "log.txt"
     extra.parent.mkdir(parents=True, exist_ok=True)
     extra.write_text("a job's log")
-    r = client.post("/admin/backups")
-    assert r.status_code == 202 and r.json()["kind"] == "backup"
-    task = _wait_for_backup(client)
+    database = client.app.state.backups.database
+    snapshot, taken = database.snapshot, []
+
+    def snapshot_seen(name):
+        taken.append(Path(snapshot(name)))
+        return str(taken[-1])
+
+    database.snapshot = snapshot_seen
+    try:
+        r = client.post("/admin/backups")
+        assert r.status_code == 202 and r.json()["kind"] == "backup"
+        task = _wait_for_backup(client)
+    finally:
+        del database.snapshot
     name = task["result"]["name"]
     listed = client.get("/admin/backups").json()
     assert name in [b["name"] for b in listed["backups"]] and listed["folder"] == str(Config.BACKUP_DIR)
     assert (Config.BACKUP_DIR / name).stat().st_mode & 0o077 == 0, "readable by the service's user only"
-    assert not list((Config.BACKUP_DIR / ".snapshot").glob("*")), "the snapshot goes once packed"
+    # The plain copy of the database is made in the data folder, never in the backups' (which may be a share).
+    assert [p.parent for p in taken] == [Config.SNAPSHOT_DIR] and Config.SNAPSHOT_DIR.parent == Config.DATA_DIR
+    assert not taken[0].exists(), "the snapshot goes once packed"
+    assert not list(Config.BACKUP_DIR.glob(".*")), "nothing of the backup's making is left in its folder"
 
     download = client.get(f"/admin/backups/{name}")
     assert download.status_code == 200 and download.headers["content-type"] == "application/x-tar"
@@ -119,7 +133,7 @@ def test_a_backup_holds_the_data_and_restores_into_a_folder(client, tmp_path):
     manifest = check(archive)
     paths = {f["path"] for f in manifest["files"]}
     assert {"toolkit.duckdb", "jobs/backup-test/log.txt"} <= paths
-    assert not any(p.startswith("backups/") or p.endswith(".wal") for p in paths)
+    assert not any(p.startswith(("backups/", ".")) or p.endswith(".wal") for p in paths)
 
     restored = tmp_path / "data"
     (restored / "old").mkdir(parents=True)
@@ -433,7 +447,7 @@ def test_a_backup_cancelled_as_it_starts_stops(tmp_path, monkeypatch):
 
     monkeypatch.setattr(runner_module, "STOP_WAIT", 1.0)
     data = tmp_path / "data"
-    database = Database(str(data / "toolkit.duckdb"), snapshot_dir=str(data / "backups" / ".snapshot"))
+    database = Database(str(data / "toolkit.duckdb"), snapshot_dir=str(data / ".snapshot"))
 
     async def scenario():
         tasks = TaskRunner(TaskStore(database, TableStore(database)))

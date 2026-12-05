@@ -6,6 +6,6 @@ hashes); restore.py checks and unpacks one, with the service stopped.
 """
 
 from .restore import RestoreError, check, restore
-from .runner import SNAPSHOTS, Backups
+from .runner import Backups
 
-__all__ = ["SNAPSHOTS", "Backups", "RestoreError", "check", "restore"]
+__all__ = ["Backups", "RestoreError", "check", "restore"]

@@ -65,6 +65,7 @@ LAYOUT = {
     "JOB_DATA_DIR": "datasets",              # the input files jobs read (POST /jobs/data)
     "IMPORTS_DIR": "imports",                # the files of /db imports, each kept while its import runs
     "SCRIPTS_DIR": ".scripts",               # workflows' Script nodes' folders while they run (a dot: never backed up)
+    "SNAPSHOT_DIR": ".snapshot",             # a backup's copy of the database while it is packed (a dot: never backed up)
     "EVIDENCE_DIR": "evidence",              # the evidence captures
     "EVIDENCE_KEY_FILE": "evidence/keys/ed25519.pem",  # the key that signs them (made on first use)
     "SECRETS_FILE": "secrets.json",          # the keys typed into /admin, encrypted (core/keystore.py)

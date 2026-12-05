@@ -27,7 +27,7 @@ from . import pages
 from access import ClientKeys, KeyUsage, Limiter, usage
 from access.limits import limited
 from alerts import TICK_S as ALERT_TICK_S, Alerts, Sources as AlertSources
-from backup import SNAPSHOTS, Backups
+from backup import Backups
 from buckets import BucketFiles, Copies, Namings, Remotes
 from buckets.copies import CHECK_S as COPY_CHECK_S
 from ingest import Imports
@@ -275,9 +275,9 @@ def create_app() -> FastAPI:
     """Create and configure the FastAPI application"""
     # One DuckDB database in DATA_DIR holds everything the service stores, and every store below shares it; opened
     # on first use (see db/engine.py).
-    # Its snapshots for backups go to a folder of BACKUP_DIR, the one place DuckDB may still write to.
-    database = Database(str(Config.DATABASE_PATH), Config.DATABASE_MEMORY,
-                        snapshot_dir=str(Config.BACKUP_DIR / SNAPSHOTS))
+    # Its snapshots for backups go to a folder of DATA_DIR, the one place DuckDB may still write to: never BACKUP_DIR,
+    # which may be a share, so no plain copy of the database lands there.
+    database = Database(str(Config.DATABASE_PATH), Config.DATABASE_MEMORY, snapshot_dir=str(Config.SNAPSHOT_DIR))
     # The request log, with each input and output kept TRACE_RETENTION_DAYS (its traces), and the audit log, unless
     # their retention is 0.
     monitoring = (MonitoringStore(database, Config.MONITORING_RETENTION_DAYS, Config.TRACE_RETENTION_DAYS,

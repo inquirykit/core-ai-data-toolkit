@@ -66,6 +66,8 @@ dev = [
     "httpx>=0.25",
     "ruff>=0.17.2",
     "schemathesis>=4.32.4",
+    # rage's age, for the tests only: backups are sealed by our own code (backup/seal.py), checked against it both ways
+    "pyrage>=1.4.0",
 ]
 # Which torch. cpu, a default group, takes Linux's from PyTorch's CPU index, about 0.2 GB where PyPI's
 # build brings about 3 GB of NVIDIA's CUDA libraries; macOS gets PyPI's either way. A Linux host with an

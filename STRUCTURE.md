@@ -15,7 +15,7 @@ for them start there: `api/app.py` is `src/api/app.py`.
 ai_toolkit/
 ├── main.py                   # Entry point (uvicorn), which puts src/ on the path
 ├── src/                      # The Python packages, each imported by its own name (docs/adr/0001)
-│   ├── core/                 # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, the params a view or table action takes, how a data file is read, the words of a page, where an admin's URL may go, an upload to disk; PROJECT_ROOT (the project folder) and SOURCE_ROOT (src/)
+│   ├── core/                 # What every package may import, importing none of them: settings, refusals, priorities, periodic work, child processes, the params a view or table action takes, how a data file is read, the words of a page, where an admin's URL may go, an upload to disk, age's keys as text; PROJECT_ROOT (the project folder) and SOURCE_ROOT (src/)
 │   ├── db/                   # Embedded DuckDB: the Database and the store bases (engine.py, specs.py), and the /db workspaces of tables, edges and vectors (tables.py, graph.py)
 │   ├── tasks/                # The one queue of background work (runner.py), its schedules and webhooks
 │   ├── models/               # Model management (see models/README.md): the task contracts, the registry, the cache budgeted by model size, the manager and its batching

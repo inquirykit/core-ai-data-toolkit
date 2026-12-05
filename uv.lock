@@ -3,12 +3,12 @@ revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
-    "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
     "python_full_version >= '3.15' and sys_platform == 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
-    "python_full_version < '3.15' and sys_platform == 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
     "python_full_version >= '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
-    "python_full_version < '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
     "python_full_version >= '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
+    "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
+    "python_full_version < '3.15' and sys_platform == 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
+    "python_full_version < '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
     "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
 ]
 conflicts = [[
@@ -91,6 +91,7 @@ cuda = [
 ]
 dev = [
     { name = "httpx" },
+    { name = "pyrage" },
     { name = "pytest" },
     { name = "pytest-xdist" },
     { name = "ruff" },
@@ -144,6 +145,7 @@ cuda = [
 ]
 dev = [
     { name = "httpx", specifier = ">=0.25" },
+    { name = "pyrage", specifier = ">=1.4.0" },
     { name = "pytest", specifier = ">=7.4,<9.2" },
     { name = "pytest-xdist", specifier = ">=3.8" },
     { name = "ruff", specifier = ">=0.17.2" },
@@ -447,7 +449,7 @@ name = "cuda-bindings"
 version = "13.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "extra != 'group-10-ai-toolkit-cpu' or extra == 'group-10-ai-toolkit-cuda'" },
+    { name = "cuda-pathfinder", marker = "(python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu') or (extra == 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ab/2c/d293e815d9203a1ac0429eaaac9bafc404abc54a0211992a6145fa2c4392/cuda_bindings-13.5.0-cp314-cp314-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:da7fafa0eb222b980dc931281d1b53f822c34efb33e72ae14b0e1ce216232afd", size = 7471124, upload-time = "2026-11-05T12:06:19.966Z" },
@@ -1833,6 +1835,18 @@ wheels = [
 ]
 
 [[package]]
+name = "pyrage"
+version = "1.4.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/a4/612910dbedf7d9fb24ec58474849438b6f88e078e1a100f73a54a605d228/pyrage-1.4.0.tar.gz", hash = "sha256:545bf188e8d217ec88c32bc8e8bf56026c8c0b1b1f96d2688cedf1427ab0e827", size = 32198, upload-time = "2026-08-23T22:48:59.906Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/13/bb/6b167a449e95ecf0eaf4277c949a89a29dfc08cc533f710a9e6f12bef513/pyrage-1.4.0-cp310-abi3-macosx_10_12_x86_64.macosx_11_0_arm64.macosx_10_12_universal2.whl", hash = "sha256:bcf4177aea91a9f48951db8001c1385baafbae62cc15d691ef43efebaab6b8db", size = 1701313, upload-time = "2026-08-23T22:48:53.835Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/cb/d88aaab0b89141802473f6139fe8e05519d1b6ac06bff8231a1378a5674f/pyrage-1.4.0-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:f868b360ccd3f836326d42b532fae3e8eb8340a88cca0a39c0ae10fce68f6cc5", size = 882978, upload-time = "2026-08-23T22:48:55.525Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/f0/41da7d88cfdad2eba492f3275ec50a65916ccd3a78140fb15875569ad1ff/pyrage-1.4.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:7f4eb0cbc2b4aee5deac9862c47b3895866df5554153951af822e9c581e68558", size = 924673, upload-time = "2026-08-23T22:48:57.1Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/8c/354fdb9ee7b45a2060272c623536b2cf9f0996de2242eaac177cff3f8003/pyrage-1.4.0-cp310-abi3-win_amd64.whl", hash = "sha256:c4a5dcd24a14b5e0d4cccff13649a2b8f1609ad45d6438bb85f35d84b0c8155e", size = 848219, upload-time = "2026-08-23T22:48:58.702Z" },
+]
+
+[[package]]
 name = "pyrate-limiter"
 version = "4.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2603,10 +2617,10 @@ version = "2.15.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
-    "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
     "python_full_version >= '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
-    "python_full_version < '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
     "python_full_version >= '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
+    "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
+    "python_full_version < '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
     "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
 ]
 dependencies = [
@@ -2684,10 +2698,10 @@ version = "0.29.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
-    "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
     "python_full_version >= '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
-    "python_full_version < '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
     "python_full_version >= '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
+    "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra == 'group-10-ai-toolkit-cuda'",
+    "python_full_version < '3.15' and sys_platform != 'linux' and extra == 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
     "python_full_version < '3.15' and extra != 'group-10-ai-toolkit-cpu' and extra != 'group-10-ai-toolkit-cuda'",
 ]
 dependencies = [

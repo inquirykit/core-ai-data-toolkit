@@ -705,6 +705,9 @@ runs: it reads the archive whole, changes nothing, and prints its SHA-256.
 
 ```bash
 uv run main.py restore --check backup-20261121-030000.tar.zst.age --identity key.txt
+# In the container, as it runs; the identity comes on stdin:
+docker compose exec -T core-ai-data-toolkit python main.py restore --check backup-20261121-030000.tar.zst.age \
+  --identity - < key.txt
 ```
 
 Archives taken before the recipients were set stay plain, and go by `BACKUP_KEEP` as any other. So do the bare

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from core.errors import NotFound
+from core.uploads import sync_folder
 from db import Database
 from tasks.runner import Kind, TaskCancelled, TaskRunner
 from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
@@ -37,6 +38,12 @@ SNAPSHOTS = ".snapshot"
 KEEP_TASK_S = 30 * 86400
 # How often a running backup reports how far it has got.
 PROGRESS_S = 2.0
+
+
+def _keep(partial: Path, final: Path) -> None:
+    """Move the finished archive to its name, and flush the move to the disk. Blocking."""
+    os.replace(partial, final)
+    sync_folder(final.parent)
 
 
 class Backups:
@@ -135,7 +142,8 @@ class Backups:
                 manifest = work.result()
             except archive.Stopped:
                 raise TaskCancelled() from None
-            os.replace(partial, self.folder / name)
+            # The archive was flushed to the disk as it was closed; its move is too.
+            await asyncio.to_thread(_keep, partial, self.folder / name)
             deleted = await asyncio.to_thread(self._prune, name)
             return {"name": name, "size": (self.folder / name).stat().st_size, "files": len(manifest["files"]),
                     "skipped": manifest["skipped"], "deleted": deleted,

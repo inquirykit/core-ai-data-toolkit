@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from core.uploads import synced
+
 # The manifest's path in the archive, its last member: what restore.py reads first.
 MANIFEST = "backup-manifest.json"
 FORMAT = 1
@@ -84,7 +86,7 @@ def data_files(data_dir: Path, leave_out: list[Path]) -> list[tuple[str, Path]]:
 def write(out: Path, database: tuple[str, Path], files: list[tuple[str, Path]], version: str,
           progress: Progress) -> dict[str, Any]:
     """Write the archive to ``out`` (readable by its owner only: it holds the evidence's signing key and the encrypted
-    keys): the database snapshot ``database`` (its name in the archive, its path), then
+    keys), flushed to the disk: the database snapshot ``database`` (its name in the archive, its path), then
     ``files``, then the manifest. A file gone meanwhile, or a streamed one that shrank while it was packed, is left
     out and named in the manifest's ``skipped``. What the manifest says."""
     members = [database, *files]
@@ -129,6 +131,7 @@ def write(out: Path, database: tuple[str, Path], files: list[tuple[str, Path]], 
             info = tarfile.TarInfo(MANIFEST)
             info.size, info.mtime, info.mode = len(body), int(time.time()), 0o600
             tar.addfile(info, io.BytesIO(body))
+        synced(raw)
     return manifest
 
 

@@ -918,7 +918,8 @@ export interface paths {
         put?: never;
         /**
          * Resume Run
-         * @description Queue a failed or cancelled run again, at its priority; the examples it answered are skipped.
+         * @description Queue a failed or cancelled run again, at its priority, or start one waiting for its retry (a busy model
+         *     stopped it) now; the examples it answered are skipped.
          */
         post: operations["resume_run_admin_runs__run_id__resume_post"];
         delete?: never;

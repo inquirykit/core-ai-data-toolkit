@@ -2510,8 +2510,8 @@ the compose files therefore leave it empty unless the host sets it.
 
 ### Model Loading Failures
 - A load that fails answers 503, "`<model>` could not be loaded for `<task>`", naming the error by its type (its text
-  too with `DEBUG`); its traceback is in the log. A workflow run, an import or a vector fill it stopped is tried again
-  later; an eval run goes on when you resume it
+  too with `DEBUG`); its traceback is in the log. A workflow run, an eval run, an import or a vector fill it stopped
+  is tried again later, going on from where it stopped
 - Check internet connection for model downloads
 - Verify model IDs are correct
 - Check available disk space

@@ -1330,10 +1330,12 @@ def test_a_model_that_answers_one_at_a_time_gets_the_run_one_at_a_time(own_db):
     assert max(waiting) == 1
 
 
-def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_resumes(own_db):
-    """No room for the model is the service's, not the example's: no error item that a resume would skip."""
+def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_is_tried_again(own_db):
+    """No room for the model is the service's, not the example's: no error item that a resume would skip. The run
+    is queued again for a retry, as a workflow's is (ON_BUSY), and goes on from what it answered."""
     from evals.runner import RunExecutor
     from models.cache import CapacityError
+    from tasks.runner import ON_BUSY
 
     class Manager:
         width = ModelManager.width  # the real gate, over this fake's parallelism
@@ -1353,16 +1355,31 @@ def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_resumes
         run = await a_run(store, 5)
         manager = Manager()
         tasks = task_runner(own_db)
-        stopped = await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks)), tasks, run["id"])
+        runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks))
+        await runner.submit(run["id"])
+        await tasks.start()
+
+        async def waiting():
+            task = await tasks.find("run", run["id"])
+            return task if task["status"] == "queued" and task["retried"] == 1 else None
+
+        task = await until_async(waiting, 10, "the run was never queued for its retry")
+        await tasks.stop()
         kept = await answers(store, run["id"])
-        # Resumed (run_to_the_end queues it again): the answers kept are skipped, the refused one is asked again.
+        # A resume brings its retry forward: the answers kept are skipped, the refused one is asked again. One asked
+        # again before it starts (here nothing starts it: as when its kind is full) finds it on its way.
         manager.busy = False
         tasks = task_runner(own_db)
-        resumed = await run_to_the_end(RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks)), tasks, run["id"])
-        return stopped, kept, resumed, await answers(store, run["id"])
+        runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks))
+        await runner.resume(run["id"])
+        await runner.resume(run["id"])
+        await tasks.start()
+        await until_async(lambda: run_is(tasks, "succeeded", run_id=run["id"]), 10, "the retry never succeeded")
+        await tasks.stop()
+        return task, kept, await runner.run(run["id"]), await answers(store, run["id"])
 
-    stopped, kept, resumed, items = asyncio.run(scenario())
-    assert stopped["status"] == "failed" and "resume the run" in stopped["error"]
+    task, kept, resumed, items = asyncio.run(scenario())
+    assert task["retries"] == ON_BUSY["retries"] and "tried again by itself, or now by a resume" in task["error"]
     assert kept == [("q0", "ok"), ("q1", "ok"), ("q3", "ok"), ("q4", "ok")]
     assert resumed["status"] == "succeeded" and items == [(f"q{i}", "ok") for i in range(5)]
 

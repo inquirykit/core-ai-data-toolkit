@@ -17,7 +17,10 @@ make the run skip another, and counts what the run answered from its items.
 
 A request the service refuses for want of room or for a model that did not
 load (errors.Unavailable), or for a model no longer allowed (errors.Forbidden),
-is no answer: the run stops there, failed, and resumes like one.
+is no answer: the run stops there, failed, and resumes like one. A busy model
+is worth waiting for: such a run is tried again later (tasks/runner.py's
+ON_BUSY), as a workflow's is, or at once by a resume, and goes on from what it
+answered; nothing else that fails a run is.
 
 A run's status, when it started and ended, and why it failed are those of its
 newest task: the run's row keeps only what it is and its total. A run resumes
@@ -62,7 +65,7 @@ from pydantic import ConfigDict, Field
 from core.bodies import NoExtra
 from core.errors import Forbidden, Refused, Unavailable
 from models import ModelManager
-from tasks.runner import FAILED, FINISHED, QUEUED, RUNNING, Kind, TaskCancelled, TaskFailed, TaskRunner
+from tasks.runner import FAILED, FINISHED, ON_BUSY, QUEUED, RUNNING, Kind, TaskCancelled, TaskFailed, TaskRunner
 from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
 from . import scoring
@@ -280,13 +283,20 @@ class RunExecutor:
         """Queue a run: a new task of it, which goes on from what it answered; the task's row."""
         run = await self.store.run(run_id)
         return await self.tasks.submit("run", ref=run_id, priority=priority, model_id=run.get("model_id"),
-                                       webhook_url=run.get("webhook_url"), schedule_id=schedule_id)
+                                       webhook_url=run.get("webhook_url"), schedule_id=schedule_id, **ON_BUSY)
 
     async def resume(self, run_id: str) -> dict[str, Any]:
-        """Queue a failed or cancelled run again, at its priority; Refused otherwise. One resume at a time looks at
-        the run's task, so however many come at once, the run has one task waiting or running."""
+        """Queue a failed or cancelled run again, at its priority, or start one queued for a retry (a busy model
+        stopped it: its task keeps that error) as soon as there is room, which one brought forward already is;
+        Refused otherwise. One resume at a time looks at the run's task, so however many come at once, the run has
+        one task waiting or running."""
         async with self._queueing:
             run = await self.run(run_id)
+            task = await self.tasks.find("run", run_id) if run["status"] == QUEUED else None
+            if task is not None and task["error"]:
+                if task["not_before"] is not None:
+                    await self.tasks.due_now(task["id"])
+                return await self.run(run_id)
             if run["status"] not in ("failed", "cancelled"):
                 raise Refused(f"Only a failed or cancelled run resumes; this one is {run['status']}")
             await self.submit(run_id, await self.priority(run_id))
@@ -324,15 +334,19 @@ class RunExecutor:
             raise  # the service is stopping (the run resumes later), or a cancel stopped it
         except Exception as e:
             if isinstance(e, Unavailable):
-                error = f"The model could not take the run's requests ({e}); resume the run to go on from here"
+                error = (f"The model could not take the run's requests ({e}); the run goes on from here when it is "
+                         "tried again by itself, or now by a resume")
                 logger.warning("Run %s stopped: %s", run_id, error)
             elif isinstance(e, Forbidden):
                 error = f"The model is refused ({e}); allow it again and resume the run to go on from here"
                 logger.warning("Run %s stopped: %s", run_id, error)
+            elif isinstance(e, TaskFailed):
+                error = str(e)
             else:
                 error = str(e)
                 logger.exception("Run %s failed", run_id)
-            raise TaskFailed(error[:500]) from e
+            # Only a busy model is worth a retry (ON_BUSY): anything else would fail the same way again.
+            raise TaskFailed(error[:500], retry=isinstance(e, Unavailable)) from e
 
     async def _as_ended(self, task: dict[str, Any]) -> dict[str, Any]:
         """The run a task of it ended as: what its run.finished tells (NotFound: deleted)."""

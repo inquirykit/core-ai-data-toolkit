@@ -132,7 +132,8 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
               Cancel
             </SubmitButton>
           )}
-          {(run.status === "failed" || run.status === "cancelled") && (
+          {/* A queued run with an error waits for its retry: a resume starts it now. */}
+          {(run.status === "failed" || run.status === "cancelled" || (run.status === "queued" && run.error)) && (
             <SubmitButton
               type="button"
               variant="outline"

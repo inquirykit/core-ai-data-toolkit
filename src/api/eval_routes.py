@@ -317,7 +317,8 @@ async def cancel_run(runs: deps.Runs, run_id: str):
 
 @router.post("/runs/{run_id}/resume", **responses.answering(responses.Run))
 async def resume_run(runs: deps.Runs, run_id: str):
-    """Queue a failed or cancelled run again, at its priority; the examples it answered are skipped."""
+    """Queue a failed or cancelled run again, at its priority, or start one waiting for its retry (a busy model
+    stopped it) now; the examples it answered are skipped."""
     deps.check_model_allowed((await runs.run(run_id))["model_id"])
     return await runs.resume(run_id)
 

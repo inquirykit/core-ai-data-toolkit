@@ -9,7 +9,8 @@ JSON object when given a response_format), /v1/embeddings, /v1/rerank and
 /v1/audio/transcriptions, and supports vLLM's /sleep and /wake_up and
 Ollama's unload (/api/generate with keep_alive 0). A chat's top_k shows in
 the reply. A user message "crash" makes it exit mid-request; --fail makes it
-exit at once; --key K makes it answer 401 to a request without K as its bearer
+exit at once; a request for a model named missing... is a 404, as Ollama answers
+one it has not pulled; --key K makes it answer 401 to a request without K as its bearer
 token, --basic USER:PASS to one without them as basic auth; --toolkit makes it answer as another toolkit does: its model list says it
 owns the models, and each reply says which of its backends answered (BACKEND,
 or none: a model of its own).
@@ -84,6 +85,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/audio/transcriptions":
             return self._transcribe(raw)
         body = json.loads(raw or b"{}")
+        if str(body.get("model", "")).startswith("missing"):
+            # As Ollama answers a model it has not pulled.
+            return self._json(404, {"error": f"model '{body['model']}' not found"})
         if self.path.startswith("/sleep"):
             STATE["asleep"] = True
             return self._json(200, {})

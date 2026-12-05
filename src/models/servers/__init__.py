@@ -21,9 +21,15 @@ model is unloaded:
 - a cmd backend's program must be installed;
 - a hub backend needs a model file that serves its ID for the task.
 
-A cmd server that fails to start, or a hub model that fails to load, is skipped
-for ``FAILED_COOLDOWN`` seconds, and the load moves on to the next backend
-(``TryNextBackend``; the manager resolves the entry again). A url server that
+A server's load ends with one small request of the task, sent as every
+request is (speech-to-text excepted: it would need a sound), so a server that
+answers but cannot serve the entry (a model it does not have, a field of
+``extra`` it refuses) fails the load once, saying what it answered, rather
+than every request after it. A cmd server that fails to start or that test,
+or a hub model that fails to load, is skipped for ``FAILED_COOLDOWN`` seconds,
+and the load moves on to the next backend (``TryNextBackend``; the manager
+resolves the entry again). With no backend left it is NoBackend (503), which
+stops an eval run or a workflow's page rather than fail each row. A url server that
 stops answering marks the model dead: the cache drops it, and the request is
 retried once, on whichever backend is chosen next.
 

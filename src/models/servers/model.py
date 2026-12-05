@@ -332,6 +332,33 @@ class ServerModel(BaseModel):
         if backend.cmd:
             # A server elsewhere already answered its probe.
             await processes.wait_ready(self.model_id, self.client.http, backend, process)
+        await self._try_one()
+
+    async def _try_one(self) -> None:
+        """One small request of the task, sent as every request is, so a server that answers but cannot serve this
+        entry (a model it does not have, a field of ``extra`` it refuses, a key not allowed that model) fails the
+        load once, saying what the server said, rather than every request after it: an eval run or a workflow would
+        otherwise send each row on, to fail in turn. NoBackend (503), as no backend can serve the entry: a run
+        stops, and an entry with another backend moves on to it. Speech-to-text is not tried: it would need a sound
+        to send."""
+        from .. import contracts
+
+        tries = {
+            "text-generation": lambda request: self.client.chat(request, None),
+            "vision-language": lambda request: self.client.chat(request, None),
+            "embedding": self.client.embed,
+            "rerank": self.client.rerank,
+        }
+        samples = {"embedding": {"texts": ["test"]}, "rerank": {"query": "test", "documents": ["test"]}}
+        contract = contracts.get(self.task)
+        if self.task not in tries or contract is None:
+            return
+        request = contract.parse_input(samples.get(self.task, {"text": "Say OK.", "max_length": 1}))
+        try:
+            await tries[self.task](request)
+        except (ValueError, RuntimeError) as e:  # what the server answered (openai_client's _raise_for_status)
+            raise NoBackend(f"{self.model_id}: {self.server.label()} answers, but not a request of {self.task} for "
+                            f"{self._upstream} ({e})", FAILED_COOLDOWN / 2) from e
 
     async def unload(self) -> None:
         client = getattr(self, "client", None)

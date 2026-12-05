@@ -587,6 +587,38 @@ def test_server_that_fails_to_start_moves_on_to_the_next_backend():
     run(scenario)
 
 
+@pytest.mark.parametrize("task, request_", [
+    ("text-generation", chat("hi")),
+    ("embedding", {"texts": ["hi"]}),
+    ("rerank", {"query": "hi", "documents": ["a"]}),
+])
+def test_a_server_that_cannot_serve_the_entry_fails_its_load_once_saying_why(task, request_):
+    # The server starts and answers, but has no such model: the load fails on its test request, as NoBackend (503),
+    # which stops an eval run or a workflow (CapacityError: see test_evals' busy model) rather than fail each row.
+    serve(**{"local/m": {"task": task, "upstream_model": "missing-model"}})
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")
+        with pytest.raises(servers.NoBackend, match="answers, but not a request of .*model 'missing-model' not found"):
+            await mgr.run_inference("local/m", task, request_)
+        assert mgr.get_cache_status()["model_details"] == {}
+
+    run(scenario)
+
+
+def test_a_server_that_cannot_serve_the_entry_moves_it_on_to_the_next_backend():
+    serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-model"},
+                                         {**STARTED, "upstream_model": "second"}]}})
+
+    async def scenario():
+        out = await ModelManager(device="cpu").run_inference("local/chat", "text-generation", chat("hi"))
+        assert "model=second" in out["result"].text
+        probes, chosen = await servers.probe(servers.specs()["local/chat"])
+        assert chosen == 1 and probes[0].state == "unavailable" and "not found" in probes[0].detail
+
+    run(scenario)
+
+
 def test_server_that_goes_away_is_replaced_and_the_request_retried():
     port, proc = start_fake()
     try:

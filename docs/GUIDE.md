@@ -2339,9 +2339,13 @@ When `qwen3.5-4b` loads, each backend is probed and the first that can serve
 it is used until the model unloads: Ollama if it answers and lists
 `qwen3.5:4b`, else the MLX server, which the service starts and waits for.
 The choice is made at load time, not per request, because the memory the
-model counts depends on it and a streamed reply cannot switch servers. If a
-started server fails to start, the next backend is tried, and the failed one
-is skipped for a minute. If Ollama stops answering later, the model is
+model counts depends on it and a streamed reply cannot switch servers. The
+load ends with one small request (a one-token chat, a one-word embedding), so
+a server that answers but has no `qwen3.5:4b`, or refuses a field of `extra`,
+fails the load once with what the server said, and an eval run or a workflow
+stops there rather than send every row on to fail. If a started server fails
+to start or that request, the next backend is tried, and the failed one is
+skipped for a minute. If Ollama stops answering later, the model is
 dropped and the request runs again on the next backend. Each response names
 the backend that answered (`backend`, `toolkit.backend` in `/v1` replies),
 and so does its trace, so evals can tell Ollama's weights from MLX's. A

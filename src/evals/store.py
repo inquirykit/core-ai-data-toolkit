@@ -688,10 +688,11 @@ class EvalStore(DocumentStore):
                 return
 
     # ---------------------------------------------------------------- scores
-    @on_pool
+    @on_long_pool
     def replace_scores(self, run_id: str, metric: str, scores: list[dict[str, Any]]) -> None:
         """Store ``scores`` for ``metric`` on the run, in place of any it had; not those of items gone meanwhile (their
-        example deleted while they were scored)."""
+        example deleted while they were scored). A long call: a run's scores may be tens of thousands (a second at
+        50,000)."""
         db = self._db()
         docs = [{
             "id": new_id(), "run_id": run_id, "item_id": s["item_id"], "example_id": s["example_id"], "metric": metric,

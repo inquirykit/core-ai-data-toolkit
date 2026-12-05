@@ -33,12 +33,18 @@ row of the tasks table. So one still waiting when the service stops goes out at
 the next start, and one the service stopped under is sent again then, with its
 webhook-id. Only a 2xx answer delivers it. Any other answer, or none, is tried
 again RETRIES times, the wait doubling from RETRY_DELAY_S up to an hour: about
-four hours in all. 410 Gone is not tried again. Finished deliveries are kept
-KEEP_DAYS, then deleted (TaskRunner.prune); GET /queue/webhooks lists the
-latest (``deliveries``).
+four hours in all. 410 Gone is not tried again. Once a try at a URL times out,
+one try at a time goes to it until it answers: its other deliveries fail at
+once meanwhile, to be tried again later (but for a last retry, which is always
+sent), so a URL that does not answer holds one of the CONCURRENCY slots, not
+all. It is the URL, not its host: another URL of one server (an n8n's other
+workflow) may answer while this one hangs.
+Finished deliveries are kept KEEP_DAYS, then deleted (TaskRunner.prune);
+GET /queue/webhooks lists the latest (``deliveries``).
 """
 
 import base64
+import collections
 import hashlib
 import hmac
 import json
@@ -197,6 +203,10 @@ class Webhooks:
         # Events sent by other parts of the service than a kind's tasks ending (an alert firing).
         self.declared: list[str] = []
         self._client: Any | None = None  # httpx.AsyncClient, made on first use
+        # URLs whose last try timed out, and the tries under way at each: one at a time goes to a slow one until it
+        # answers.
+        self._slow: set[str] = set()
+        self._trying: collections.Counter[str] = collections.Counter()
         # Deliveries wait in the task table, so a restart does not lose one. A cancel lets a try under way end (no
         # stop): the client's timeout ends it soon enough.
         self.tasks = tasks
@@ -340,8 +350,22 @@ class Webhooks:
                 await self.check_url(p["url"])
             except ValueError as e:
                 raise TaskFailed(str(e)) from None
+        url = p["url"]
+        # A last retry is sent whatever: a skip would end the delivery unsent.
+        if url in self._slow and self._trying[url] and task["retried"] < task["retries"]:
+            raise TaskFailed("Not tried: the URL did not answer a try in time, and another try at it is under way")
         headers = self.headers(p["event"], body, p["message_id"], secret=self._secret_of(p.get("secret")))
-        outcome = await self._post(p["url"], body, headers)
+        self._trying[url] += 1
+        try:
+            outcome, timed_out = await self._post(url, body, headers)
+        finally:
+            self._trying[url] -= 1
+            if not self._trying[url]:
+                del self._trying[url]
+        if timed_out:
+            self._slow.add(url)
+        elif outcome["status"] is not None:
+            self._slow.discard(url)
         if not outcome["ok"]:
             raise TaskFailed(outcome["error"], retry=outcome["status"] != 410)
         return {"status": outcome["status"]}
@@ -353,8 +377,9 @@ class Webhooks:
             logger.warning("Webhook %s to %s failed after %d tries: %s", p["event"], p["url"], task["retried"] + 1,
                            task["error"])
 
-    async def _post(self, url: str, body: bytes, headers: dict[str, str]) -> dict[str, Any]:
-        """One attempt: ``{ok, status, error}``, never raising. Only a 2xx is ok; a redirect is not followed."""
+    async def _post(self, url: str, body: bytes, headers: dict[str, str]) -> tuple[dict[str, Any], bool]:
+        """One attempt: ``{ok, status, error}``, never raising, and whether it timed out. Only a 2xx is ok; a redirect
+        is not followed."""
         import httpx
 
         if self._client is None:
@@ -362,15 +387,16 @@ class Webhooks:
         try:
             response = await self._client.post(url, content=body, headers=headers)
         except Exception as e:  # connection errors, timeouts
-            return {"ok": False, "status": None, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+            failed = {"ok": False, "status": None, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+            return failed, isinstance(e, httpx.TimeoutException)
         ok = 200 <= response.status_code < 300
-        return {"ok": ok, "status": response.status_code, "error": None if ok else f"HTTP {response.status_code}"}
+        return {"ok": ok, "status": response.status_code, "error": None if ok else f"HTTP {response.status_code}"}, False
 
     async def test(self, url: str, secret: str | None = None, template: dict[str, Any] | None = None) -> dict[str, Any]:
         """Send a ``test`` event once, now, signed with ``secret`` (WEBHOOK_SECRET without one) and in the shape of
         ``template`` when there is one, and report what the URL answered."""
         body = self.body(TEST, {"message": "Hello from the AI toolkit"}, template)
-        return await self._post(url, body, self.headers(TEST, body, secret=secret))
+        return (await self._post(url, body, self.headers(TEST, body, secret=secret)))[0]
 
     async def test_endpoint(self, name: str) -> dict[str, Any]:
         """Send a ``test`` event to a saved endpoint now, as its deliveries go: to a public address unless

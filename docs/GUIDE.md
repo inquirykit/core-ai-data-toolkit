@@ -405,7 +405,10 @@ and one the service stopped under is sent again, with the same `webhook-id`.
 A delivery that gets no answer, or any other status, is tried again after 30
 seconds, then after twice as long each time up to an hour: ten retries over
 about four hours. A receiver that answers `410 Gone` is not asked again. A
-delivery that fails for good leaves a warning in the log.
+URL that does not answer in time is sent one delivery at a time until it
+answers, its others waiting for their retry, so it never holds up the
+deliveries to other URLs. A delivery that fails for good leaves a warning in
+the log.
 
 ### The queue: background work of every kind
 

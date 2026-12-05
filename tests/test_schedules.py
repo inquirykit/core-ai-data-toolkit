@@ -816,3 +816,141 @@ def test_a_schedule_with_an_endless_timeout_or_interval_is_refused(client):
                         headers={"Content-Type": "application/json"})
         assert r.status_code in (400, 422), (field, r.text)
     assert len(client.get("/jobs/schedules").json()["schedules"]) == before
+
+
+class _Receiver(BaseHTTPRequestHandler):
+    """Takes every delivery, but leaves the first ``hang`` of them unanswered (until ``let_go``): of those to the
+    path ``only`` when it is set, so another path of the same server answers meanwhile."""
+    hang, reached, let_go, only = 0, [], None, None
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["content-length"]))
+        kind = type(self)
+        kind.reached.append(self.path)
+        if kind.only in (None, self.path) and len([p for p in kind.reached if kind.only in (None, p)]) <= kind.hang:
+            kind.let_go.wait(10)
+            return
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+def _deliver(own_db, hang, scenario, one_server=False):
+    """Run ``scenario(hooks, store, slow, fast)`` with a URL ``slow`` that leaves its first ``hang`` deliveries
+    unanswered and one ``fast`` that answers each (client timeout 0.5 s), on two servers or, ``one_server``, as two
+    paths of one; what it returns, and what reached ``slow``'s server."""
+    from http.server import ThreadingHTTPServer
+
+    from db.tables import TableStore
+    from tasks.store import TaskStore
+    from tasks.webhooks import Endpoints, Webhooks
+
+    slow_kind = type("Slow", (_Receiver,), {"hang": hang, "reached": [], "let_go": threading.Event(),
+                                            "only": "/hang" if one_server else None})
+    fast_kind = type("Fast", (_Receiver,), {"hang": 0, "reached": [], "let_go": threading.Event()})
+    servers = [ThreadingHTTPServer(("127.0.0.1", 0), kind) for kind in (slow_kind, fast_kind)]
+    for server in servers:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    slow, fast = (f"http://127.0.0.1:{s.server_port}/" for s in servers)
+    if one_server:
+        slow, fast = f"{slow}hang", f"{slow}ok"
+    store = TaskStore(own_db, TableStore(own_db))
+
+    async def run():
+        runner = TaskRunner(store)
+        hooks = Webhooks([slow, fast], timeout=0.5, tasks=runner,
+                         endpoints=Endpoints(own_db, check_secret=check_secret_name))
+        await runner.start()
+        try:
+            return await scenario(hooks, store, slow, fast)
+        finally:
+            await runner.stop()
+            await hooks.close()
+
+    try:
+        return asyncio.run(run()), slow_kind.reached
+    finally:
+        slow_kind.let_go.set()
+        for server in servers:
+            server.shutdown()
+
+
+def test_a_receiver_that_does_not_answer_holds_one_delivery_slot_not_all(own_db):
+    from tasks.runner import SUCCEEDED
+    from tasks.webhooks import CONCURRENCY
+
+    async def scenario(hooks, store, slow, fast):
+        for n in range(12):
+            await hooks.send("job.finished", {"id": f"j{n}"})
+
+        async def ended():
+            # Each fast one delivered, each to the slow one tried (or not) once and waiting for its retry.
+            rows = await store.list(100, kind="webhook")
+            return len(rows) == 24 and all(r["status"] == SUCCEEDED if r["params"]["url"] == fast else r["retried"] == 1
+                                           for r in rows) and rows
+        return await until_async(ended, timeout=20)
+
+    rows, reached = _deliver(own_db, 100, scenario)
+    # The tries under way when the first timed out, then one at a time; the others failed without a try.
+    assert len(reached) <= CONCURRENCY + 2
+    assert sum("did not answer" in (r["error"] or "") for r in rows) >= 12 - CONCURRENCY - 2
+
+
+def test_a_receiver_that_answers_again_is_tried_at_once(own_db):
+    from tasks.runner import SUCCEEDED
+
+    async def scenario(hooks, store, slow, fast):
+        await hooks.send("job.finished", {"id": "first"})
+
+        async def first_failed():
+            rows = await store.list(10, kind="webhook")
+            return any(r["params"]["url"] == slow and r["retried"] == 1 for r in rows)
+        await until_async(first_failed, timeout=10)
+        for n in range(3):
+            await hooks.send("job.finished", {"id": f"then{n}"})
+
+        async def delivered():
+            rows = [r for r in await store.list(20, kind="webhook") if r["params"]["url"] == slow]
+            later = [r for r in rows if r["params"]["about"] != "first"]
+            return len(later) == 3 and all(r["status"] == SUCCEEDED for r in later) and later
+        return await until_async(delivered, timeout=10)
+
+    later, reached = _deliver(own_db, 1, scenario)
+    # One unanswered try costs the deliveries after it nothing: each was tried, and the receiver took it.
+    assert all(r["retried"] == 0 for r in later) and len(reached) == 4
+
+
+def test_a_url_that_hangs_does_not_hold_up_another_url_of_its_server(own_db):
+    from tasks.runner import SUCCEEDED
+
+    async def scenario(hooks, store, slow, fast):
+        for n in range(8):
+            await hooks.send("job.finished", {"id": f"j{n}"})
+
+        async def ended():
+            rows = await store.list(100, kind="webhook")
+            return len(rows) == 16 and all(r["status"] == SUCCEEDED if r["params"]["url"] == fast else r["retried"] == 1
+                                           for r in rows) and rows
+        return await until_async(ended, timeout=20)
+
+    rows, reached = _deliver(own_db, 100, scenario, one_server=True)
+    # Each delivery to the URL that answers went at its first try, though its server's other URL hangs.
+    assert all(r["retried"] == 0 for r in rows if r["params"]["url"].endswith("/ok"))
+    assert reached.count("/ok") == 8
+
+
+def test_a_last_retry_is_sent_while_its_url_is_slow(own_db):
+    from tasks.runner import TaskFailed
+
+    async def scenario(hooks, store, slow, fast):
+        # As if a try at ``fast`` had timed out and another were under way.
+        hooks._slow.add(fast)
+        hooks._trying[fast] += 1
+        params = {"event": "job.finished", "message_id": "msg_1", "body": "{}", "url": fast}
+        with pytest.raises(TaskFailed, match="Not tried"):
+            await hooks._attempt({"params": params, "retried": 9, "retries": 10})
+        return await hooks._attempt({"params": params, "retried": 10, "retries": 10})
+
+    assert _deliver(own_db, 0, scenario)[0] == {"status": 204}

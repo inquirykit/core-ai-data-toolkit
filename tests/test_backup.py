@@ -223,6 +223,7 @@ def test_a_sealed_backup_opens_with_the_identity_and_holds_the_saved_keys(client
         keys.put("BACKUP_TEST_KEY", "")
     sealed = task["result"]
     assert sealed["sealed"] and sealed["recipients"] == 1 and sealed["name"].endswith(".tar.zst.age")
+    assert sealed["keys"] >= 1 and "keys" not in plain
     listed = client.get("/admin/backups").json()
     assert listed["recipients"] == [to]
     assert {(b["name"], b["sealed"]) for b in listed["backups"]} >= {(plain["name"], False), (sealed["name"], True)}

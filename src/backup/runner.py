@@ -169,9 +169,11 @@ class Backups:
             # The archive was flushed to the disk as it was closed; its move is too.
             await asyncio.to_thread(_keep, partial, self.folder / name)
             deleted = await asyncio.to_thread(self._prune, name)
+            # A sealed one says how many saved keys it holds: none when they could not be opened (no master key).
             return {"name": name, "size": (self.folder / name).stat().st_size, "sha256": sha256, "sealed": bool(to),
-                    "recipients": len(to), "files": len(manifest["files"]), "skipped": manifest["skipped"],
-                    "deleted": deleted, "seconds": round(time.monotonic() - started, 1)}
+                    "recipients": len(to), **({"keys": manifest["keys"]["count"]} if to else {}),
+                    "files": len(manifest["files"]), "skipped": manifest["skipped"], "deleted": deleted,
+                    "seconds": round(time.monotonic() - started, 1)}
         finally:
             # Not while the thread may still write it (the service stopping): the next backup clears it then.
             if partial is not None and (work is None or work.done()):

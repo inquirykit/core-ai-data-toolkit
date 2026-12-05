@@ -137,6 +137,9 @@ def write(out: BinaryIO, database: tuple[str, Path], files: list[tuple[str, Path
                     info.size = len(data)
                     reader = Reading(io.BytesIO(data), progress)
                 else:
+                    # Streamed: one that grows meanwhile goes in at the size it had, whole up to there, so it is not
+                    # named in skipped. Files this large are a bucket's, written once, or a job's, which it appends to
+                    # or writes anew (truncated first, so caught as short): none is rewritten in place.
                     reader = Reading(f, progress, pad=True)
                 tar.addfile(info, reader)
             if reader.short:
@@ -150,7 +153,7 @@ def write(out: BinaryIO, database: tuple[str, Path], files: list[tuple[str, Path
         if keys is not None:
             body = json.dumps(keys).encode()
             _add(tar, KEYS, body)
-            manifest["keys"] = {"size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+            manifest["keys"] = {"size": len(body), "sha256": hashlib.sha256(body).hexdigest(), "count": len(keys)}
         _add(tar, MANIFEST, json.dumps(manifest, indent=1).encode())
     return manifest
 

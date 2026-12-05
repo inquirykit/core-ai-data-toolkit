@@ -671,7 +671,8 @@ Backups go to `BACKUP_DIR` (`DATA_DIR/backups` by default, which no backup holds
 (7) are kept. An archive is a tar compressed with zstd, read back whole and checked before it is listed. A finished
 backup is a `backup.finished` webhook event, so a failed one can alert you, and its result carries the archive's
 SHA-256: a copy of it kept off the machine, to hold against the one a restore prints. The database is copied before
-the files, so a bucket's file deleted in between can be missing beside its row.
+the files, so a bucket's file deleted in between can be missing beside its row. The copy is made in
+`DATA_DIR/.snapshot` while it is packed, so the data's disk needs room for a second database for that while.
 
 That folder is on the same disk as the data: copy the archives somewhere else (rclone, rsync, a synced or mounted
 folder, another machine) for a backup that outlives the disk. A plain archive holds the evidence's signing key and

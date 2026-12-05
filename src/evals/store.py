@@ -76,8 +76,10 @@ TABLES: dict[str, TableSchema] = {
                     "measured:number", "schedule_id:string+", "split:string", "test_share:number"),
     "items": schema_of("run_id:string+", "example_id:string+", "created:number", "output:object", "text:string",
                      "status:string", "error:string", "duration_ms:number", "cold:boolean"),
+    # judging: the judge task that wrote it, so a judging resumed skips the items it scored itself.
     "scores": schema_of("run_id:string+", "item_id:string+", "example_id:string+", "metric:string", "value:number",
-                      "label:string", "rationale:string", "judge:string", "against:string", "created:number"),
+                      "label:string", "rationale:string", "judge:string", "against:string", "created:number",
+                      "judging:string"),
 }
 # Examples are read this many at a time (runs, exports, training files).
 EXAMPLE_PAGE = 500
@@ -688,22 +690,48 @@ class EvalStore(DocumentStore):
                 return
 
     # ---------------------------------------------------------------- scores
+    @staticmethod
+    def _score_docs(run_id: str, metric: str, scores: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{
+            "id": new_id(), "run_id": run_id, "item_id": s["item_id"], "example_id": s["example_id"], "metric": metric,
+            "value": None if s.get("value") is None else float(s["value"]), "label": s.get("label"),
+            "rationale": s.get("rationale"), "judge": s.get("judge"), "against": s.get("against"), "created": time.time(),
+            "judging": s.get("judging"),
+        } for s in scores]
+
     @on_long_pool
     def replace_scores(self, run_id: str, metric: str, scores: list[dict[str, Any]]) -> None:
         """Store ``scores`` for ``metric`` on the run, in place of any it had; not those of items gone meanwhile (their
         example deleted while they were scored). A long call: a run's scores may be tens of thousands (a second at
         50,000)."""
         db = self._db()
-        docs = [{
-            "id": new_id(), "run_id": run_id, "item_id": s["item_id"], "example_id": s["example_id"], "metric": metric,
-            "value": None if s.get("value") is None else float(s["value"]), "label": s.get("label"),
-            "rationale": s.get("rationale"), "judge": s.get("judge"), "against": s.get("against"), "created": time.time(),
-        } for s in scores]
+        docs = self._score_docs(run_id, metric, scores)
+
         def work():
             db.execute(f"DELETE FROM {SCORE} WHERE run_id = $r AND metric = $m", {"r": run_id, "m": metric})
             self._t.write_rows(db, WORKSPACE, "scores", docs)
             db.execute(f"DELETE FROM {SCORE} WHERE run_id = $r AND metric = $m AND item_id NOT IN "
                        f"(SELECT id FROM {ITEM} WHERE run_id = $r)", {"r": run_id, "m": metric})
+
+        self._commit(db, work)
+
+    @on_pool
+    def rescore(self, run_id: str, metric: str, item_ids: list[str], scores: list[dict[str, Any]]) -> None:
+        """In one transaction, ``scores`` for ``metric`` in place of those of the items ``item_ids`` (``scores`` are of
+        some of them: an item scored no longer loses its old score too): a judging's, written a chunk at a time, so a
+        stop or a failure later loses none of them, and an item it did not get to keeps its earlier score. Not those
+        of items gone meanwhile."""
+        if not item_ids:
+            return
+        db = self._db()
+        docs = self._score_docs(run_id, metric, scores)
+
+        def work():
+            db.execute(f"DELETE FROM {SCORE} WHERE run_id = $r AND metric = $m AND item_id = ANY($ids)",
+                       {"r": run_id, "m": metric, "ids": item_ids})
+            kept = {r["id"] for r in db.rows(f"SELECT id FROM {ITEM} WHERE run_id = $r AND id = ANY($ids)",
+                                             {"r": run_id, "ids": [d["item_id"] for d in docs]})}
+            self._t.write_rows(db, WORKSPACE, "scores", [d for d in docs if d["item_id"] in kept])
 
         self._commit(db, work)
 

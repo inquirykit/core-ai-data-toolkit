@@ -100,6 +100,8 @@ class Run(Out):
     activity: RunActivity | None = None
     # Why its last judging failed, until it is judged again
     judge_error: str | None = None
+    # How far its last judging got when a cancel stopped it short (the other items keep their earlier scores)
+    judge_stopped: str | None = None
     threshold: Threshold | None = None
     # Whether it reached its threshold, and the metric's value it measured; null until a run with one has succeeded
     passed: bool | None = None

@@ -168,8 +168,10 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
           {run.activity.total ? <Progress value={((run.activity.done ?? 0) / run.activity.total) * 100} className="h-1.5 max-w-xs flex-1" /> : null}
         </div>
       )}
-      {!run.activity && run.judge_error && (
-        <div className="border-b px-6 py-2 text-sm text-critical-text [overflow-wrap:anywhere]">{runProgress(run)}</div>
+      {!run.activity && (run.judge_error || run.judge_stopped) && (
+        <div className={`border-b px-6 py-2 text-sm [overflow-wrap:anywhere] ${run.judge_error ? "text-critical-text" : "text-muted-foreground"}`}>
+          {runProgress(run)}
+        </div>
       )}
 
       {metricNames.length > 0 && (

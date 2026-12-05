@@ -42,6 +42,11 @@ against.
 
 Judging a run is a task too, of the "judge" kind (two at a time); judge.py
 does the work, imported only then. The judge is a model ID, asked through this service's own /v1.
+It judges a chunk of items at a time (JUDGE_CHUNK), each chunk's scores
+written in place of those items' earlier ones: a judging that fails or is
+cancelled keeps what it judged, the items it did not get to keep their earlier
+scores, and the run says it stopped short (``judge_error``, ``judge_stopped``). One the service
+stopped under goes on, skipping the items it scored itself.
 
 What a run is now is one thing, computed from its row, its newest run task
 and its newest judge task (``state``): its status (its run task's, so a run
@@ -65,7 +70,8 @@ from pydantic import ConfigDict, Field
 from core.bodies import NoExtra
 from core.errors import Forbidden, Refused, Unavailable
 from models import ModelManager
-from tasks.runner import FAILED, FINISHED, ON_BUSY, QUEUED, RUNNING, Kind, TaskCancelled, TaskFailed, TaskRunner
+from tasks.runner import (CANCELLED, FAILED, FINISHED, ON_BUSY, QUEUED, RUNNING, Kind, TaskCancelled, TaskFailed,
+                          TaskRunner)
 from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
 from . import scoring
@@ -90,7 +96,9 @@ def state(run: dict[str, Any], task: dict[str, Any] | None, judge: dict[str, Any
       between making it and queueing it) is cancelled, so it can be resumed;
     - ``activity`` is what is happening to it while more will, and only then: queued or running, with how far it got;
       else being judged, with how far (every item it answered is judged);
-    - ``judge_error`` is why its last judging failed, until it is judged again."""
+    - ``judge_error`` is why its last judging failed, and ``judge_stopped`` how far its last judging got when a cancel
+      stopped it short (one that failed says that in its error): the other items keep their earlier scores. Each
+      until it is judged again."""
     times = {k: task[k] for k in ("status", "started", "finished", "error")} if task else \
         {"status": "cancelled", "started": None, "finished": None, "error": None}
     activity = None
@@ -98,9 +106,21 @@ def state(run: dict[str, Any], task: dict[str, Any] | None, judge: dict[str, Any
         activity = {"kind": times["status"], "done": run["done"], "total": run["total"]}
     elif judge is not None and judge["status"] not in FINISHED:
         activity = {"kind": "judging", "done": round((judge["progress"] or 0) * run["done"]), "total": run["done"]}
-    judge_error = judge["error"] if judge is not None and judge["status"] == FAILED else None
-    return {**run, **times, "activity": activity, "judge_error": judge_error}
+    judge_error = judge_stopped = None
+    if judge is not None and judge["status"] in (FAILED, CANCELLED):
+        # What _judge keeps on its task; a state of another shape says nothing.
+        judged = judge.get("state") if isinstance(judge.get("state"), dict) else {}
+        n, of = judged.get("judged"), judged.get("of")
+        if isinstance(n, int) and isinstance(of, int) and n < of:
+            judge_stopped = f"judged {n} of {of} items; the others keep their earlier scores"
+        if judge["status"] == FAILED:
+            judge_error = f"{judge['error']} ({judge_stopped})" if judge_stopped else judge["error"]
+            judge_stopped = None
+    return {**run, **times, "activity": activity, "judge_error": judge_error, "judge_stopped": judge_stopped}
 
+# Items a judging asks the judge about before it writes their scores, what a stop or a failure can lose: this many, or
+# four times as many as it asks at once, so the judge is kept busy.
+JUDGE_CHUNK = 32
 # Examples a run sends in one go, at most: a full batch for a model that answers several in one pass (batch_size 32).
 RUN_PAGE = 32
 # Which of a dataset's examples a run answers, when the dataset has a split: one side's, or every one.
@@ -135,7 +155,8 @@ class RunExecutor:
         # A run's requests are the eval's, at its task's priority, and leave no traces (models/events.py).
         tasks.add(Kind("run", run=self._run, event="run.finished", about=self._as_ended, on_interrupt="resume",
                        source="eval"))
-        tasks.add(Kind("judge", run=self._judge_task, concurrency=2))
+        # A judging the service stopped under goes on from the items it scored.
+        tasks.add(Kind("judge", run=self._judge_task, concurrency=2, on_interrupt="resume"))
         # Held by whatever looks at a run's tasks and then queues one (making a run, a schedule's run, a resume, a
         # judge), and by a delete as it takes a run's row away, or a dataset's with its runs': so however many come at
         # once, a run has one task of each kind waiting or running, a new run's row is never seen without its task,
@@ -490,8 +511,9 @@ class RunExecutor:
             raise TaskFailed(error)
 
     async def _judge(self, task: dict[str, Any], judge: Judge, local: Callable[[], httpx.AsyncClient]) -> str | None:
-        """Score the task's run's items with the judge and store the scores, the share done kept on the task; the
-        error, if it failed."""
+        """Score the task's run's items with the judge, JUDGE_CHUNK at a time, each chunk's scores stored in place of
+        those items' earlier ones; how many it judged kept on the task (its state, which ``state`` reads if it stops
+        short); the error, if it failed. One resumed after a restart skips the items it scored itself."""
         # Seconds of imports (pydantic-ai, Pydantic Evals): on a thread, the first time.
         judging = await asyncio.to_thread(importlib.import_module, "evals.judge")
         run_id, against = task["ref"], task["params"].get("against")
@@ -499,25 +521,33 @@ class RunExecutor:
             model = judging.judge_model(judge, local)
             metric = f"judge_vs_{against}" if against else "judge"
             evaluator = judging.PairJudge(judge, model) if against else judging.RubricJudge(judge, model)
-            # A page of the run's items at a time, each beside the other run's of its example.
+            concurrency = task["params"].get("concurrency") or 4
+            size = max(JUDGE_CHUNK, 4 * concurrency)
             total, before = max((await self.store.run(run_id))["done"], 1), 0
-            rows: list[dict[str, Any]] = []
+            # A page of the run's items at a time, each beside the other run's of its example.
             async for items in self.store.every_item(run_id):
+                scored = {s["item_id"] for s in await self.store.scores(run_id, [i["id"] for i in items])
+                          if s["metric"] == metric and s.get("judging") == task["id"]}
+                before += len(scored)  # before a restart
+                items = [i for i in items if i["id"] not in scored]
                 others = None
-                if against:
+                if against and items:
                     examples = [i["example_id"] for i in items]
                     others = {i["example_id"]: i for i in await self.store.items(against, examples=examples)}
+                for start in range(0, len(items), size):
+                    chunk = items[start:start + size]
 
-                async def progress(done: int) -> None:
-                    await self.tasks.progress(task["id"], min((before + done) / total, 1.0), "judging")
+                    async def progress(done: int) -> None:
+                        await self.tasks.progress(task["id"], min((before + done) / total, 1.0), "judging")
 
-                rows += await judging.score_items(items, evaluator, others=others,
-                                                  concurrency=task["params"].get("concurrency") or 4,
-                                                  retry=judging.JUDGE_RETRY, progress=progress)
-                before += len(items)
-            for row in rows:
-                row.update(judge=judge.name, against=against)
-            await self.store.replace_scores(run_id, metric, rows)
+                    rows = await judging.score_items(chunk, evaluator, others=others, concurrency=concurrency,
+                                                     retry=judging.JUDGE_RETRY, progress=progress)
+                    for row in rows:
+                        row.update(judge=judge.name, against=against, judging=task["id"])
+                    await self.store.rescore(run_id, metric, [i["id"] for i in chunk], rows)
+                    before += len(chunk)
+                    await self.tasks.checkpoint(task["id"], {"judged": before, "of": total}, min(before / total, 1.0),
+                                                "judging")
         except Exception as e:
             logger.exception("Judging run %s failed", run_id)
             return f"{type(e).__name__}: {str(e)[:300]}"

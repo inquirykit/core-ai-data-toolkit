@@ -11142,6 +11142,17 @@
             ],
             "title": "Judge Error"
           },
+          "judge_stopped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Stopped"
+          },
           "measured": {
             "anyOf": [
               {
@@ -11581,6 +11592,17 @@
               }
             ],
             "title": "Judge Error"
+          },
+          "judge_stopped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Stopped"
           },
           "measured": {
             "anyOf": [

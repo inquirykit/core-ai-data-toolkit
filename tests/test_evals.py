@@ -484,7 +484,8 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     # A judge call that keeps failing is that item's failure, not the run's: the others are scored.
     r = client.post(f"/admin/runs/{run_a['id']}/judge", json={"model": "judge:v1"})
     assert r.status_code == 202, r.text
-    judged = until(lambda: (lambda s: s if "judge" in s else None)(client.get(f"/admin/runs/{run_a['id']}").json()["summary"]))
+    judged = until(lambda: (lambda r: r["summary"] if r["activity"] is None and "judge" in r["summary"] else None)(
+        client.get(f"/admin/runs/{run_a['id']}").json()))
     assert judged["judge"] == {"count": 3, "scored": 2, "mean": 0.75}
     detail = client.get(f"/admin/runs/{run_a['id']}").json()
     assert detail["activity"] is None and "items" not in detail
@@ -495,12 +496,13 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     # With the judge back, judging again replaces the scores.
     monkeypatch.setattr(judging, "judge_model", lambda judge, local: fake_judge())
     client.post(f"/admin/runs/{run_a['id']}/judge", json={"model": "judge:v1"})
-    until(lambda: client.get(f"/admin/runs/{run_a['id']}").json()["summary"]["judge"]["scored"] == 3)
+    until(lambda: client.get(f"/admin/runs/{run_a['id']}").json()["summary"].get("judge", {}).get("scored") == 3)
 
     r = client.post(f"/admin/runs/{run_a['id']}/judge", json={"model": "judge:v1", "against": run_b["id"]})
     assert r.status_code == 202, r.text
     metric = f"judge_vs_{run_b['id']}"
-    pairwise = until(lambda: client.get(f"/admin/runs/{run_a['id']}").json()["summary"].get(metric))
+    pairwise = until(lambda: (lambda r: r["summary"].get(metric) if r["activity"] is None else None)(
+        client.get(f"/admin/runs/{run_a['id']}").json()))
     # The wordy model's answers are longer, which this judge prefers, in either order.
     assert (pairwise["wins"], pairwise["ties"], pairwise["losses"]) == (0, 0, 3) and pairwise["mean"] == 0.0
 
@@ -1194,6 +1196,120 @@ def test_cancelling_a_judge_stops_its_scoring(own_db, monkeypatch):
     assert took < 5 and after["activity"] is None and after["judge_error"] is None
 
 
+async def answered_run(store, n=3):
+    """A run over ``n`` examples, q0 to q{n-1}, each answered "ok": a run to judge."""
+    run = await a_run(store, n)
+    examples = (await store.example_page(run["dataset_id"], n, None))[0]
+    await store.add_items(run["id"], [{"example_id": e["id"], "output": {"text": "ok"}, "status": "ok",
+                                       "duration_ms": 1.0, "cold": False} for e in examples])
+    return run
+
+
+def judged_by(asked, stall_on=None, fail_on=None, value=1.0):
+    """judge.score_items as a judge that scores every item ``value``, noting each item's text in ``asked``: it waits
+    for ever on ``stall_on`` and raises on ``fail_on``."""
+    async def score_items(items, evaluator, *, others=None, concurrency=None, retry=None, progress=None):
+        rows = []
+        for item in items:
+            text = item["input"]["text"]
+            if text == stall_on:
+                await asyncio.sleep(60)
+            if text == fail_on:
+                raise RuntimeError("the judge's server went away")
+            asked.append(text)
+            rows.append({"item_id": item["id"], "example_id": item["example_id"], "value": value, "label": "pass",
+                         "rationale": "fine"})
+        return rows
+    return score_items
+
+
+async def judge_values(store, run_id):
+    """How many of the run's judge scores have each value."""
+    values = [s["value"] for s in await store.scores(run_id) if s["metric"] == "judge"]
+    return {v: values.count(v) for v in set(values)}
+
+
+def rejudged(own_db, monkeypatch, stop, n=40, at=35):
+    """A run of ``n`` items judged once (every score 0.0), then judged again (1.0) until item ``at`` stops the second
+    judging (``stop``: "fail" there, "cancel" it, or "restart" the service, which finishes it): its task, the run as it
+    is then, the scores' values, and the items the restarted judging asked."""
+    from evals import judge as judging
+    from evals.runner import RunExecutor
+    from evals.scoring import Judge
+
+    monkeypatch.setattr(judging, "judge_model", lambda judge, local: None)
+    monkeypatch.setattr(RunExecutor, "run", finished_run)
+
+    def executor(store, tasks):
+        runner = RunExecutor(store, manager=None, tasks=tasks, scheduler=Scheduler(tasks))
+        runner.local_client = lambda priority: None
+        return runner
+
+    async def scenario():
+        store = eval_store(own_db)
+        run = await answered_run(store, n)
+        tasks = task_runner(own_db)
+        runner = executor(store, tasks)
+        await tasks.start()
+        monkeypatch.setattr(judging, "score_items", judged_by([], value=0.0))
+        await runner.judge(run["id"], Judge(model="j"))
+        await until_status(tasks, (await tasks.find("judge", run["id"]))["id"], "succeeded")
+        asked, after = [], []
+        stopping = {"fail_on": f"q{at}"} if stop == "fail" else {"stall_on": f"q{at}"}
+        monkeypatch.setattr(judging, "score_items", judged_by(asked, value=1.0, **stopping))
+        await runner.judge(run["id"], Judge(model="other"))
+        task = await tasks.find("judge", run["id"])
+        if stop == "fail":
+            await until_status(tasks, task["id"], "failed")
+        else:
+            await until_async(lambda: len(asked) == at, 4, lambda: f"judged {len(asked)}")
+            if stop == "cancel":
+                await runner.cancel(run["id"])
+        await tasks.stop()
+        if stop == "restart":
+            monkeypatch.setattr(judging, "score_items", judged_by(after, value=1.0))
+            tasks = task_runner(own_db)
+            runner = executor(store, tasks)
+            await tasks.start()
+            await until_status(tasks, task["id"], "succeeded")
+            await tasks.stop()
+        shown = (await runner.with_status([{"id": run["id"], "done": n, "total": n}]))[0]
+        return await tasks.get(task["id"]), shown, await judge_values(store, run["id"]), after
+
+    return asyncio.run(scenario())
+
+
+def test_a_judging_that_fails_keeps_what_it_judged_and_the_earlier_scores_of_the_rest(own_db, monkeypatch):
+    """Scores are replaced a chunk at a time (JUDGE_CHUNK), so a late error loses no judge call it wrote, and the
+    items it did not get to keep their earlier scores; the run says the judging stopped short."""
+    from evals.runner import JUDGE_CHUNK
+
+    task, run, values, _ = rejudged(own_db, monkeypatch, "fail")
+    assert values == {1.0: JUDGE_CHUNK, 0.0: 40 - JUDGE_CHUNK}
+    assert "went away" in task["error"]
+    assert f"judged {JUDGE_CHUNK} of 40 items" in run["judge_error"] and "went away" in run["judge_error"]
+
+
+def test_a_cancelled_judging_keeps_what_it_judged_and_says_so(own_db, monkeypatch):
+    from evals.runner import JUDGE_CHUNK
+
+    task, run, values, _ = rejudged(own_db, monkeypatch, "cancel")
+    assert task["status"] == "cancelled"
+    assert values == {1.0: JUDGE_CHUNK, 0.0: 40 - JUDGE_CHUNK}
+    assert run["activity"] is None and run["judge_error"] is None
+    assert f"judged {JUDGE_CHUNK} of 40 items" in run["judge_stopped"]
+
+
+def test_a_judging_the_service_stopped_under_goes_on_from_the_items_it_judged(own_db, monkeypatch):
+    """Only the items this judging scored are skipped, not those an earlier judging did."""
+    from evals.runner import JUDGE_CHUNK
+
+    task, run, values, asked_again = rejudged(own_db, monkeypatch, "restart")
+    assert asked_again == [f"q{i}" for i in range(JUDGE_CHUNK, 40)]
+    assert values == {1.0: 40}
+    assert run["judge_error"] is None
+
+
 async def until_status(tasks, id, status, timeout=10.0):
     async def reached():
         return (await tasks.get(id))["status"] == status
@@ -1468,37 +1584,50 @@ def test_resumes_at_once_queue_one_task_and_a_run_never_queued_resumes(own_db):
 RUN = {"id": "r1", "done": 4, "total": 10}
 
 
-def task(status, progress=None, error=None):
+def task(status, progress=None, error=None, state=None):
     return {"status": status, "started": 1.0, "finished": 2.0 if status in ("succeeded", "failed", "cancelled")
-            else None, "error": error, "progress": progress}
+            else None, "error": error, "progress": progress, "state": state}
 
 
-@pytest.mark.parametrize("run_task, judge, status, activity, judge_error", [
+SHORT = {"judged": 2, "of": 4}
+
+
+@pytest.mark.parametrize("run_task, judge, status, activity, judge_error, judge_stopped", [
     # Never queued (the service stopped between its row and its task): cancelled, so it resumes.
-    (None, None, "cancelled", None, None),
-    (task("queued"), None, "queued", {"kind": "queued", "done": 4, "total": 10}, None),
-    (task("running"), None, "running", {"kind": "running", "done": 4, "total": 10}, None),
-    (task("succeeded"), None, "succeeded", None, None),
-    (task("failed", error="down"), None, "failed", None, None),
-    (task("cancelled"), None, "cancelled", None, None),
+    (None, None, "cancelled", None, None, None),
+    (task("queued"), None, "queued", {"kind": "queued", "done": 4, "total": 10}, None, None),
+    (task("running"), None, "running", {"kind": "running", "done": 4, "total": 10}, None, None),
+    (task("succeeded"), None, "succeeded", None, None, None),
+    (task("failed", error="down"), None, "failed", None, None, None),
+    (task("cancelled"), None, "cancelled", None, None, None),
     # Being judged, it has succeeded: every item it answered is judged, the judge's share done of them.
-    (task("succeeded"), task("queued"), "succeeded", {"kind": "judging", "done": 0, "total": 4}, None),
-    (task("succeeded"), task("running", progress=0.5), "succeeded", {"kind": "judging", "done": 2, "total": 4}, None),
+    (task("succeeded"), task("queued"), "succeeded", {"kind": "judging", "done": 0, "total": 4}, None, None),
+    (task("succeeded"), task("running", progress=0.5), "succeeded", {"kind": "judging", "done": 2, "total": 4}, None, None),
     # Judged, or its judging stopped: nothing more will happen; a judging that failed says why.
-    (task("succeeded"), task("succeeded", progress=1.0), "succeeded", None, None),
-    (task("succeeded"), task("cancelled"), "succeeded", None, None),
-    (task("succeeded"), task("failed", error="no judge"), "succeeded", None, "no judge"),
+    (task("succeeded"), task("succeeded", progress=1.0), "succeeded", None, None, None),
+    (task("succeeded"), task("cancelled"), "succeeded", None, None, None),
+    (task("succeeded"), task("failed", error="no judge"), "succeeded", None, "no judge", None),
     # A run queued or running says so, whatever its judge task (the run's own activity wins).
-    (task("queued"), task("running", progress=0.5), "queued", {"kind": "queued", "done": 4, "total": 10}, None),
-    (task("running"), task("queued"), "running", {"kind": "running", "done": 4, "total": 10}, None),
+    (task("queued"), task("running", progress=0.5), "queued", {"kind": "queued", "done": 4, "total": 10}, None, None),
+    (task("running"), task("queued"), "running", {"kind": "running", "done": 4, "total": 10}, None, None),
     # A run that failed, with a judging that failed: nothing more will happen; both say why.
-    (task("failed", error="down"), task("failed", error="no judge"), "failed", None, "no judge"),
+    (task("failed", error="down"), task("failed", error="no judge"), "failed", None, "no judge", None),
+    # A judging that stopped short says how far it got: one that failed in its error, one cancelled on its own.
+    (task("succeeded"), task("failed", error="no judge", state=SHORT), "succeeded", None,
+     "no judge (judged 2 of 4 items; the others keep their earlier scores)", None),
+    (task("succeeded"), task("cancelled", state=SHORT), "succeeded", None, None,
+     "judged 2 of 4 items; the others keep their earlier scores"),
+    # A state of another shape says nothing.
+    (task("succeeded"), task("cancelled", state={"started": True}), "succeeded", None, None, None),
+    (task("succeeded"), task("failed", error="no judge", state=[1]), "succeeded", None, "no judge", None),
 ])
-def test_what_a_run_is_comes_from_its_row_and_its_two_tasks(run_task, judge, status, activity, judge_error):
+def test_what_a_run_is_comes_from_its_row_and_its_two_tasks(run_task, judge, status, activity, judge_error,
+                                                            judge_stopped):
     from evals.runner import state
 
     run = state(RUN, run_task, judge)
-    assert (run["status"], run["activity"], run["judge_error"]) == (status, activity, judge_error)
+    assert (run["status"], run["activity"], run["judge_error"], run["judge_stopped"]) == \
+        (status, activity, judge_error, judge_stopped)
     assert run["error"] == (run_task or {}).get("error") and run["done"] == 4
 
 

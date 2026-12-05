@@ -8332,6 +8332,8 @@ export interface components {
             id: string;
             /** Judge Error */
             judge_error?: string | null;
+            /** Judge Stopped */
+            judge_stopped?: string | null;
             /** Measured */
             measured?: number | null;
             /** Model Id */
@@ -8457,6 +8459,8 @@ export interface components {
             id: string;
             /** Judge Error */
             judge_error?: string | null;
+            /** Judge Stopped */
+            judge_stopped?: string | null;
             /** Measured */
             measured?: number | null;
             /** Model Id */

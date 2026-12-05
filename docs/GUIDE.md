@@ -284,10 +284,11 @@ oldest: the runs for the models in memory finish before another model has to
 be loaded. An eval run's requests carry its priority, so live requests (high
 unless they send `X-Priority`) go first when models compete for memory. Work
 queued when the service stops is still queued when it starts again. An eval
-run the service stopped under goes back in the queue and goes on where it
-stopped (it skips the examples it answered); after a crash it is resumed at
-most twice, so a run that brings the service down cannot do it at every start. A job or a judge that was running is
-marked failed (interrupted): it would start over from scratch. Its retries are
+run or a judging the service stopped under goes back in the queue and goes on
+where it stopped (it skips the examples it answered, the items it judged); after
+a crash it is resumed at most twice, so a run that brings the service down
+cannot do it at every start. A job that was running is marked failed
+(interrupted): it would start over from scratch. Its retries are
 not used for it, and its webhook (`job.finished`) is sent as it is marked.
 
 **Retries and timeouts.** `POST /jobs` and `POST /jobs/schedules` (for the jobs

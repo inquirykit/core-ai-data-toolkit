@@ -193,11 +193,12 @@ export function thresholdText(run: Pick<Run, "threshold" | "measured" | "failed"
   return `${metricLabel(t.metric)} ${run.measured != null ? `${fmtShare(run.measured)} ` : ""}${goal}${failed}`;
 }
 
-/** What a run is doing now, for its row: "Running 3/10", "Judging 2/10", "Queued", why its last judging failed, or
- * its status. */
+/** What a run is doing now, for its row: "Running 3/10", "Judging 2/10", "Queued", why its last judging failed or how
+ * far a cancelled one got, or its status. */
 export function runProgress(run: Run): string {
   const a = run.activity;
   if (!a && run.judge_error) return `Judging failed: ${run.judge_error}`;
+  if (!a && run.judge_stopped) return `Judging cancelled: ${run.judge_stopped}`;
   if (a?.kind === "judging") return `Judging ${a.done ?? 0}/${a.total ?? 0}`;
   if (a?.kind === "running") return `Running ${a.done ?? 0}/${a.total ?? 0}`;
   if (a?.kind === "queued") return "Queued";

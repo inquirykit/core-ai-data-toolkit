@@ -688,8 +688,8 @@ docker compose run --rm core-ai-data-toolkit python main.py restore backup-20261
 A name alone is looked for in `BACKUP_DIR`. The archive is checked first (each file against the size and SHA-256 its
 manifest lists), and refused, with nothing changed, when it does not match. What `DATA_DIR` held is moved into
 `DATA_DIR/before-restore-<time>/`, never deleted; delete it once the restored service runs as it should. The
-backups' folder stays in place. Restoring needs the service stopped: it refuses while another process has the
-database open.
+backups' folder stays in place. A restore that fails part way (a full disk) puts back what was there and says so.
+Restoring needs the service stopped: it refuses while another process has the database open.
 
 ## Example usage
 

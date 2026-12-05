@@ -3,6 +3,8 @@ restored with the service stopped."""
 
 import io
 import json
+import os
+import stat
 import tarfile
 import threading
 from pathlib import Path
@@ -234,6 +236,111 @@ def test_a_damaged_archive_is_refused_before_anything_moves(tmp_path, change, sa
     with pytest.raises(RestoreError, match=said):
         restore(archive, data, keep=[])
     assert [p.name for p in data.iterdir()] == ["toolkit.duckdb"]
+
+
+def _tree(folder: Path) -> dict[str, bytes]:
+    """Every file under ``folder``, by its path in it, with its bytes."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def test_a_truncated_archive_is_refused_before_anything_moves(tmp_path):
+    archive = _archive(tmp_path, {"files/w/b/1": b"x" * 20_000, "secrets.json": b"{}"})
+    with open(archive, "r+b") as f:
+        f.truncate(archive.stat().st_size // 2)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "toolkit.duckdb").write_bytes(b"before")
+    with pytest.raises(RestoreError, match="damaged|not a backup"):
+        restore(archive, data, keep=[])
+    assert [p.name for p in data.iterdir()] == ["toolkit.duckdb"]
+
+
+def test_an_unpack_that_fails_part_way_puts_the_data_back(tmp_path, monkeypatch):
+    archive = _archive(tmp_path, {"files/w/b/1": b"new", "files/w/b/2": b"new", "secrets.json": b"{}"})
+    data = tmp_path / "data"
+    for name in ("toolkit.duckdb", "files/w/b/1", "files/w/b/old", "evidence/keys/k.pem", "backups/backup-x.tar"):
+        (data / name).parent.mkdir(parents=True, exist_ok=True)
+        (data / name).write_bytes(b"before " + name.encode())
+    before = _tree(data)
+    real, made = tarfile.TarFile.makefile, []
+
+    def disk_full_at_the_third(self, tarinfo, targetpath):
+        made.append(targetpath)
+        if len(made) == 3:
+            raise OSError(28, "No space left on device")
+        return real(self, tarinfo, targetpath)
+
+    monkeypatch.setattr(tarfile.TarFile, "makefile", disk_full_at_the_third)
+    with pytest.raises(RestoreError, match="No space left.*as it was"):
+        restore(archive, data, keep=[data / "backups"])
+    assert _tree(data) == before
+    assert not list(data.glob("before-restore-*")) and not (data / "secrets.json").exists()
+
+
+def test_an_unpack_interrupted_part_way_puts_the_data_back_too(tmp_path, monkeypatch):
+    archive = _archive(tmp_path, {"files/w/b/1": b"new", "secrets.json": b"{}"})
+    data = tmp_path / "data"
+    (data / "files/w/b").mkdir(parents=True)
+    (data / "files/w/b/1").write_bytes(b"before")
+    before = _tree(data)
+    real = tarfile.TarFile.makefile
+
+    def interrupted(self, tarinfo, targetpath):
+        if tarinfo.name == "secrets.json":
+            raise KeyboardInterrupt()
+        return real(self, tarinfo, targetpath)
+
+    monkeypatch.setattr(tarfile.TarFile, "makefile", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        restore(archive, data, keep=[])
+    assert _tree(data) == before and not list(data.glob("before-restore-*"))
+
+
+def test_two_restores_in_one_second_set_aside_into_two_folders(tmp_path, monkeypatch):
+    import importlib
+
+    # The module, which backup's restore (the function) hides.
+    monkeypatch.setattr(importlib.import_module("backup.restore").time, "strftime", lambda *args: "before-restore-20250101-000000")
+    archive = _archive(tmp_path, {"secrets.json": b"{}"})
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "toolkit.duckdb").write_bytes(b"before")
+    first = restore(archive, data, keep=[])[1]
+    second = restore(archive, data, keep=[])[1]
+    assert first != second and (first / "toolkit.duckdb").read_bytes() == b"before"
+    assert (second / "toolkit.duckdb").read_bytes() == b"database"
+
+
+def test_a_backups_folder_below_the_top_of_the_data_folder_stays_in_place(tmp_path):
+    archive = _archive(tmp_path, {"files/w/b/1": b"bytes", "store/other": b"restored"})
+    data = tmp_path / "data"
+    backups = data / "store" / "backups"
+    backups.mkdir(parents=True)
+    kept = backups / archive.name
+    kept.write_bytes(archive.read_bytes())
+    (data / "store" / "other").write_bytes(b"before")
+    (data / "store" / "mine").write_bytes(b"before")
+    (data / "toolkit.duckdb").write_bytes(b"before")
+    manifest, aside = restore(kept, data, keep=[backups])
+    assert kept.read_bytes() == archive.read_bytes()
+    assert (data / "toolkit.duckdb").read_bytes() == b"database" and (data / "store/other").read_bytes() == b"restored"
+    assert not (data / "store/mine").exists() and (aside / "store/mine").read_bytes() == b"before"
+    assert (aside / "toolkit.duckdb").read_bytes() == b"before" and not (aside / "store/backups").exists()
+
+
+def test_files_come_back_with_their_modes(tmp_path):
+    source = tmp_path / "source"
+    record = source / "evidence/captures/c1/record.json"
+    record.parent.mkdir(parents=True)
+    record.write_bytes(b"{}")
+    os.chmod(record, 0o444)
+    snapshot = tmp_path / "snap.duckdb"
+    snapshot.write_bytes(b"database")
+    archive = tmp_path / "backup-20250101-000000.tar"
+    write(archive, ("toolkit.duckdb", snapshot), data_files(source, []), "test", Progress())
+    data = tmp_path / "data"
+    restore(archive, data, keep=[])
+    assert stat.S_IMODE((data / "evidence/captures/c1/record.json").stat().st_mode) == 0o444
 
 
 def test_only_the_newest_are_kept(client):

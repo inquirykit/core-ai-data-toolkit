@@ -20,9 +20,10 @@ dev:  ## Start the server with auto-reload
 restore:  ## Restore a backup with the service stopped: make restore FILE=data/backups/backup-....tar
 	uv run main.py restore "$(FILE)"
 
-# The test files spread over every core; a file's tests run in one process, in their order, around its client.
+# The test files spread over every core; a file's tests run in one process, in their order, around its client. The
+# files that took longest last time go first (tests/conftest.py orders them), not xdist's order by number of tests.
 test:  ## Unit tests, Python and frontend (no model downloads, no torch needed)
-	uv run pytest -n auto --dist loadfile
+	uv run pytest -n auto --dist loadfile --no-loadscope-reorder
 	cd frontend && npm test
 
 lint:  ## Unused imports and variables, undefined names (ruff); the wiring's types (pyright on src/api/app.py); the frontend's types (tsc)

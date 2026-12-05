@@ -156,11 +156,40 @@ def model_requests_tagged():
     assert not during, f"The app's model manager answered a request nobody tagged (models/events.py)\n{during[0]}"
 
 
+# The seconds each test took when it last ran, by node ID, kept in pytest's cache: what `make test` orders files by.
+SECONDS_KEY = "toolkit/test_seconds"
+SECONDS: dict[str, float] = {}
+
+
+def pytest_collection_modifyitems(config, items):
+    """Under xdist (`make test`), the files that take longest go to the workers first, so no long one starts last and
+    runs alone while the others wait (xdist's own order, by number of tests, the Makefile turns off). A file's time
+    is the sum of its tests' last times, a test not timed yet counting one second; a file keeps its own order."""
+    cache = getattr(config, "cache", None)
+    if cache is None or not hasattr(config, "workerinput"):
+        return
+    seconds = cache.get(SECONDS_KEY, {})
+    files: dict[str, float] = {}
+    for item in items:
+        file = item.nodeid.split("::")[0]
+        files[file] = files.get(file, 0.0) + seconds.get(item.nodeid, 1.0)
+    items.sort(key=lambda item: -files[item.nodeid.split("::")[0]])
+
+
+def pytest_runtest_logreport(report):
+    """Notes each test's time, its setup and teardown included (on the controller, every worker's tests)."""
+    SECONDS[report.nodeid] = SECONDS.get(report.nodeid, 0.0) + report.duration
+
+
 def pytest_sessionfinish(session):
-    """A database call on the event loop outside any test (a module's client starting or stopping) fails the run."""
+    """A database call on the event loop outside any test (a module's client starting or stopping) fails the run.
+    The tests' times are kept for the next run's order, by the controller, over the times of tests that did not run."""
     if ON_THE_LOOP:
         print(f"\nA database call on the event loop outside a test: make it @on_pool (db/engine.py)\n{ON_THE_LOOP[0]}")
         session.exitstatus = 1
+    cache = getattr(session.config, "cache", None)
+    if SECONDS and cache is not None and not hasattr(session.config, "workerinput"):
+        cache.set(SECONDS_KEY, {**cache.get(SECONDS_KEY, {}), **SECONDS})
 
 
 @pytest.fixture

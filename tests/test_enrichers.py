@@ -217,6 +217,20 @@ def test_runner_renders_placeholders(service, monkeypatch):
     assert "s3cret" not in json.dumps(masked) and "***" in masked["url"]
 
 
+def test_a_key_shown_is_masked_however_the_request_encodes_it(service, monkeypatch):
+    key = "a+b/c=d e&f"
+    monkeypatch.setenv("GEO_KEY", key)
+    s = spec(secret="GEO_KEY", request={"url": "https://geo.test/{value}", "query": {"token": "{secret}"},
+                                        "headers": {"X-Key": "{secret}"}})
+    masked = service.masked_request(s, EntityType.IPV4, "1.1.1.1")
+    # In the query string the key is percent-encoded (a%2Bb%2Fc%3Dd+e%26f): that is masked too.
+    assert masked["url"] == "https://geo.test/1.1.1.1?token=***" and masked["headers"]["X-Key"] == "***"
+    # And in the path, encoded as the path is (p%C3%A4$$%20word).
+    monkeypatch.setenv("GEO_KEY", "pä$$ word")
+    in_path = spec(secret="GEO_KEY", request={"url": "https://geo.test/{secret}/{value}"})
+    assert service.masked_request(in_path, EntityType.IPV4, "1.1.1.1")["url"] == "https://geo.test/***/1.1.1.1"
+
+
 def test_a_value_naming_a_placeholder_is_sent_as_written_never_as_the_key(service, monkeypatch):
     monkeypatch.setenv("GEO_KEY", "s3cret")
     s = spec(secret="GEO_KEY", inputs=["ipv4"], request={

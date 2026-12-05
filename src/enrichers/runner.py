@@ -13,6 +13,7 @@ sources on the local network), because the request templates are editable.
 
 import asyncio
 import collections
+import contextlib
 import copy
 import dataclasses
 import json
@@ -291,12 +292,21 @@ class EnrichService:
                 "body_format": r.body_format}
 
     def masked_request(self, spec: EnricherSpec, type_: EntityType, value: str) -> dict[str, Any]:
-        """``render()`` with the secret replaced by ``***``, for showing in the dashboard."""
+        """``render()`` with the secret replaced by ``***``, as written and as the URL encodes it, for showing in the
+        dashboard."""
         rendered = self.render(spec, type_, value)
-        secret = (spec.secret and os.environ.get(spec.secret)) or None
+        secret = (spec.secret and os.environ.get(spec.secret)) or ""
+        # In the URL the key is percent-encoded, in a query string (a + as %2B) otherwise than in the path (a space as
+        # %20, a $ as it is): each as httpx encodes it.
+        encoded = {secret, str(httpx.QueryParams({"": secret}))[1:]}
+        with contextlib.suppress(httpx.InvalidURL):  # a ? or # in it: it ends the path, and no form of it is whole
+            encoded.add(httpx.URL(path="/" + secret).raw_path.decode()[1:])
+        forms = sorted(encoded, key=len, reverse=True) if secret else []
 
         def mask(text: str) -> str:
-            return text.replace(secret, "***") if secret else text
+            for form in forms:
+                text = text.replace(form, "***")
+            return text
 
         return {
             "method": rendered["method"],

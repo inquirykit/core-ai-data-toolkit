@@ -1,9 +1,10 @@
 // /admin#/backups, a tab of Settings: the backups of the database and the data
-// folder (GET /admin/backups), taken now or on a schedule, downloaded or
-// deleted, and how to restore one (with the service stopped). Logic in
-// backups.ts.
+// folder (GET /admin/backups), each sealed or plain, taken now or on a
+// schedule, downloaded or deleted, and how to restore one (with the service
+// stopped). Logic in backups.ts.
 import { useState, type FormEvent } from "react";
-import { DatabaseBackup, Download } from "lucide-react";
+import { DatabaseBackup, Download, Lock } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAction } from "../../shared/action";
@@ -31,7 +32,7 @@ export function BackupsSection() {
     <section className="grid min-w-0 gap-5">
       <BackupsCard data={data} error={errorText(query.error)} onRefresh={query.refetch} />
       {data && <ScheduleCard key={data.schedule?.id ?? "none"} schedule={data.schedule} />}
-      <RestoreCard folder={data?.folder ?? "DATA_DIR/backups"} />
+      <RestoreCard folder={data?.folder ?? "DATA_DIR/backups"} sealed={Boolean(data?.recipients.length)} />
     </section>
   );
 }
@@ -51,6 +52,21 @@ function BackupsCard(props: { data: Listing | null; error: string; onRefresh(): 
   const columns: GridColumn<Backup>[] = [
     { key: "created", label: "Made", className: "whitespace-nowrap tabular-nums", title: (b) => fmtClock(b.created, true), render: (b) => fmtAgo(b.created) },
     { key: "name", label: "Archive", className: "font-mono text-[13px]", render: (b) => b.name },
+    {
+      key: "sealed",
+      label: "",
+      render: (b) =>
+        b.sealed ? (
+          <Badge variant="secondary" title="Sealed with age: only an identity of its recipients opens it">
+            <Lock aria-hidden="true" />
+            Sealed
+          </Badge>
+        ) : (
+          <Badge variant="outline" title="Plain: whoever has the file can read it">
+            Plain
+          </Badge>
+        ),
+    },
     { key: "size", label: "Size", align: "right", render: (b) => fmtBytes(b.size) },
     {
       key: "actions",
@@ -72,6 +88,11 @@ function BackupsCard(props: { data: Listing | null; error: string; onRefresh(): 
       description={(d) => (
         <>
           {plural(d.backups.length, "backup")} in <span className="[overflow-wrap:anywhere]">{d.folder}</span> · {d.keep ? `the newest ${d.keep} kept` : "every one kept"}
+          <br />
+          {d.recipients.length ? `Sealed to ${plural(d.recipients.length, "recipient")}: every restore needs one of their identities.` : "Archives are plain."}{" "}
+          <a className="underline-offset-2 hover:text-foreground hover:underline" href="#/settings">
+            BACKUP_RECIPIENTS in Settings
+          </a>
         </>
       )}
       data={props.data}
@@ -157,18 +178,30 @@ function ScheduleCard({ schedule }: { schedule: Schedule | null }) {
   );
 }
 
-function RestoreCard({ folder }: { folder: string }) {
+function RestoreCard({ folder, sealed }: { folder: string; sealed: boolean }) {
+  const name = `backup-YYYYMMDD-HHMMSS.tar.zst${sealed ? ".age" : ""}`;
+  const identity = sealed ? " IDENTITY=key.txt" : "";
+  const commands = [
+    `make restore FILE=${folder}/${name}${identity}`,
+    "# in the container, stopped (make down):",
+    `docker compose run --rm${sealed ? " -T" : ""} core-ai-data-toolkit python main.py restore ${name}${sealed ? " --identity - < key.txt" : ""}`,
+    "# check one now and then, changing nothing (the service may run):",
+    `uv run main.py restore --check ${folder}/${name}${sealed ? " --identity key.txt" : ""}`,
+    "# by hand, without the service:",
+    sealed ? `age -d -i key.txt ${name} | zstd -d | tar -x --exclude backup-keys.json` : `tar --zstd -xf ${name}`,
+  ];
   return (
     <Card className="gap-4">
       <CardHeader>
         <CardTitle>Restoring one</CardTitle>
         <CardDescription>
           With the service stopped. The archive is checked first; what the data folder held is moved into before-restore-&lt;time&gt; inside it, never deleted. The .env file, model_servers.toml and the master key of
-          the saved API keys are not in a backup.
+          the saved API keys are not in a backup. A sealed archive opens only with the identity (AGE-SECRET-KEY-1...) of a recipient it was sealed to, on every restore, here too: keep it off this machine. By hand,
+          delete what the manifest's skipped names.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <CodeBlock wrap className="text-xs">{`make restore FILE=${folder}/backup-YYYYMMDD-HHMMSS.tar.zst\n# in the container, stopped (make down):\ndocker compose run --rm core-ai-data-toolkit python main.py restore backup-YYYYMMDD-HHMMSS.tar.zst`}</CodeBlock>
+        <CodeBlock wrap className="text-xs">{commands.join("\n")}</CodeBlock>
       </CardContent>
     </Card>
   );

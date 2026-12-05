@@ -84,13 +84,16 @@ def identities(text: str) -> list[X25519PrivateKey]:
     blank lines and ``#`` comments. ValueError for a line of another kind (a plugin's or post-quantum identity), or
     a file of none."""
     found = []
-    for line in text.splitlines():
+    for n, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         if not line.startswith("AGE-SECRET-KEY-1"):
-            raise ValueError("Only age X25519 identities (AGE-SECRET-KEY-1...) are taken, one per line")
-        found.append(X25519PrivateKey.from_private_bytes(agekeys.decode("age-secret-key-", line)))
+            raise ValueError(f"line {n}: only age X25519 identities (AGE-SECRET-KEY-1...) are taken, one per line")
+        try:
+            found.append(X25519PrivateKey.from_private_bytes(agekeys.decode("age-secret-key-", line)))
+        except ValueError as e:
+            raise ValueError(f"line {n}: {e}") from None
     if not found:
         raise ValueError("The identity file holds no identity (AGE-SECRET-KEY-1...)")
     return found

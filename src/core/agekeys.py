@@ -29,16 +29,17 @@ def _expanded(hrp: str) -> list[int]:
 
 def decode(hrp: str, text: str) -> bytes:
     """The 32-byte key ``text`` holds under the prefix ``hrp`` ("age", "age-secret-key-"). ValueError, saying what is
-    wrong, for another prefix, mixed case, a bad checksum, padding left over or another length."""
+    wrong, for another prefix, mixed case, a bad checksum, padding left over or another length; never with the text,
+    which may be a secret key."""
     if text not in (text.lower(), text.upper()):
-        raise ValueError(f"{text!r} mixes upper and lower case")
+        raise ValueError("the key mixes upper and lower case")
     lowered = text.lower()
     found, _, rest = lowered.rpartition("1")
     if found != hrp:
-        raise ValueError(f"{text!r} is not an age key of the kind {hrp}1...")
+        raise ValueError(f"the key is not an age key of the kind {hrp}1...")
     data = [CHARSET.find(c) for c in rest]
     if -1 in data or len(data) < 6 or _polymod(_expanded(hrp) + data) != 1:
-        raise ValueError(f"{text!r} is mistyped: its checksum does not match")
+        raise ValueError("the key is mistyped: its checksum does not match")
     acc = bits = 0
     out = bytearray()
     for v in data[:-6]:
@@ -47,7 +48,7 @@ def decode(hrp: str, text: str) -> bytes:
             bits -= 8
             out.append(acc >> bits & 0xFF)
     if bits >= 5 or acc & ((1 << bits) - 1) or len(out) != 32:
-        raise ValueError(f"{text!r} does not hold a key of 32 bytes")
+        raise ValueError("the key does not hold 32 bytes")
     return bytes(out)
 
 

@@ -182,3 +182,11 @@ def test_an_identity_file_takes_comments_and_refuses_other_kinds():
     for text in ("", "# only a comment", "AGE-PLUGIN-YUBIKEY-1QQQQ", to):
         with pytest.raises(ValueError):
             identities(text)
+
+
+def test_a_mistyped_identity_is_told_without_its_text():
+    identity, _ = _key()
+    for typo in (identity[:-1] + ("Q" if identity[-1] != "Q" else "P"), identity[:20] + identity[20:].lower()):
+        with pytest.raises(ValueError) as refused:
+            identities(f"# a comment\n{typo}")
+        assert str(refused.value).startswith("line 2: ") and identity[16:40] not in str(refused.value).upper()

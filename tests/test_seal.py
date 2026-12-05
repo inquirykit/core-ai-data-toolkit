@@ -2,8 +2,9 @@
 both ways, since the vectors cannot test sealing; strict about every way a file can be cut, changed or mistyped.
 
 tests/data/age/ holds the vectors of https://github.com/C2SP/CCTV, age/testdata, at b88c4b2 (2026-11-01), that apply
-here: every one but the armored, the scrypt (passphrase) and the post-quantum (AGE-SECRET-KEY-PQ) ones. To refresh
-them, copy those again from a newer commit and say which here."""
+here: every one but the armored, the scrypt (passphrase) and the post-quantum (AGE-SECRET-KEY-PQ) ones, and
+scrypt_and_x25519, which opens with an identity. To refresh them, copy those again from a newer commit and say which
+here."""
 
 import hashlib
 import io
@@ -190,3 +191,11 @@ def test_a_mistyped_identity_is_told_without_its_text():
         with pytest.raises(ValueError) as refused:
             identities(f"# a comment\n{typo}")
         assert str(refused.value).startswith("line 2: ") and identity[16:40] not in str(refused.value).upper()
+
+
+def test_a_header_of_too_many_stanzas_is_refused_early():
+    identity, to = _key()
+    sealed = _sealed(b"payload", [to], "1")
+    many = sealed.replace(b"\n---", b"\n" + b"-> grease\n\n" * 1001 + b"---", 1)
+    with pytest.raises(SealError, match="more than 1000 stanzas"):
+        Opening(io.BytesIO(many), identities(identity))

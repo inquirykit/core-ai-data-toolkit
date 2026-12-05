@@ -41,8 +41,9 @@ TAG = 16
 ARGUMENT = re.compile(rb"[\x21-\x7e]+")
 COLUMNS = 64
 BASE64 = re.compile(rb"[A-Za-z0-9+/]*")
-# No header line is longer than this: a file that is not age stops being read early.
+# No header line is longer than this, nor has a header more stanzas: a file that is not age stops being read early.
 LONGEST_LINE = 4096
+MOST_STANZAS = 1000
 
 
 class SealError(Exception):
@@ -210,9 +211,13 @@ class Opening:
                 if len(row) < COLUMNS:
                     break
             stanzas.append((arguments, body))
+            if len(stanzas) > MOST_STANZAS:
+                raise SealError(f"The header is damaged: more than {MOST_STANZAS} stanzas")
             line = self._line()
         if not stanzas or not line.startswith(b"--- "):
             raise SealError("The header is damaged: no stanza, or no MAC")
+        if len(stanzas) > 1 and any(arguments[0] == b"scrypt" for arguments, _ in stanzas):
+            raise SealError("The header is damaged: an scrypt stanza must be alone")
         mac = _unb64(line[4:])
         if len(mac) != 32:
             raise SealError("The header is damaged: its MAC")

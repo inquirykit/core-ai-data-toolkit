@@ -524,6 +524,8 @@ class EvidenceStore(DocumentStore):
         tables.keep(KEPT, OWNER)
         self.files = files
         self.signer = signer
+        # A signing key is made only while no record is signed with one.
+        signer.signed = self._signed_any
         self.version = version
         self._ledgers: dict[str, Ledger] = {}
         self._ledgers_lock = threading.Lock()
@@ -559,3 +561,7 @@ class EvidenceStore(DocumentStore):
         return [self._ledger_of(r["name"]) for r in self._records() if self._t.has_table(r["name"], "evidence_captures")]
 
     ledgers = on_pool(_all_ledgers)
+
+    def _signed_any(self) -> bool:
+        """Whether any workspace's ledger holds a record."""
+        return any(ledger._select(f"SELECT 1 FROM {ledger._captures} LIMIT 1") for ledger in self._all_ledgers())

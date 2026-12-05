@@ -3,18 +3,26 @@ The Ed25519 key that signs every capture record.
 
 A PKCS#8 PEM file (mode 0600), made on first use, so it can be inspected and
 used with ``openssl pkeyutl``; the public key is written beside it for
-verifiers. For real casework, move the key into a keychain, TPM or hardware
+verifiers. Both are flushed to the disk when made, before the first record is
+signed. A key is made only while no record is signed: once one is, a key file
+gone is refused, never replaced, since every earlier record would then read as
+one whose signature does not verify. What needs the public half alone (verify,
+an export, GET /evidence/public-key) reads it from the file beside it then. For real casework, move the key into a keychain, TPM or hardware
 token: only ``Signer.sign`` would change.
 """
 
 import hashlib
 import os
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+from core.errors import Unavailable
+from core.uploads import sync_folder, synced
 
 
 def public_key_file(key_file: Path) -> Path:
@@ -50,10 +58,12 @@ def load_public_key(pem: str) -> Ed25519PublicKey:
 
 
 class Signer:
-    """The signing key, read from (or first written to) ``key_file``."""
+    """The signing key, read from (or first written to) ``key_file``. ``signed`` says whether any record is signed
+    yet (the evidence store sets it): a key is made only while none is."""
 
     def __init__(self, key_file: Path):
         self.key_file = Path(key_file)
+        self.signed: Callable[[], bool] = lambda: False
         self._key = None
         self._lock = threading.Lock()
 
@@ -70,6 +80,10 @@ class Signer:
             key = serialization.load_pem_private_key(path.read_bytes(), password=None)
             if not isinstance(key, Ed25519PrivateKey):
                 raise ValueError(f"{path} is not an Ed25519 private key")
+        elif self.signed():
+            raise Unavailable(f"The evidence signing key {path} is gone, but records are signed with it: put the file "
+                              "back (from a backup). No new key is made, as every earlier record would then fail to "
+                              "verify")
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             os.chmod(path.parent, 0o700)
@@ -80,8 +94,14 @@ class Signer:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(pem)
-        # Always (re)write the public key, so verifiers have it next to the log.
-        public_key_file(path).write_text(self.public_pem_of(key))
+                synced(f)
+        # The public key beside it, so verifiers have it next to the log: written when it is not there as it should be.
+        public, public_pem = public_key_file(path), self.public_pem_of(key).encode()
+        if not public.is_file() or public.read_bytes() != public_pem:
+            with open(public, "wb") as f:
+                f.write(public_pem)
+                synced(f)
+            sync_folder(path.parent)
         return key
 
     @staticmethod
@@ -96,11 +116,20 @@ class Signer:
 
     @property
     def public_key(self) -> Ed25519PublicKey:
-        return self._load().public_key()
+        """The key's public half; with the key file gone (and records signed), the one written beside it."""
+        try:
+            return self._load().public_key()
+        except Unavailable:
+            public = public_key_file(self.key_file)
+            if not public.is_file():
+                raise
+            return load_public_key(public.read_text())
 
     @property
     def public_pem(self) -> str:
-        return self.public_pem_of(self._load())
+        return self.public_key.public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        ).decode()
 
     @property
     def fingerprint(self) -> str:

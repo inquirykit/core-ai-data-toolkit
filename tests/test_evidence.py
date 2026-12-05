@@ -498,6 +498,55 @@ def test_an_export_names_the_files_a_capture_lacks_on_disk(tmp_path):
     assert about["captures"][0]["missing"] == ["record.sig", "record.tsr", "artifacts/page.html"]
 
 
+def own_store(database, root: Path):
+    """An evidence store of its own over ``database``, its files and key under ``root``."""
+    from db.tables import TableStore
+    from evidence import CaptureFiles, EvidenceStore, Signer
+
+    return EvidenceStore(database, TableStore(database), CaptureFiles(root / "evidence"), Signer(root / "key.pem"), "t")
+
+
+def artifact(name: str, data: bytes):
+    from evidence import VerifiedArtifact
+
+    return VerifiedArtifact(name, "text/html", sha(data), data)
+
+
+def test_a_lost_signing_key_is_not_replaced_while_records_hold_its_signatures(own_db, tmp_path):
+    from core.errors import Unavailable
+    from evidence.verify import verify_all
+
+    store = own_store(own_db, tmp_path)
+    ledger = store._ledger_of("default")
+    # A ledger without records makes its key on first use.
+    ledger._append("inbox", {}, [artifact("a.html", b"a")], {})
+    (tmp_path / "key.pem").unlink()
+    again = own_store(own_db, tmp_path)._ledger_of("default")
+    # A new key would make every earlier record read as one whose signature does not verify: refused, naming the file.
+    with pytest.raises(Unavailable, match="key.pem"):
+        again._append("inbox", {}, [artifact("b.html", b"b")], {})
+    assert not (tmp_path / "key.pem").exists()
+    assert own_db.open().rows('SELECT count(*) AS n FROM "default"."evidence_captures"')[0]["n"] == 1
+    # What needs the public half alone reads it from the file beside the key: the records still verify and export.
+    assert again.signer.public_pem == store.signer.public_pem
+    assert verify_all(again)["errors"] == 0
+    asyncio.run(again.export_case("inbox", tmp_path / "case.zip"))
+
+
+def test_a_new_signing_key_and_its_folder_are_on_disk_before_its_first_record(own_db, tmp_path, monkeypatch):
+    synced, real_fsync = set(), os.fsync
+
+    def fsync(fd):
+        st = os.fstat(fd)
+        synced.add((st.st_dev, st.st_ino))
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    own_store(own_db, tmp_path)._ledger_of("default")._append("inbox", {}, [artifact("a.html", b"a")], {})
+    for path in (tmp_path / "key.pem", tmp_path / "key.pub.pem", tmp_path):
+        assert (path.stat().st_dev, path.stat().st_ino) in synced, path
+
+
 def test_todos_belong_to_the_case(client):
     case_id = client.post("/evidence/cases", json={"name": "Todo case"}).json()["case"]["id"]
     a = upload(client, metadata(case_id)).json()

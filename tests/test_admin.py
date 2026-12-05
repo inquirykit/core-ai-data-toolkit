@@ -139,6 +139,19 @@ def test_config_hides_keys_and_lists_warnings(client, monkeypatch):
     assert any("ALLOWED_MODELS" in w for w in body["warnings"])
 
 
+def test_warns_of_short_keys_and_of_one_key_for_both(monkeypatch):
+    monkeypatch.setattr(Config, "API_KEY", "a-client-key-long-enough")
+    monkeypatch.setattr(Config, "ADMIN_API_KEY", "an-admin-key-long-enough")
+    assert not any("_API_KEY" in w and ("short" in w or "same" in w) for w in Config.warnings())
+    monkeypatch.setattr(Config, "ADMIN_API_KEY", "a-client-key-long-enough")
+    assert any("ADMIN_API_KEY is the same as API_KEY" in w for w in Config.warnings())
+    monkeypatch.setattr(Config, "API_KEY", "short")
+    monkeypatch.setattr(Config, "ADMIN_API_KEY", "short-too")
+    said = Config.warnings()
+    assert any(w.startswith("API_KEY is shorter than 16") for w in said)
+    assert any(w.startswith("ADMIN_API_KEY is shorter than 16") for w in said)
+
+
 def test_warns_of_cpu_torch_beside_a_gpu(monkeypatch):
     from core import config
     monkeypatch.setattr(config.metadata, "version", lambda name: "2.15.0+cpu")

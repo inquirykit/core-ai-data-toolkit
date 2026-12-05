@@ -96,6 +96,8 @@ def memory(text: str) -> str:
 LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
 
+# A key shorter than this is warned of (Config.warnings), not refused: the tests set short ones.
+MIN_KEY_CHARS = 16
 # The devices DEFAULT_DEVICE may name: cuda is the first GPU, the one whose memory is measured (models/device.py).
 DEVICES = ("auto", "cpu", "cuda", "mps")
 
@@ -420,6 +422,12 @@ class Config:
         elif not cls.ADMIN_API_KEY:
             found.append("ADMIN_API_KEY is not set: anyone with API_KEY can load, unload and clear models" if cls.API_KEY
                          else "ADMIN_API_KEY is not set: the admin's routes accept unauthenticated requests")
+        if cls.API_KEY and cls.ADMIN_API_KEY == cls.API_KEY:
+            found.append("ADMIN_API_KEY is the same as API_KEY: every client that holds API_KEY is the admin")
+        for name in ("API_KEY", "ADMIN_API_KEY"):
+            key = getattr(cls, name)
+            if key and len(key) < MIN_KEY_CHARS:
+                found.append(f"{name} is shorter than {MIN_KEY_CHARS} characters: it can be guessed")
         if not cls.ALLOWED_MODELS:
             found.append("ALLOWED_MODELS is empty: clients can make the server download any Hub model")
         if "*" in cls.CORS_ORIGINS:

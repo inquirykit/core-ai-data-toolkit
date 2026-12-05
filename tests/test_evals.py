@@ -6,16 +6,10 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-
-from pydantic_ai.messages import ModelResponse, ToolCallPart  # noqa: E402
-from pydantic_ai.models.function import FunctionModel  # noqa: E402
-from pydantic_ai.retries import RetryConfig  # noqa: E402
-from tenacity import stop_after_attempt  # noqa: E402
-
 from api import app as app_module  # noqa: E402
 from core.config import Config  # noqa: E402
 from db.tables import encode_cursor  # noqa: E402
-from evals import judge as judging, scoring  # noqa: E402
+from evals import scoring  # noqa: E402
 from models.capture import compact, compacted, input_text, output_text, text_of  # noqa: E402
 from evals.scoring import METRICS, score_metric  # noqa: E402
 from evals.store import EvalStore  # noqa: E402
@@ -28,7 +22,10 @@ from tests.waits import until, until_async  # noqa: E402
 
 def fake_judge(failing_on: str = ""):
     """A judge (a pydantic-ai FunctionModel) that scores every answer 0.75 and prefers the longer of two, and that
-    fails on a prompt containing ``failing_on``."""
+    fails on a prompt containing ``failing_on``. pydantic-ai is imported here, as the service does (evals/runner.py):
+    at the top it would cost every test process 0.7 s of collection."""
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
 
     def reply(messages, info):
         prompt = "".join(str(getattr(part, "content", "")) for m in messages for part in m.parts)
@@ -418,6 +415,11 @@ def finished(client, run_id):
 
 
 def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
+    from pydantic_ai.retries import RetryConfig
+    from tenacity import stop_after_attempt
+
+    from evals import judge as judging
+
     # The judge is a pydantic-ai model; here a function, in place of the endpoint. No waiting between its retries.
     monkeypatch.setattr(judging, "judge_model", lambda judge, local: fake_judge(failing_on="three"))
     monkeypatch.setattr(judging, "JUDGE_RETRY", RetryConfig(stop=stop_after_attempt(2), reraise=True))

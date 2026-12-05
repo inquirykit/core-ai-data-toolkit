@@ -42,8 +42,9 @@ os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
 import pytest
 
 
-# Set by pytest for each test, and by torch when a model first loads: not a test's to put back.
-NOT_THE_TESTS = {"PYTEST_CURRENT_TEST", "TORCHINDUCTOR_CACHE_DIR"}
+# Set by pytest for each test, by torch when a model first loads, and by evals/judge.py when first imported: not a
+# test's to put back.
+NOT_THE_TESTS = {"PYTEST_CURRENT_TEST", "TORCHINDUCTOR_CACHE_DIR", "PYDANTIC_AI_NO_BANNER"}
 
 
 @pytest.fixture(autouse=True)

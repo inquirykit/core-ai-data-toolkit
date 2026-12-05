@@ -13,7 +13,6 @@ sources on the local network), because the request templates are editable.
 
 import asyncio
 import collections
-import contextlib
 import copy
 import dataclasses
 import json
@@ -279,11 +278,13 @@ class EnrichService:
         assert r is not None
         value = apply_filters(value, spec.value_filters)
         secret = (spec.secret and os.environ.get(spec.secret)) or ""
-        encoded = quote(value, safe="")
 
         def fill(template: str, encode: bool) -> str:
-            # In one pass, so what goes in is never read again: a value of "{secret}" is that text, not the key.
-            filled = {"{value}": encoded if encode else value, "{secret}": secret, "{type}": type_.value}
+            # In one pass, so what goes in is never read again: a value of "{secret}" is that text, not the key. In the
+            # URL each is percent-encoded, so the source reads it as it is: a key's + not as a space, its / not as a
+            # path's.
+            filled = {"{value}": quote(value, safe="") if encode else value,
+                      "{secret}": quote(secret, safe="") if encode else secret, "{type}": type_.value}
             return PLACEHOLDER.sub(lambda m: filled[m.group(0)], template)
 
         params = {k: fill(v, False) for k, v in r.query.items()}
@@ -303,11 +304,8 @@ class EnrichService:
         dashboard."""
         rendered = self.render(spec, type_, value)
         secret = (spec.secret and os.environ.get(spec.secret)) or ""
-        # In the URL the key is percent-encoded, in a query string (a + as %2B) otherwise than in the path (a space as
-        # %20, a $ as it is): each as httpx encodes it.
-        encoded = {secret, str(httpx.QueryParams({"": secret}))[1:]}
-        with contextlib.suppress(httpx.InvalidURL):  # a ? or # in it: it ends the path, and no form of it is whole
-            encoded.add(httpx.URL(path="/" + secret).raw_path.decode()[1:])
+        # As written (a header), as the template's URL holds it (quote()) and as the params encode it (a space as +).
+        encoded = {secret, quote(secret, safe=""), str(httpx.QueryParams({"": secret}))[1:]}
         forms = sorted(encoded, key=len, reverse=True) if secret else []
 
         def mask(text: str) -> str:
@@ -317,7 +315,7 @@ class EnrichService:
 
         return {
             "method": rendered["method"],
-            "url": mask(str(httpx.URL(rendered["url"], params=rendered["params"]))),
+            "url": mask(_full_url(rendered)),
             "headers": {k: mask(v) for k, v in rendered["headers"].items()},
         }
 
@@ -328,7 +326,7 @@ class EnrichService:
 
     async def _run_http(self, spec: EnricherSpec, type_: EntityType, value: str) -> dict[str, Any]:
         rendered = self.render(spec, type_, value)
-        url = str(httpx.URL(rendered["url"], params=rendered["params"]))
+        url = _full_url(rendered)
         method, headers, body = rendered["method"], rendered["headers"], rendered["body"]
         timeout = httpx.Timeout(spec.timeout)
         for _ in range(MAX_REDIRECTS + 1):
@@ -393,6 +391,16 @@ class EnrichService:
             await self._client.aclose()
             self._client = None
         self.cache.close()
+
+
+def _full_url(rendered: dict[str, Any]) -> str:
+    """A rendered request's URL with its params after the query its template holds, which is left as written: parsed
+    and encoded again, its + would become a space's, and a key written there another text."""
+    url = httpx.URL(rendered["url"])
+    if not rendered["params"]:
+        return str(url)
+    params = str(httpx.QueryParams(rendered["params"])).encode()
+    return str(url.copy_with(query=url.query + b"&" + params if url.query else params))
 
 
 def _check_names(known: dict[str, Entry], names: list[str]) -> None:

@@ -231,6 +231,27 @@ def test_a_key_shown_is_masked_however_the_request_encodes_it(service, monkeypat
     assert service.masked_request(in_path, EntityType.IPV4, "1.1.1.1")["url"] == "https://geo.test/***/1.1.1.1"
 
 
+def test_a_query_written_in_the_url_is_sent_beside_the_specs_params(service, monkeypatch):
+    monkeypatch.setenv("GEO_KEY", "s3cret")
+    s = spec(secret="GEO_KEY", request={"url": "https://geo.test/{value}?token={secret}&fmt=json",
+                                        "query": {"lang": "en"}})
+    run(service.run_one(Entry(s, False, False), EntityType.IPV4, "1.1.1.1"))
+    assert str(service.source.requests[-1].url) == "https://geo.test/1.1.1.1?token=s3cret&fmt=json&lang=en"
+    shown = service.masked_request(s, EntityType.IPV4, "1.1.1.1")["url"]
+    assert shown == "https://geo.test/1.1.1.1?token=***&fmt=json&lang=en"
+
+
+def test_a_key_in_the_url_is_sent_encoded_so_the_source_reads_it_as_it_is(service, monkeypatch):
+    """A base64 key's + would be a space to the source, its / a new path segment."""
+    monkeypatch.setenv("GEO_KEY", "s3+cr/et=")
+    s = spec(secret="GEO_KEY", request={"url": "https://geo.test/{secret}/{value}?k={secret}", "query": {"q": "x"}})
+    run(service.run_one(Entry(s, False, False), EntityType.IPV4, "1.1.1.1"))
+    sent = service.source.requests[-1].url
+    assert sent.raw_path.decode().startswith("/s3%2Bcr%2Fet%3D/1.1.1.1?") and sent.params["k"] == "s3+cr/et="
+    shown = service.masked_request(s, EntityType.IPV4, "1.1.1.1")["url"]
+    assert shown == "https://geo.test/***/1.1.1.1?k=***&q=x"
+
+
 def test_a_value_naming_a_placeholder_is_sent_as_written_never_as_the_key(service, monkeypatch):
     monkeypatch.setenv("GEO_KEY", "s3cret")
     s = spec(secret="GEO_KEY", inputs=["ipv4"], request={

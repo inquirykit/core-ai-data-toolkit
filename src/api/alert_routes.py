@@ -30,7 +30,7 @@ async def list_alerts(alerts: deps.Alerts) -> dict[str, Any]:
 @router.put("/{name}", **responses.answering(responses.AlertRule))
 async def put_alert(alerts: deps.Alerts, name: str, rule: Rule) -> dict[str, Any]:
     """Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at
-    the next check. 400 for a filter its measure does not take, a missing one it needs (hours_since_ok's kind), or a
+    the next check; one disabled while firing sends ``alert.resolved`` now, its ``reason`` "disabled". 400 for a filter its measure does not take, a missing one it needs (hours_since_ok's kind), or a
     kind of task or a task the service has none of."""
     if rule.name != name:
         raise Refused(f"The body names {rule.name!r}, the path {name!r}")
@@ -39,7 +39,7 @@ async def put_alert(alerts: deps.Alerts, name: str, rule: Rule) -> dict[str, Any
 
 @router.delete("/{name}", status_code=204, response_class=Response)
 async def delete_alert(alerts: deps.Alerts, name: str):
-    """Delete a rule. One firing sends no ``alert.resolved``."""
+    """Delete a rule. One firing sends ``alert.resolved`` first, its ``reason`` "deleted"."""
     await alerts.delete(name)
 
 

@@ -78,14 +78,14 @@ export interface paths {
         /**
          * Put Alert
          * @description Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at
-         *     the next check. 400 for a filter its measure does not take, a missing one it needs (hours_since_ok's kind), or a
+         *     the next check; one disabled while firing sends ``alert.resolved`` now, its ``reason`` "disabled". 400 for a filter its measure does not take, a missing one it needs (hours_since_ok's kind), or a
          *     kind of task or a task the service has none of.
          */
         put: operations["put_alert_admin_alerts__name__put"];
         post?: never;
         /**
          * Delete Alert
-         * @description Delete a rule. One firing sends no ``alert.resolved``.
+         * @description Delete a rule. One firing sends ``alert.resolved`` first, its ``reason`` "deleted".
          */
         delete: operations["delete_alert_admin_alerts__name__delete"];
         options?: never;
@@ -3987,7 +3987,7 @@ export interface components {
             description: string;
             /**
              * Enabled
-             * @description Off, it is not checked, and keeps its state
+             * @description Off, it is not checked; one firing is resolved
              * @default true
              */
             enabled: boolean;
@@ -8256,7 +8256,7 @@ export interface components {
             description?: string;
             /**
              * Enabled
-             * @description Off, it is not checked, and keeps its state
+             * @description Off, it is not checked; one firing is resolved
              * @default true
              */
             enabled?: boolean;

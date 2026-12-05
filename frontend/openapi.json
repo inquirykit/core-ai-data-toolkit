@@ -308,7 +308,7 @@
           },
           "enabled": {
             "default": true,
-            "description": "Off, it is not checked, and keeps its state",
+            "description": "Off, it is not checked; one firing is resolved",
             "title": "Enabled",
             "type": "boolean"
           },
@@ -10961,7 +10961,7 @@
           },
           "enabled": {
             "default": true,
-            "description": "Off, it is not checked, and keeps its state",
+            "description": "Off, it is not checked; one firing is resolved",
             "title": "Enabled",
             "type": "boolean"
           },
@@ -19241,7 +19241,7 @@
     },
     "/admin/alerts/{name}": {
       "delete": {
-        "description": "Delete a rule. One firing sends no ``alert.resolved``.",
+        "description": "Delete a rule. One firing sends ``alert.resolved`` first, its ``reason`` \"deleted\".",
         "operationId": "delete_alert_admin_alerts__name__delete",
         "parameters": [
           {
@@ -19293,7 +19293,7 @@
         ]
       },
       "put": {
-        "description": "Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at\nthe next check. 400 for a filter its measure does not take, a missing one it needs (hours_since_ok's kind), or a\nkind of task or a task the service has none of.",
+        "description": "Create or replace a rule. A replaced one keeps its state, so a threshold raised past the value resolves it at\nthe next check; one disabled while firing sends ``alert.resolved`` now, its ``reason`` \"disabled\". 400 for a filter its measure does not take, a missing one it needs (hours_since_ok's kind), or a\nkind of task or a task the service has none of.",
         "operationId": "put_alert_admin_alerts__name__put",
         "parameters": [
           {

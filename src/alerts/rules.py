@@ -16,9 +16,12 @@ ok ``alert.resolved``, as webhooks (tasks/webhooks.py), so the endpoints that
 name them hear. A measure with nothing to judge (no requests to take a
 percentile of) is ok; one that cannot be read keeps the state as it was and
 notes the error. Changing a rule keeps its state, so a threshold raised past
-the value resolves it at the next check.
+the value resolves it at the next check. A firing rule disabled or deleted
+is checked no more, so it sends ``alert.resolved`` then (its ``reason``
+says which), and a receiver's incident does not stay open.
 """
 
+import asyncio
 import logging
 import math
 import operator
@@ -64,7 +67,7 @@ class Rule(NoExtra):
     op: Literal[">", ">=", "<", "<="] = Field(">", description="It fires when the value is this to the threshold")
     threshold: float = Field(..., allow_inf_nan=False)
     every_s: float = Field(60, ge=30, le=86400, description="Seconds between checks")
-    enabled: bool = Field(True, description="Off, it is not checked, and keeps its state")
+    enabled: bool = Field(True, description="Off, it is not checked; one firing is resolved")
 
     @model_validator(mode="after")
     def filters_it_takes(self) -> "Rule":
@@ -88,6 +91,11 @@ def _finite(value: float | None) -> float | None:
     return value if value is not None and math.isfinite(value) else None
 
 
+def _rule(saved: dict[str, Any]) -> Rule:
+    """The rule of a saved spec, without its state."""
+    return Rule.model_validate({k: saved[k] for k in Rule.model_fields if k in saved})
+
+
 class Alerts(SpecStore):
     """The rules and their states, in ``tk_alert`` (the service's own, scope ""), and their checks."""
 
@@ -98,7 +106,19 @@ class Alerts(SpecStore):
         super().__init__(database)
         self.sources = sources
         self.webhooks = webhooks
+        # Held by a save, a delete, and a check's deciding what changed: a check works from the rule as it is then,
+        # never from one a save or delete replaced while its measure was read. One per event loop (``_changing``).
+        self._loop_lock: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
         webhooks.declare(FIRED, RESOLVED)
+
+    @property
+    def _changing(self) -> asyncio.Lock:
+        """The lock of the running loop: an asyncio.Lock serves only the loop it was first waited in, and the app's
+        lifespan runs in a new loop for each TestClient."""
+        loop = asyncio.get_running_loop()
+        if self._loop_lock is None or self._loop_lock[0] is not loop:
+            self._loop_lock = (loop, asyncio.Lock())
+        return self._loop_lock[1]
 
     def _spec(self, row: dict[str, Any]) -> dict[str, Any]:
         spec = super()._spec(row)
@@ -124,14 +144,38 @@ class Alerts(SpecStore):
             raise Refused(f"No task {rule.task!r} (GET /tasks lists them)")
         return rule
 
-    @on_pool
-    def put(self, rule: Rule) -> dict[str, Any]:
-        """Create or replace a rule (``known``); a replaced one keeps its state."""
-        return self._save("", rule.name, self.known(rule).model_dump())
+    async def put(self, rule: Rule) -> dict[str, Any]:
+        """Create or replace a rule (``known``); a replaced one keeps its state, unless it is disabled while firing:
+        then it is resolved."""
+        self.known(rule)
+        async with self._changing:
+            if not rule.enabled:
+                await self._resolve(rule.name, "disabled")
+            return await self._run(self._save, "", rule.name, rule.model_dump())
 
     async def delete(self, name: str) -> None:
-        if not await self._run(self._remove, "", name):
-            raise NotFound(f"No alert {name!r}")
+        """Delete a rule; one firing is resolved first."""
+        async with self._changing:
+            await self._resolve(name, "deleted")
+            if not await self._run(self._remove, "", name):
+                raise NotFound(f"No alert {name!r}")
+
+    async def _resolve(self, name: str, reason: str) -> None:
+        """Send alert.resolved for the rule, when it is firing, as it stops being checked (``reason``), and keep it
+        ok. Told first, as a check does: a send that fails leaves it firing."""
+        saved = await self._run(self._find, "", name)
+        if saved is None or saved["state"] != FIRING:
+            return
+        now = time.time()
+        await self._tell(_rule(saved), OK, saved["value"], now, reason=reason)
+        await self._note(name, {"state": OK, "since": now})
+
+    async def _tell(self, rule: Rule, state: str, value: float | None, since: float, **more: Any) -> None:
+        measure = MEASURES[rule.measure]
+        await self.webhooks.send(FIRED if state == FIRING else RESOLVED, {
+            "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit,
+            "state": state, "value": _finite(value), "since": since, **more,
+        })
 
     @on_pool
     def _note(self, name: str, state: dict[str, Any]) -> bool:
@@ -165,20 +209,24 @@ class Alerts(SpecStore):
                     logger.exception("Checking the alert %s failed", saved["name"])
 
     async def _check(self, saved: dict[str, Any], now: float) -> None:
-        rule = Rule.model_validate({k: saved[k] for k in Rule.model_fields if k in saved})
+        rule = _rule(saved)
+        # Read without the lock, so a slow measure holds up no save.
         value, error = await self._read(rule, now)
-        if error is not None:
-            await self._note(rule.name, {"checked": now, "error": error[:500]})
-            return
-        state = FIRING if rule.holds(value) else OK
-        was = saved["state"]
-        since = saved["since"] if state == was else now
-        if state != was and not (state == OK and was != FIRING):
-            # Told first, then kept: a send that fails (or a stop between the two) leaves the old state, so the next
-            # check finds the change again and tells it. A change may so be told twice, never not at all.
-            measure = MEASURES[rule.measure]
-            await self.webhooks.send(FIRED if state == FIRING else RESOLVED, {
-                "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit,
-                "state": state, "value": _finite(value), "since": since,
-            })
-        await self._note(rule.name, {"state": state, "since": since, "value": value, "checked": now, "error": None})
+        async with self._changing:
+            # Deleted, disabled or changed while the measure was read: nothing to tell; a changed one is checked as it
+            # is now at the next tick.
+            saved = await self._run(self._find, "", rule.name)
+            if saved is None or _rule(saved) != rule:
+                return
+            if error is not None:
+                await self._note(rule.name, {"checked": now, "error": error[:500]})
+                return
+            state = FIRING if rule.holds(value) else OK
+            was = saved["state"]
+            since = saved["since"] if state == was else now
+            if state != was and not (state == OK and was != FIRING):
+                # Told first, then kept: a send that fails (or a stop between the two) leaves the old state, so the
+                # next check finds the change again and tells it. A change may so be told twice, never not at all.
+                await self._tell(rule, state, value, since)
+            await self._note(rule.name, {"state": state, "since": since, "value": value, "checked": now,
+                                         "error": None})

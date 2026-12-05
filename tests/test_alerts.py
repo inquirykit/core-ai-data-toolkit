@@ -120,6 +120,119 @@ def test_a_rule_fires_once_resolves_and_keeps_its_state(world, own_db, tmp_path)
     assert again.webhooks.sent == []
 
 
+def test_a_firing_rule_disabled_or_deleted_is_resolved(world):
+    """A receiver's incident is closed when the rule that opened it stops being checked: alert.resolved, saying why,
+    and the rule's state ok, so enabled again it fires again."""
+    alerts, _, _, heard = world
+    firing = rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)
+    asyncio.run(alerts.put(firing))
+    now = time.time()
+    asyncio.run(alerts.tick(now))
+    assert [e for e, _ in heard.sent] == [FIRED]
+
+    off = asyncio.run(alerts.put(firing.model_copy(update={"enabled": False})))
+    assert [e for e, _ in heard.sent] == [FIRED, RESOLVED]
+    assert heard.sent[-1][1]["id"] == "disk" and heard.sent[-1][1]["reason"] == "disabled"
+    assert off["state"] == "ok" and off["enabled"] is False
+    asyncio.run(alerts.put(firing.model_copy(update={"enabled": False})))  # not firing: nothing more
+    assert len(heard.sent) == 2
+
+    asyncio.run(alerts.put(firing))
+    asyncio.run(alerts.tick(now + 31))
+    assert [e for e, _ in heard.sent] == [FIRED, RESOLVED, FIRED]
+    asyncio.run(alerts.delete("disk"))
+    assert [e for e, _ in heard.sent] == [FIRED, RESOLVED, FIRED, RESOLVED]
+    assert heard.sent[-1][1]["reason"] == "deleted"
+
+    asyncio.run(alerts.put(rule(name="quiet", measure="disk_free_gb", op="<", threshold=0)))
+    asyncio.run(alerts.tick(now + 62))
+    asyncio.run(alerts.delete("quiet"))  # ok: nothing to resolve
+    assert len(heard.sent) == 4
+
+
+def slow_reads(monkeypatch, alerts):
+    """The measure's read waits for the gate (a slow window query); ``reading`` is set as it starts."""
+    gate, reading = asyncio.Event(), asyncio.Event()
+    read = alerts._read
+
+    async def slow(r, now):
+        reading.set()
+        await gate.wait()
+        return await read(r, now)
+
+    monkeypatch.setattr(alerts, "_read", slow)
+    return gate, reading
+
+
+def test_a_firing_rule_disabled_while_it_is_checked_stays_resolved(world, monkeypatch):
+    alerts, _, _, heard = world
+    disk = rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)
+
+    async def run():
+        await alerts.put(disk)
+        now = time.time()
+        await alerts.tick(now)
+        gate, reading = slow_reads(monkeypatch, alerts)
+        check = asyncio.ensure_future(alerts.tick(now + 31))
+        await reading.wait()
+        off = asyncio.ensure_future(alerts.put(disk.model_copy(update={"enabled": False})))
+        await asyncio.sleep(0.05)
+        gate.set()
+        await check
+        assert (await off)["state"] == "ok" and (await alerts.get("disk"))["state"] == "ok"
+        monkeypatch.undo()
+        await alerts.put(disk)
+        await alerts.tick(now + 62)
+        assert [e for e, _ in heard.sent] == [FIRED, RESOLVED, FIRED]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", ["delete", "disable"])
+def test_a_rule_deleted_or_disabled_while_it_is_checked_does_not_fire(world, monkeypatch, change):
+    alerts, _, _, heard = world
+    disk = rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)
+
+    async def run():
+        await alerts.put(disk)
+        gate, reading = slow_reads(monkeypatch, alerts)
+        check = asyncio.ensure_future(alerts.tick(time.time()))
+        await reading.wait()
+        changed = asyncio.ensure_future(alerts.delete("disk") if change == "delete"
+                                        else alerts.put(disk.model_copy(update={"enabled": False})))
+        await asyncio.sleep(0.05)
+        gate.set()
+        await check
+        await changed
+        assert heard.sent == []
+        if change == "disable":
+            assert (await alerts.get("disk"))["state"] != "firing"
+
+    asyncio.run(run())
+
+
+def test_saves_contend_in_one_loop_then_in_another(world):
+    """The app's lifespan runs in a new loop for each TestClient: the rules' lock serves whichever loop is running."""
+    alerts, _, _, heard = world
+    sending = heard.send
+
+    async def slow_send(event, data, extra_urls=()):
+        await asyncio.sleep(0.02)
+        return await sending(event, data, extra_urls)
+
+    heard.send = slow_send
+    disk = rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)
+
+    async def contended():
+        await alerts.put(disk)
+        await alerts.tick(time.time() + 3600)  # firing, so a disable sends, and holds the lock while it does
+        off = disk.model_copy(update={"enabled": False})
+        await asyncio.gather(alerts.put(off), alerts.put(off), alerts.delete("disk"))
+
+    asyncio.run(contended())
+    asyncio.run(contended())
+
+
 def test_the_disk_is_read_off_the_event_loop(world, monkeypatch):
     import shutil
 

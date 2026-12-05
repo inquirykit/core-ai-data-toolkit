@@ -97,7 +97,7 @@ export function AlertEditor(props: { loaded: AlertRule | null; measures: AlertMe
                 label="Delete"
                 icon={<Trash2 aria-hidden="true" />}
                 title={`Delete ${loaded.name}?`}
-                body="It is checked no more. One firing sends no alert.resolved."
+                body="It is checked no more. One firing sends alert.resolved."
                 busy={remove.busy}
                 onConfirm={remove.run}
               />

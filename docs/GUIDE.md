@@ -374,8 +374,8 @@ PUT  /queue/webhooks/endpoints/slack  {"name": "slack", "url": "https://hooks.sl
 
 Alerts are rules over the service's own figures, checked every minute or so
 (the **Alerts** section, `/admin#/alerts`). A rule that starts to hold sends
-`alert.fired`, and `alert.resolved` when it stops; its state is kept, so a
-restart fires nothing again:
+`alert.fired`, and `alert.resolved` when it stops or when it is disabled or
+deleted while firing; its state is kept, so a restart fires nothing again:
 
 ```bash
 # No backup has succeeded for a day (or ever)

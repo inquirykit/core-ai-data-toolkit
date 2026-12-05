@@ -253,6 +253,20 @@ def test_the_disk_is_read_off_the_event_loop(world, monkeypatch):
     assert seen == ["on a thread"]
 
 
+def test_a_change_of_state_is_logged(world, caplog):
+    import logging
+
+    alerts, *_ = world
+    asyncio.run(alerts.put(rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)))
+    now = time.time()
+    with caplog.at_level(logging.INFO, logger="alerts.rules"):
+        asyncio.run(alerts.tick(now))
+        asyncio.run(alerts.put(rule(name="disk", measure="disk_free_gb", op=">", threshold=1e12, every_s=30)))
+        asyncio.run(alerts.tick(now + 31))
+    said = [r.getMessage() for r in caplog.records if r.name == "alerts.rules"]
+    assert len(said) == 2 and said[0].startswith("Alert disk fired") and said[1].startswith("Alert disk resolved")
+
+
 def test_a_change_whose_event_could_not_be_sent_is_told_at_the_next_check(world):
     alerts, requests, tasks, heard = world
     sending = heard.send

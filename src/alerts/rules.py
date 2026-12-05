@@ -175,12 +175,15 @@ class Alerts(SpecStore):
         await self._tell(_rule(saved), OK, saved["value"], now, reason=reason)
         await self._note(name, {"state": OK, "since": now})
 
-    async def _tell(self, rule: Rule, state: str, value: float | None, since: float, **more: Any) -> None:
+    async def _tell(self, rule: Rule, state: str, value: float | None, since: float, reason: str | None = None) -> None:
+        """Send the change of state (``reason``: why a rule no longer checked was resolved), and log it."""
         measure = MEASURES[rule.measure]
         await self.webhooks.send(FIRED if state == FIRING else RESOLVED, {
             "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit,
-            "state": state, "value": _finite(value), "since": since, **more,
+            "state": state, "value": _finite(value), "since": since, **({"reason": reason} if reason else {}),
         })
+        logger.info("Alert %s %s%s: %s is %s %s", rule.name, "fired" if state == FIRING else "resolved",
+                    f" ({reason})" if reason else "", measure.label, value, measure.unit)
 
     @on_pool
     def _note(self, name: str, state: dict[str, Any]) -> bool:

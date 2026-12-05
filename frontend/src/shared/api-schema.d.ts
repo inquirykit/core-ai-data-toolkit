@@ -125,8 +125,9 @@ export interface paths {
         };
         /**
          * List Backups
-         * @description Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), with the schedule that takes them and
-         *     the newest backup task.
+         * @description Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), each sealed or plain, with the
+         *     recipients the next one is sealed to (BACKUP_RECIPIENTS), the schedule that takes them and the newest backup
+         *     task.
          */
         get: operations["list_backups_admin_backups_get"];
         put?: never;
@@ -173,8 +174,10 @@ export interface paths {
          * Download Backup
          * @description The backup's archive: a tar compressed with zstd (``tar --zstd -xf``), whose last member, the manifest, names
          *     each file with its SHA-256 and the files it ``skipped`` (padded with zeros: delete them after unpacking by hand).
-         *     It holds the evidence's signing key and the keys typed into /admin (encrypted with the master key): keep it as safe
-         *     as the service.
+         *     A plain one (.tar.zst) holds the evidence's signing key and the keys typed into /admin, encrypted with the master
+         *     key: keep it as safe as the service. A sealed one (.tar.zst.age) is age, opened only by an identity of its
+         *     recipients (``age -d -i key.txt``), and holds those keys opened too, in backup-keys.json, which a restore saves
+         *     again under its machine's master key: delete it after unpacking by hand.
          */
         get: operations["download_backup_admin_backups__name__get"];
         put?: never;
@@ -4293,6 +4296,8 @@ export interface components {
             created: number;
             /** Name */
             name: string;
+            /** Sealed */
+            sealed: boolean;
             /** Size */
             size: number;
         };
@@ -4312,6 +4317,8 @@ export interface components {
             folder: string;
             /** Keep */
             keep: number;
+            /** Recipients */
+            recipients: string[];
             schedule: components["schemas"]["Schedule"] | null;
             task: components["schemas"]["Task"] | null;
         };

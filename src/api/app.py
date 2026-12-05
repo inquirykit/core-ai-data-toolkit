@@ -353,10 +353,6 @@ def create_app() -> FastAPI:
     # added (ingest/vectors.py).
     vector_fill = VectorFill(tables, tasks)
     tables.on_vector_added.append(vector_fill.vector_added)
-    # Backups of the database and DATA_DIR's files, a kind of task, on demand or on a schedule; the newest BACKUP_KEEP
-    # are kept, the older deleted as each new one is made.
-    backups = Backups(database, tasks, scheduler, Config.DATA_DIR, Config.BACKUP_DIR, Config.BACKUP_KEEP, APP_VERSION,
-                      settings_file=Config.ENV_FILE)
     # Alert rules over the request log (none with monitoring off), the task queue and DATA_DIR's disk, checked every
     # few seconds in lifespan; one firing or resolving is a webhook event. A row per rule, so no prune.
     alerts = Alerts(database, AlertSources(tasks, Config.DATA_DIR, monitoring.window if monitoring else None,
@@ -389,6 +385,12 @@ def create_app() -> FastAPI:
     keys = KeyStore(Config.SECRETS_FILE, Config.SECRETS_MASTER_KEY)
     saved = keys.load()
     Config.apply({name: value for name, value in saved.items() if not Config.set_by_environment(name)})
+    # Backups of the database and DATA_DIR's files, a kind of task, on demand or on a schedule; the newest BACKUP_KEEP
+    # are kept, the older deleted as each new one is made. Each is sealed to BACKUP_RECIPIENTS as it starts, read then
+    # (a change applies to the next one), and a sealed one holds the saved keys, opened.
+    backups = Backups(database, tasks, scheduler, Config.DATA_DIR, Config.BACKUP_DIR, Config.BACKUP_KEEP, APP_VERSION,
+                      settings_file=Config.ENV_FILE, recipients=lambda: Config.BACKUP_RECIPIENTS,
+                      saved_keys=keys.load)
 
     # Workflows: a table's rows through a graph of models, enrichers and conditions, written back; a kind of task, each
     # trigger a schedule. They read and write tables as the admin does through /db, and a bucket's files whole.

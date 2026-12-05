@@ -6,11 +6,13 @@ from .tasks import Task
 
 
 class Backup(Out):
-    # backup-<UTC date>-<time>.tar.zst: its name, as GET /admin/backups/{name} downloads it
+    # backup-<UTC date>-<time>.tar.zst (.age when sealed): its name, as GET /admin/backups/{name} downloads it
     name: str
     size: int
     # When it was finished (Unix time)
     created: float
+    # Sealed with age to recipients, which only an identity of theirs opens; plain otherwise
+    sealed: bool
 
 
 class Backups(Out):
@@ -20,6 +22,8 @@ class Backups(Out):
     folder: str
     # The newest this many are kept; 0 keeps every one
     keep: int
+    # The age recipients the next backup is sealed to (BACKUP_RECIPIENTS); none: it is plain
+    recipients: list[str]
     schedule: Schedule | None
     task: Task | None
 

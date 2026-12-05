@@ -26,19 +26,33 @@ from compression import zstd
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 
-from .archive import CHUNK, FORMAT, MANIFEST, decompressing
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+from .archive import CHUNK, FORMAT, KEYS, MANIFEST, decompressing
+from .seal import Opening, SealError
+
+# What opens a sealed archive: the identities that may (a restore's), or the file key that sealed it (the runner's,
+# reading back what it wrote). None for a plain archive.
+Key = list[X25519PrivateKey] | bytes | None
 
 
 class RestoreError(Exception):
     """The archive cannot be restored: it is not a backup, or does not hold what its manifest says."""
 
 
-def check(source: BinaryIO) -> dict[str, Any]:
-    """The manifest of the archive read from ``source`` (its bytes as written), once every file it names is in the
-    archive with its size and hash, nothing else is but what it skipped, and nothing follows it. RestoreError
-    otherwise. ``source`` is read once, to its end."""
+def _opened(source: BinaryIO, key: Key) -> BinaryIO:
+    """The archive's compressed tar as it reads from ``source``: opened with ``key`` first when it is sealed."""
+    if key is None:
+        return source
+    return Opening(source, file_key=key) if isinstance(key, bytes) else Opening(source, identities=key)
+
+
+def check(source: BinaryIO, key: Key = None) -> dict[str, Any]:
+    """The manifest of the archive read from ``source`` (its bytes as written; ``key`` opens a sealed one), once every
+    file it names is in the archive with its size and hash, nothing else is but what it skipped and its keys, and
+    nothing follows it. RestoreError otherwise. ``source`` is read once, to its end."""
     try:
-        with decompressing(source) as tar_bytes:
+        with decompressing(_opened(source, key)) as tar_bytes:
             ending = _Ending(tar_bytes)
             with tarfile.open(fileobj=ending, mode="r|", bufsize=CHUNK) as tar:
                 manifest = _checked(tar)
@@ -48,6 +62,8 @@ def check(source: BinaryIO) -> dict[str, Any]:
                     pass
                 if ending.last > tar.offset:
                     raise RestoreError("The archive goes on past its end")
+    except SealError as e:
+        raise RestoreError(str(e)) from None
     except (OSError, EOFError, KeyError, tarfile.TarError, zstd.ZstdError) as e:
         raise RestoreError(f"This is not a backup archive, or it is damaged: {e!s}") from None
     return manifest
@@ -93,6 +109,8 @@ def _checked(tar: tarfile.TarFile) -> dict[str, Any]:
     if manifest.get("format") != FORMAT:
         raise RestoreError(f"This is a backup of format {manifest.get('format')!r}; this service reads {FORMAT}")
     named = {f["path"]: f for f in manifest["files"]}
+    if "keys" in manifest:
+        named[KEYS] = manifest["keys"]
     skipped = {s["path"] for s in manifest["skipped"]}
     if held.keys() - skipped != named.keys():
         extra, missing = sorted(held.keys() - skipped - named.keys()), sorted(named.keys() - held.keys())

@@ -15,9 +15,13 @@ from fastapi.testclient import TestClient
 
 from api import app as app_module
 from backup import RestoreError, check, restore
+from pyrage import x25519
+
 from backup import archive as archive_module
-from backup.archive import MANIFEST, Progress, compressing, data_files, decompressing, write
-from core.config import Config
+from backup.archive import KEYS, MANIFEST, Progress, compressing, data_files, decompressing, write
+from backup.seal import Opening, identities
+from core import config as config_module
+from core.config import SETTINGS, Config
 from db import Database
 from db.tables import Field, TableStore, make_schema
 from tests.waits import until
@@ -167,8 +171,8 @@ def test_an_archive_that_does_not_read_back_fails_the_backup_and_is_deleted(clie
     its end) fails the task, and leaves neither the archive nor its partial file."""
     real = archive_module.write
 
-    def broken(out, *args):
-        manifest = real(out, *args)
+    def broken(out, *args, **kwargs):
+        manifest = real(out, *args, **kwargs)
         out.write(b"not a tar")
         return manifest
 
@@ -180,6 +184,85 @@ def test_an_archive_that_does_not_read_back_fails_the_backup_and_is_deleted(clie
     assert task["status"] == "failed" and "did not read back" in task["error"] and "past its end" in task["error"]
     assert [b["name"] for b in client.get("/admin/backups").json()["backups"]] == before
     assert not list(Config.BACKUP_DIR.glob(".*")) and not list(Config.SNAPSHOT_DIR.glob("*"))
+
+
+@pytest.fixture
+def settings_file(tmp_path, monkeypatch):
+    """PUT /admin/config writes a .env of the test's own; BACKUP_RECIPIENTS is put back after."""
+    monkeypatch.setattr(Config, "ENV_FILE", tmp_path / "settings.env")
+    monkeypatch.setattr(config_module, "_FROM_FILE", set(config_module._FROM_FILE))
+    monkeypatch.setattr(Config, "BACKUP_RECIPIENTS", Config.BACKUP_RECIPIENTS)
+    monkeypatch.setenv("BACKUP_RECIPIENTS", "")  # unset, as far as the settings go: put back as it was after
+
+
+def _members(path: Path, key=None) -> dict[str, bytes]:
+    """The archive's members, opened with ``key`` (identities) when it is sealed."""
+    with open(path, "rb") as f:
+        source = Opening(f, key) if key else f
+        with decompressing(source) as z, tarfile.open(fileobj=z, mode="r|") as tar:
+            return {m.name: tar.extractfile(m).read() for m in tar}
+
+
+def test_a_sealed_backup_opens_with_the_identity_and_holds_the_saved_keys(client, settings_file):
+    """Recipients set through PUT /admin/config seal the next backup, with no restart: it opens with an identity of
+    theirs, holds what a plain one does and the saved keys, opened, and leaves nothing plain behind; the keys reach
+    neither the task nor its webhook."""
+    keys = client.app.state.keys
+    keys.put("BACKUP_TEST_KEY", "sk-sealed-in-the-archive")
+    tasks, sent = client.app.state.backups.tasks, []
+    announce = tasks.announce
+
+    async def heard(event, about, urls):
+        sent.append(about)
+
+    tasks.announce = heard
+    try:
+        assert client.post("/admin/backups").status_code == 202
+        plain = _wait_for_backup(client)["result"]
+        assert not plain["sealed"] and plain["name"].endswith(".tar.zst")
+        identity = x25519.Identity.generate()
+        to = str(identity.to_public())
+        r = client.put("/admin/config", json={"values": {"BACKUP_RECIPIENTS": [to]}})
+        assert r.status_code == 200 and r.json()["applied"] == ["BACKUP_RECIPIENTS"], r.text
+        assert client.post("/admin/backups").status_code == 202
+        task = _wait_for_backup(client)
+    finally:
+        tasks.announce = announce
+        keys.put("BACKUP_TEST_KEY", "")
+    sealed = task["result"]
+    assert sealed["sealed"] and sealed["recipients"] == 1 and sealed["name"].endswith(".tar.zst.age")
+    listed = client.get("/admin/backups").json()
+    assert listed["recipients"] == [to]
+    assert {(b["name"], b["sealed"]) for b in listed["backups"]} >= {(plain["name"], False), (sealed["name"], True)}
+    path = Config.BACKUP_DIR / sealed["name"]
+    assert path.read_bytes().startswith(b"age-encryption.org/v1\n")
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == sealed["sha256"]
+
+    with open(path, "rb") as f:
+        manifest = check(f, identities(str(identity)))
+    assert manifest["recipients"] == [to]
+    plain_files = {f["path"] for f in _check(Config.BACKUP_DIR / plain["name"])["files"]}
+    assert {f["path"] for f in manifest["files"]} == plain_files
+    members = _members(path, identities(str(identity)))
+    assert json.loads(members[KEYS])["BACKUP_TEST_KEY"] == "sk-sealed-in-the-archive"
+    assert KEYS not in _members(Config.BACKUP_DIR / plain["name"])
+    # Never in what the task keeps, nor in what its webhook tells.
+    assert "sk-sealed" not in json.dumps(task) and "sk-sealed" not in json.dumps(sent)
+    assert not list(Config.BACKUP_DIR.glob(".*")) and not list(Config.SNAPSHOT_DIR.glob("*"))
+    with open(path, "rb") as f, pytest.raises(RestoreError, match="not sealed to"):
+        check(f, identities(str(x25519.Identity.generate())))
+
+
+def test_a_recipient_that_would_not_seal_stops_startup_and_is_refused_from_admin(client, settings_file, monkeypatch):
+    monkeypatch.setenv("BACKUP_RECIPIENTS", "age1notakey")
+    with pytest.raises(ValueError, match="BACKUP_RECIPIENTS='age1notakey' is not a valid value: .*mistyped"):
+        SETTINGS["BACKUP_RECIPIENTS"].read()
+    monkeypatch.setenv("BACKUP_RECIPIENTS", "")
+    field = client.get("/admin/config").json()["fields"]["BACKUP_RECIPIENTS"]
+    assert field["applies"] == "now" and field["kind"] == "list"
+    r = client.put("/admin/config", json={"values": {"BACKUP_RECIPIENTS": ["ssh-ed25519 AAAAC3Nza user@host"]}})
+    assert r.status_code == 400 and "only age X25519 recipients" in r.text
+    assert Config.BACKUP_RECIPIENTS == [] and not Config.ENV_FILE.exists()
 
 
 def _check(archive: Path) -> dict:
@@ -530,7 +613,8 @@ def test_a_backup_resumed_after_its_archive_was_made_ends_with_it(client):
     try:
         backups = client.app.state.backups
         result = client.portal.call(backups._run, {"id": "resumed", "state": {"name": made.name}})
-        assert result == {"name": made.name, "size": 7, "sha256": hashlib.sha256(b"archive").hexdigest()}
+        assert result == {"name": made.name, "size": 7, "sha256": hashlib.sha256(b"archive").hexdigest(),
+                          "sealed": False}
     finally:
         made.unlink()
 
@@ -557,10 +641,10 @@ def test_a_backup_cancelled_as_it_starts_stops(tmp_path, monkeypatch):
         backups = Backups(database, tasks, Scheduler(tasks), data, data / "backups", 3, "0")
         new_name, naming, loop = backups._new_name, asyncio.Event(), asyncio.get_running_loop()
 
-        def slow_name():  # the moments before the name is kept, widened
+        def slow_name(*args):  # the moments before the name is kept, widened
             loop.call_soon_threadsafe(naming.set)
             time.sleep(0.3)
-            return new_name()
+            return new_name(*args)
 
         backups._new_name = slow_name
         taken, snapshot = [], database.snapshot

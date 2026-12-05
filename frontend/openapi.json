@@ -1014,6 +1014,10 @@
             "title": "Name",
             "type": "string"
           },
+          "sealed": {
+            "title": "Sealed",
+            "type": "boolean"
+          },
           "size": {
             "title": "Size",
             "type": "integer"
@@ -1022,7 +1026,8 @@
         "required": [
           "name",
           "size",
-          "created"
+          "created",
+          "sealed"
         ],
         "title": "Backup",
         "type": "object"
@@ -1064,6 +1069,13 @@
             "title": "Keep",
             "type": "integer"
           },
+          "recipients": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recipients",
+            "type": "array"
+          },
           "schedule": {
             "anyOf": [
               {
@@ -1089,6 +1101,7 @@
           "backups",
           "folder",
           "keep",
+          "recipients",
           "schedule",
           "task"
         ],
@@ -19614,7 +19627,7 @@
     },
     "/admin/backups": {
       "get": {
-        "description": "Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), with the schedule that takes them and\nthe newest backup task.",
+        "description": "Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), each sealed or plain, with the\nrecipients the next one is sealed to (BACKUP_RECIPIENTS), the schedule that takes them and the newest backup\ntask.",
         "operationId": "list_backups_admin_backups_get",
         "responses": {
           "200": {
@@ -19824,7 +19837,7 @@
         ]
       },
       "get": {
-        "description": "The backup's archive: a tar compressed with zstd (``tar --zstd -xf``), whose last member, the manifest, names\neach file with its SHA-256 and the files it ``skipped`` (padded with zeros: delete them after unpacking by hand).\nIt holds the evidence's signing key and the keys typed into /admin (encrypted with the master key): keep it as safe\nas the service.",
+        "description": "The backup's archive: a tar compressed with zstd (``tar --zstd -xf``), whose last member, the manifest, names\neach file with its SHA-256 and the files it ``skipped`` (padded with zeros: delete them after unpacking by hand).\nA plain one (.tar.zst) holds the evidence's signing key and the keys typed into /admin, encrypted with the master\nkey: keep it as safe as the service. A sealed one (.tar.zst.age) is age, opened only by an identity of its\nrecipients (``age -d -i key.txt``), and holds those keys opened too, in backup-keys.json, which a restore saves\nagain under its machine's master key: delete it after unpacking by hand.",
         "operationId": "download_backup_admin_backups__name__get",
         "parameters": [
           {

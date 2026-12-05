@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from collections.abc import Callable
 
-from . import PROJECT_ROOT, envfile
+from . import PROJECT_ROOT, agekeys, envfile
 
 # Settings file, read before anything else here. A non-empty environment
 # variable wins over it. The setup wizard (/admin/setup) writes to it. Like every
@@ -278,6 +278,9 @@ class Config:
     # newest BACKUP_KEEP are kept, the older deleted after each new one; 0 keeps every one.
     BACKUP_DIR = setting(folder, lambda: str(SETTINGS["DATA_DIR"].read() / "backups"))
     BACKUP_KEEP = setting(int, 7, minimum=0, admin="restart")
+    # The age recipients (age1..., public keys) each archive is sealed to; none keeps archives plain. Read as each
+    # backup starts, so a change applies to the next one. Not packed: a restore leaves it as it is.
+    BACKUP_RECIPIENTS = setting(agekeys.recipients, "", admin="now")
     # Rows a /db table with a vector field holds at most (413 past it): a vector search compares every row, so its
     # time grows with them (about 50 ms per 50,000 vectors of 384 numbers).
     VECTOR_MAX_ROWS = setting(int, 100_000, minimum=1, admin="restart")

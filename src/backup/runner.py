@@ -4,9 +4,12 @@ copies the database as one transaction sees it and packs it with every other
 file of the data folder into one archive in the backups' folder (archive.py),
 then deletes all but the newest ``keep``. An archive is written under a
 partial name, read back whole and checked as a restore would, and only then
-given its name: a backup that is listed reads back. A schedule of the
-``backup`` kind takes one on a cron or an interval (at most one such
-schedule: ``set_schedule``).
+given its name: a backup that is listed reads back. With recipients set
+(BACKUP_RECIPIENTS), the archive is sealed to them (seal.py) and holds the
+saved keys, opened; it is read back with the file key it was sealed with,
+which is dropped only then, so the service never keeps a key that opens it.
+A schedule of the ``backup`` kind takes one on a cron or an interval (at
+most one such schedule: ``set_schedule``).
 
 The database is copied first and the files after, so a file deleted between
 the two (a bucket's, with its row) can be missing beside a row that names it:
@@ -22,6 +25,7 @@ import re
 import time
 from pathlib import Path
 from typing import Any
+from collections.abc import Callable
 
 from core.errors import NotFound
 from core.uploads import sync_folder, synced
@@ -29,14 +33,16 @@ from db import Database
 from tasks.runner import Kind, TaskCancelled, TaskFailed, TaskRunner
 from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
-from . import archive
+from . import archive, seal
 from .restore import RestoreError, check
 
 KIND = "backup"
 # Every backup task works on this one ref, so two are never queued or run at once (Kind.one_per_ref).
 REF = "data"
-# A backup's file name: when it was begun, in UTC; a second one in the same second gets -2, -3...
-NAME = re.compile(r"backup-\d{8}-\d{6}(-\d+)?\.tar\.zst")
+# A backup's file name: when it was begun, in UTC (a second one in the same second gets -2, -3...), then .tar.zst, and
+# .age when it is sealed.
+NAME = re.compile(r"backup-\d{8}-\d{6}(-\d+)?\.tar\.zst(\.age)?")
+PLAIN, SEALED = ".tar.zst", ".tar.zst.age"
 # A backup's ended task is kept this long (its archive is kept by ``keep``, not by it).
 KEEP_TASK_S = 30 * 86400
 # How often a running backup reports how far it has got.
@@ -57,16 +63,19 @@ def _keep(partial: Path, final: Path) -> None:
 
 class Backups:
     """The backups in ``folder`` of ``data_dir`` and its ``database``, taken as tasks on ``tasks``, the newest ``keep``
-    kept (0 keeps every one)."""
+    kept (0 keeps every one). Each is sealed to the ``recipients`` named as it starts (none: plain), and a sealed one
+    holds the ``saved_keys``."""
 
     def __init__(self, database: Database, tasks: TaskRunner, scheduler: Scheduler, data_dir: Path, folder: Path,
-                 keep: int, version: str, settings_file: Path | None = None):
+                 keep: int, version: str, settings_file: Path | None = None,
+                 recipients: Callable[[], list[str]] = list, saved_keys: Callable[[], dict[str, str]] = dict):
         if not database.snapshot_dir:
             raise ValueError("The database must be opened with a snapshot folder to take backups")
         self.database, self.tasks, self.scheduler = database, tasks, scheduler
         self.data_dir, self.folder, self.keep, self.version = data_dir, folder, keep, version
         # The .env file, inside DATA_DIR in the image: its keys are in plain text, so it is never packed.
         self.settings_file = settings_file
+        self.recipients, self.saved_keys = recipients, saved_keys
         # A backup the service stopped under is taken again when it starts, unless its archive was made (_run).
         tasks.add(Kind(KIND, run=self._run, one_per_ref=True, keep_s=KEEP_TASK_S,
                        event="backup.finished", on_interrupt="resume"))
@@ -84,7 +93,8 @@ class Backups:
         for path in self.folder.iterdir():
             if NAME.fullmatch(path.name) and path.is_file():
                 stat = path.stat()
-                found.append({"name": path.name, "size": stat.st_size, "created": stat.st_mtime})
+                found.append({"name": path.name, "size": stat.st_size, "created": stat.st_mtime,
+                              "sealed": path.name.endswith(SEALED)})
         # By time: names of one second sort -2 before the first.
         return sorted(found, key=lambda b: (b["created"], b["name"]), reverse=True)
 
@@ -117,7 +127,7 @@ class Backups:
             # Resumed, and the archive it was making is there: the database is one restored from that archive, whose
             # snapshot caught this task as it ran, or the service stopped between the archive and the task's end.
             return {"name": made, "size": (self.folder / made).stat().st_size,
-                    "sha256": await asyncio.to_thread(_sha256, self.folder / made)}
+                    "sha256": await asyncio.to_thread(_sha256, self.folder / made), "sealed": made.endswith(SEALED)}
         # Its stop is set by a cancel or a timeout, which the steps below look at, and the packing thread too.
         progress = archive.Progress()
         await self.tasks.on_stop(task, progress.stop.set)
@@ -125,8 +135,9 @@ class Backups:
         partial: Path | None = None
         snapshot: Path | None = None
         work: asyncio.Future | None = None
+        to = self.recipients()
         try:
-            name = await asyncio.to_thread(self._new_name)
+            name = await asyncio.to_thread(self._new_name, bool(to))
             # Before the snapshot, so the copy's row of this task names its archive.
             await self.tasks.checkpoint(task["id"], {"name": name})
             partial = self.folder / f".{name}.partial"
@@ -139,7 +150,7 @@ class Backups:
             await self.tasks.progress(task["id"], 0.0, "Packing the files")
             files = await asyncio.to_thread(archive.data_files, self.data_dir, self._left_out())
             database = (Path(self.database.path).relative_to(self.data_dir).as_posix(), snapshot)
-            work = asyncio.ensure_future(asyncio.to_thread(self._pack, partial, database, files, progress))
+            work = asyncio.ensure_future(asyncio.to_thread(self._pack, partial, database, files, to, progress))
             try:
                 while not (await asyncio.wait({work}, timeout=PROGRESS_S))[0]:
                     await self.tasks.progress(task["id"], progress.fraction(), progress.step)
@@ -153,9 +164,9 @@ class Backups:
             # The archive was flushed to the disk as it was closed; its move is too.
             await asyncio.to_thread(_keep, partial, self.folder / name)
             deleted = await asyncio.to_thread(self._prune, name)
-            return {"name": name, "size": (self.folder / name).stat().st_size, "sha256": sha256,
-                    "files": len(manifest["files"]), "skipped": manifest["skipped"], "deleted": deleted,
-                    "seconds": round(time.monotonic() - started, 1)}
+            return {"name": name, "size": (self.folder / name).stat().st_size, "sha256": sha256, "sealed": bool(to),
+                    "recipients": len(to), "files": len(manifest["files"]), "skipped": manifest["skipped"],
+                    "deleted": deleted, "seconds": round(time.monotonic() - started, 1)}
         finally:
             # Not while the thread may still write it (the service stopping): the next backup clears it then.
             if partial is not None and (work is None or work.done()):
@@ -164,20 +175,26 @@ class Backups:
                 snapshot.unlink(missing_ok=True)
 
     def _pack(self, partial: Path, database: tuple[str, Path], files: builtins.list[tuple[str, Path]],
-              progress: archive.Progress) -> tuple[dict[str, Any], str]:
+              to: builtins.list[str], progress: archive.Progress) -> tuple[dict[str, Any], str]:
         """Write the archive to ``partial`` (readable by its owner only: it holds the evidence's signing key and the
-        encrypted keys), flushed to the disk, then read it back whole and check it as a restore would. Its manifest
-        and the SHA-256 of the file. Blocking."""
+        keys), sealed to ``to`` if any, flushed to the disk, then read it back whole and check it as a restore would,
+        opening it with the file key it was sealed with. Its manifest and the SHA-256 of the file. Blocking."""
         fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as raw:
-            with archive.compressing(raw) as out:
-                manifest = archive.write(out, database, files, self.version, progress)
+            sealing = seal.Sealing(raw, to) if to else None
+            with archive.compressing(sealing or raw) as out:
+                manifest = archive.write(out, database, files, self.version, progress, recipients=to,
+                                         keys=self.saved_keys() if to else None)
+            if sealing is not None:
+                sealing.close()
             synced(raw)
+        file_key = sealing.file_key if sealing is not None else None
+        del sealing
         progress.step, progress.total, progress.done = "Checking the archive", partial.stat().st_size, 0
         with open(partial, "rb") as f:
             read = archive.Reading(f, progress)
             try:
-                if check(read) != manifest:
+                if check(read, file_key) != manifest:
                     raise RestoreError("its manifest is not the one written")
             except RestoreError as e:
                 raise TaskFailed(f"The archive made did not read back, so it was deleted: {e}") from None
@@ -190,19 +207,19 @@ class Backups:
         return [self.folder, database, database.with_name(database.name + ".wal"),
                 *self.data_dir.glob("before-restore-*"), *([self.settings_file] if self.settings_file else [])]
 
-    def _new_name(self) -> str:
-        """A name no backup has, and the folders made, with what an earlier backup left behind cleared: a partial
-        archive or snapshot of one the service stopped under."""
+    def _new_name(self, sealed: bool) -> str:
+        """A name no backup has, sealed or not, and the folders made, with what an earlier backup left behind cleared:
+        a partial archive or snapshot of one the service stopped under."""
         self.folder.mkdir(parents=True, exist_ok=True)
         for left in (*self.folder.glob(".backup-*.partial"), *Path(str(self.database.snapshot_dir)).glob("*")):
             with contextlib.suppress(OSError):
                 left.unlink()
         base = time.strftime("backup-%Y%m%d-%H%M%S", time.gmtime())
-        name, n = f"{base}.tar.zst", 1
-        while (self.folder / name).exists():
+        stem, n = base, 1
+        while (self.folder / (stem + PLAIN)).exists() or (self.folder / (stem + SEALED)).exists():
             n += 1
-            name = f"{base}-{n}.tar.zst"
-        return name
+            stem = f"{base}-{n}"
+        return stem + (SEALED if sealed else PLAIN)
 
     def _prune(self, made: str) -> builtins.list[str]:
         """Delete all but the newest ``keep`` backups, never the one just ``made``; their names."""

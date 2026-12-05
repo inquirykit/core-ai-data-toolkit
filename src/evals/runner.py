@@ -144,8 +144,11 @@ class RunExecutor:
 
     # ------------------------------------------------------------- the runs
     async def run(self, run_id: str) -> dict[str, Any]:
-        """The run as it is now (``state``)."""
-        return (await self.with_status([await self.store.run(run_id)]))[0]
+        """The run as it is now (``state``). Its tasks are read before its row: a task writes the row before it ends,
+        so a run that shows as ended has what its end wrote (its counts, its verdict), which a row read first could
+        lack as the task ended between the two."""
+        tasks, judges = await self.tasks.latest_of("run", [run_id]), await self.tasks.latest_of("judge", [run_id])
+        return state(await self.store.run(run_id), tasks.get(run_id), judges.get(run_id))
 
     async def create(self, dataset_id: str, template: RunTemplate, webhook_url: str | None = None,
                      priority: str = "normal") -> dict[str, Any]:

@@ -6,20 +6,28 @@ Each capture's files on disk, under DATA_DIR/evidence/captures/<capture id>/:
     record.sig         the raw 64-byte Ed25519 signature
     record.tsr         the RFC 3161 TimeStampResp, once granted
 
-The directory is 0700 and the files 0444, so a stray edit fails loudly.
+The directory is 0700 and the files 0444, so a stray edit fails loudly. A
+capture's files and folders are flushed to the disk before its record's row is
+written, so a signed record never stands over files a power cut emptied; a
+capture whose files fail part way leaves none.
 """
 
 import os
 import shutil
 from pathlib import Path
 
+from core.uploads import sync_folder, synced
+
 from .record import VerifiedArtifact, is_valid_artifact_name
 
 
 def _write_readonly(path: Path, data: bytes) -> None:
+    """Write the file, flushed to the disk, and make it read-only."""
     if path.exists():
         os.chmod(path, 0o644)
-    path.write_bytes(data)
+    with open(path, "wb") as out:
+        out.write(data)
+        synced(out)
     os.chmod(path, 0o444)
 
 
@@ -40,6 +48,7 @@ class CaptureFiles:
         return self.capture_dir(capture_id) / "artifacts" / name
 
     def write_capture(self, capture_id: str, canonical: bytes, signature: bytes, artifacts: list[VerifiedArtifact]) -> None:
+        """The capture's files and folder, flushed to the disk; on any failure, none of them."""
         directory = self.capture_dir(capture_id)
         if directory.exists():
             raise FileExistsError(f"capture directory {directory} already exists")
@@ -47,11 +56,17 @@ class CaptureFiles:
         os.chmod(self.root, 0o700)
         artifact_dir = directory / "artifacts"
         artifact_dir.mkdir(parents=True)
-        os.chmod(directory, 0o700)
-        for a in artifacts:
-            _write_readonly(artifact_dir / a.name, a.data)
-        _write_readonly(directory / "record.json", canonical)
-        _write_readonly(directory / "record.sig", signature)
+        try:
+            os.chmod(directory, 0o700)
+            for a in artifacts:
+                _write_readonly(artifact_dir / a.name, a.data)
+            _write_readonly(directory / "record.json", canonical)
+            _write_readonly(directory / "record.sig", signature)
+            for folder in (artifact_dir, directory, self.captures_dir):
+                sync_folder(folder)
+        except BaseException:
+            self.remove(capture_id)
+            raise
 
     def write_timestamp(self, capture_id: str, response_der: bytes) -> None:
         _write_readonly(self.capture_dir(capture_id) / "record.tsr", response_der)

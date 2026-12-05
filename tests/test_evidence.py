@@ -547,6 +547,54 @@ def test_a_new_signing_key_and_its_folder_are_on_disk_before_its_first_record(ow
         assert (path.stat().st_dev, path.stat().st_ino) in synced, path
 
 
+def test_a_capture_whose_files_fail_part_way_leaves_nothing(own_db, tmp_path, monkeypatch):
+    import evidence.files
+
+    ledger = own_store(own_db, tmp_path)._ledger_of("default")
+    ledger._append("inbox", {}, [artifact("a.html", b"a")], {})
+    captures = tmp_path / "evidence" / "captures"
+    before = set(captures.iterdir())
+    real, written = evidence.files._write_readonly, []
+
+    def disk_full_at_the_second(path, data):
+        written.append(path)
+        if len(written) == 2:
+            raise OSError(28, "No space left on device")
+        real(path, data)
+
+    monkeypatch.setattr(evidence.files, "_write_readonly", disk_full_at_the_second)
+    with pytest.raises(OSError, match="No space"):
+        ledger._append("inbox", {}, [artifact("a.html", b"a"), artifact("b.html", b"b")], {})
+    assert set(captures.iterdir()) == before
+    assert own_db.open().rows('SELECT count(*) AS n FROM "default"."evidence_captures"')[0]["n"] == 1
+
+
+def test_a_captures_files_are_on_disk_before_its_record(own_db, tmp_path, monkeypatch):
+    import stat
+
+    ledger = own_store(own_db, tmp_path)._ledger_of("default")
+    synced, real_fsync = set(), os.fsync
+
+    def fsync(fd):
+        st = os.fstat(fd)
+        synced.add((st.st_dev, st.st_ino))
+        return real_fsync(fd)
+
+    at_commit, commit = [], ledger._commit
+
+    def committing(db, write):
+        at_commit.append(set(synced))
+        return commit(db, write)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(ledger, "_commit", committing)
+    capture = ledger._append("inbox", {}, [artifact("a.html", b"a"), artifact("b.html", b"b")], {})["captureId"]
+    folder = tmp_path / "evidence" / "captures" / capture
+    on_disk = {folder.parent, folder, *folder.rglob("*")}
+    assert any(stat.S_ISREG(p.stat().st_mode) for p in on_disk)
+    assert {(p.stat().st_dev, p.stat().st_ino) for p in on_disk} <= at_commit[-1]
+
+
 def test_todos_belong_to_the_case(client):
     case_id = client.post("/evidence/cases", json={"name": "Todo case"}).json()["case"]["id"]
     a = upload(client, metadata(case_id)).json()

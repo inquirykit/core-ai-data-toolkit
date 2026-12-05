@@ -239,8 +239,8 @@ class Ledger(DocumentStore):
                 "tsr": None, "tsa_gen_time": None, "tsa_error": None,
                 "url": page_url(client), "title": page_title(client),
             }
-            self.files.write_capture(capture_id, data, signature, artifacts)
             searched = self._search_doc(doc, text, [], [])
+            self.files.write_capture(capture_id, data, signature, artifacts)
             try:
                 self._commit(db, lambda: (self._t.write_row(db, self.workspace, "evidence_captures", doc),
                                           self._t.write_row(db, self.workspace, SEARCH, searched)))

@@ -173,7 +173,11 @@ class Metrics:
         metric("process_uptime_seconds", "gauge", "Seconds since the process started.", [({}, system.get("uptime_s", 0))])
         if "rss_gb" in system:
             metric("process_resident_memory_bytes", "gauge", "Resident memory of the process.", [({}, system["rss_gb"] * GB)])
-            metric("process_cpu_percent", "gauge", "CPU use of the process since the last scrape.", [({}, system.get("cpu_percent", 0))])
+            metric("process_cpu_percent", "gauge", "CPU use of the process, in percent of one core, since it was last "
+                   "read, by a scrape or the dashboard; rate() of process_cpu_seconds_total is per scraper.",
+                   [({}, system.get("cpu_percent", 0))])
+            metric("process_cpu_seconds_total", "counter", "CPU time the process has used, user and system.",
+                   [({}, system.get("cpu_seconds", 0))])
         host = system.get("host_memory")
         if host:
             metric("host_memory_bytes", "gauge", "Host memory, total and available.",

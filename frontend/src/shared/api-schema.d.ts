@@ -7466,6 +7466,8 @@ export interface components {
             cpu_count?: number | null;
             /** Cpu Percent */
             cpu_percent?: number | null;
+            /** Cpu Seconds */
+            cpu_seconds?: number | null;
             /** Device */
             device: string;
             /** Gpus */

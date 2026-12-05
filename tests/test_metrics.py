@@ -67,7 +67,7 @@ def test_labels_are_escaped_and_gauges_follow_the_cache():
         "device_memory_gb": 16, "free_memory_gb": 4,
         "model_details": {"a:t": {"model_id": "a", "task": "t", "memory_usage": 0.5, "in_use": 1, "queued": 2, "pinned": True}},
     }
-    system = {"uptime_s": 1, "rss_gb": 1, "cpu_percent": 3.5, "host_memory": {"total_gb": 32, "available_gb": 8},
+    system = {"uptime_s": 1, "rss_gb": 1, "cpu_percent": 3.5, "cpu_seconds": 12.5, "host_memory": {"total_gb": 32, "available_gb": 8},
               "gpus": [{"index": 0, "name": "A100", "allocated_gb": 1, "reserved_gb": 2, "total_gb": 40}]}
     out = lines(metrics.render(cache, system))
     assert 'ai_toolkit_requests_total{model="we\\"ird\\\\",task="t",status="ok"} 1' in out
@@ -79,6 +79,8 @@ def test_labels_are_escaped_and_gauges_follow_the_cache():
     assert 'ai_toolkit_host_memory_bytes{state="available"} 8589934592' in out
     assert 'ai_toolkit_gpu_memory_bytes{index="0",name="A100",state="reserved"} 2147483648' in out
     assert 'ai_toolkit_process_cpu_percent 3.5' in out
+    # The CPU time a scraper takes a rate of: the percent is since whoever read it last, a dashboard's poll included.
+    assert 'ai_toolkit_process_cpu_seconds_total 12.5' in out
 
 
 @pytest.fixture(scope="module")

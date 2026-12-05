@@ -135,6 +135,7 @@ class ProcessInfo(Out):
     gpus: list[Gpu]
     # Only with psutil installed.
     cpu_percent: float | None = None
+    cpu_seconds: float | None = None
     cpu_count: int | None = None
     rss_gb: float | None = None
     host_memory: HostMemory | None = None

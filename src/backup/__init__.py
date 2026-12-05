@@ -5,7 +5,7 @@ database snapshot and the data folder's files, with a manifest of their
 hashes); restore.py checks and unpacks one, with the service stopped.
 """
 
-from .restore import RestoreError, check, restore
+from .restore import Restored, RestoreError, check, checked, restore
 from .runner import Backups
 
-__all__ = ["Backups", "RestoreError", "check", "restore"]
+__all__ = ["Backups", "Restored", "RestoreError", "check", "checked", "restore"]

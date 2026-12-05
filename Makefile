@@ -17,8 +17,8 @@ run:  ## Start the server on :8000 (first start logs the setup wizard's link)
 dev:  ## Start the server with auto-reload
 	RELOAD=true uv run main.py
 
-restore:  ## Restore a backup with the service stopped: make restore FILE=data/backups/backup-....tar.zst
-	uv run main.py restore "$(FILE)"
+restore:  ## Restore a backup with the service stopped: make restore FILE=data/backups/backup-....tar.zst [IDENTITY=key.txt]
+	uv run main.py restore "$(FILE)" $(if $(IDENTITY),--identity "$(IDENTITY)")
 
 # The test files spread over every core; a file's tests run in one process, in their order, around its client. The
 # files that took longest last time go first (tests/conftest.py orders them), not xdist's order by number of tests.

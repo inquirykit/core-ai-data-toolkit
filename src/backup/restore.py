@@ -14,6 +14,10 @@ stays where it is, wherever it is in the data folder, as do the folders
 earlier restores set aside and a folder mounted there. A restore that fails
 part way (a full disk) puts what it moved aside back, and takes away what it
 unpacked.
+
+A sealed archive (age) opens only with an identity of its recipients. It is
+read as a stream both times, so nothing of it is written in plain but the
+files it unpacks; the saved keys it holds are handed back, never unpacked.
 """
 
 import hashlib
@@ -23,13 +27,14 @@ import shutil
 import tarfile
 import time
 from compression import zstd
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
-from .archive import CHUNK, FORMAT, KEYS, MANIFEST, decompressing
-from .seal import Opening, SealError
+from .archive import CHUNK, FORMAT, KEYS, MANIFEST, Progress, Reading, decompressing
+from .seal import VERSION, Opening, SealError
 
 # What opens a sealed archive: the identities that may (a restore's), or the file key that sealed it (the runner's,
 # reading back what it wrote). None for a plain archive.
@@ -121,14 +126,42 @@ def _checked(tar: tarfile.TarFile) -> dict[str, Any]:
     return manifest
 
 
-def restore(archive: Path, data_dir: Path, keep: list[Path]) -> tuple[dict[str, Any], Path]:
-    """Restore ``archive`` into ``data_dir`` once ``check`` passes, after moving what is there aside; ``keep`` (the
-    backups' folder, the settings file) stays in place, and nothing of the archive is unpacked over it. The archive is
-    read twice, to check it and to unpack it, and nothing of it is written but the files it unpacks. The manifest and
-    where the old data went. RestoreError when it fails part way, once what was there is back (or, should that fail
-    too, saying where it is)."""
-    with open(archive, "rb") as source:
-        manifest = check(source)
+def sealed(archive: Path) -> bool:
+    """Whether the file ``archive`` is sealed (age), whatever its name."""
+    with open(archive, "rb") as f:
+        return f.read(len(VERSION) + 1) == VERSION + b"\n"
+
+
+def checked(archive: Path, identities: list[X25519PrivateKey] | None = None) -> tuple[dict[str, Any], str]:
+    """``check`` of the file ``archive``, opened with one of ``identities`` if it is sealed: its manifest and the
+    file's SHA-256. RestoreError for a sealed one without them."""
+    is_sealed = sealed(archive)
+    if is_sealed and not identities:
+        raise RestoreError(f"{archive.name} is sealed: give the identity that opens it (--identity key.txt)")
+    with open(archive, "rb") as f:
+        read = Reading(f, Progress())
+        return check(read, identities if is_sealed else None), read.sha.hexdigest()
+
+
+@dataclass
+class Restored:
+    """What a restore did: the archive's manifest, its SHA-256, where the data folder's old files went, and the saved
+    keys a sealed archive held, opened (never written: for the caller to save again under its master key)."""
+    manifest: dict[str, Any]
+    sha256: str
+    aside: Path
+    keys: dict[str, str] | None
+
+
+def restore(archive: Path, data_dir: Path, keep: list[Path],
+            identities: list[X25519PrivateKey] | None = None) -> Restored:
+    """Restore ``archive`` into ``data_dir`` once ``check`` passes (``identities`` open a sealed one), after moving what
+    is there aside; ``keep`` (the backups' folder, the settings file) stays in place, and nothing of the archive is
+    unpacked over it. The archive is read twice, to check it and to unpack it, and nothing of it is written but the
+    files it unpacks. RestoreError when it fails part way, once what was there is back (or, should that fail too,
+    saying where it is)."""
+    manifest, sha256 = checked(archive, identities)
+    key = identities if sealed(archive) else None
     where = archive.resolve()
     if where.is_relative_to(data_dir.resolve()) and not any(where.is_relative_to(p.resolve()) for p in keep):
         # It would be moved aside with the rest before it is unpacked.
@@ -147,18 +180,21 @@ def restore(archive: Path, data_dir: Path, keep: list[Path]) -> tuple[dict[str, 
     named = {f["path"] for f in manifest["files"]}
     moved: list[str] = []
     unpacked: list[tarfile.TarInfo] = []
+    keys: list[dict[str, str]] = []
 
     def members(tar: tarfile.TarFile):
-        """The members to unpack as they pass, each kept in ``unpacked`` before it is."""
+        """The members to unpack as they pass, each kept in ``unpacked`` before it is; the keys read, not unpacked."""
         for m in tar:
-            if m.name in named and m.name.split("/", 1)[0] not in mounted and \
+            if m.name == KEYS and "keys" in manifest:
+                keys.append(json.loads(tar.extractfile(m).read()))  # type: ignore[union-attr]
+            elif m.name in named and m.name.split("/", 1)[0] not in mounted and \
                     not any((data_dir / m.name).resolve().is_relative_to(p) for p in stay):
                 unpacked.append(m)
                 yield m
 
     try:
         _set_aside(data_dir, data_dir, aside, stay, mounted, moved)
-        with open(archive, "rb") as source, decompressing(source) as tar_bytes, \
+        with open(archive, "rb") as source, decompressing(_opened(source, key)) as tar_bytes, \
                 tarfile.open(fileobj=tar_bytes, mode="r|", bufsize=CHUNK) as tar:
             tar.extractall(data_dir, members=members(tar), filter="data")
         # The "data" filter makes each file writable by its owner: back to the mode it was packed with.
@@ -170,10 +206,10 @@ def restore(archive: Path, data_dir: Path, keep: list[Path]) -> tuple[dict[str, 
         except OSError as again:
             raise RestoreError(f"Unpacking failed part way ({e!r}), and putting back what was there failed too "
                                f"({again}): {data_dir} is incomplete, and what it held is in {aside}") from None
-        if not isinstance(e, (OSError, EOFError, tarfile.TarError, zstd.ZstdError)):
+        if not isinstance(e, (OSError, EOFError, tarfile.TarError, zstd.ZstdError, SealError)):
             raise
         raise RestoreError(f"Unpacking failed part way ({e}): {data_dir} is as it was") from None
-    return manifest, aside
+    return Restored(manifest, sha256, aside, keys[0] if keys else None)
 
 
 def _set_aside(data_dir: Path, folder: Path, aside: Path, stay: set[Path], mounted: set[str],

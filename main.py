@@ -1,6 +1,6 @@
 """
 Main entry point for the Core AI & Data toolkit service: ``python main.py`` serves it, and ``python main.py restore
-<archive>`` restores a backup (backup/restore.py) while it is stopped.
+<archive> [--identity key.txt] [--check]`` restores a backup (backup/restore.py) while it is stopped, or checks one.
 """
 
 import os
@@ -80,33 +80,82 @@ def serve() -> int:
 
 
 def _restore(args: list[str]) -> int:
-    """Restore the backup ``args`` names (a path, or a name in BACKUP_DIR) into DATA_DIR; the exit status."""
-    from backup import RestoreError, restore
+    """Restore the backup ``args`` names (a path, or a name in BACKUP_DIR) into DATA_DIR, or with --check only check
+    it; the exit status."""
+    import argparse
+
+    from backup import RestoreError, checked, restore
+    from backup.seal import identities
     from db.engine import open_elsewhere
 
-    if len(args) != 1:
-        print("Usage: python main.py restore <archive>  (a path, or a backup's name in BACKUP_DIR)", file=sys.stderr)
-        return 2
-    archive = Path(args[0])
-    if not archive.exists() and (Config.BACKUP_DIR / args[0]).exists():
-        archive = Config.BACKUP_DIR / args[0]
+    parser = argparse.ArgumentParser(prog="python main.py restore", description="Restore a backup into DATA_DIR, with "
+                                     "the service stopped; or check one, changing nothing, while it runs.")
+    parser.add_argument("archive", help="a path, or a backup's name in BACKUP_DIR")
+    parser.add_argument("--identity", metavar="FILE", help="the age identity file (AGE-SECRET-KEY-1...) that opens a "
+                        "sealed backup, as age -i takes one; - reads it from stdin")
+    parser.add_argument("--check", action="store_true", help="check the archive whole and print its SHA-256; "
+                        "nothing changes, and the service may run")
+    opts = parser.parse_args(args)
+    archive = Path(opts.archive)
+    if not archive.exists() and (Config.BACKUP_DIR / opts.archive).exists():
+        archive = Config.BACKUP_DIR / opts.archive
     if not archive.is_file():
         print(f"No backup at {archive}", file=sys.stderr)
         return 1
-    if open_elsewhere(str(Config.DATABASE_PATH)):
+    opener = None
+    if opts.identity:
+        try:
+            opener = identities(sys.stdin.read() if opts.identity == "-" else Path(opts.identity).read_text())
+        except (OSError, ValueError) as e:
+            print(f"Cannot read the identity {opts.identity}: {e}", file=sys.stderr)
+            return 1
+    if not opts.check and open_elsewhere(str(Config.DATABASE_PATH)):
         _warn_running(str(Config.DATABASE_PATH))
-        print("Stop the service before restoring a backup.", file=sys.stderr)
+        print("Stop the service before restoring a backup (restore --check may run beside it).", file=sys.stderr)
         return 1
     print(f"Checking {archive}...")
     try:
-        manifest, aside = restore(archive, Config.DATA_DIR, keep=[Config.BACKUP_DIR, Config.ENV_FILE])
+        if opts.check:
+            manifest, sha256 = checked(archive, opener)
+        else:
+            done = restore(archive, Config.DATA_DIR, keep=[Config.BACKUP_DIR, Config.ENV_FILE], identities=opener)
+            manifest, sha256 = done.manifest, done.sha256
     except RestoreError as e:
-        print(f"Not restored: {e}", file=sys.stderr)
+        print(f"Not {'a good backup' if opts.check else 'restored'}: {e}", file=sys.stderr)
         return 1
     n = len(manifest["files"])
-    print(f"Restored {n} file{'' if n == 1 else 's'} from {archive} (version {manifest['version']}) into "
-          f"{Config.DATA_DIR}.\nWhat was there before is in {aside}: delete it once the service runs as it should.")
+    files = f"{n} file{'' if n == 1 else 's'}"
+    if opts.check:
+        print(f"{archive} holds {files} (version {manifest['version']}), as its manifest says.\nSHA-256 {sha256}")
+        return 0
+    print(f"Restored {files} from {archive} (version {manifest['version']}, SHA-256 {sha256}) into "
+          f"{Config.DATA_DIR}.\nWhat was there before is in {done.aside}: delete it once the service runs as it should.")
+    if done.keys:
+        _save_keys(done.keys)
+    sealed_to, here = manifest.get("recipients") or [], Config.BACKUP_RECIPIENTS
+    if sealed_to and set(sealed_to) != set(here):
+        n = len(sealed_to)
+        print(f"This backup was sealed to {n} recipient{'' if n == 1 else 's'}; BACKUP_RECIPIENTS here names "
+              + (f"{', '.join(here)}, so new backups are sealed to those." if here else
+                 "none, so new backups will be plain until it is set."))
     return 0
+
+
+def _save_keys(keys: dict[str, str]) -> None:
+    """Save the keys a sealed backup held again, under this machine's master key: the restored secrets.json holds them
+    under the master key of the machine the backup was taken on."""
+    from core.errors import Unavailable
+    from core.keystore import KeyStore
+
+    store = KeyStore(Config.SECRETS_FILE, Config.SECRETS_MASTER_KEY)
+    try:
+        for name, value in keys.items():
+            store.put(name, value)
+    except Unavailable as e:
+        print(f"The backup's {len(keys)} saved keys were not saved again ({e}): type them into /admin again.",
+              file=sys.stderr)
+        return
+    print(f"Its {len(keys)} saved keys are saved again under this machine's master key.")
 
 
 if __name__ == "__main__":

@@ -156,7 +156,7 @@ def test_a_backup_holds_the_data_and_restores_into_a_folder(client, tmp_path):
 
     restored = tmp_path / "data"
     (restored / "old").mkdir(parents=True)
-    _, aside = restore(archive, restored, keep=[])
+    aside = restore(archive, restored, keep=[]).aside
     assert (aside / "old").is_dir() and not (restored / "old").exists()
     assert (restored / "jobs" / "backup-test" / "log.txt").read_text() == "a job's log"
     database = Database(str(restored / "toolkit.duckdb"))
@@ -343,7 +343,8 @@ def test_a_restore_sets_aside_what_was_there_and_keeps_the_backups(tmp_path):
     for name in ("toolkit.duckdb", "files/w/b/old", "backups/backup-x.tar.zst"):
         (data / name).parent.mkdir(parents=True, exist_ok=True)
         (data / name).write_bytes(b"before")
-    manifest, aside = restore(archive, data, keep=[data / "backups"])
+    done = restore(archive, data, keep=[data / "backups"])
+    manifest, aside = done.manifest, done.aside
     assert manifest["version"] == "test"
     assert (data / "toolkit.duckdb").read_bytes() == b"database" and (data / "files/w/b/1").read_bytes() == b"bytes"
     assert (aside / "toolkit.duckdb").read_bytes() == b"before" and (aside / "files/w/b/old").exists()
@@ -505,8 +506,8 @@ def test_two_restores_in_one_second_set_aside_into_two_folders(tmp_path, monkeyp
     data = tmp_path / "data"
     data.mkdir()
     (data / "toolkit.duckdb").write_bytes(b"before")
-    first = restore(archive, data, keep=[])[1]
-    second = restore(archive, data, keep=[])[1]
+    first = restore(archive, data, keep=[]).aside
+    second = restore(archive, data, keep=[]).aside
     assert first != second and (first / "toolkit.duckdb").read_bytes() == b"before"
     assert (second / "toolkit.duckdb").read_bytes() == b"database"
 
@@ -521,7 +522,7 @@ def test_a_backups_folder_below_the_top_of_the_data_folder_stays_in_place(tmp_pa
     (data / "store" / "other").write_bytes(b"before")
     (data / "store" / "mine").write_bytes(b"before")
     (data / "toolkit.duckdb").write_bytes(b"before")
-    manifest, aside = restore(kept, data, keep=[backups])
+    aside = restore(kept, data, keep=[backups]).aside
     assert kept.read_bytes() == archive.read_bytes()
     assert (data / "toolkit.duckdb").read_bytes() == b"database" and (data / "store/other").read_bytes() == b"restored"
     assert not (data / "store/mine").exists() and (aside / "store/mine").read_bytes() == b"before"

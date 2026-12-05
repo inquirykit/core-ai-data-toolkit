@@ -1,7 +1,9 @@
 """core/uploads.py: an upload's bytes to a temporary file, moved when whole, gone when not."""
 
 import asyncio
+import errno
 import hashlib
+import os
 
 import pytest
 
@@ -34,3 +36,18 @@ def test_an_upload_that_does_not_end_leaves_nothing(tmp_path, chunks, error):
     with pytest.raises(error):
         receive(tmp_path, chunks, final=tmp_path / "file")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("refused", [errno.EINVAL, errno.ENOTSUP])
+def test_a_folder_whose_filesystem_refuses_its_flush_is_left_as_it_is(tmp_path, monkeypatch, refused):
+    def failing(number):
+        def fsync(fd):
+            raise OSError(number, os.strerror(number))
+        return fsync
+
+    # Some network mounts (SMB) refuse to flush a folder: the move into it stands, its files flushed already.
+    monkeypatch.setattr(os, "fsync", failing(refused))
+    uploads.sync_folder(tmp_path)
+    monkeypatch.setattr(os, "fsync", failing(errno.EIO))
+    with pytest.raises(OSError):
+        uploads.sync_folder(tmp_path)

@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import os
+import stat
 
 import pytest
 from fastapi.testclient import TestClient
@@ -212,6 +213,36 @@ def test_a_row_whose_write_fails_takes_its_bytes_with_it(client, shelf, monkeypa
 
     client.portal.call(run)
     assert {p.name for p in (files_dir() / shelf / "docs").iterdir()} == before
+
+
+def synced_files(monkeypatch):
+    """The (device, inode) of each file and folder os.fsync is called on from now, with whether it is a folder."""
+    synced, real = [], os.fsync
+
+    def fsync(fd):
+        st = os.fstat(fd)
+        synced.append(((st.st_dev, st.st_ino), stat.S_ISDIR(st.st_mode)))
+        return real(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    return synced
+
+
+def test_an_uploads_bytes_and_their_place_in_the_folder_are_on_disk_before_its_row(client, shelf, monkeypatch):
+    synced = synced_files(monkeypatch)
+    rows = []
+    insert = app_module.app.state.tables.insert
+
+    async def inserting(*args, **kwargs):
+        rows.append(list(synced))
+        return await insert(*args, **kwargs)
+
+    monkeypatch.setattr(app_module.app.state.tables, "insert", inserting)
+    r = upload(client, shelf, "docs", b"kept through a power cut")
+    assert r.status_code == 201, r.text
+    path = files_dir() / shelf / "docs" / r.json()["id"]
+    st, folder = path.stat(), path.parent.stat()
+    assert rows == [[((st.st_dev, st.st_ino), False), ((folder.st_dev, folder.st_ino), True)]]
 
 
 def test_only_the_file_routes_write_a_buckets_rows(client, shelf):

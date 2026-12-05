@@ -47,7 +47,7 @@ from typing import Any, BinaryIO
 from collections.abc import AsyncIterator, Sequence
 
 from core.errors import Conflict, NotFound, Refused, TooLarge
-from core.uploads import receive
+from core.uploads import receive, sync_folder
 from db.tables import FILES, MAX_FILE_NAME, TableError, TableStore
 
 logger = logging.getLogger(__name__)
@@ -92,6 +92,12 @@ def check_file_id(file_id: Any) -> str:
     if not isinstance(file_id, str) or not FILE_ID.fullmatch(file_id):
         raise TableError("Bad file id: a file's id is the 32 hex digits its upload gave it")
     return file_id
+
+
+def _move(temp: Path, final: Path) -> None:
+    """Move an upload's bytes to their path, and flush the move to the disk. Blocking."""
+    os.replace(temp, final)
+    sync_folder(final.parent)
 
 
 class BucketFiles:
@@ -194,10 +200,11 @@ class BucketFiles:
         return os.fdopen(fd, "wb"), Path(temp), self.path(workspace, bucket, file_id)
 
     async def _commit(self, workspace: str, bucket: str, row: Row, temp: Path, final: Path) -> Row:
-        """Move the bytes to their path, then write their row; if either fails, neither stays. Then the bucket's
+        """Move the bytes (on disk already: ``receive`` flushed them) to their path, the move flushed too, then write
+        their row; if either fails, neither stays. Then the bucket's
         copy is queued, when it has a remote."""
         try:
-            await asyncio.to_thread(os.replace, temp, final)
+            await asyncio.to_thread(_move, temp, final)
         except BaseException as e:
             await asyncio.to_thread(temp.unlink, missing_ok=True)
             if isinstance(e, FileNotFoundError):

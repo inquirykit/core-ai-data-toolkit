@@ -82,12 +82,14 @@ INVOKE_ROWS = 100
 class WorkflowRunner:
     """The workflows in ``store``, their runs on ``tasks`` and schedules on ``scheduler``. Rows are read from and
     written to ``tables`` (the TableStore, as an admin writes through /db: never a table the service keeps), models
-    run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich``, ``read_file`` the buckets'
+    run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich`` (``check_enrichers`` its
+    ``check_names``), ``read_file`` the buckets'
     ``BucketFiles.read`` (a File node's; None: none can run), and ``scripts`` runs Script nodes' code (off unless the
     operator turned them on)."""
 
     def __init__(self, store: WorkflowStore, tables: GraphStore, manager: ModelManager, tasks: TaskRunner,
-                 scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]], debug: bool = False,
+                 scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]],
+                 check_enrichers: Callable[[list[str]], Awaitable[None]], debug: bool = False,
                  keep_days: float = 0, read_file: ReadFile | None = None, scripts: ScriptHost | None = None):
         self.store = store
         self.read_file = read_file
@@ -99,6 +101,7 @@ class WorkflowRunner:
         self.tasks = tasks
         self.scheduler = scheduler
         self.enrich = enrich
+        self.check_enrichers = check_enrichers
         # A finished run is kept WORKFLOW_RUN_DAYS, then goes in the task runner's prune; 0: until its workflow is
         # deleted.
         # A cancel stops the page under way (its work goes through TaskRunner.stoppable). WEBHOOK_URLS hear of a run
@@ -111,8 +114,10 @@ class WorkflowRunner:
     # ------------------------------------------------------------- checks
     async def check(self, spec: WorkflowSpec) -> Graph:
         """The spec as a graph, checked against the service too, by each node's type (nodes.py): a task is known and
-        its model allowed (Forbidden otherwise, as for any request), the enrichers are on, the workspaces are there; then
-        what each expression reads of a node's result (``Graph.check_wiring``). Refused or NotFound, saying what."""
+        its model allowed (Forbidden otherwise, as for any request), the enrichers named are there, the workspaces
+        are, a table written is one the admin may write; then what each expression reads of a node's result
+        (``Graph.check_wiring``). Refused or NotFound, saying what. The table read need not be there yet (another
+        workflow may make it, an invoke never reads it): a run and a dry run ask for it (``_source_there``)."""
         graph = Graph(spec)
         for id, node in graph.nodes.items():
             await NODE_TYPES[node.type].check(Step(id, graph.settings[id], graph, self))
@@ -215,6 +220,12 @@ class WorkflowRunner:
         run = await self.start(name, priority=fields.get("priority") or "low", schedule_id=fields.get("schedule_id"))
         return await self.tasks.get(run["id"])
 
+    async def _source_there(self, graph: Graph) -> None:
+        """NotFound, naming the node, unless the table read is there."""
+        read = graph.settings[graph.source]
+        if not await self.tables.table_there(read.workspace, read.table):
+            raise NotFound(f"Node {graph.source!r}: no table {read.table!r} in {read.workspace!r}")
+
     async def run(self, run_id: str) -> dict[str, Any]:
         """A run: its task (status, when, error) with how far it got, and the spec it ran (none before it starts):
         what a row it wrote (its ``_run``) was made by, with each Task node's revisions in its counts."""
@@ -261,6 +272,12 @@ class WorkflowRunner:
                      "upto": await self.tables.last_write(source.workspace, source.table),
                      "found": [saved["last_read"], saved["resets"] or 0]}
             await self.tasks.checkpoint(run_id, state)
+            # Not there: a failed run says so (keeping the spec it would have run), where none there would succeed on
+            # no rows.
+            try:
+                await self._source_there(graph)
+            except NotFound as e:
+                raise TaskFailed(str(e), retry=False) from e
         else:
             graph = Graph(WorkflowSpec.model_validate(state["spec"]))
             source = graph.settings[graph.source]
@@ -306,6 +323,7 @@ class WorkflowRunner:
         caller's priority (high unless it says), and leave no traces."""
         with on_behalf("workflow"):
             graph = await self.check(spec)
+            await self._source_there(graph)
             source = graph.settings[graph.source]
             rows, _ = await self.tables.written_after(source.workspace, source.table, 0, None, min(limit, DRY_RUN_ROWS))
             scope = Scope()

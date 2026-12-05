@@ -157,7 +157,7 @@ class Scope:
 @dataclass
 class Step:
     """A node at work: its id and checked settings, the graph it is in, the runner whose services it uses (``manager``,
-    ``enrich``, ``read_file``, ``tables``, ``store``), whether the run writes (a dry run does not), the run's id, whether its rows go
+    ``enrich``, ``check_enrichers``, ``read_file``, ``tables``, ``store``), whether the run writes (a dry run does not), the run's id, whether its rows go
     back to a client (an invoke), and its counts, which ``run`` may add to (a Table write's ``written``, a Task's
     ``revisions``)."""
 
@@ -312,6 +312,13 @@ class EnrichNode(Settings):
     value: str = Path
     enrichers: list[str] = Field(default_factory=list, description="The enrichers to ask; none: every one that takes "
                                                                    "the value's type")
+
+
+async def _check_enrich(step: Step) -> None:
+    try:
+        await step.runner.check_enrichers(step.settings.enrichers)
+    except NotFound as e:
+        raise NotFound(f"Node {step.id!r}: {e}") from None
 
 
 async def _enrich(step: Step, items: list[Row]) -> Outputs:
@@ -769,6 +776,16 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
     return {"error": failed}
 
 
+async def _check_write(step: Step) -> None:
+    """Refused for a write the table store would refuse whole: a bad name, a workspace the service keeps, a kept table
+    or a bucket. A table not there yet passes: the first write makes it."""
+    await _workspace_there(step)
+    try:
+        await step.runner.tables.check_writable(step.settings.workspace, step.settings.table)
+    except (Refused, Forbidden) as e:
+        raise Refused(f"Node {step.id!r}: {e}") from None
+
+
 def _docs(step: Step, items: list[Row]) -> tuple[list[tuple[Row, Row]], list[Row]]:
     """The rows a Table write writes, each with what it writes of it, and those it cannot: with no id, or another
     chunk of a Split by the id of one before it in the page, which it would be written over (chunks written by their
@@ -806,7 +823,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="task", label="Task", settings=TaskNode, run=_task, check=_check_task, result=True, gives=_task_gives,
              fixed_gives=False, outputs=lambda s: ["out", "error"], expressions=lambda s: list(s.inputs.values()),
              description="A model task on each row; its result goes under the node's id"),
-    NodeType(type="enrich", label="Enrich", settings=EnrichNode, run=_enrich, result=True,
+    NodeType(type="enrich", label="Enrich", settings=EnrichNode, run=_enrich, check=_check_enrich, result=True,
              outputs=lambda s: ["out", "error"], expressions=lambda s: [s.value],
              description="Look a value of the row up with the enrichers; what they found goes under the node's id"),
     NodeType(type="file", label="File", settings=FileNode, run=_file, check=_check_file, result=True,
@@ -839,7 +856,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="script", label="Script", settings=ScriptNode, run=_script, check=_check_script, result=True,
              description="Python on each page of rows, sandboxed: a result per row under the node's id, or rows in "
                          "place of the page's"),
-    NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_workspace_there,
+    NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_check_write,
              outputs=lambda s: ["error"], expressions=lambda s: [s.id, *s.fields.values()],
              description="Write the rows to a table; a row it cannot (no id, a value the table refuses) goes to its "
                          "error output"),

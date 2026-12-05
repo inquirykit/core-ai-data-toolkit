@@ -13,7 +13,7 @@ from pydantic import Field
 from core.bodies import NoExtra
 from enrichers import EnricherSpec, EntityType
 from enrichers.spec import NAME
-from core.errors import NotFound, Refused
+from core.errors import Refused
 from . import audit, deps
 from . import responses
 from .settings import SecretRequest, save_secret
@@ -40,11 +40,6 @@ class TestRequest(NoExtra):
 @router.post("/enrich", **responses.answering(responses.EnrichResponse))
 async def enrich(service: deps.Enrichers, body: EnrichRequest) -> dict[str, Any]:
     """Run every enricher that takes the value's type and merge what they found."""
-    if body.enrichers is not None:
-        known = await service.store.all()
-        for name in body.enrichers:
-            if name not in known:
-                raise NotFound(f"No enricher named {name!r}")
     return await service.enrich(body.value, body.type, body.enrichers, body.refresh)
 
 

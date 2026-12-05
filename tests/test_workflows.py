@@ -100,6 +100,10 @@ def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     ([read(), {**CLASSIFY, "settings": {**CLASSIFY["settings"], "inputs": {"txt": "body"}}}], [edge("A", "B")],
      "takes no txt"),
     ([read(), {"id": "B", "type": "if", "settings": {}}], [edge("A", "B")], "condition"),
+    # A write the table store would refuse whole: a bad name, a workspace the service keeps.
+    ([read(), write("K", "Bad Name!")], [edge("A", "K")], "Node 'K': Bad table name"),
+    ([read(), {"id": "K", "type": "table.write", "settings": {"workspace": "enrichers", "table": "results"}}],
+     [edge("A", "K")], "Node 'K': 'enrichers' is read-only here"),
     ([read(only_new=True), write("K", "tickets")], [edge("A", "K")], "read back the rows the last one wrote"),
     ([read(), {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": "DELETE FROM tickets"}}],
      [edge("A", "Q")], "Node 'Q': The SQL is a DELETE"),
@@ -280,6 +284,30 @@ def test_a_model_outside_the_allow_list_and_a_missing_workspace_are_refused(clie
     monkeypatch.setattr(Config, "ALLOWED_MODELS", [])
     missing = {**read(), "settings": {"workspace": "nowhere", "table": "t"}}
     assert client.post("/workflows", json=spec([missing], [])).status_code == 404
+
+
+def test_a_table_read_not_there_yet_is_saved_and_invoked_but_a_run_or_a_dry_run_of_it_fails(client, tickets):
+    """Another workflow may make the table, and an invoke never reads it: only what reads it asks for it, rather than
+    succeed on no rows."""
+    body = spec([read(table="no_such_table"), CLASSIFY], [edge("A", "B")], invokable=True)
+    made = client.post("/workflows", json=body)
+    assert made.status_code == 201, made.text
+    assert client.put(f"/workflows/{made.json()['id']}", json={**body, "name": "Renamed"}).status_code == 200
+    invoked = client.post(f"/workflows/{made.json()['id']}/invoke", json={"rows": [{"body": "spam offer"}]})
+    assert invoked.status_code == 200 and invoked.json()["rows"][0]["B"]["label"] == "SPAM"
+    r = client.post("/workflows/dry-run", json={"spec": body})
+    assert r.status_code == 404 and "Node 'A': no table 'no_such_table'" in r.json()["detail"]
+    run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
+    assert run["status"] == "failed" and "Node 'A': no table 'no_such_table'" in run["error"], run
+    # It keeps the spec it would have run, as any run does.
+    assert run["spec"]["nodes"][0]["settings"]["table"] == "no_such_table"
+
+
+def test_an_enricher_that_is_not_there_is_refused_naming_the_node(client, tickets):
+    enrich = {"id": "E", "type": "enrich", "settings": {"value": "domain", "enrichers": ["ptr", "no_such_enricher"]}}
+    r = client.post("/workflows", json=spec([read(), enrich], [edge("A", "E")]))
+    assert r.status_code == 404 and "Node 'E'" in r.json()["detail"] and "no_such_enricher" in r.json()["detail"]
+    assert client.post("/workflows/dry-run", json={"spec": spec([read(), enrich], [edge("A", "E")])}).status_code == 404
 
 
 # ------------------------------------------------------------------ dry runs

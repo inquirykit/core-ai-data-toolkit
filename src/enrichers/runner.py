@@ -148,6 +148,10 @@ class EnrichService:
         await self.store.delete(name)
         await self.cache.forget(name)
 
+    async def check_names(self, names: list[str]) -> None:
+        """NotFound, naming it, for a name no enricher has."""
+        _check_names(await self.store.all(), names)
+
     async def test(self, name: str, value: str, type_: EntityType | None) -> dict[str, Any]:
         """Run one enricher on a value now (no cache, even when disabled), with the request it sent, its key masked."""
         entry = await self.get(name)
@@ -171,10 +175,13 @@ class EnrichService:
         names: list[str] | None = None,
         refresh: bool = False,
     ) -> dict[str, Any]:
-        """Run every enricher taking the value's type (or the ones named) and merge their outputs."""
+        """Run every enricher taking the value's type (or the ones named: NotFound for a name no enricher has) and
+        merge their outputs."""
         type_, value = self.resolve_value(value, type_)
-        entries = [e for e in (await self.store.all()).values() if type_ in e.spec.inputs]
+        known = await self.store.all()
+        entries = [e for e in known.values() if type_ in e.spec.inputs]
         if names is not None:
+            _check_names(known, names)
             wanted = set(names)
             entries = [e for e in entries if e.name in wanted]
         results = await asyncio.gather(*(self.run_one(e, type_, value, refresh=refresh) for e in entries))
@@ -386,6 +393,12 @@ class EnrichService:
             await self._client.aclose()
             self._client = None
         self.cache.close()
+
+
+def _check_names(known: dict[str, Entry], names: list[str]) -> None:
+    for name in names:
+        if name not in known:
+            raise NotFound(f"No enricher named {name!r}")
 
 
 def _same_site(before: str, after: str) -> bool:

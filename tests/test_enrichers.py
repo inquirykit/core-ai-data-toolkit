@@ -381,7 +381,10 @@ def test_enrich_merges_sources(service):
     run(service.store.save(spec("a", outputs={"country": "country.code"})))
     run(service.store.save(spec("b", outputs={"country": "'XX'", "asn": "asn"})))
     run(service.store.save(spec("other", inputs=["domain"])))
+    read, store_all = [], service.store.all
+    service.store.all = lambda: read.append(1) or store_all()
     out = run(service.enrich("1.1.1[.]1", names=["a", "b"]))
+    assert len(read) == 1  # the names checked against the enrichers it read
     assert out["type"] == "ipv4" and out["value"] == "1.1.1.1"
     assert [r["enricher"] for r in out["results"]] == ["a", "b"]
     assert out["merged"] == {"country": "NL", "asn": 1136} and out["sources"] == {"country": "a", "asn": "b"}

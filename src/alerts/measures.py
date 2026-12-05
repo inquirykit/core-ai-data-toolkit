@@ -15,6 +15,7 @@ which create_app() takes from the monitoring store (None with monitoring off),
 since a domain package does not import another; the task runner; and DATA_DIR.
 """
 
+import asyncio
 import math
 import shutil
 from dataclasses import dataclass
@@ -85,7 +86,8 @@ async def _since_ok(sources: Sources, rule: Any, now: float) -> float | None:
 
 
 async def _disk_free(sources: Sources, rule: Any, now: float) -> float | None:
-    return shutil.disk_usage(sources.data_dir).free / 1e9
+    # A system call, which a stalled disk can hold: on a thread, not the event loop.
+    return (await asyncio.to_thread(shutil.disk_usage, sources.data_dir)).free / 1e9
 
 
 REQUESTS = ("model_id", "task")

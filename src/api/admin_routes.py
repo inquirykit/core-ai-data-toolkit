@@ -11,6 +11,7 @@ request, its inputs and outputs while kept) and model events come from the
 monitoring tables in the database, so they survive restarts.
 """
 
+import asyncio
 import logging
 import time
 from typing import Literal
@@ -49,7 +50,7 @@ async def stats(store: deps.Monitoring, manager: deps.Manager, window: responses
             "dropped": store.dropped if store is not None else 0,
             "retention_days": Config.MONITORING_RETENTION_DAYS,
         },
-        "process": {"device": manager.device, **system.snapshot()},
+        "process": {"device": manager.device, **await asyncio.to_thread(system.snapshot)},
         "cache": manager.get_cache_status(),
         **metrics,
     }

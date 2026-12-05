@@ -107,3 +107,29 @@ def test_metrics_endpoint(client, monkeypatch):
     monkeypatch.setattr(Config, "API_KEY", "secret")
     assert client.get("/metrics").status_code == 401
     assert client.get("/metrics", headers={"Authorization": "Bearer secret"}).status_code == 200
+
+
+def on_loop() -> bool:
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:
+        return False
+
+
+def test_the_host_and_the_disk_are_read_off_the_event_loop(client, monkeypatch):
+    """The process's figures (a GPU's, through torch) and the data folder's disk are blocking calls: a scrape makes
+    them on a thread, so a slow one never stalls every other request."""
+    import shutil
+
+    from monitoring import system
+
+    seen = []
+    snapshot, disk_usage = system.snapshot, shutil.disk_usage
+    monkeypatch.setattr(system, "snapshot", lambda: (seen.append(("snapshot", on_loop())), snapshot())[1])
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: (seen.append(("disk", on_loop())), disk_usage(p))[1])
+    assert client.get("/metrics").status_code == 200
+    assert client.get("/admin/stats?window=1h").status_code == 200
+    assert sorted(seen) == [("disk", False), ("snapshot", False), ("snapshot", False)]

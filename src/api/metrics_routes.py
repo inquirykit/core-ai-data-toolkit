@@ -7,6 +7,7 @@ the host at scrape time. The client key (or the admin key) opens it: a scrape co
 bearer token.
 """
 
+import asyncio
 import shutil
 
 from fastapi import APIRouter, Request
@@ -33,7 +34,8 @@ async def metrics(request: Request, counts: deps.Metrics, manager: deps.Manager,
     # Every kind with both statuses, so a series reads 0 rather than going missing when the queue empties.
     now = {(kind, status): 0 for kind in tasks.kinds for status in (QUEUED, RUNNING)}
     now.update(await tasks.tally([QUEUED, RUNNING]))
-    text = counts.render(cache, system.snapshot(), version=request.app.version, tasks=now,
-                         disk=shutil.disk_usage(Config.DATA_DIR),
+    # The host's figures (a GPU's through torch) and the disk's are blocking calls: on a thread.
+    host, disk = await asyncio.to_thread(lambda: (system.snapshot(), shutil.disk_usage(Config.DATA_DIR)))
+    text = counts.render(cache, host, version=request.app.version, tasks=now, disk=disk,
                          audit_dropped=audit.dropped if audit is not None else None)
     return PlainTextResponse(text, media_type=CONTENT_TYPE)

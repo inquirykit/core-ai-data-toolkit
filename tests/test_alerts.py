@@ -120,6 +120,26 @@ def test_a_rule_fires_once_resolves_and_keeps_its_state(world, own_db, tmp_path)
     assert again.webhooks.sent == []
 
 
+def test_the_disk_is_read_off_the_event_loop(world, monkeypatch):
+    import shutil
+
+    alerts, *_ = world
+    seen = []
+    disk_usage = shutil.disk_usage
+
+    def reading(path):
+        try:
+            asyncio.get_running_loop()
+            seen.append("on the loop")
+        except RuntimeError:
+            seen.append("on a thread")
+        return disk_usage(path)
+
+    monkeypatch.setattr(shutil, "disk_usage", reading)
+    assert asyncio.run(alerts.measure(rule(measure="disk_free_gb")))["value"] > 0
+    assert seen == ["on a thread"]
+
+
 def test_a_change_whose_event_could_not_be_sent_is_told_at_the_next_check(world):
     alerts, requests, tasks, heard = world
     sending = heard.send

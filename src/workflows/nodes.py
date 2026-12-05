@@ -763,7 +763,9 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
         row = docs[i][0]
         row["_error"] = {"node": step.id, "message": why[:ERROR_CHARS]}
         failed.append(row)
-    step.stats["written"] = len(docs) - len(refused)
+    # Rows, not writes: a row that came two ways is merged into one.
+    gone = {i for i, _ in refused}
+    step.stats["written"] = len({doc["id"] for i, (_, doc) in enumerate(docs) if i not in gone})
     return {"error": failed}
 
 

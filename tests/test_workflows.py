@@ -383,6 +383,16 @@ def test_a_row_the_table_refuses_takes_the_writes_error_way_and_the_others_are_w
     assert sorted(r["id"] for r in client.get("/db/wf/typed").json()["rows"]) == ["1", "3", "4", "5", "6"]
 
 
+def test_a_row_that_comes_two_ways_to_a_write_is_written_and_counted_once(client, tickets):
+    marks = [{"id": id, "type": "set", "settings": {"fields": {id: "`true`"}}} for id in ("B", "C")]
+    body = spec([read(), *marks, write("K", "counted")], [edge("A", "B"), edge("A", "C"), edge("B", "K"),
+                                                          edge("C", "K")])
+    workflow = client.post("/workflows", json=body).json()
+    run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    assert run["nodes"]["K"]["rows_in"] == 2 * len(TICKETS) and run["nodes"]["K"]["written"] == len(TICKETS), run
+    assert client.get("/db/wf/counted/1").json()["B"] is True and client.get("/db/wf/counted/1").json()["C"] is True
+
+
 def test_a_write_into_the_table_read_goes_last_and_the_nodes_after_its_error_way_after_it():
     from workflows.spec import Graph, WorkflowSpec
 

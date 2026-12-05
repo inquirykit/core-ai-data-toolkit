@@ -11,12 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from api import app as app_module  # noqa: E402
-from core.config import Config  # noqa: E402
-from db.schema import MAX_K  # noqa: E402
-from views import Views  # noqa: E402
-from tests.fakes import FakeModel, registered  # noqa: E402
-from tests.test_vectors import ShortReranker  # noqa: E402
+from api import app as app_module
+from core.config import Config
+from db.schema import MAX_K
+from views import Views
+from tests.fakes import FakeModel, registered
+from tests.test_vectors import ShortReranker
 
 SALES = [{"id": f"s{i}", "region": ["north", "south", "east"][i % 3], "total": i, "note": "plain"} for i in range(10)]
 # A table that a query reading every triple of its rows takes seconds over (15 million: 3 to 6 s without a limit,

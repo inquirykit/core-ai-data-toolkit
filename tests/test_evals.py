@@ -6,18 +6,18 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from api import app as app_module  # noqa: E402
-from core.config import Config  # noqa: E402
-from db.tables import encode_cursor  # noqa: E402
-from evals import scoring  # noqa: E402
-from models.capture import compact, compacted, input_text, output_text, text_of  # noqa: E402
-from evals.scoring import METRICS, score_metric  # noqa: E402
-from evals.store import EvalStore  # noqa: E402
-from tasks.schedule import Scheduler  # noqa: E402
-from models.families.generic.transformers_model import TransformersModel  # noqa: E402
-from models.manager import ModelManager  # noqa: E402
-from tests.fakes import FakeModel, registered, swapped  # noqa: E402
-from tests.waits import until, until_async  # noqa: E402
+from api import app as app_module
+from core.config import Config
+from db.tables import encode_cursor
+from evals import scoring
+from models.capture import compact, compacted, input_text, output_text, text_of
+from evals.scoring import METRICS, score_metric
+from evals.store import EvalStore
+from tasks.schedule import Scheduler
+from models.families.generic.transformers_model import TransformersModel
+from models.manager import ModelManager
+from tests.fakes import FakeModel, registered, swapped
+from tests.waits import until, until_async
 
 
 def fake_judge(failing_on: str = ""):
@@ -110,8 +110,8 @@ def test_metrics_score_items_and_summaries_count_them():
         {"id": "i2", "example_id": "e2", "status": "ok", "output": {"text": '{"a": 1}'}, "reference": None, "input": {"text": "q"}},
         {"id": "i3", "example_id": "e3", "status": "error", "output": None, "reference": "x", "input": {"text": "q"}},
     ]
-    score = lambda metric: score_metric(items, METRICS[metric][1])  # noqa: E731
-    by_value = lambda rows: [r["value"] for r in sorted(rows, key=lambda r: r["item_id"])]  # noqa: E731
+    score = lambda metric: score_metric(items, METRICS[metric][1])
+    by_value = lambda rows: [r["value"] for r in sorted(rows, key=lambda r: r["item_id"])]
     assert by_value(score("exact_match")) == [1.0, None, None]
     assert by_value(score("contains")) == [1.0, None, None]
     assert by_value(score("json_valid")) == [0.0, 1.0, None]
@@ -220,7 +220,7 @@ def test_ranking_metrics_read_the_relevant_documents_from_the_reference():
 def test_classification_report_counts_labels_against_references(evals_store):
     examples = [("1", "positive"), ("2", "positive"), ("3", "positive"), ("4", {"label": "negative"}),
                 ("5", "negative"), ("6", None), ("7", "positive"), ("8", "positive")]
-    label = lambda predicted: {"label": predicted, "confidence": 0.9}  # noqa: E731
+    label = lambda predicted: {"label": predicted, "confidence": 0.9}
     run_id, _ = _run_with(evals_store, examples, [
         (0, label("POSITIVE"), "ok"), (1, label("POSITIVE"), "ok"), (2, label("NEGATIVE"), "ok"),
         (3, label("NEGATIVE"), "ok"), (4, label("POSITIVE"), "ok"), (5, label("NEGATIVE"), "ok"),
@@ -244,7 +244,7 @@ def _entities(*spans):
 
 
 def test_entity_f1_matches_each_entity_by_label_start_and_end():
-    f1 = lambda output, reference: scoring.entity_f1("", None, {"output": output, "reference": reference})  # noqa: E731
+    f1 = lambda output, reference: scoring.entity_f1("", None, {"output": output, "reference": reference})
     assert f1(_entities(("PER", 0, 3), ("LOC", 10, 15)), _entities(("per", 0, 3), ("LOC", 10, 15))) == 1.0
     # A span one character off is wrong, as is the right span with another label.
     assert f1(_entities(("PER", 0, 4), ("ORG", 10, 15)), _entities(("PER", 0, 3), ("LOC", 10, 15))) == 0.0
@@ -445,7 +445,7 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     monkeypatch.setattr(judging, "JUDGE_RETRY", RetryConfig(stop=stop_after_attempt(2), reraise=True))
     # Two examples a page, so the three are read, scored and judged over two.
     monkeypatch.setattr("evals.store.EXAMPLE_PAGE", 2)
-    traced = lambda: [r for r in client.get("/admin/requests?model=wordy").json()["requests"] if r["trace_id"]]  # noqa: E731
+    traced = lambda: [r for r in client.get("/admin/requests?model=wordy").json()["requests"] if r["trace_id"]]
     before = traced()
     a = client.post("/admin/runs", json={"dataset_id": dataset["id"], "model_id": "ev/model", "task": "text-generation", "name": "plain"})
     assert a.status_code == 200, a.text
@@ -598,7 +598,7 @@ def test_an_entity_run_reports_its_entities_and_passes_a_threshold_on_them(clien
 
 
 def test_a_run_with_a_threshold_says_whether_it_passed(client, dataset):
-    start = lambda model, threshold, **more: client.post("/admin/runs", json={  # noqa: E731
+    start = lambda model, threshold, **more: client.post("/admin/runs", json={
         "dataset_id": dataset["id"], "model_id": model, "task": "text-generation", "threshold": threshold, **more}).json()
     # The fake answers "echo: <text>": exact_match is 2/3, scored as the run ends.
     passed = finished(client, start("ev/model", {"metric": "exact_match", "value": 0.6})["id"])
@@ -689,8 +689,8 @@ def test_labeling_goes_through_the_unlabeled_examples_least_confident_first(clie
         {"input": {"text": "a"}}, {"input": {"text": "bbbb"}}, {"input": {"text": "cc"}},
         {"input": {"text": "done already"}, "reference": "negative"},
     ]})
-    queue = lambda **q: client.get(f"/admin/datasets/{d['id']}/to-label", params=q).json()  # noqa: E731
-    texts = lambda page: [e["input"]["text"] for e in page["examples"]]  # noqa: E731
+    queue = lambda **q: client.get(f"/admin/datasets/{d['id']}/to-label", params=q).json()
+    texts = lambda page: [e["input"]["text"] for e in page["examples"]]
     # With no run and no traced answers there is nothing to suggest: oldest first.
     first = queue()
     assert texts(first) == ["a", "bbbb", "cc"] and first["left"] == 3 and first["examples"][0]["suggestion"] is None
@@ -790,7 +790,7 @@ def test_suggestions_are_accepted_in_bulk_above_a_confidence(client):
         {"input": {"text": "a"}}, {"input": {"text": "bbbb"}}, {"input": {"text": "cc"}},
         {"input": {"text": "done already"}, "reference": "negative"},
     ]})
-    accept = lambda **body: client.post(f"/admin/datasets/{d['id']}/to-label/accept", json=body)  # noqa: E731
+    accept = lambda **body: client.post(f"/admin/datasets/{d['id']}/to-label/accept", json=body)
     # Nothing suggests a label yet.
     assert accept().json() == {"accepted": 0}
     with registered(UnsureFake, task="text-classification", match="unsure:*"):
@@ -801,7 +801,7 @@ def test_suggestions_are_accepted_in_bulk_above_a_confidence(client):
     r = accept(run_id=run["id"], min_confidence=0.03)
     assert r.status_code == 200, r.text
     assert r.json() == {"accepted": 1}
-    references = lambda: {e["input"]["text"]: e.get("reference") for e in  # noqa: E731
+    references = lambda: {e["input"]["text"]: e.get("reference") for e in
                           client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"]}
     assert references() == {"a": None, "bbbb": "Positive", "cc": None, "done already": "negative"}
     assert accept(run_id=run["id"]).json() == {"accepted": 2}
@@ -840,7 +840,7 @@ def test_a_texts_entities_are_accepted_as_the_labeler_saves_them(client):
     with registered(FakeModel, task="token-classification", match="ner:*"):
         run = client.post("/admin/runs", json={"dataset_id": d["id"], "model_id": "ner:fake", "task": "token-classification"}).json()
         finished(client, run["id"])
-    accept = lambda **body: client.post(f"/admin/datasets/{d['id']}/to-label/accept", json=body).json()  # noqa: E731
+    accept = lambda **body: client.post(f"/admin/datasets/{d['id']}/to-label/accept", json=body).json()
     assert accept(run_id=run["id"], min_confidence=0.95) == {"accepted": 0}
     assert accept(run_id=run["id"], min_confidence=0.9) == {"accepted": 1}
     example = client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"][0]
@@ -852,7 +852,7 @@ def test_a_test_share_holds_examples_out_of_training_and_runs_answer_its_side(cl
     assert (d["test_share"], d["test_examples"]) == (0, 0)
     client.post(f"/admin/datasets/{d['id']}/examples", json={"examples": [
         {"input": {"text": f"text {n}"}, "reference": "positive" if n % 2 else "negative"} for n in range(60)]})
-    examples = lambda: client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"]  # noqa: E731
+    examples = lambda: client.get(f"/admin/datasets/{d['id']}/examples").json()["examples"]
     assert all("split" not in e for e in examples())
     # No split: the training file takes every labeled example, and a run (test by default) answers every one.
     assert client.post(f"/admin/datasets/{d['id']}/training-file").json()["rows"] == 60
@@ -868,7 +868,7 @@ def test_a_test_share_holds_examples_out_of_training_and_runs_answer_its_side(cl
     sides = {e["id"]: e["split"] for e in examples()}
     assert sum(side == "test" for side in sides.values()) == held
     # Each side is its id's md5 under the share, so it is the same in any version.
-    md5 = lambda i: int.from_bytes(hashlib.md5(i.encode()).digest(), "little") % 10000  # noqa: E731
+    md5 = lambda i: int.from_bytes(hashlib.md5(i.encode()).digest(), "little") % 10000
     assert sides == {i: "test" if md5(i) < 2500 else "train" for i in sides}
     assert all("split_hash" not in e for e in examples())
     # A larger share keeps the test examples it had: each example's side comes from its id.

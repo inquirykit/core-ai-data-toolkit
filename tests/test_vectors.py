@@ -10,11 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from api import app as app_module  # noqa: E402
-from core.config import Config  # noqa: E402
-from db import vectors as vectors_module  # noqa: E402
-from tests.fakes import FakeModel, registered  # noqa: E402
-from tests.waits import until  # noqa: E402
+from api import app as app_module
+from core.config import Config
+from db import vectors as vectors_module
+from tests.fakes import FakeModel, registered
+from tests.waits import until
 
 TOPICS = ("cat", "stock", "dog")
 

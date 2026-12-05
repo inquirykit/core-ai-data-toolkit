@@ -12,13 +12,13 @@ from fastapi.testclient import TestClient
 
 pytest.importorskip("opendal")
 
-import tests.fake_jobs  # noqa: E402,F401  registers test-env
-from api import app as app_module  # noqa: E402
-import buckets.copies as copies_module  # noqa: E402
-import buckets.remotes as remotes_module  # noqa: E402
-from buckets.remotes import Stopped, _said, key_of  # noqa: E402
-from core import procs  # noqa: E402
-from tests import waits  # noqa: E402
+import tests.fake_jobs  # noqa: F401  registers test-env
+from api import app as app_module
+import buckets.copies as copies_module
+import buckets.remotes as remotes_module
+from buckets.remotes import Stopped, _said, key_of
+from core import procs
+from tests import waits
 
 SECRET_VALUE = "tk-remote-s3cret-value-9f8e7d"
 

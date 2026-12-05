@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from api import app as app_module  # noqa: E402
+from api import app as app_module
 
 
 @pytest.fixture(scope="module")

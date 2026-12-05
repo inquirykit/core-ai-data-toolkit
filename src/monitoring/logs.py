@@ -37,7 +37,7 @@ class LogBuffer(logging.Handler):
             return
         try:
             message = self.format(record)
-        except Exception:  # noqa: BLE001 - a broken record must not take the server down
+        except Exception:  # a broken record must not take the server down
             message = record.getMessage()
         with self._lock:
             self._lines.append({

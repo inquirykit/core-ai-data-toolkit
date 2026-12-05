@@ -103,7 +103,7 @@ def _dialect(path: str) -> tuple[str, str]:
         delimiter = "\t"
     else:
         header = head.splitlines()[0] if head else ""
-        splits = lambda d: len(next(csv.reader([header], delimiter=d), [])) > 1  # noqa: E731
+        splits = lambda d: len(next(csv.reader([header], delimiter=d), [])) > 1
         try:
             delimiter = csv.Sniffer().sniff(head, delimiters=DELIMITERS).delimiter
         except csv.Error:

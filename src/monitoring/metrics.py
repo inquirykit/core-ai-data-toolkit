@@ -151,7 +151,7 @@ class Metrics:
             lines.append(f'{PREFIX}request_duration_seconds_count{{task="{_escape(task)}"}} {latency_count[task]}')
 
         details = cache.get("model_details") or {}
-        per_model = lambda field: [  # noqa: E731
+        per_model = lambda field: [
             ({"model": d["model_id"], "task": d["task"]}, field(d)) for d in details.values()
         ]
         metric("models_loaded", "gauge", "Models in the cache now.", [({}, cache.get("cache_size", 0))])

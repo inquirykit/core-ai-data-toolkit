@@ -6,10 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from api import app as app_module  # noqa: E402
-from api import audit  # noqa: E402
-from core.config import Config  # noqa: E402
-from monitoring import AuditLog  # noqa: E402
+from api import app as app_module
+from api import audit
+from core.config import Config
+from monitoring import AuditLog
 
 
 @pytest.fixture(scope="module")

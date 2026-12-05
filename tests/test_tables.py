@@ -4,8 +4,8 @@ from fastapi.testclient import TestClient
 from db.tables import TableError, decode_cursor, decode_place, encode_cursor, encode_place, merge_patch
 
 
-from api import app as app_module  # noqa: E402
-from core.config import Config  # noqa: E402
+from api import app as app_module
+from core.config import Config
 
 
 @pytest.fixture(scope="module")

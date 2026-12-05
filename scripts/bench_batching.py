@@ -21,11 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from core.errors import Unavailable  # noqa: E402
-from core.priorities import HIGH, LOW  # noqa: E402
-from models import BaseModel, registry  # noqa: E402
-from models.events import RequestContext, request_context  # noqa: E402
-from models.manager import ModelManager  # noqa: E402
+from core.errors import Unavailable
+from core.priorities import HIGH, LOW
+from models import BaseModel, registry
+from models.events import RequestContext, request_context
+from models.manager import ModelManager
 
 BATCH = 32  # items in a pass
 PASS_MS = 5.0  # a pass's fixed cost

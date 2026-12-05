@@ -8,18 +8,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from cryptography.hazmat.primitives import serialization  # noqa: E402
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from api import app as app_module  # noqa: E402
-from api import evidence_routes  # noqa: E402
-from core.config import Config  # noqa: E402
-from evidence.enrich import hosts_of  # noqa: E402
-from evidence import GENESIS_HASH, verify_uploads  # noqa: E402
-from core.errors import Refused  # noqa: E402
-from evidence.record import is_valid_artifact_name  # noqa: E402
-from evidence.store import OWNER, TABLES  # noqa: E402
-from evidence.tsa import SHA256_OID, TsaError, build_request, inspect  # noqa: E402
+from api import app as app_module
+from api import evidence_routes
+from core.config import Config
+from evidence.enrich import hosts_of
+from evidence import GENESIS_HASH, verify_uploads
+from core.errors import Refused
+from evidence.record import is_valid_artifact_name
+from evidence.store import OWNER, TABLES
+from evidence.tsa import SHA256_OID, TsaError, build_request, inspect
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake image bytes " * 100
 HTML = b"<html><body>hello</body></html>"

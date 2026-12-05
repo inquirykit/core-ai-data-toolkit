@@ -297,7 +297,7 @@ class MonitoringStore(QueuedStore):
         kept; ``message`` is its error with its text. Never blocks: the inputs and outputs go on the queue as they
         are, and are cut down to keep by the writer."""
         calls = list(calls) if self.tracing else []
-        text = lambda value: None if value is None else storable(value)  # noqa: E731 (what a client named)
+        text = lambda value: None if value is None else storable(value)  # what a client named
         self.writer.put((REQUEST, {
             "id": self._next_id(), "ts": time.time(), "model_id": text(model_id), "task": text(task), "status": status,
             "duration_ms": float(duration_ms), "cold": bool(cold), "error": error,

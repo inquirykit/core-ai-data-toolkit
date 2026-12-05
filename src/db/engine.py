@@ -624,7 +624,7 @@ class DocumentStore(Store):
         names = [c for c in props if any(c in r for r in rows)]
         lists = {f"p{i}": [r.get(n) for r in rows] for i, n in enumerate(names)}
         # A JSON column's values go in as text and are read as JSON; the others as their own type.
-        cast = lambda n: "VARCHAR" if props[n] == "JSON" else props[n]  # noqa: E731
+        cast = lambda n: "VARCHAR" if props[n] == "JSON" else props[n]
         keep = made or {}
         select = ", ".join(keep.get(n, str)(f"unnest($p{i}::{cast(n)}[])") for i, n in enumerate(names))
         db.execute(f"INSERT INTO main.{table} ({', '.join(quote(n) for n in names)}) SELECT {select}", lists)

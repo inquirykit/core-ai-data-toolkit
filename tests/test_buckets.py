@@ -9,11 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from api import app as app_module  # noqa: E402
-from api import audit  # noqa: E402
-from core.config import Config  # noqa: E402
-from core.errors import NotFound  # noqa: E402
-from db.tables import FILES  # noqa: E402
+from api import app as app_module
+from api import audit
+from core.config import Config
+from core.errors import NotFound
+from db.tables import FILES
 
 FIELDS = {"name", "size", "sha256", "content_type", "created", "copied"}
 # What an upload answers with: copied comes once the file reaches the bucket's remote.

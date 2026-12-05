@@ -72,7 +72,7 @@ def test_embedding_requests_arriving_together_share_a_pass_and_get_their_own_vec
                                          parsed("embedding", texts=["single"])])
 
     assert len(passes) == 1
-    unit = lambda n: [n / math.hypot(n, 1), 1 / math.hypot(n, 1)]  # noqa: E731
+    unit = lambda n: [n / math.hypot(n, 1), 1 / math.hypot(n, 1)]
     assert first.embeddings == [pytest.approx(unit(13)), pytest.approx(unit(3))] and first.tokens == 5
     assert second.embeddings == [pytest.approx(unit(6))] and second.tokens == 1
     assert model.batches
@@ -119,7 +119,7 @@ def test_rerank_requests_arriving_together_share_a_pass_and_are_ranked_apart():
     ])
 
     assert len(passes) == 1 and passes[0][1] == "Judge it"
-    sigmoid = lambda x: 1 / (1 + math.exp(-x))  # noqa: E731
+    sigmoid = lambda x: 1 / (1 + math.exp(-x))
     assert [r.index for r in first.results] == [1, 0, 2]
     assert [r.score for r in first.results] == pytest.approx([sigmoid(2), sigmoid(1), sigmoid(-1)])
     assert first.tokens == 2 + 4 + 2

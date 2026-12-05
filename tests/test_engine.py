@@ -12,8 +12,8 @@ import duckdb
 import pytest
 
 
-from db import DocumentStore  # noqa: E402
-from db.tables import TableStore, schema_of  # noqa: E402
+from db import DocumentStore
+from db.tables import TableStore, schema_of
 
 
 def test_the_database_closes_once_the_call_running_on_its_pool_is_done(own_db):

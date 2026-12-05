@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 from api import app as app_module  # noqa: E402
+from api import evidence_routes  # noqa: E402
 from core.config import Config  # noqa: E402
 from evidence.enrich import hosts_of  # noqa: E402
 from evidence import GENESIS_HASH, verify_uploads  # noqa: E402
@@ -244,6 +245,27 @@ def test_upload_rejections(client):
     assert r.status_code == 400 and r.json()["error"] == "metadata.caseId is required"
     # Nothing was appended.
     assert client.get("/evidence/verify").json()["records"] == before
+
+
+def test_a_capture_is_capped_whatever_form_its_parts_take(client, monkeypatch):
+    before = client.get("/evidence/verify").json()["records"]
+    monkeypatch.setattr(evidence_routes, "MAX_METADATA_BYTES", 2000)
+    big = json.dumps(metadata(padding="x" * 3000))
+    png = [("file", ("screenshot.png", PNG, "image/png"))]
+    r = client.post("/evidence/captures", data={"metadata": big}, files=png)
+    assert r.status_code == 413 and "metadata" in r.json()["error"]
+    # Sent as a file part, the metadata is held to the same cap.
+    r = client.post("/evidence/captures", files=[("metadata", ("m.json", big, "application/json")), *png])
+    assert r.status_code == 413 and "metadata" in r.json()["error"]
+
+    # The whole body is capped, so each file is too, and it is refused before it is read into memory.
+    monkeypatch.setattr(Config, "EVIDENCE_MAX_BYTES", 10_000)
+    large = b"x" * 20_000
+    r = upload(client, metadata(artifacts=[{"name": "big.bin", "sha256": sha(large)}]),
+               files={"big.bin": (large, "application/octet-stream")})
+    assert r.status_code == 413 and "EVIDENCE_MAX_BYTES" in r.json()["error"]
+    assert upload(client, metadata()).status_code == 200
+    assert client.get("/evidence/verify").json()["records"] == before + 1
 
 
 def test_origin_guard(client, monkeypatch):

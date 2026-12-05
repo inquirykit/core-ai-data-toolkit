@@ -344,6 +344,9 @@ class Config:
     # said inside the signed record, within this many seconds in all.
     EVIDENCE_ENRICH = setting(flag, True, admin="now")
     EVIDENCE_ENRICH_TIMEOUT = setting(float, 20.0, minimum=0, admin="now")
+    # Largest capture POST /evidence/captures takes, its files and metadata in all, in bytes (413 past it): 256 MiB.
+    # A capture's files are held in memory while they are checked, read for their words and signed.
+    EVIDENCE_MAX_BYTES = setting(int, 256 * 1024 ** 2, minimum=1, admin="now")
 
     # Logging
     LOG_LEVEL = setting(level, "INFO", admin="restart")

@@ -21,8 +21,9 @@ EVIDENCE_ALLOWED_ORIGINS exactly: web pages are refused even with a key.
 Requests without an Origin (curl, tests) pass.
 
 Upload sizes: full-page screenshots and MHTML snapshots run to tens of
-megabytes. Nothing here caps the body, only the metadata field
-(``MAX_METADATA_BYTES``).
+megabytes. A capture's body is capped whole (EVIDENCE_MAX_BYTES), so each of its
+files is too, as its files are held in memory while they are checked and
+signed; the metadata is capped at ``MAX_METADATA_BYTES``, as a field or a file.
 """
 
 import json
@@ -43,7 +44,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
 
 from core.config import Config
-from core.errors import Forbidden, NotFound, Refused
+from core.errors import Forbidden, NotFound, Refused, TooLarge
 from evidence import Ledger, timestamp_one, timestamp_pending, verify_uploads
 from evidence import verify as verify_ledger
 from evidence.enrich import enrichment
@@ -216,9 +217,22 @@ async def search_captures(
 
 
 async def _read_multipart(request: Request) -> tuple[Any, dict[str, bytes]]:
+    """The capture's metadata and files. The body is counted as it arrives: past EVIDENCE_MAX_BYTES it is refused
+    (413) before the rest is read."""
+    limit, received = Config.EVIDENCE_MAX_BYTES, 0
+
+    async def receive() -> Any:
+        nonlocal received
+        message = await request.receive()
+        received += len(message.get("body", b""))
+        if received > limit:
+            raise TooLarge(f"a capture is at most {limit} bytes in all (EVIDENCE_MAX_BYTES)")
+        return message
+
     try:
-        form = await request.form(max_part_size=MAX_METADATA_BYTES)
-    except (MultiPartException, StarletteHTTPException) as e:  # Starlette's own 400 for a part too large
+        # Each part is held to the body's cap here, the metadata to its own below, as a field or a file alike.
+        form = await Request(request.scope, receive).form(max_part_size=limit)
+    except (MultiPartException, StarletteHTTPException) as e:  # Starlette's own 400 for a body it cannot read
         reason = getattr(e, "message", None) or getattr(e, "detail", None) or str(e)
         raise Refused(f"invalid multipart body: {reason}") from None
     metadata: Any = None
@@ -230,6 +244,9 @@ async def _read_multipart(request: Request) -> tuple[Any, dict[str, bytes]]:
                 if have_metadata:
                     raise Refused("duplicate metadata field")
                 have_metadata = True
+                size = (value.size or 0) if isinstance(value, UploadFile) else len(value.encode())
+                if size > MAX_METADATA_BYTES:
+                    raise TooLarge(f"metadata is at most {MAX_METADATA_BYTES} bytes")
                 text = (await value.read()).decode("utf-8", "replace") if isinstance(value, UploadFile) else value
                 try:
                     metadata = json.loads(text)

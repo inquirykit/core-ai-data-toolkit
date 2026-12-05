@@ -143,6 +143,35 @@ def _archive(tmp_path: Path, files: dict[str, bytes]) -> Path:
     return out
 
 
+def test_a_streamed_file_that_shrinks_while_it_is_packed_is_skipped_and_the_backup_ends(tmp_path, monkeypatch):
+    from backup import archive
+
+    monkeypatch.setattr(archive, "WHOLE", 1024)
+    source = tmp_path / "source"
+    (source / "jobs").mkdir(parents=True)
+    big = source / "jobs/checkpoint.bin"
+    big.write_bytes(b"x" * 500_000)
+    (source / "files").mkdir()
+    (source / "files/keep").write_bytes(b"y" * 5000)
+    real = tarfile.TarFile.gettarinfo
+
+    def rewritten_as_it_is_packed(self, name=None, arcname=None, fileobj=None):
+        info = real(self, name, arcname, fileobj)
+        if arcname == "jobs/checkpoint.bin":
+            big.write_bytes(b"x" * 1000)  # a running job starts its checkpoint again
+        return info
+
+    monkeypatch.setattr(tarfile.TarFile, "gettarinfo", rewritten_as_it_is_packed)
+    snapshot = tmp_path / "snap.duckdb"
+    snapshot.write_bytes(b"database")
+    out = tmp_path / "backup-20250101-000000.tar"
+    manifest = write(out, ("toolkit.duckdb", snapshot), data_files(source, []), "test", Progress())
+    assert [s["path"] for s in manifest["skipped"]] == ["jobs/checkpoint.bin"]
+    assert "changed while it was packed" in manifest["skipped"][0]["error"]
+    # The archive holds the rest, as its manifest says.
+    assert [f["path"] for f in check(out)["files"]] == ["toolkit.duckdb", "files/keep"]
+
+
 def test_a_restore_sets_aside_what_was_there_and_keeps_the_backups(tmp_path):
     archive = _archive(tmp_path, {"files/w/b/1": b"bytes", "secrets.json": b"{}"})
     data = tmp_path / "data"

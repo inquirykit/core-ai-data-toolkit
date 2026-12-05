@@ -668,30 +668,78 @@ curl -X PUT localhost:8000/admin/backups/schedule -H "Authorization: Bearer $ADM
 ```
 
 Backups go to `BACKUP_DIR` (`DATA_DIR/backups` by default, which no backup holds), and only the newest `BACKUP_KEEP`
-(7) are kept. That folder is on the same disk as the data: copy the archives somewhere else (a remote, another
-machine) for a backup that outlives the disk. An archive holds the evidence's signing key and the encrypted API keys,
-so keep it as safe as the service. An archive is a tar compressed with zstd, read back whole and checked before it
-is listed. A finished backup is a `backup.finished` webhook event, so a failed one can alert you, and its result
-carries the archive's SHA-256: a copy of it kept off the machine. The database is copied before the files, so a bucket's file deleted in between can be missing beside its row.
+(7) are kept. An archive is a tar compressed with zstd, read back whole and checked before it is listed. A finished
+backup is a `backup.finished` webhook event, so a failed one can alert you, and its result carries the archive's
+SHA-256: a copy of it kept off the machine, to hold against the one a restore prints. The database is copied before
+the files, so a bucket's file deleted in between can be missing beside its row.
+
+That folder is on the same disk as the data: copy the archives somewhere else (rclone, rsync, a synced or mounted
+folder, another machine) for a backup that outlives the disk. A plain archive holds the evidence's signing key and
+the API keys typed into `/admin` (encrypted with the master key), so keep it as safe as the service. Or seal them:
+
+#### Sealed backups
+
+With `BACKUP_RECIPIENTS` set, each archive is sealed with [age](https://age-encryption.org) to public keys you hold,
+and named `.tar.zst.age`. The service can seal, never open: copied to a place you trust less, an archive gives
+nothing away. Make the key pair on another machine, with `age-keygen` (or `rage-keygen`):
+
+```bash
+age-keygen -o key.txt            # Public key: age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+```
+
+Keep `key.txt`, the identity line (`AGE-SECRET-KEY-1...`), away from the service's machine: in a password manager,
+or on paper. Put only the public key in the setting, from Settings in `/admin` or the `.env` file; it applies to the
+next backup. Two recipients (two people, or a second key in a safe) cover the loss of one:
+
+```bash
+BACKUP_RECIPIENTS=age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p,age1...
+```
+
+A sealed archive also holds the saved API keys, opened, which a restore saves again under its own machine's master
+key, so they come back on a new machine too. Every restore of a sealed archive needs the identity, a rollback on the
+same machine too, and an identity lost is every sealed backup lost. So check one now and then, while the service
+runs: it reads the archive whole, changes nothing, and prints its SHA-256.
+
+```bash
+uv run main.py restore --check backup-20261121-030000.tar.zst.age --identity key.txt
+```
+
+Archives taken before the recipients were set stay plain, and go by `BACKUP_KEEP` as any other.
+
+#### Restoring
 
 Three things are not in a backup: the settings file (`.env`, or `ENV_FILE`, which holds keys in plain text; in the
-image it is `DATA_DIR/settings.env`, left out all the same and left as it is by a restore), `model_servers.toml` (`MODEL_SERVERS_FILE`), and the master key that opens the saved API keys
-(`SECRETS_MASTER_KEY`, or the operating system's credential store on a desktop). Keep them apart: restored without
-the same master key, the saved API keys cannot be opened and must be typed in again.
+image it is `DATA_DIR/settings.env`, left out all the same and left as it is by a restore), `model_servers.toml`
+(`MODEL_SERVERS_FILE`), and the master key that opens the saved API keys (`SECRETS_MASTER_KEY`, or the operating
+system's credential store on a desktop). Keep them apart: restored from a plain archive without the same master key,
+the saved API keys cannot be opened and must be typed in again. `BACKUP_RECIPIENTS` is a setting, so a restore leaves
+it as it is; one that finds it naming other recipients than the archive was sealed to says so.
 
 To restore, stop the service, then:
 
 ```bash
-make restore FILE=data/backups/backup-20261121-030000.tar.zst    # or: uv run main.py restore <archive>
-# In the container, with the service stopped (make down):
-docker compose run --rm core-ai-data-toolkit python main.py restore backup-20261121-030000.tar.zst
+make restore FILE=data/backups/backup-20261121-030000.tar.zst          # or: uv run main.py restore <archive>
+make restore FILE=data/backups/backup-20261121-030000.tar.zst.age IDENTITY=key.txt
+# In the container, with the service stopped (make down); the identity comes on stdin:
+docker compose run --rm -T core-ai-data-toolkit python main.py restore backup-20261121-030000.tar.zst.age \
+  --identity - < key.txt
 ```
 
 A name alone is looked for in `BACKUP_DIR`. The archive is checked first (each file against the size and SHA-256 its
-manifest lists), and refused, with nothing changed, when it does not match. What `DATA_DIR` held is moved into
+manifest lists), and refused, with nothing changed, when it does not match. It is read as a stream, so nothing of a
+sealed one is written in plain but the files it holds. What `DATA_DIR` held is moved into
 `DATA_DIR/before-restore-<time>/`, never deleted; delete it once the restored service runs as it should. The
 backups' folder stays in place. A restore that fails part way (a full disk) puts back what was there and says so.
 Restoring needs the service stopped: it refuses while another process has the database open.
+
+Without the service, an archive opens by hand. Delete what its manifest (`backup-manifest.json`) names under
+`skipped` after: files that shrank while they were packed, padded with zeros. Leave the keys member out, as below:
+it holds the saved API keys in plain text.
+
+```bash
+tar --zstd -xf backup-20261121-030000.tar.zst
+age -d -i key.txt backup-20261121-030000.tar.zst.age | zstd -d | tar -x --exclude backup-keys.json
+```
 
 ## Example usage
 

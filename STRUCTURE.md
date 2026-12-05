@@ -36,7 +36,7 @@ ai_toolkit/
 │   ├── workflows/            # A table's rows through a graph of nodes, a kind of task (nodes.py: the node types)
 │   ├── access/               # The client keys an admin makes, one per server or machine, what each may reach (grants.py), how much each may send (limits.py) and sends (usage.py)
 │   ├── views/                # Views and dashboards: saved reads over a workspace, run within limits
-│   ├── backup/               # Backups taken while the service runs (a kind of task: a database snapshot and DATA_DIR's files in one archive), and the offline restore
+│   ├── backup/               # Backups taken while the service runs (a kind of task: a database snapshot and DATA_DIR's files in one archive, tar then zstd, sealed with age to BACKUP_RECIPIENTS when set, read back before it counts), our own age on cryptography, and the offline restore
 │   ├── alerts/               # Alert rules over the request log, the queue and the disk (measures.py: what a rule may watch), sent as webhook events when one fires or resolves
 │   └── api/                  # FastAPI: the app and its wiring (app.py: create_app), what routes depend on (deps.py), one *_routes.py per router (see API below); static/ is built by frontend/ and not committed
 │       └── responses/        # The response models, one module per area

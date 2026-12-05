@@ -1,8 +1,9 @@
 """
 /admin/backups: backups of everything the service keeps, taken while it runs (backup/). A backup is one archive in
-BACKUP_DIR of the database and every other file of DATA_DIR; the newest BACKUP_KEEP are kept. Restoring is done with
-the service stopped: ``python main.py restore <archive>`` (docs/GUIDE.md, Backups). All of it needs the admin key; the
-Backups tab of Settings in /admin is a client of these routes.
+BACKUP_DIR of the database and every other file of DATA_DIR, sealed with age to BACKUP_RECIPIENTS when it names any;
+the newest BACKUP_KEEP are kept. Restoring is done with the service stopped: ``python main.py restore <archive>
+[--identity key.txt]`` (docs/GUIDE.md, Backups). All of it needs the admin key; the Backups tab of Settings in /admin
+is a client of these routes.
 """
 
 from typing import ClassVar

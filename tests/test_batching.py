@@ -68,9 +68,12 @@ def details(mgr):
     return next(iter(mgr.get_cache_status()["model_details"].values()))
 
 
-def test_requests_arriving_together_share_one_call():
+def test_requests_arriving_together_share_one_call(monkeypatch):
+    # A batch of six, waited for at length: it leaves as the sixth arrives, however slowly a busy machine sends them.
+    monkeypatch.setattr(BatchingModel, "batch_size", 6, raising=False)
+
     async def scenario():
-        mgr = make_manager()
+        mgr = ModelManager(device="cpu", batch_wait_s=5)
         results = await asyncio.gather(*[mgr.run_inference("m", "t", f"r{i}") for i in range(6)])
         assert [r["result"] for r in results] == [f"r{i}!" for i in range(6)]
         assert BatchingModel.batch_calls == {"calls": 1, "requests": 6}

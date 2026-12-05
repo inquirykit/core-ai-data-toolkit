@@ -38,7 +38,7 @@ import threading
 from collections.abc import Sequence
 
 from core.errors import NotFound
-from db import Database, DocumentStore, on_pool
+from db import Database, DocumentStore, on_long_pool, on_pool
 from db.tables import SCAN_BATCH, TableStore, table_type
 
 NAMING = "tk_bucket_remote"
@@ -78,20 +78,35 @@ class Namings(DocumentStore):
         naming = await self.named(workspace, bucket)
         return naming[0] if naming else None
 
+    def _clear_copied(self, t: str) -> None:
+        """Take ``copied`` from every file of the bucket's table ``t``, a batch per transaction."""
+        while ids := [r["id"] for r in self._select(f"SELECT id FROM {t} WHERE copied IS NOT NULL LIMIT $n",
+                                                    {"n": SCAN_BATCH})]:
+            self._command(f"UPDATE {t} SET copied = NULL WHERE id = ANY($ids)", {"ids": ids})
+
     def _name(self, workspace: str, bucket: str, remote: str | None) -> bool:
         """Name the bucket's remote (None: none); whether that changed it. A change takes ``copied`` from every file
-        first, a batch per transaction, and numbers the naming anew. NotFound for a bucket that is not there (dropped
-        since the caller checked it); that the remote exists is the caller's to check."""
-        with self._lock:
+        first, a batch per transaction, and numbers the naming anew. The pass over the files holds no lock, so a copy
+        marking files meanwhile is not held up for it; under the lock, what it marked is cleared before the naming
+        changes. NotFound for a bucket that is not there (dropped since the caller checked it); that the remote exists
+        is the caller's to check."""
+        def record() -> dict | None:
             if not self.tables.has_table(workspace, bucket):
                 raise NotFound(f"No bucket named {bucket!r} in {workspace!r}")
-            row = self._record(workspace, bucket)
-            if (row.get("remote") if row else None) == remote:
+            return self._record(workspace, bucket)
+
+        def unchanged(row: dict | None) -> bool:
+            return (row.get("remote") if row else None) == remote
+
+        if unchanged(record()):
+            return False
+        t = table_type(workspace, bucket)
+        self._clear_copied(t)
+        with self._lock:
+            row = record()
+            if unchanged(row):
                 return False
-            t = table_type(workspace, bucket)
-            while ids := [r["id"] for r in self._select(f"SELECT id FROM {t} WHERE copied IS NOT NULL LIMIT $n",
-                                                        {"n": SCAN_BATCH})]:
-                self._command(f"UPDATE {t} SET copied = NULL WHERE id = ANY($ids)", {"ids": ids})
+            self._clear_copied(t)  # what was marked during the pass: few files, found by copied's index
             version = int(row["version"]) + 1 if row else 1
             db = self._db()
             self._commit(db, lambda: (
@@ -100,7 +115,8 @@ class Namings(DocumentStore):
                                          "prune": 1})))
             return True
 
-    name = on_pool(_name)
+    # A pass over every file of the bucket: on the long calls' pool, so it never holds a thread the short calls need.
+    name = on_long_pool(_name)
 
     @on_pool
     def deleted(self, workspace: str, bucket: str) -> None:

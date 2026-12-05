@@ -444,6 +444,55 @@ def test_files_waiting_are_looked_for_on_disk_only_once_a_copy_skipped_some(clie
     assert client.delete("/remotes/rm_look").status_code == 204
 
 
+def test_naming_a_remote_clears_every_files_copied_on_the_long_calls_pool(client, workspace, tmp_path, monkeypatch):
+    namings = app_module.app.state.copies.namings
+    upload(client, workspace, b"a file")
+    threads, real = [], namings._select
+
+    def select(sql, *args):
+        if "copied IS NOT NULL" in sql:
+            threads.append(threading.current_thread().name)
+        return real(sql, *args)
+
+    monkeypatch.setattr(namings, "_select", select)
+    fs_remote(client, "rm_long", tmp_path / "remote")
+    set_remote(client, workspace, "rm_long")
+    set_remote(client, workspace, None)
+    assert threads and all(name.startswith("duckdb-long") for name in threads), threads
+    assert client.delete("/remotes/rm_long").status_code == 204
+
+
+def test_a_mark_during_a_namings_pass_waits_for_no_pass_and_is_cleared_by_it(client, workspace, tmp_path):
+    namings = app_module.app.state.copies.namings
+    fs_remote(client, "rm_pass_a", tmp_path / "a")
+    fs_remote(client, "rm_pass_b", tmp_path / "b")
+    set_remote(client, workspace, "rm_pass_a")
+    row = upload(client, workspace, b"a file")
+    all_copied(client, workspace, 1)
+    old = client.portal.call(namings.named, workspace, "docs")
+    late = upload(client, workspace, b"marked as the pass runs", name="late.txt")
+    with held(namings, "_command", lambda sql, *args: "SET copied = NULL" in sql) as (started, gate):
+        naming = threading.Thread(target=set_remote, args=(client, workspace, "rm_pass_b"))
+        naming.start()
+        assert started.wait(10)
+        # A copy of the old naming marks a file while the pass runs: it is not held up for the whole pass.
+        marked = threading.Thread(target=client.portal.call, args=(namings.mark_copied, workspace, "docs",
+                                                                   [late["id"]], old, 1.0))
+        marked.start()
+        marked.join(5)
+        assert not marked.is_alive()
+        gate.set()
+        naming.join(20)
+    # And nothing stays marked against the remote the bucket no longer names.
+    assert client.portal.call(namings.named, workspace, "docs")[0] == "rm_pass_b"
+    all_copied(client, workspace, 2)
+    for each in (row, late):
+        assert client.get(f"/db/{workspace}/docs/{each['id']}").json()["copied"] > 1.0
+    set_remote(client, workspace, None)
+    for name in ("rm_pass_a", "rm_pass_b"):
+        assert client.delete(f"/remotes/{name}").status_code == 204
+
+
 def test_a_new_remote_gets_every_file_and_the_old_keeps_its_copies(client, workspace, tmp_path):
     fs_remote(client, "rm_old", tmp_path / "old")
     fs_remote(client, "rm_new", tmp_path / "new")

@@ -2,6 +2,7 @@
 on its pool."""
 
 import asyncio
+import os
 import shutil
 import subprocess
 import sys
@@ -320,3 +321,17 @@ def test_a_marker_is_shared_only_until_an_item_is_put():
     release.set()
     assert second.wait(5) and first.is_set()
     writer.close()
+
+
+def test_times_are_read_in_utc_whatever_the_hosts_zone(tmp_path):
+    # In a process of its own, as DuckDB takes the host's zone when it first loads.
+    script = (
+        "import sys; from db import Database; d = Database(sys.argv[1]); c = d.open()\n"
+        "print(c.rows(\"SELECT current_setting('TimeZone') AS z, "
+        "epoch('2026-12-05 10:00'::TIMESTAMPTZ) AS t, '2026-12-05 10:00'::TIMESTAMPTZ::VARCHAR AS s\"))\n"
+        "d.close()"
+    )
+    env = {**os.environ, "TZ": "Europe/Berlin", "PYTHONPATH": os.pathsep.join(sys.path)}
+    out = subprocess.run([sys.executable, "-c", script, str(tmp_path / "t.duckdb")], env=env, capture_output=True,
+                         text=True, check=True).stdout
+    assert out.strip() == "[{'z': 'UTC', 't': 1796464800, 's': '2026-12-05 10:00:00+00'}]"

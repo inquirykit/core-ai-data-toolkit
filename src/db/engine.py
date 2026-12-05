@@ -229,6 +229,10 @@ class Database:
             raise Unavailable(f"The database needs DuckDB's full-text extension (fts), which could not be loaded: "
                               f"{e}. It is downloaded the first time; offline, install it once with network "
                               "(python -c \"import duckdb; duckdb.connect().execute('INSTALL fts')\")") from None
+        # Times in UTC whatever the host's zone, for every cursor (Database.open's included): a time written without
+        # a zone ('2026-12-05 10:00'::TIMESTAMPTZ), now() and date_trunc in a view's SQL, and a Parquet file's
+        # TIMESTAMPTZ read the same on every machine, as the service's own times (seconds since 1970) do.
+        con.execute("SET GLOBAL TimeZone = 'UTC'")
         # Last: once off, DuckDB's access to other files cannot be turned on again while the database is open. The
         # snapshots' folder is named before, the one it still reaches; it holds a copy only while a backup takes it.
         if self.snapshot_dir:

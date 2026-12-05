@@ -1674,7 +1674,7 @@ curl localhost:8000/db/crm/_query -H 'Content-Type: application/json' -d '{
 | `GET /db/{ws}/{table}/{id}/_edges` | | `{edges, next?}`: the row's edges, `_type` (repeatable), `_direction` (`out`, `in`, `both`), `_limit`, `_cursor` |
 | `GET /db/{ws}/{table}/{id}/_neighbors` | | `{neighbors: [{table, row, edge}], next?}`: the rows one edge away, same parameters |
 | `GET /db/{ws}/{table}/{id}/_traverse` | | `{rows: [{table, depth, row}]}`: rows within `_depth` edges (1 to 10, default 2), nearest first, each once; `_type`, `_direction` (default `out`), `_limit` |
-| `POST /db/{ws}/_query` (admin) | `{query, params?, limit?}` | `{rows}`: up to `limit` (≤ 1000) rows of one read-only SELECT |
+| `POST /db/{ws}/_query` (admin) | `{query, params?, limit?}` | `{rows}`: up to `limit` (≤ 1000) rows of one read-only SELECT; times in UTC (`now()`, `date_trunc`, a time written without a zone), whatever the host's zone |
 | `GET /db/{ws}/_graph` | | `{nodes: [{table, row}], edges, tables, outside, more}`: the graph tables' first rows (`_table`, repeatable; all when none; `_limit` ≤ 5000 shared among them) and the edges of the `_type`s named (all when none; `_edge_limit` ≤ 20000) that join two of them; `outside` counts edges to rows not loaded, `more` says whether a limit cut the result |
 
 **In the dashboard.** The Data section uses everyday words, as Access and

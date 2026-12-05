@@ -59,12 +59,12 @@ def main(argv: list) -> int:
     exit_with_parent()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    from jobs.base import JobContext
+    from jobs.base import RESOLVED, JobContext
 
     ctx = None
     try:
         cls = load_class(module, qualname)
-        params = cls.Params.model_validate_json((workdir / "params.json").read_text())
+        params = cls.Params.model_validate_json((workdir / "params.json").read_text(), context=RESOLVED)
         ctx = JobContext(
             id=os.environ.get("JOB_ID", workdir.name),
             workdir=workdir,

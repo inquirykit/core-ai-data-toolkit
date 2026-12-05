@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from collections.abc import Callable
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo
 
 # Where job input files live (DATA_DIR/datasets). The service and the worker
 # both read it from the environment, which the runner sets in both.
@@ -29,17 +29,24 @@ def data_dir() -> Path:
     return Path(os.environ[DATA_DIR_ENV]).resolve()
 
 
-def _inside_data_dir(value: str) -> str:
+# The validation context the worker reads a job's params with: its DataFiles become absolute paths.
+RESOLVED = {"resolve_data_files": True}
+
+
+def _inside_data_dir(value: str, info: ValidationInfo) -> str:
     base = data_dir()
     path = (base / value).resolve()
-    if not path.is_relative_to(base) or not path.exists():
-        raise ValueError(f"{value!r} must be an existing file or folder inside DATA_DIR/datasets")
-    return str(path)
+    if not path.is_relative_to(base) or not path.is_file():
+        raise ValueError(f"{value!r} must be a file inside DATA_DIR/datasets")
+    if info.context == RESOLVED:
+        return str(path)
+    return path.relative_to(base).as_posix()
 
 
 # A job parameter naming an input file: a path relative to DATA_DIR/datasets
-# (POST /jobs/data uploads there). It is checked when the job is submitted
-# and reaches run() as an absolute path.
+# (POST /jobs/data uploads there). It is checked when the job is submitted and
+# kept relative, so a job's row and its schedule hold no host's path and still
+# hold when the folder moves; run() gets it as an absolute path.
 DataFile = Annotated[
     str,
     Field(min_length=1, max_length=1024, description="A file inside DATA_DIR/datasets (see GET /jobs/data)"),

@@ -75,7 +75,8 @@ def test_a_job_runs_and_reports_progress_log_files_and_result(client):
     assert job["status"] == "succeeded", job
     assert job["result"] == {"echo": "hello", "data_bytes": 8}  # "extra" is beyond the Result model
     assert job["progress"] == 1.0
-    assert job["params"]["data"] == str(Config.JOB_DATA_DIR / "input.csv")
+    # Kept as named, inside DATA_DIR/datasets, and found there when the job runs (data_bytes).
+    assert job["params"]["data"] == "input.csv"
     assert "step 2" in client.get(f"/jobs/{id}/log").text
 
     files = {f["path"] for f in client.get(f"/jobs/{id}/files").json()["files"]}
@@ -101,6 +102,30 @@ def test_progress_reported_once_per_row_reaches_the_service_a_few_times_and_ends
     assert sent[-1] == {"type": "progress", "fraction": None, "message": "done"}
 
 
+def test_a_data_file_is_kept_relative_so_a_schedule_finds_it_after_the_folder_moved(client, tmp_path, monkeypatch):
+    from jobs.base import DATA_DIR_ENV
+    assert client.post("/jobs/data", files={"file": ("moved.csv", b"a\n1\n")}).status_code == 201
+    made = client.post("/jobs/schedules", json={"job": "test-echo", "name": "moves", "params": {"text": "x", "data": "moved.csv"},
+                                                "interval_s": 3600})
+    assert made.status_code == 201, made.text
+    assert made.json()["params"]["data"] == "moved.csv"
+    # An absolute path inside the folder, as rows kept before stored, is taken and kept relative too.
+    old = submit(client, "test-echo", text="x", data=str(Config.JOB_DATA_DIR / "moved.csv"))
+    assert client.get(f"/jobs/{old}").json()["params"]["data"] == "moved.csv"
+    wait(client, old)
+    (tmp_path / "moved.csv").write_bytes(b"a\n1\n2\n")
+    monkeypatch.setenv(DATA_DIR_ENV, str(tmp_path))  # where the service checks it, and the worker finds it
+    monkeypatch.setattr(client.app.state.jobs, "data_dir", tmp_path)
+    try:
+        run = client.post(f"/jobs/schedules/{made.json()['id']}/run")
+        assert run.status_code == 202, run.text
+        job = wait(client, run.json()["id"])
+        assert job["status"] == "succeeded", job
+        assert job["result"]["data_bytes"] == 6
+    finally:
+        client.delete(f"/jobs/schedules/{made.json()['id']}")
+
+
 def test_events_stream_status_and_log_until_the_end(client):
     id = submit(client, "test-echo", text="streamed")
     with client.stream("GET", f"/jobs/{id}/events") as response:
@@ -115,6 +140,7 @@ def test_events_stream_status_and_log_until_the_end(client):
     ("test-echo", {"text": "x", "nope": 1}, "nope"),
     ("test-echo", {"text": "x", "data": "../../etc/passwd"}, "DATA_DIR/datasets"),
     ("test-echo", {"text": "x", "data": "missing.csv"}, "DATA_DIR/datasets"),
+    ("test-echo", {"text": "x", "data": "."}, "must be a file"),
     ("no-such-job", {}, "Unknown job"),
     ("test-missing-env", {}, "setup_job_env.sh no-such-env"),
     ("autogluon-tabular", {"train_file": "x"}, "label"),

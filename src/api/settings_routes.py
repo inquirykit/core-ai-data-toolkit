@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Request
 from pydantic import Field
 
-from core import agekeys, envfile
+from core import envfile
 from core.bodies import NoExtra
 from core.config import SETTINGS, Config, documented, flag, items
 from core.errors import Conflict
@@ -25,7 +25,7 @@ from .settings import settings_text, write_settings
 router = APIRouter(prefix="/admin", dependencies=deps.ADMIN)
 
 
-KINDS: dict[Any, str] = {flag: "flag", items: "list", agekeys.recipients: "list", int: "integer", float: "number"}
+KINDS: dict[Any, str] = {flag: "flag", items: "list", int: "integer", float: "number"}
 
 
 def _fields(saved: dict[str, str]) -> dict[str, dict[str, Any]]:

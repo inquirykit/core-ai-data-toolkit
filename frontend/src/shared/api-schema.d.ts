@@ -126,7 +126,7 @@ export interface paths {
         /**
          * List Backups
          * @description Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), each sealed or plain, with the
-         *     recipients the next one is sealed to (BACKUP_RECIPIENTS), the schedule that takes them and the newest backup
+         *     recipients each is sealed to (BACKUP_RECIPIENTS, set in .env or the environment only), the schedule that takes them and the newest backup
          *     task.
          */
         get: operations["list_backups_admin_backups_get"];

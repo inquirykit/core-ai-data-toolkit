@@ -22,7 +22,8 @@ class Backups(Out):
     folder: str
     # The newest this many are kept; 0 keeps every one
     keep: int
-    # The age recipients the next backup is sealed to (BACKUP_RECIPIENTS); none: it is plain
+    # The age recipients each backup is sealed to (BACKUP_RECIPIENTS, set in .env or the environment, never from
+    # /admin); none: they are plain
     recipients: list[str]
     schedule: Schedule | None
     task: Task | None

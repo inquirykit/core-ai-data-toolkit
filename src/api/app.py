@@ -386,11 +386,10 @@ def create_app() -> FastAPI:
     saved = keys.load()
     Config.apply({name: value for name, value in saved.items() if not Config.set_by_environment(name)})
     # Backups of the database and DATA_DIR's files, a kind of task, on demand or on a schedule; the newest BACKUP_KEEP
-    # are kept, the older deleted as each new one is made. Each is sealed to BACKUP_RECIPIENTS as it starts, read then
-    # (a change applies to the next one), and a sealed one holds the saved keys, opened.
+    # are kept, the older deleted as each new one is made. Each is sealed to BACKUP_RECIPIENTS (set on the host only),
+    # and a sealed one holds the saved keys, opened.
     backups = Backups(database, tasks, scheduler, Config.DATA_DIR, Config.BACKUP_DIR, Config.BACKUP_KEEP, APP_VERSION,
-                      settings_file=Config.ENV_FILE, recipients=lambda: Config.BACKUP_RECIPIENTS,
-                      saved_keys=keys.load)
+                      settings_file=Config.ENV_FILE, recipients=Config.BACKUP_RECIPIENTS, saved_keys=keys.load)
 
     # Workflows: a table's rows through a graph of models, enrichers and conditions, written back; a kind of task, each
     # trigger a schedule. They read and write tables as the admin does through /db, and a bucket's files whole.

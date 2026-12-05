@@ -688,8 +688,9 @@ age-keygen -o key.txt            # Public key: age1ql3z7hjy54pw3hyww5ayyfg7zqgvc
 ```
 
 Keep `key.txt`, the identity line (`AGE-SECRET-KEY-1...`), away from the service's machine: in a password manager,
-or on paper. Put only the public key in the setting, from Settings in `/admin` or the `.env` file; it applies to the
-next backup. Two recipients (two people, or a second key in a safe) cover the loss of one:
+or on paper. Put only the public key in the setting, in the `.env` file or the environment, and restart the service.
+`/admin` shows it but cannot change it: a sealed archive holds the saved API keys, so whoever names a recipient can
+read them, and the admin key must not. Two recipients (two people, or a second key in a safe) cover the loss of one:
 
 ```bash
 BACKUP_RECIPIENTS=age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p,age1...

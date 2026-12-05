@@ -20,7 +20,6 @@ from pyrage import x25519
 from backup import archive as archive_module
 from backup.archive import KEYS, MANIFEST, Progress, compressing, data_files, decompressing, write
 from backup.seal import Opening, identities
-from core import config as config_module
 from core.config import SETTINGS, Config
 from db import Database
 from db.tables import Field, TableStore, make_schema
@@ -166,10 +165,14 @@ def test_a_backup_holds_the_data_and_restores_into_a_folder(client, tmp_path):
         database.close()
 
 
-def test_an_archive_that_does_not_read_back_fails_the_backup_and_is_deleted(client, monkeypatch):
-    """The archive is read back and checked before it is given its name: a writer that breaks it (here bytes after
-    its end) fails the task, and leaves neither the archive nor its partial file."""
+@pytest.mark.parametrize("sealed", [False, True])
+def test_an_archive_that_does_not_read_back_fails_the_backup_and_is_deleted(client, monkeypatch, sealed):
+    """The archive is read back and checked before it is given its name, a sealed one with the file key it was sealed
+    with: a writer that breaks it (here bytes after its end) fails the task, and leaves neither the archive nor its
+    partial file."""
     real = archive_module.write
+    if sealed:
+        monkeypatch.setattr(client.app.state.backups, "recipients", [str(x25519.Identity.generate().to_public())])
 
     def broken(out, *args, **kwargs):
         manifest = real(out, *args, **kwargs)
@@ -186,15 +189,6 @@ def test_an_archive_that_does_not_read_back_fails_the_backup_and_is_deleted(clie
     assert not list(Config.BACKUP_DIR.glob(".*")) and not list(Config.SNAPSHOT_DIR.glob("*"))
 
 
-@pytest.fixture
-def settings_file(tmp_path, monkeypatch):
-    """PUT /admin/config writes a .env of the test's own; BACKUP_RECIPIENTS is put back after."""
-    monkeypatch.setattr(Config, "ENV_FILE", tmp_path / "settings.env")
-    monkeypatch.setattr(config_module, "_FROM_FILE", set(config_module._FROM_FILE))
-    monkeypatch.setattr(Config, "BACKUP_RECIPIENTS", Config.BACKUP_RECIPIENTS)
-    monkeypatch.setenv("BACKUP_RECIPIENTS", "")  # unset, as far as the settings go: put back as it was after
-
-
 def _members(path: Path, key=None) -> dict[str, bytes]:
     """The archive's members, opened with ``key`` (identities) when it is sealed."""
     with open(path, "rb") as f:
@@ -203,11 +197,10 @@ def _members(path: Path, key=None) -> dict[str, bytes]:
             return {m.name: tar.extractfile(m).read() for m in tar}
 
 
-def test_a_sealed_backup_opens_with_the_identity_and_holds_the_saved_keys(client, settings_file):
-    """Recipients set through PUT /admin/config seal the next backup, with no restart: it opens with an identity of
-    theirs, holds what a plain one does and the saved keys, opened, and leaves nothing plain behind; the keys reach
-    neither the task nor its webhook."""
-    keys = client.app.state.keys
+def test_a_sealed_backup_opens_with_the_identity_and_holds_the_saved_keys(client, monkeypatch):
+    """A backup sealed to the recipients opens with an identity of theirs, holds what a plain one does and the saved
+    keys, opened, and leaves nothing plain behind; the keys reach neither the task nor its webhook."""
+    backups, keys = client.app.state.backups, client.app.state.keys
     keys.put("BACKUP_TEST_KEY", "sk-sealed-in-the-archive")
     tasks, sent = client.app.state.backups.tasks, []
     announce = tasks.announce
@@ -222,8 +215,7 @@ def test_a_sealed_backup_opens_with_the_identity_and_holds_the_saved_keys(client
         assert not plain["sealed"] and plain["name"].endswith(".tar.zst")
         identity = x25519.Identity.generate()
         to = str(identity.to_public())
-        r = client.put("/admin/config", json={"values": {"BACKUP_RECIPIENTS": [to]}})
-        assert r.status_code == 200 and r.json()["applied"] == ["BACKUP_RECIPIENTS"], r.text
+        monkeypatch.setattr(backups, "recipients", [to])  # BACKUP_RECIPIENTS, as create_app() hands it
         assert client.post("/admin/backups").status_code == 202
         task = _wait_for_backup(client)
     finally:
@@ -253,16 +245,22 @@ def test_a_sealed_backup_opens_with_the_identity_and_holds_the_saved_keys(client
         check(f, identities(str(x25519.Identity.generate())))
 
 
-def test_a_recipient_that_would_not_seal_stops_startup_and_is_refused_from_admin(client, settings_file, monkeypatch):
+def test_a_recipient_that_would_not_seal_stops_startup(monkeypatch):
     monkeypatch.setenv("BACKUP_RECIPIENTS", "age1notakey")
     with pytest.raises(ValueError, match="BACKUP_RECIPIENTS='age1notakey' is not a valid value: .*mistyped"):
         SETTINGS["BACKUP_RECIPIENTS"].read()
-    monkeypatch.setenv("BACKUP_RECIPIENTS", "")
+
+
+def test_the_recipients_cannot_be_changed_from_admin(client, tmp_path, monkeypatch):
+    """Whoever names a recipient can read the saved keys a sealed backup holds: the admin key may not."""
+    monkeypatch.setattr(Config, "ENV_FILE", tmp_path / "settings.env")  # should the PUT write one
     field = client.get("/admin/config").json()["fields"]["BACKUP_RECIPIENTS"]
-    assert field["applies"] == "now" and field["kind"] == "list"
-    r = client.put("/admin/config", json={"values": {"BACKUP_RECIPIENTS": ["ssh-ed25519 AAAAC3Nza user@host"]}})
-    assert r.status_code == 400 and "only age X25519 recipients" in r.text
+    assert field["applies"] is None
+    to = str(x25519.Identity.generate().to_public())
+    r = client.put("/admin/config", json={"values": {"BACKUP_RECIPIENTS": [to]}})
+    assert r.status_code == 400, r.text
     assert Config.BACKUP_RECIPIENTS == [] and not Config.ENV_FILE.exists()
+    assert client.app.state.backups.recipients == []
 
 
 def _check(archive: Path) -> dict:

@@ -63,19 +63,19 @@ def _keep(partial: Path, final: Path) -> None:
 
 class Backups:
     """The backups in ``folder`` of ``data_dir`` and its ``database``, taken as tasks on ``tasks``, the newest ``keep``
-    kept (0 keeps every one). Each is sealed to the ``recipients`` named as it starts (none: plain), and a sealed one
-    holds the ``saved_keys``."""
+    kept (0 keeps every one). Each is sealed to ``recipients`` (none: plain), and a sealed one holds the
+    ``saved_keys``."""
 
     def __init__(self, database: Database, tasks: TaskRunner, scheduler: Scheduler, data_dir: Path, folder: Path,
                  keep: int, version: str, settings_file: Path | None = None,
-                 recipients: Callable[[], list[str]] = list, saved_keys: Callable[[], dict[str, str]] = dict):
+                 recipients: list[str] | None = None, saved_keys: Callable[[], dict[str, str]] = dict):
         if not database.snapshot_dir:
             raise ValueError("The database must be opened with a snapshot folder to take backups")
         self.database, self.tasks, self.scheduler = database, tasks, scheduler
         self.data_dir, self.folder, self.keep, self.version = data_dir, folder, keep, version
         # The .env file, inside DATA_DIR in the image: its keys are in plain text, so it is never packed.
         self.settings_file = settings_file
-        self.recipients, self.saved_keys = recipients, saved_keys
+        self.recipients, self.saved_keys = list(recipients or []), saved_keys
         # A backup the service stopped under is taken again when it starts, unless its archive was made (_run).
         tasks.add(Kind(KIND, run=self._run, one_per_ref=True, keep_s=KEEP_TASK_S,
                        event="backup.finished", on_interrupt="resume"))
@@ -135,7 +135,7 @@ class Backups:
         partial: Path | None = None
         snapshot: Path | None = None
         work: asyncio.Future | None = None
-        to = self.recipients()
+        to = self.recipients
         try:
             name = await asyncio.to_thread(self._new_name, bool(to))
             # Before the snapshot, so the copy's row of this task names its archive.

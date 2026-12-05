@@ -89,10 +89,14 @@ function BackupsCard(props: { data: Listing | null; error: string; onRefresh(): 
         <>
           {plural(d.backups.length, "backup")} in <span className="[overflow-wrap:anywhere]">{d.folder}</span> · {d.keep ? `the newest ${d.keep} kept` : "every one kept"}
           <br />
-          {d.recipients.length ? `Sealed to ${plural(d.recipients.length, "recipient")}: every restore needs one of their identities.` : "Archives are plain."}{" "}
-          <a className="underline-offset-2 hover:text-foreground hover:underline" href="#/settings">
-            BACKUP_RECIPIENTS in Settings
-          </a>
+          {d.recipients.length ? (
+            <>
+              Sealed to {plural(d.recipients.length, "recipient")}, <span className="font-mono [overflow-wrap:anywhere]">{d.recipients.join(", ")}</span>: every restore needs one of their identities.
+            </>
+          ) : (
+            "Archives are plain."
+          )}{" "}
+          BACKUP_RECIPIENTS sets them, in .env or the environment only.
         </>
       )}
       data={props.data}

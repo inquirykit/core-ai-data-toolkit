@@ -19627,7 +19627,7 @@
     },
     "/admin/backups": {
       "get": {
-        "description": "Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), each sealed or plain, with the\nrecipients the next one is sealed to (BACKUP_RECIPIENTS), the schedule that takes them and the newest backup\ntask.",
+        "description": "Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), each sealed or plain, with the\nrecipients each is sealed to (BACKUP_RECIPIENTS, set in .env or the environment only), the schedule that takes them and the newest backup\ntask.",
         "operationId": "list_backups_admin_backups_get",
         "responses": {
           "200": {

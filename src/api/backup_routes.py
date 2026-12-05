@@ -29,11 +29,11 @@ class ScheduleRequest(Cadence, NoExtra):
 @router.get("", **responses.answering(responses.Backups))
 async def list_backups(backups: deps.Backups):
     """Every backup, newest first (a handful: the newest BACKUP_KEEP are kept), each sealed or plain, with the
-    recipients the next one is sealed to (BACKUP_RECIPIENTS), the schedule that takes them and the newest backup
+    recipients each is sealed to (BACKUP_RECIPIENTS, set in .env or the environment only), the schedule that takes them and the newest backup
     task."""
     task = await backups.latest()
     return {"backups": await backups.list(), "folder": str(backups.folder), "keep": backups.keep,
-            "recipients": backups.recipients(), "schedule": await backups.schedule(),
+            "recipients": backups.recipients, "schedule": await backups.schedule(),
             "task": public(task) if task else None}
 
 

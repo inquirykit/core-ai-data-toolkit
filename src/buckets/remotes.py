@@ -400,14 +400,6 @@ class Remotes(SpecStore):
         finally:
             _tidy_close(source)
 
-    def file_names(self, spec: Spec, op: Any, prefix: str) -> builtins.list[str]:
-        """The names of the objects right under ``prefix`` at the remote (folders, and what is in them, left out).
-        Blocking."""
-        with self._calling(spec, f"list {prefix}"):
-            paths = [entry.path for entry in op.list(prefix, recursive=True)]
-        return [p[len(prefix):] for p in paths if p.startswith(prefix) and "/" not in p[len(prefix):]
-                and len(p) > len(prefix)]
-
     def delete_file(self, spec: Spec, op: Any, key: str) -> None:
         """Delete ``key`` at the remote (one that is not there is no error). Blocking."""
         with self._calling(spec, f"delete {key}"):

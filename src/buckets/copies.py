@@ -31,11 +31,14 @@ marks files against the naming of the bucket's remote it began with
 again, nothing more is marked and the copy ends there; nothing is deleted at
 the old remote.
 
-Then, when a file was deleted here since the last time (naming.py's
-``prune_due``), it lists the remote's objects under the bucket's prefix and
-deletes those whose file is gone here, so a file deleted here is deleted there. A remote that
-fails fails the task with its message, which the runner retries RETRIES times,
-the wait doubling from RETRY_DELAY_S.
+Then it deletes at the remote the copies of the files deleted here, each
+delete kept before its file went (naming.py's ``deleted``) and gone once made,
+so a file deleted here is deleted there. Nothing else at the remote is
+deleted: an object no delete here names (a file a database put back from a
+backup does not know, what a bucket dropped left) stays, and the remote is
+never listed. A remote that fails fails the task with its message, which the
+runner retries RETRIES times, the wait doubling from RETRY_DELAY_S; the
+deletes not made stay for the next copy.
 
 Dropping a bucket, or its workspace, leaves its copies at the remote, as
 clearing its remote does: they are deleted there by hand. A file whose bytes
@@ -43,8 +46,8 @@ are missing from disk is skipped, and stays waiting; the copy counts it
 (``skipped``), and the bucket is not behind for it while its bytes stay
 missing, so no copy is asked for it hourly; once the copy skipped some, the
 bucket's state counts the waiting files with no bytes on disk (``missing``).
-A file deleted while its copy is being written leaves an object, which the
-next copy deletes.
+A file deleted while its copy is being written leaves an object, which this
+copy, or the next, deletes.
 
 A file whose bytes are missing from disk is read back from the remote, if it
 was copied there, and checked against its row's size and SHA-256 (``fetch``,
@@ -64,8 +67,8 @@ from collections.abc import Sequence
 from core.errors import NotFound, Unavailable
 from tasks.runner import CANCELLED, FAILED, QUEUED, SUCCEEDED, Kind, TaskCancelled, TaskFailed, TaskRunner, public
 
-from .files import FILE_ID, BucketFiles
-from .naming import Naming, Namings
+from .files import BucketFiles
+from .naming import STALE_S, Naming, Namings
 from .remotes import RemoteError, Remotes, Spec, Stopped, key_of
 
 logger = logging.getLogger(__name__)
@@ -126,10 +129,10 @@ class Copies:
         if now and task["status"] == QUEUED and (task["not_before"] or 0) > time.time():
             await self.tasks.due_now(task["id"])
 
-    async def deleting(self, workspace: str, bucket: str) -> None:
-        """A file of the bucket is about to be deleted: counted first (naming.py's ``deleted``), so no delete goes
-        uncounted, whatever stops it after; one that cannot be counted is not made."""
-        await self.namings.deleted(workspace, bucket)
+    async def deleting(self, workspace: str, bucket: str, file_id: str) -> None:
+        """A file of the bucket is about to be deleted: kept first (naming.py's ``deleted``), so its copy at the remote
+        is deleted whatever stops its delete here after; one that cannot be kept is not made."""
+        await self.namings.deleted(workspace, bucket, file_id, time.time())
 
     async def changed(self, workspace: str, bucket: str) -> None:
         """A file of the bucket was uploaded or deleted: ask for its copy, when it has a remote. One that cannot be
@@ -167,13 +170,10 @@ class Copies:
         """How many of these files of the bucket have no bytes on disk. Blocking."""
         return sum(not self.files.path(workspace, bucket, r["id"]).exists() for r in rows)
 
-    async def start(self, started: bool = False) -> None:
-        """At startup (``started``), once the task queue runs, then hourly (CHECK_S): ask for the copy of each bucket
-        with a remote whose copy is behind (``_behind``), such as one whose retries all failed while its remote was
-        down. At startup each is listed at its remote once: the database may be older than what the remote holds (a
-        backup put back)."""
-        if started:
-            await self.namings.all_deleted()
+    async def start(self) -> None:
+        """At startup, once the task queue runs, then hourly (CHECK_S): ask for the copy of each bucket with a remote
+        whose copy is behind (``_behind``), such as one whose retries all failed while its remote was down. What the
+        remote holds is not looked at: one that holds more than the database knows (a backup put back) keeps it."""
         for refs in (await self.namings.buckets()).values():
             for ref in refs:
                 workspace, bucket = ref.split("/", 1)
@@ -250,10 +250,9 @@ class Copies:
         try:
             op = await asyncio.to_thread(self.remotes.operator, spec)
             if (await self._copy_files(task_id, spec, op, naming, workspace, bucket, stop, done)
-                    and (seen := await self.namings.prune_due(workspace, bucket)) != 0):
+                    and await self.namings.prune_due(workspace, bucket) != 0):
                 await self.tasks.progress(task_id, None, "deleting what was deleted here")
                 done["deleted"] += await self._prune(spec, op, naming, workspace, bucket, stop)
-                await self.namings.pruned(workspace, bucket, naming, seen)
         except (RemoteError, Unavailable) as e:
             # The remote's own message (a variable not set, among them): what the task fails with.
             raise TaskFailed(str(e)) from None
@@ -323,25 +322,30 @@ class Copies:
 
     async def _prune(self, spec: Spec, op: Any, naming: Naming, workspace: str, bucket: str,
                      stop: threading.Event) -> int:
-        """Delete the objects under the bucket's prefix at the remote whose file is gone here; how many. Only names
-        a file of a bucket has (32 hex digits) are looked at, and nothing more is deleted once the bucket's remote
-        is named again (another, or none), or the bucket is dropped: its copies stay then."""
-        prefix = key_of(workspace, bucket)
-        names = [n for n in await asyncio.to_thread(self.remotes.file_names, spec, op, prefix) if FILE_ID.fullmatch(n)]
-        deleted = 0
-        for start in range(0, len(names), CHECK_BATCH):
-            batch = names[start:start + CHECK_BATCH]
-            held = {row["id"] for row in await self.tables.bulk_get(workspace, bucket, batch)}
-            gone = [name for name in batch if name not in held]
-            # After the rows were read: a bucket dropped since reads as one with no files. Named again during a
-            # batch, its objects of files deleted here still go.
-            if gone and not await self._still_named(workspace, bucket, naming):
+        """Delete at the remote of ``naming`` the copies of the files deleted here (naming.py's ``deletes_due``); how
+        many. A delete whose file is still here (it failed after it was kept) is not made, and is dropped after
+        STALE_S. Nothing more is deleted once the bucket's remote is named again (another, or none), or the bucket
+        is dropped: its copies stay then."""
+        after, deleted = "", 0
+        while due := await self.namings.deletes_due(workspace, bucket, naming, after, CHECK_BATCH):
+            after = due[-1]["file"]
+            held = {row["id"] for row in await self.tables.bulk_get(workspace, bucket, [d["file"] for d in due])}
+            # After the rows were read: a bucket dropped since reads as one with no files.
+            if not await self._still_named(workspace, bucket, naming):
                 return deleted
-            for name in gone:
-                if stop.is_set():
-                    raise Stopped()
-                await asyncio.to_thread(self.remotes.delete_file, spec, op, prefix + name)
-                deleted += 1
+            stale = time.time() - STALE_S
+            made = {d["file"]: d["deleted_at"] for d in due if d["file"] in held and d["deleted_at"] < stale}
+            try:
+                for d in due:
+                    if d["file"] in held:
+                        continue
+                    if stop.is_set():
+                        raise Stopped()
+                    await asyncio.to_thread(self.remotes.delete_file, spec, op, key_of(workspace, bucket, d["file"]))
+                    made[d["file"]] = d["deleted_at"]
+                    deleted += 1
+            finally:
+                await self.namings.deletes_done(workspace, bucket, naming, made)
         return deleted
 
     # ---------------------------------------------------------- reading back

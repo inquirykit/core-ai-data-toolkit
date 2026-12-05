@@ -342,51 +342,141 @@ def test_files_are_copied_deleted_there_and_read_back(client, workspace, tmp_pat
     assert client.delete("/remotes/rm_copy").status_code == 204
 
 
-def test_a_copy_lists_the_remote_only_when_a_file_was_deleted(client, workspace, tmp_path, monkeypatch):
+def pending(namings, workspace):
+    """The deletes kept for the workspace's buckets, waiting to be made at their remotes: (bucket, file id) pairs."""
+    from buckets.naming import DELETED
+
+    rows = namings.database.open().rows(f"SELECT name, file FROM {DELETED} WHERE workspace = $w", {"w": workspace})
+    return sorted((r["name"], r["file"]) for r in rows)
+
+
+def test_a_copy_deletes_at_the_remote_only_what_was_deleted_here(client, workspace, tmp_path, monkeypatch):
+    from db.tables import FILES
+
     root = tmp_path / "remote"
-    fs_remote(client, "rm_list", root)
-    remotes, namings = app_module.app.state.copies.remotes, app_module.app.state.copies.namings
-    listed = []
-    real = remotes.file_names
-    monkeypatch.setattr(remotes, "file_names", lambda *args: listed.append(args[2]) or real(*args))
-    # A naming's first copy looks at what the remote held under the prefix, then uploads leave it unlisted.
-    set_remote(client, workspace, "rm_list")
-    first = upload(client, workspace, b"first")
-    all_copied(client, workspace, 1)
-    assert len(listed) == 1
-    upload(client, workspace, b"second", name="second.txt")
+    fs_remote(client, "rm_prune", root)
+    copies, tables = app_module.app.state.copies, app_module.app.state.tables
+    namings = copies.namings
+    deletes = []
+    real_delete = copies.remotes.delete_file
+    monkeypatch.setattr(copies.remotes, "delete_file", lambda *args: deletes.append(args[2]) or real_delete(*args))
+    set_remote(client, workspace, "rm_prune")
+    rows = [upload(client, workspace, f"file {i}".encode(), name=f"f{i}.txt") for i in range(3)]
+    all_copied(client, workspace, 3)
+
+    def at(row):
+        return root / workspace / "docs" / row["id"]
+
+    # A backup put back: the database knows nothing of a file uploaded after it, whose copy is at the remote; and the
+    # remote holds an object no file here ever had. Neither a start nor a copy deletes them.
+    client.portal.call(lambda: tables.delete(workspace, "docs", [rows[0]["id"]], owner=FILES))
+    stranger = root / workspace / "docs" / ("ab" * 16)
+    stranger.write_bytes(b"not known here")
+    client.portal.call(copies.start)
+    upload(client, workspace, b"after the restore", name="after.txt")
+    all_copied(client, workspace, 3)
+    assert at(rows[0]).exists() and stranger.exists() and deletes == []
+
+    # A delete here deletes that file's copy, and nothing else.
+    assert client.delete(f"/db/{workspace}/docs/_files/{rows[1]['id']}").status_code == 204
+    waits.until(lambda: not at(rows[1]).exists(), 20, "its copy is still at the remote")
     all_copied(client, workspace, 2)
-    assert len(listed) == 1
-    # A delete has the next copy list it, and delete the file's copy there.
-    assert client.delete(f"/db/{workspace}/docs/_files/{first['id']}").status_code == 204
-    waits.until(lambda: not (root / workspace / "docs" / first["id"]).exists(), 20, "its copy is still at the remote")
-    all_copied(client, workspace, 1)
-    assert len(listed) == 2
-    # A delete counted while the remote was being listed is left for the next copy.
-    naming = client.portal.call(namings.named, workspace, "docs")
-    client.portal.call(namings.deleted, workspace, "docs")
-    seen = client.portal.call(namings.prune_due, workspace, "docs")
-    client.portal.call(namings.deleted, workspace, "docs")
-    client.portal.call(namings.pruned, workspace, "docs", naming, seen)
-    assert client.portal.call(namings.prune_due, workspace, "docs") == seen + 1
-    client.portal.call(namings.pruned, workspace, "docs", naming, seen + 1)
-    assert client.portal.call(namings.prune_due, workspace, "docs") == 0
-    # At startup each bucket is listed once: its database may be older than its remote (a backup put back).
-    client.portal.call(app_module.app.state.copies.start, True)
-    waits.until(lambda: len(listed) == 3, 20, "the remote was not listed at startup")
-    all_copied(client, workspace, 1)
-    # A delete is counted before the file goes: one that cannot be counted is not made.
-    second = client.get(f"/db/{workspace}/docs").json()["rows"][0]
+    assert deletes == [key_of(workspace, "docs", rows[1]["id"])]
+    assert at(rows[0]).exists() and at(rows[2]).exists() and stranger.exists()
+    assert pending(namings, workspace) == [] and client.portal.call(namings.prune_due, workspace, "docs") == 0
 
-    async def failing(*args):
-        raise RuntimeError("the count failed")
+    # A delete kept whose file stays here (its delete failed after) is not made at the remote, and goes in time.
+    async def failing(*args, **kwargs):
+        raise RuntimeError("the database is gone")
 
-    monkeypatch.setattr(namings, "deleted", failing)
-    assert client.delete(f"/db/{workspace}/docs/_files/{second['id']}").status_code == 500
-    assert client.get(f"/db/{workspace}/docs/{second['id']}").status_code == 200
-    monkeypatch.undo()
+    with monkeypatch.context() as patched:
+        patched.setattr(tables, "delete", failing)
+        assert client.delete(f"/db/{workspace}/docs/_files/{rows[2]['id']}").status_code == 500
+    assert pending(namings, workspace) == [("docs", rows[2]["id"])]
+    client.portal.call(copies.submit, workspace, "docs")
+    all_copied(client, workspace, 2)
+    assert at(rows[2]).exists() and pending(namings, workspace) == [("docs", rows[2]["id"])]
+    monkeypatch.setattr(copies_module, "STALE_S", 0.0)
+    client.portal.call(copies.submit, workspace, "docs")
+    waits.until(lambda: pending(namings, workspace) == [], 20, "the stale delete is still kept")
+    assert at(rows[2]).exists() and len(deletes) == 1
+
+    # A delete is kept before the file goes: one that cannot be kept is not made.
+    async def not_kept(*args):
+        raise RuntimeError("the database is gone")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(namings, "deleted", not_kept)
+        assert client.delete(f"/db/{workspace}/docs/_files/{rows[2]['id']}").status_code == 500
+    assert client.get(f"/db/{workspace}/docs/{rows[2]['id']}").status_code == 200
     set_remote(client, workspace, None)
-    assert client.delete("/remotes/rm_list").status_code == 204
+    assert client.delete("/remotes/rm_prune").status_code == 204
+
+
+def test_a_delete_kept_while_a_copy_drops_an_older_one_of_its_file_stays(client, workspace, tmp_path, monkeypatch):
+    import time
+
+    root = tmp_path / "remote"
+    fs_remote(client, "rm_again", root)
+    copies, files = app_module.app.state.copies, app_module.app.state.buckets
+    namings = copies.namings
+    set_remote(client, workspace, "rm_again")
+    row = upload(client, workspace, b"deleted twice")
+    all_copied(client, workspace, 1)
+    # A delete that failed after it was kept, two hours ago: its file is still here, so the copy drops it unmade.
+    client.portal.call(namings.deleted, workspace, "docs", row["id"], time.time() - 7200)
+    real_done, again = namings.deletes_done, []
+
+    async def done(*args):
+        if not again:
+            # The admin deletes the file again, as the copy's batch, which read the old delete, ends.
+            again.append(await files.delete(workspace, "docs", row["id"]))
+        return await real_done(*args)
+
+    monkeypatch.setattr(namings, "deletes_done", done)
+    client.portal.call(copies.submit, workspace, "docs")
+    waits.until(lambda: not (root / workspace / "docs" / row["id"]).exists(), 20,
+                lambda: f"its copy is still at the remote; kept: {pending(namings, workspace)}")
+    waits.until(lambda: pending(namings, workspace) == [], 20, "a delete is still kept")
+    set_remote(client, workspace, None)
+    assert client.delete("/remotes/rm_again").status_code == 204
+
+
+def test_deletes_waiting_for_a_remote_go_with_its_naming_and_its_bucket(client, workspace, tmp_path, monkeypatch):
+    copies = app_module.app.state.copies
+    namings = copies.namings
+    monkeypatch.setattr(copies, "retries", 0)
+    fs_remote(client, "rm_wait_a", tmp_path / "a")
+    fs_remote(client, "rm_wait_b", tmp_path / "b")
+    set_remote(client, workspace, "rm_wait_a")
+    rows = [upload(client, workspace, f"file {i}".encode(), name=f"f{i}.txt") for i in range(2)]
+    all_copied(client, workspace, 2)
+
+    def refused(*args):
+        raise remotes_module.RemoteError("The remote rm_wait_a refused the delete")
+
+    def failed_with_a_delete_kept():
+        s = state(client, workspace)
+        return s if s["task"]["status"] == "failed" and pending(namings, workspace) else None
+
+    with monkeypatch.context() as patched:
+        patched.setattr(copies.remotes, "delete_file", refused)
+        assert client.delete(f"/db/{workspace}/docs/_files/{rows[0]['id']}").status_code == 204
+        waits.until(failed_with_a_delete_kept, 20, lambda: str(state(client, workspace)))
+    # Named again, the bucket's deletes kept for the old remote go: the new one never had those files, the old one
+    # keeps its copies.
+    set_remote(client, workspace, "rm_wait_b")
+    assert pending(namings, workspace) == [] and (tmp_path / "a" / workspace / "docs" / rows[0]["id"]).exists()
+    all_copied(client, workspace, 1)
+    # Dropped, its deletes kept go with it, and its copies stay.
+    with monkeypatch.context() as patched:
+        patched.setattr(copies.remotes, "delete_file", refused)
+        assert client.delete(f"/db/{workspace}/docs/_files/{rows[1]['id']}").status_code == 204
+        waits.until(failed_with_a_delete_kept, 20, lambda: str(state(client, workspace)))
+    assert client.delete(f"/db/{workspace}/docs").status_code == 204
+    assert pending(namings, workspace) == [] and (tmp_path / "b" / workspace / "docs" / rows[1]["id"]).exists()
+    for name in ("rm_wait_a", "rm_wait_b"):
+        assert client.delete(f"/remotes/{name}").status_code == 204
 
 
 def test_a_file_whose_bytes_are_missing_leaves_its_bucket_not_behind_until_they_are_back(client, workspace, tmp_path):

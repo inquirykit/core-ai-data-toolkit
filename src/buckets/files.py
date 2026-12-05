@@ -272,7 +272,7 @@ class BucketFiles:
         await self.tables.check_bucket(workspace, bucket)
         path = await asyncio.to_thread(self.path, workspace, bucket, file_id)
         if self.copies is not None:
-            await self.copies.deleting(workspace, bucket)
+            await self.copies.deleting(workspace, bucket, file_id)
         await self.tables.delete(workspace, bucket, [file_id], owner=FILES)
         try:
             await asyncio.to_thread(path.unlink, missing_ok=True)

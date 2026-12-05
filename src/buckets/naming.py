@@ -17,14 +17,16 @@ was changed) never marks a file after it, and nothing is marked as copied to a
 place it is not at. The number is kept with the naming, so this holds across
 restarts.
 
-The record also counts the deletes in the bucket not yet done at its remote
-(``prune``): each delete of a file adds one before the file goes (``deleted``),
-a naming starts at one, as its remote may hold objects of files deleted while
-it named none, and so does every bucket when the service starts, as the
-database may be older than its remote (a backup put back).
-A copy lists the remote only when the count is not 0 (``prune_due``), and sets
-it back to 0 after, unless a delete came meanwhile (``pruned``). So an upload's
-copy does not list every object the bucket has there.
+Each delete of a file in a bucket that names a remote is kept, before the file
+goes, in ``tk_bucket_deleted``: the file's id with the naming it was deleted
+under (``deleted``). A copy deletes at the remote exactly those files' copies
+(``deletes_due``, ``deletes_done``), and nothing else there: an object no
+delete here names stays, so a database older than its remote (a backup put
+back) never deletes what the remote holds of files it does not know. A delete
+kept under an earlier naming is never sent to the remote named since: a naming
+takes them all, as the old remote keeps its copies. One whose file is still
+here (the delete failed after it was kept) is not made, and goes after
+``STALE_S``.
 
 A bucket's record goes when the bucket does (``forget``, which copies.py asks
 for when files.py tells it). One left by an earlier bucket of the same name is
@@ -42,6 +44,9 @@ from db import Database, DocumentStore, on_long_pool, on_pool
 from db.tables import SCAN_BATCH, TableStore, table_type
 
 NAMING = "tk_bucket_remote"
+DELETED = "tk_bucket_deleted"
+# Seconds after which a delete kept whose file is still here (the delete failed after it was kept) is dropped.
+STALE_S = 3600.0
 
 # A bucket's remote and the number of its naming.
 Naming = tuple[str, int]
@@ -51,10 +56,13 @@ class Namings(DocumentStore):
     """The buckets' remotes, in ``tk_bucket_remote``, and their files' ``copied``; ``tables`` says which buckets
     there are."""
 
-    # A bucket's record, by its workspace and its name.
-    SCHEMA = {NAMING: {"props": {"workspace": "VARCHAR", "name": "VARCHAR", "remote": "VARCHAR", "version": "BIGINT",
-                                 "prune": "BIGINT"},
-                       "indexes": [("workspace, name", True), ("remote", False)]}}
+    # A bucket's record, by its workspace and its name; and the deletes in a bucket to be made at its remote, each a
+    # file's id with the version of the naming it was deleted under and when.
+    SCHEMA = {NAMING: {"props": {"workspace": "VARCHAR", "name": "VARCHAR", "remote": "VARCHAR", "version": "BIGINT"},
+                       "indexes": [("workspace, name", True), ("remote", False)]},
+              DELETED: {"props": {"workspace": "VARCHAR", "name": "VARCHAR", "file": "VARCHAR", "version": "BIGINT",
+                                  "deleted_at": "DOUBLE"},
+                        "indexes": [("workspace, name, file", False)]}}
 
     def __init__(self, database: Database, tables: TableStore):
         super().__init__(database)
@@ -111,39 +119,47 @@ class Namings(DocumentStore):
             db = self._db()
             self._commit(db, lambda: (
                 db.execute(f"DELETE FROM {NAMING} WHERE workspace = $w AND name = $b", {"w": workspace, "b": bucket}),
-                self._insert(db, NAMING, {"workspace": workspace, "name": bucket, "remote": remote, "version": version,
-                                         "prune": 1})))
+                db.execute(f"DELETE FROM {DELETED} WHERE workspace = $w AND name = $b", {"w": workspace, "b": bucket}),
+                self._insert(db, NAMING, {"workspace": workspace, "name": bucket, "remote": remote,
+                                          "version": version})))
             return True
 
     # A pass over every file of the bucket: on the long calls' pool, so it never holds a thread the short calls need.
     name = on_long_pool(_name)
 
     @on_pool
-    def deleted(self, workspace: str, bucket: str) -> None:
-        """A file of the bucket is deleted: its copy at the remote is to be deleted too."""
-        self._command(f"UPDATE {NAMING} SET prune = coalesce(prune, 0) + 1 WHERE workspace = $w AND name = $b",
-                      {"w": workspace, "b": bucket})
+    def deleted(self, workspace: str, bucket: str, file_id: str, when: float) -> None:
+        """The file ``file_id`` of the bucket is about to be deleted: its copy at the bucket's remote, if it names one,
+        is to be deleted too, under the naming of now."""
+        self._command(f"INSERT INTO {DELETED} (workspace, name, file, version, deleted_at) SELECT workspace, name, $f, "
+                      f"version, $when FROM {NAMING} WHERE workspace = $w AND name = $b AND remote IS NOT NULL",
+                      {"w": workspace, "b": bucket, "f": file_id, "when": when})
 
     @on_pool
-    def all_deleted(self) -> None:
-        """Every bucket that names a remote is to be listed there once more, as after a delete."""
-        self._command(f"UPDATE {NAMING} SET prune = coalesce(prune, 0) + 1 WHERE remote IS NOT NULL")
-
-    @on_pool
-    def prune_due(self, workspace: str, bucket: str) -> int | None:
-        """The deletes not yet done at the bucket's remote: 0 when there are none (None, from a record made before
-        they were counted, is some)."""
-        row = self._one(f"SELECT prune FROM {NAMING} WHERE workspace = $w AND name = $b",
+    def prune_due(self, workspace: str, bucket: str) -> int:
+        """The deletes of the bucket not yet made at the remote it names."""
+        row = self._one(f"SELECT count(*) AS n FROM {DELETED} d JOIN {NAMING} r ON r.workspace = d.workspace "
+                        "AND r.name = d.name AND r.version = d.version WHERE d.workspace = $w AND d.name = $b",
                         {"w": workspace, "b": bucket})
-        return row["prune"] if row else 0
+        return int(row["n"]) if row else 0
 
     @on_pool
-    def pruned(self, workspace: str, bucket: str, naming: Naming, seen: int | None) -> None:
-        """The deletes counted as ``seen`` (``prune_due``, before the remote was listed) are done at the remote of
-        ``naming``: the count goes back to 0, unless another came since or the bucket was named again."""
-        self._command(f"UPDATE {NAMING} SET prune = 0 WHERE workspace = $w AND name = $b AND version = $v "
-                      "AND prune IS NOT DISTINCT FROM $seen",
-                      {"w": workspace, "b": bucket, "v": naming[1], "seen": seen})
+    def deletes_due(self, workspace: str, bucket: str, naming: Naming, after: str, limit: int) -> list[dict]:
+        """The deletes of the bucket to be made at the remote of ``naming`` (``file``, ``deleted_at``), by file id,
+        from the first after ``after``: a page of at most ``limit``."""
+        return self._select(f"SELECT file, max(deleted_at) AS deleted_at FROM {DELETED} "
+                            "WHERE workspace = $w AND name = $b AND version = $v AND file > $after "
+                            "GROUP BY file ORDER BY file LIMIT $n",
+                            {"w": workspace, "b": bucket, "v": naming[1], "after": after, "n": limit})
+
+    @on_pool
+    def deletes_done(self, workspace: str, bucket: str, naming: Naming, done: dict[str, float]) -> None:
+        """The deletes at the remote of ``naming`` of these files (file id -> its ``deleted_at``, as ``deletes_due``
+        read it) are made, or never will be: those kept up to that time go, not one kept since (the file deleted
+        again meanwhile), and any kept under another naming (one that came in as the bucket was named again)."""
+        self._command(f"DELETE FROM {DELETED} WHERE workspace = $w AND name = $b "
+                      "AND (version <> $v OR deleted_at <= ($t)[list_position($f, file)])",
+                      {"w": workspace, "b": bucket, "v": naming[1], "f": list(done), "t": list(done.values())})
 
     def _mark_copied(self, workspace: str, bucket: str, ids: list[str], naming: Naming, when: float) -> bool:
         """Say that the files with these ids reached the remote of ``naming`` (``named``, as the copy began) at
@@ -178,11 +194,15 @@ class Namings(DocumentStore):
     buckets = on_pool(_buckets)
 
     def forget(self, workspace: str, buckets: Sequence[str]) -> None:
-        """Forget these buckets' remotes: dropped, or about to be made anew. Under the lock, so a naming that found
+        """Forget these buckets' remotes and the deletes waiting for them: dropped, or about to be made anew (their
+        copies stay at the remote). Under the lock, so a naming that found
         the bucket still there, just before its drop, is forgotten after it, not left behind. Blocking."""
         if buckets:
             # Taken while the table store's schema lock is held (a bucket is made under it, buckets/files.py's
             # check_new), and a naming does not take that one: it reads which tables there are from memory.
             with self._lock:
-                self._command(f"DELETE FROM {NAMING} WHERE workspace = $w AND name = ANY($b)",
-                              {"w": workspace, "b": list(buckets)})
+                db = self._db()
+                params = {"w": workspace, "b": list(buckets)}
+                self._commit(db, lambda: (
+                    db.execute(f"DELETE FROM {NAMING} WHERE workspace = $w AND name = ANY($b)", params),
+                    db.execute(f"DELETE FROM {DELETED} WHERE workspace = $w AND name = ANY($b)", params)))

@@ -1583,11 +1583,14 @@ again.
 
 What stays where:
 
-- **A file deleted** here is deleted at the remote by the next copy.
+- **A file deleted** here is deleted at the remote by the next copy, and
+  nothing else there is: what the remote holds that the service does not
+  know of (copies of files uploaded after the backup a restore put back)
+  stays, so a restore never costs the remote its copies.
 - **A bucket dropped**, or its workspace, deletes its files here and leaves
   their copies at the remote: delete them there (`<workspace>/<bucket>/`)
   if they should go. A new bucket of the same name and remote takes the
-  folder over, and its first copy deletes what it does not hold.
+  folder over, beside what the dropped one left.
 - **A remote changed** on a bucket (another one, or none) leaves the copies
   at the old one where they are; every file is copied again to the new one.
   While a bucket names a remote, the remote cannot be deleted, nor where

@@ -33,7 +33,7 @@ A run of a dataset that holds some examples out for testing (its
 ``test_share``, evals/store.py) answers its test side by default, or its train
 side, or every example (``split``), as the dataset split them when the run
 was made: the run keeps that share, so one resumed after the share changed
-answers the same side. A side with no examples fails the run.
+answers the same side. A side, or a dataset, with no examples fails the run.
 
 A schedule (tasks/schedule.py) makes a new run of a dataset on a cron
 expression or every so many seconds, from a template (``RunTemplate``): the
@@ -365,6 +365,8 @@ class RunExecutor:
                 raise TaskFailed(f"The dataset's {side} side holds no examples")
         else:
             total = (await self.store.dataset(run["dataset_id"]))["examples"]
+            if not total:
+                raise TaskFailed("The dataset holds no examples")
         await self.store.start_run(run_id, total)
         # A resumed run keeps its items and goes on from there: the examples it has none for, RUN_PAGE at a time (the
         # last of one read going with the first of the next, so a batch stays full).

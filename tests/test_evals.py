@@ -912,6 +912,7 @@ def test_runs_cancel_delete_and_validate(client, dataset):
     assert client.post("/admin/runs", json={"dataset_id": "nope", "model_id": "ev/model"}).status_code == 404
     assert client.post(f"/admin/runs/{run_id}/judge", json={"model": "judge:v1"}).status_code == 404
     other = client.post("/admin/datasets", json={"name": "elsewhere"}).json()
+    client.post(f"/admin/datasets/{other['id']}/examples", json={"examples": [{"input": {"text": "hi"}}]})
     a = client.get("/admin/runs").json()["runs"][0]["id"]
     far = client.post("/admin/runs", json={"dataset_id": other["id"], "model_id": "ev/model"}).json()
     finished(client, far["id"])
@@ -1382,6 +1383,23 @@ def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_is_trie
     assert task["retries"] == ON_BUSY["retries"] and "tried again by itself, or now by a resume" in task["error"]
     assert kept == [("q0", "ok"), ("q1", "ok"), ("q3", "ok"), ("q4", "ok")]
     assert resumed["status"] == "succeeded" and items == [(f"q{i}", "ok") for i in range(5)]
+
+
+def test_a_run_of_an_empty_dataset_fails_and_is_not_tried_again(own_db):
+    """As a run of an empty side does: a run that answered nothing measured nothing."""
+    from evals.runner import RunExecutor
+
+    async def scenario():
+        store = eval_store(own_db)
+        run = await a_run(store, 0)
+        tasks = task_runner(own_db)
+        ended = await run_to_the_end(RunExecutor(store, manager=None, tasks=tasks, scheduler=Scheduler(tasks)), tasks,
+                                     run["id"])
+        return ended, await tasks.find("run", run["id"])
+
+    run, task = asyncio.run(scenario())
+    assert run["status"] == "failed" and "holds no examples" in run["error"]
+    assert task["retried"] == 0
 
 
 def test_a_page_widens_once_an_answer_has_loaded_the_model(own_db):

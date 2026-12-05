@@ -358,6 +358,46 @@ def test_a_row_a_node_cannot_do_with_no_error_edge_fails_the_run_at_its_last_pag
     assert [r["id"] for r in client.get("/db/wf/tagged2").json()["rows"]] == ["1"]
 
 
+def test_a_row_the_table_refuses_takes_the_writes_error_way_and_the_others_are_written(client, tickets):
+    """A unique value taken, a field of the wrong type: the row's, not the page's. With only_new, a page that failed
+    whole for one such row would fail every run after."""
+    assert client.put("/db/wf/tickets/6", json={"body": "great service", "domain": "a.example"}).status_code == 201
+    assert client.put("/db/wf/uniq/_schema", json={"fields": [{"name": "body", "type": "string", "unique": True}]}
+                      ).status_code == 200
+    body = spec([read(only_new=True), write("K", "uniq", fields={"body": "body"}),
+                 write("F", "refused", fields={"why": "_error.message"})],
+                [edge("A", "K"), edge("K", "F", "error")], page_size=10)
+    workflow = client.post("/workflows", json=body).json()
+    run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    assert run["status"] == "succeeded", run
+    assert run["nodes"]["K"]["written"] == 5 and run["nodes"]["K"]["failed"] == 1
+    assert sorted(r["id"] for r in client.get("/db/wf/uniq").json()["rows"]) == ["1", "2", "3", "4", "5"]
+    assert "great service" in client.get("/db/wf/refused/6").json()["why"]
+    # With no way for them, the run fails, saying why, once the rows the table takes are written.
+    assert client.put("/db/wf/typed/_schema", json={"fields": [{"name": "n", "type": "integer"}]}).status_code == 200
+    typed = spec([read(), {"id": "S", "type": "set", "settings": {"fields": {"n": "id == '2' && 'two' || to_number(id)"}}},
+                  write("K", "typed", fields={"n": "n"})], [edge("A", "S"), edge("S", "K")], name="Typed")
+    workflow = client.post("/workflows", json=typed).json()
+    run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    assert run["status"] == "failed" and "Node 'K'" in run["error"], run
+    assert sorted(r["id"] for r in client.get("/db/wf/typed").json()["rows"]) == ["1", "3", "4", "5", "6"]
+
+
+def test_a_write_into_the_table_read_goes_last_and_the_nodes_after_its_error_way_after_it():
+    from workflows.spec import Graph, WorkflowSpec
+
+    body = spec([read(), write("K", "tickets"), write("F", "refused"), write("O", "other")],
+                [edge("A", "K"), edge("K", "F", "error"), edge("A", "O")])
+    assert Graph(WorkflowSpec.model_validate(body)).order == ["A", "O", "K", "F"]
+    # Every write into it before what follows any of them: else the second would be written after a node that may
+    # fail the page.
+    body = spec([read(), write("W1", "tickets"), {**CLASSIFY, "id": "X"},
+                 {"id": "T", "type": "set", "settings": {"fields": {"b": "'x'"}}}, write("W2", "tickets"),
+                 write("E", "errors")],
+                [edge("A", "W1"), edge("W1", "X", "error"), edge("X", "E"), edge("A", "T"), edge("T", "W2")])
+    assert Graph(WorkflowSpec.model_validate(body)).order == ["A", "T", "W1", "W2", "X", "E"]
+
+
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):
     from models import hub
     commit = "0123456789abcdef0123456789abcdef01234567"

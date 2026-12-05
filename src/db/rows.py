@@ -805,16 +805,17 @@ class Rows(Workspaces):
         await self.transaction(workspace, puts={table: rows}, owner=owner)
 
     async def put_fitting(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
-                          owner: str | None = None) -> builtins.list[tuple[int, str]]:
-        """``bulk_put`` of the rows the table takes, their vectors embedded once for all of them: the index of each
-        it refuses (a rule broken, a unique value taken, a ref to no row) and why, found by halving the write."""
+                          owner: str | None = None, merge: bool = False) -> builtins.list[tuple[int, str]]:
+        """``bulk_put`` (``bulk_merge`` with ``merge``) of the rows the table takes, their vectors embedded once for
+        all of them: the index of each it refuses (a rule broken, a unique value taken, a ref to no row) and why, found
+        by halving the write."""
         refused: builtins.list[tuple[int, str]] = []
-        embedded = (await self._embedded(workspace, {table: rows}, owner, refused=refused))[table]
+        embedded = (await self._embedded(workspace, {table: rows}, owner, patch=merge, refused=refused))[table]
 
         async def write(items: builtins.list[tuple[int, dict[str, Any]]]) -> None:
             try:
                 await self._run(functools.partial(self._transaction, workspace, {table: [row for _, row in items]},
-                                                  owner=owner))
+                                                  owner=owner, merge=merge))
             except (Refused, Conflict) as e:
                 if len(items) == 1:
                     refused.append((items[0][0], str(e)))

@@ -1893,7 +1893,9 @@ JMESPaths on the row), File, Split and Search (below), Enrich, IF (outputs `true
 case's number each, and `default`), Set, Merge (puts back together the rows
 of one source row that went different ways), SQL and Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
-kept, its vector among them; a row with no such id is added). A node with
+kept, its vector among them; a row with no such id is added; a row the table
+refuses, a unique value taken or a field of another type, goes to its `error`
+output while the others are written). A node with
 several edges in gets the rows of all of them.
 
 A SQL node runs one SELECT over the rows that reach it, as a table named

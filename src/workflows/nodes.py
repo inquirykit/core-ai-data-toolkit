@@ -747,25 +747,36 @@ class TableWrite(Settings):
 
 
 async def _write(step: Step, items: list[Row]) -> Outputs:
+    """The page's rows written, but those the table refuses (a unique value taken, a field of another type), which go
+    to the error output as a row a node could not do does. What is not a row's (the table dropped, a workspace the
+    service keeps) fails the node."""
     s = step.settings
     docs, failed = await asyncio.to_thread(_docs, step, items)
+    refused: list[tuple[int, str]] = []
     if step.write and docs:
         try:
             # Merged, not replaced: a run has the rows without their vectors, and writes only the fields it says.
-            await step.runner.tables.bulk_merge(s.workspace, s.table, docs)
+            refused = await step.runner.tables.put_fitting(s.workspace, s.table, [doc for _, doc in docs], merge=True)
         except (ValueError, NotFound, Forbidden) as e:
             raise NodeFailed(step.id, described(e)) from e
-    step.stats["written"] = len(docs)
+    for i, why in refused:
+        row = docs[i][0]
+        row["_error"] = {"node": step.id, "message": why[:ERROR_CHARS]}
+        failed.append(row)
+    step.stats["written"] = len(docs) - len(refused)
     return {"error": failed}
 
 
-def _docs(step: Step, items: list[Row]) -> tuple[list[Row], list[Row]]:
-    """The rows a Table write writes, and those it cannot: with no id, or another chunk of a Split by the id of one
-    before it in the page, which it would be written over (chunks written by their row's id, not their own). Rows of
-    one id otherwise are merged, as two ways of one row, or many rows kept as one, are meant to be."""
+def _docs(step: Step, items: list[Row]) -> tuple[list[tuple[Row, Row]], list[Row]]:
+    """The rows a Table write writes, each with what it writes of it, and those it cannot: with no id, or another
+    chunk of a Split by the id of one before it in the page, which it would be written over (chunks written by their
+    row's id, not their own). Rows of one id otherwise are merged, as two ways of one row, or many rows kept as one,
+    are meant to be."""
     s = step.settings
     splits = [id for id, node in step.graph.nodes.items() if node.type == "split"]
-    docs, failed, first = [], [], {}
+    docs: list[tuple[Row, Row]] = []
+    failed: list[Row] = []
+    first: dict[str, Row] = {}
     for row in items:
         row_id = search(s.id, row)
         if row_id is None or row_id == "":
@@ -783,7 +794,7 @@ def _docs(step: Step, items: list[Row]) -> tuple[list[Row], list[Row]]:
         doc = {name: search(path, row) for name, path in s.fields.items()} if s.fields else fields_of(row)
         if s.stamp and step.run:
             doc["_run"] = step.run
-        docs.append({**doc, "id": str(row_id)})
+        docs.append((row, {**doc, "id": str(row_id)}))
     return docs, failed
 
 
@@ -827,8 +838,9 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              description="Python on each page of rows, sandboxed: a result per row under the node's id, or rows in "
                          "place of the page's"),
     NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_workspace_there,
-             outputs=lambda s: [], expressions=lambda s: [s.id, *s.fields.values()],
-             description="Write the rows to a table"),
+             outputs=lambda s: ["error"], expressions=lambda s: [s.id, *s.fields.values()],
+             description="Write the rows to a table; a row it cannot (no id, a value the table refuses) goes to its "
+                         "error output"),
 )}
 
 

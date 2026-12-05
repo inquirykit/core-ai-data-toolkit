@@ -26,9 +26,9 @@ With ``only_new``, a run that fails or is cancelled still keeps how far its
 finished pages read, so the next one does not do them again. Runs of a
 workflow never overlap (``one_per_ref``).
 
-A row a Task or Enrich node could not do goes to the node's ``error`` output,
-with ``_error`` saying why; with no edge from there, the run fails at its last
-page. A refusal for want of room for the model or a model that did not load
+A row a node could not do (a Task's, an Enrich's, one a Table write's table
+refuses) goes to the node's ``error`` output, with ``_error`` saying why; with
+no edge from there, the run fails at its last page. A refusal for want of room for the model or a model that did not load
 (Unavailable), or a model no longer allowed (Forbidden), is no row's fault: the
 run fails, saying so. Of these only the first two are worth a retry: the run is
 tried again later (tasks/runner.py's ON_BUSY), from its last page.

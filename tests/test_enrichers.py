@@ -157,6 +157,8 @@ class FakeSource:
         self.requests.append(request)
         if request.url.path.endswith("/redirect"):
             return httpx.Response(302, headers={"location": "https://geo.test/after"})
+        if request.url.path.endswith("/moved"):
+            return httpx.Response(307, headers={"location": "https://other.test/after"})
         if request.url.path.endswith("/missing"):
             return httpx.Response(404, json={"error": "no such thing"})
         if request.url.path.endswith("/busy"):
@@ -249,6 +251,18 @@ def test_runner_statuses(service, monkeypatch):
     assert followed["status"] == "ok" and str(service.source.requests[-1].url) == "https://geo.test/after"
 
 
+def test_a_redirect_to_another_host_carries_none_of_the_specs_headers_or_body(service, monkeypatch):
+    monkeypatch.setenv("GEO_KEY", "s3cret")
+    s = spec(secret="GEO_KEY", request={"method": "POST", "url": "https://geo.test/moved",
+                                        "headers": {"X-Api-Key": "{secret}"}, "body": {"key": "{secret}"}})
+    assert run(service.run_one(Entry(s, False, False), EntityType.IPV4, "1.1.1.1"))["status"] == "ok"
+    first, after = service.source.requests[-2:]
+    assert first.headers["x-api-key"] == "s3cret" and b"s3cret" in first.content
+    # A 307 keeps the method: the other host gets what any request carries, not the key.
+    assert after.url.host == "other.test" and after.method == "POST"
+    assert "x-api-key" not in after.headers and after.content == b"" and after.headers["user-agent"]
+
+
 def test_runner_rate_limit(service):
     entry = Entry(spec(rate_limit="2/min"), False, False)
     for i in range(2):
@@ -256,6 +270,30 @@ def test_runner_rate_limit(service):
     third = run(service.run_one(entry, EntityType.IPV4, "1.1.1.9"))
     assert third["status"] == "rate_limited" and "2/min" in third["error"]
     assert service.state(entry.spec) == {"requests_in_window": 2, "limit": 2, "cooldown_until": None}
+
+
+@pytest.mark.parametrize("first, location, kept", [
+    ("http://geo.test/x", "https://geo.test/x", True),  # the same host, upgraded to https
+    ("https://geo.test/x", "https://geo.test:443/y", True),
+    ("https://geo.test/x", "/y", True),
+    ("https://geo.test/x", "http://geo.test/x", False),  # down to http: the key would go in the clear
+    ("http://geo.test:8080/x", "https://geo.test/x", False),
+    ("https://geo.test/x", "https://www.geo.test/y", False),
+])
+def test_what_a_redirect_keeps_the_key_for(service, monkeypatch, first, location, kept):
+    monkeypatch.setenv("GEO_KEY", "s3cret")
+    seen = []
+
+    def source(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(301, headers={"location": location})
+        return httpx.Response(200, json={})
+
+    service._client = httpx.AsyncClient(transport=httpx.MockTransport(source))
+    s = spec(secret="GEO_KEY", request={"url": first, "headers": {"X-Api-Key": "{secret}"}})
+    assert run(service.run_one(Entry(s, False, False), EntityType.IPV4, "1.1.1.1"))["status"] == "ok"
+    assert ("x-api-key" in seen[-1].headers) is kept
 
 
 def test_runner_refuses_private_hosts(own_db, cache):

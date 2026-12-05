@@ -40,6 +40,8 @@ MAX_REDIRECTS = 5
 MAX_TEXT_RAW = 65536
 DEFAULT_COOLDOWN_S = 60
 USER_AGENT = "ai-toolkit-enrichers/1.0"
+# What every request carries, the spec's headers added to it; all that goes on to another host a source redirects to.
+HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json"}
 # The placeholders of a request template (enrichers/spec.py), found in one pass.
 PLACEHOLDER = re.compile("|".join(map(re.escape, PLACEHOLDERS)))
 
@@ -242,7 +244,7 @@ class EnrichService:
 
         params = {k: fill(v, False) for k, v in r.query.items()}
         params = {k: v for k, v in params.items() if v != ""}
-        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+        headers = dict(HEADERS)
         headers.update({k: fill(v, False) for k, v in r.headers.items()})
         headers = {k: v for k, v in headers.items() if v != ""}
         body = None
@@ -286,7 +288,12 @@ class EnrichService:
                     kwargs["json"] = body
             async with self.client().stream(method, url, **kwargs) as response:
                 if response.is_redirect and "location" in response.headers:
-                    url = urljoin(url, response.headers["location"])
+                    after = urljoin(url, response.headers["location"])
+                    if not _same_site(url, after):
+                        # The spec's headers and body may hold its key, which is for the host it names, not for one
+                        # the source sends the request on to: that one gets what any request carries.
+                        headers, body = dict(HEADERS), None
+                    url = after
                     if response.status_code == 303 or (response.status_code in (301, 302) and method == "POST"):
                         method, body = "GET", None
                     continue
@@ -330,6 +337,15 @@ class EnrichService:
             await self._client.aclose()
             self._client = None
         self.cache.close()
+
+
+def _same_site(before: str, after: str) -> bool:
+    """Whether a redirect from ``before`` to ``after`` stays with the same host: its scheme and port, or the same host
+    moved up from http to https on their default ports."""
+    a, b = httpx.URL(before), httpx.URL(after)
+    if a.host != b.host:
+        return False
+    return (a.scheme, a.port) == (b.scheme, b.port) or (a.scheme, b.scheme, a.port, b.port) == ("http", "https", None, None)
 
 
 def _describe_error(e: Exception) -> str:

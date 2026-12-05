@@ -159,9 +159,10 @@ def test_long_chats_drop_the_oldest_turns_but_keep_the_system_prompt(monkeypatch
 
 
 class StreamingModel(FakeModel):
-    """Writes its reply in pieces through on_text, running on past the reply like a causal LM."""
+    """Writes its reply in pieces through on_text, running on past the reply like a causal LM until on_text says to
+    stop (5 s at most): the route reads at its own pace, which a busy machine slows."""
 
-    pieces = ["  Hel", "lo the", "re.\nUs", "er: and I keep going", " and going"]
+    pieces = ["  Hel", "lo the", "re.\nUs", "er: and I keep going"]
     answers = []
     fail_after = None
 
@@ -171,6 +172,11 @@ class StreamingModel(FakeModel):
                 raise RuntimeError("GPU fell over")
             StreamingModel.answers.append(on_text(piece))
             # Let the route read the piece before the next one, as a real model's pace would.
+            await asyncio.sleep(0.01)
+        for _ in range(500):
+            if not StreamingModel.answers[-1]:
+                break
+            StreamingModel.answers.append(on_text(" and going"))
             await asyncio.sleep(0.01)
         return {"text": "".join(self.pieces)}
 

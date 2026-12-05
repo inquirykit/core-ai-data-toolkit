@@ -245,3 +245,60 @@ def test_a_write_that_conflicts_every_time_is_a_conflict(monkeypatch):
 
     with pytest.raises(Conflict):
         engine.retry_concurrent(clashing)
+
+
+def test_a_flush_waits_for_what_was_queued_not_for_an_empty_queue():
+    """A writer kept busy by a steady stream never has an empty queue: a flush still returns once what was queued
+    when it asked is written, so a caller holding a pool thread for it (feedback on a trace not yet written) is not
+    kept for as long as the traffic lasts."""
+    import time
+
+    from db import BatchWriter
+
+    written: list[int] = []
+
+    def write(items):
+        time.sleep(0.005)
+        written.extend(items)
+
+    # Writes are slower than the gap between puts, so every batch finds new items queued behind it.
+    writer = BatchWriter(write, "test-writer")
+    stop = threading.Event()
+
+    def traffic():
+        n = 0
+        while not stop.is_set():
+            writer.put(n)
+            n += 1
+            time.sleep(0.0005)
+
+    feeder = threading.Thread(target=traffic, daemon=True)
+    feeder.start()
+    try:
+        time.sleep(0.2)
+        writer.put("mine")
+        started = time.monotonic()
+        assert writer.flush(timeout=5)
+        assert time.monotonic() - started < 1
+        assert "mine" in written
+    finally:
+        stop.set()
+        feeder.join()
+        writer.close()
+
+
+def test_a_flush_gives_up_after_its_bound():
+    """A writer stuck on a write: the flush returns False at its bound rather than holding its caller."""
+    import time
+
+    from db import BatchWriter
+
+    release = threading.Event()
+    writer = BatchWriter(lambda items: release.wait(10), "test-stuck-writer")
+    writer.put(1)
+    started = time.monotonic()
+    assert writer.flush(timeout=0.2) is False
+    assert time.monotonic() - started < 2
+    release.set()
+    assert writer.flush(timeout=5)
+    writer.close()

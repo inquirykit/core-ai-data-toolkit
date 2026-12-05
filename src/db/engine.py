@@ -628,6 +628,10 @@ class DocumentStore(Store):
 _STOP = object()
 
 
+class _Written(threading.Event):
+    """A flush's marker on a BatchWriter's queue."""
+
+
 class BatchWriter:
     """Writes queued items in batches on one background thread, so whoever records never waits.
 
@@ -668,13 +672,15 @@ class BatchWriter:
                 except queue.Empty:
                     break
             stopping = any(item is _STOP for item in batch)
-            items = [item for item in batch if item is not _STOP]
+            # A flush's marker: set once the items queued before it are written.
+            marks = [item for item in batch if isinstance(item, _Written)]
+            items = [item for item in batch if item is not _STOP and not isinstance(item, _Written)]
             try:
                 if items:
                     self._write(items)
             finally:
-                for _ in batch:
-                    self._queue.task_done()
+                for mark in marks:
+                    mark.set()
 
     def _write(self, items: list[Any]) -> None:
         try:
@@ -695,10 +701,17 @@ class BatchWriter:
             logger.error("%s could not write %d of %d rows: %s", self.name, len(lost), len(items), lost[0],
                          exc_info=lost[0])
 
-    def flush(self) -> None:
-        """Block until everything put so far is written."""
+    def flush(self, timeout: float = 30) -> bool:
+        """Block until everything put so far is written, or ``timeout`` seconds have passed: whether it was. It waits
+        for a marker queued behind those items, not for an empty queue, which a busy service may never have."""
         self._ensure()
-        self._queue.join()
+        written = _Written()
+        deadline = time.monotonic() + timeout
+        try:
+            self._queue.put(written, timeout=timeout)
+        except queue.Full:
+            return False
+        return written.wait(max(0.0, deadline - time.monotonic()))
 
     def close(self, timeout: float = 10) -> None:
         """Write what is queued and stop the thread."""
@@ -748,9 +761,9 @@ class QueuedStore(DocumentStore):
         """Delete what is older than the retention (api/app.py runs this hourly); how many went."""
         return await self._run(self._prune)
 
-    def flush(self) -> None:
-        """Block until everything recorded so far is written."""
-        self.writer.flush()
+    def flush(self, timeout: float = 30) -> bool:
+        """Block until everything recorded so far is written, or ``timeout`` seconds have passed: whether it was."""
+        return self.writer.flush(timeout)
 
     def close(self) -> None:
         """Write what is queued and stop the writer. Recording again restarts it."""

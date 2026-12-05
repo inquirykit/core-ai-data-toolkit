@@ -505,7 +505,7 @@ class RunExecutor:
         """A judge's task: the run's items scored; asking this service's own /v1 at the task's priority."""
         p = task["params"]
         judge = Judge(model=p["model"], rubric=p["rubric"])
-        local = lambda: self.local_client(task["priority"])  # noqa: E731
+        local = lambda: self.local_client(task["priority"])
         error = await self.tasks.stoppable(task, self._judge(task, judge, local))
         if error:
             raise TaskFailed(error)
@@ -537,7 +537,7 @@ class RunExecutor:
                 for start in range(0, len(items), size):
                     chunk = items[start:start + size]
 
-                    async def progress(done: int) -> None:
+                    async def progress(done: int, before: int = before) -> None:
                         await self.tasks.progress(task["id"], min((before + done) / total, 1.0), "judging")
 
                     rows = await judging.score_items(chunk, evaluator, others=others, concurrency=concurrency,

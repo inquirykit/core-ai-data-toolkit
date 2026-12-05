@@ -478,7 +478,7 @@ class ModelManager:
         source = self._weights_source(model_id, task)
         if not source:
             raise NotFound(f"{model_id} loads no weights on this machine")
-        if Path(source).is_dir():
+        if Path(source).is_dir():  # noqa: ASYNC240 (one stat, on an admin's delete)
             raise Refused(f"{model_id}'s weights are the folder {source}, not the Hub cache's: delete them there")
         if source in self._deleting:
             raise Conflict(f"{source}'s weights are being deleted already")

@@ -42,7 +42,7 @@ def verify_all(store: Ledger) -> dict[str, Any]:
         seq = int(row["seq"])
         capture_id = row["capture_id"]
 
-        def report(severity: str, message: str) -> None:
+        def report(severity: str, message: str, seq: int = seq, capture_id: str = capture_id) -> None:
             issues.append({"severity": severity, "seq": seq, "captureId": capture_id, "message": message})
 
         data = row["record_json"].encode("utf-8")

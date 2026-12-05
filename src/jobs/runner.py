@@ -272,7 +272,7 @@ class JobRunner:
 
         outcome: dict[str, Any] = {}
         try:
-            with open(workdir / LOG_FILE, "ab") as log:
+            with open(workdir / LOG_FILE, "ab") as log:  # noqa: ASYNC230 (a local file, opened once a run)
                 if row["retried"]:  # the same log goes on: mark where this run starts
                     log.write(f"\n--- retry {row['retried']} of {row['retries']} ---\n".encode())
                 await asyncio.gather(

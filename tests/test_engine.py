@@ -231,7 +231,7 @@ def test_saves_of_one_new_spec_at_once_leave_one(own_db):
     things = Things(own_db)
     for round in range(20):
         with ThreadPoolExecutor(4) as pool:
-            list(pool.map(lambda n: things._save("w", f"n{round}", {"name": f"n{round}", "by": n}), range(4)))
+            list(pool.map(lambda n, round=round: things._save("w", f"n{round}", {"name": f"n{round}", "by": n}), range(4)))
     assert len(things._all("w")) == 20
 
 

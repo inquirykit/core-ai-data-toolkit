@@ -195,7 +195,7 @@ def test_hours_are_kept_longer_than_requests(store):
     now = time.time()
     for days in (30, HOURS_KEPT_DAYS + 1):
         hour = int((now - days * 86400) // 3600 * 3600)
-        store._commit(db, lambda: store._insert(db, HOUR, {"hour": hour, "model_id": f"{days}d", "task": "t", "ok": 1,
+        store._commit(db, lambda hour=hour, days=days: store._insert(db, HOUR, {"hour": hour, "model_id": f"{days}d", "task": "t", "ok": 1,
                                                            "latency": "{}"}))
     asyncio.run(store.prune())
     assert [r["model_id"] for r in store._select(f"SELECT * FROM {HOUR}")] == ["30d"]

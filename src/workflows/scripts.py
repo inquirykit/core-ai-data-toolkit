@@ -105,7 +105,7 @@ class Harness:
     async def start(cls, host: ScriptHost, python: Path, code: str, timeout: float) -> Harness:
         workdir = Path(await asyncio.to_thread(_made, host.work_dir))
         try:
-            with open(workdir / LOG, "wb") as log:
+            with open(workdir / LOG, "wb") as log:  # noqa: ASYNC230 (a local file, opened once a harness)
                 # -I: none of PYTHON*'s variables, no user packages, not the harness's folder (the service's code) on
                 # its path; -B: no bytecode written beside what it imports.
                 process = procs.track(await asyncio.create_subprocess_exec(

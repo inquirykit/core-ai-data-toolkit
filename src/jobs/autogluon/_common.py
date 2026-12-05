@@ -92,7 +92,7 @@ def number(value: Any) -> float | None:
         value = float(value)
     except (TypeError, ValueError):
         return None
-    return value if value == value else None  # NaN
+    return None if math.isnan(value) else value
 
 
 class TimedProgress:

@@ -115,6 +115,8 @@ markers = [
 # excepts, mutable default arguments, a raise in an except without its from,
 # try/except/pass where contextlib.suppress says it, and type hints in the
 # spelling of the oldest Python the project runs on (UP; not UP042, which would
-# change how a str enum prints)
-select = ["F", "E722", "B006", "B904", "SIM105", "UP"]
+# change how a str enum prints), a function made in a loop that reads the loop's
+# variable later (B023), a name compared with itself (PLR0124), a blocking call
+# in an async function (ASYNC2), and a noqa that silences nothing (RUF100)
+select = ["F", "E722", "B006", "B904", "SIM105", "UP", "B023", "PLR0124", "ASYNC2", "RUF100"]
 ignore = ["UP042"]

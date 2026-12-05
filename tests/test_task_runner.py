@@ -874,7 +874,7 @@ def test_a_run_whose_result_is_not_json_fails_and_its_kind_hears_it(store):
         await tasks.start()
         ended = [await tasks.submit("thing", ref=ref, retries=2) for ref in ("object", "nan")]
         for task in ended:
-            await until_async(lambda: _status(store, task["id"], FAILED))
+            await until_async(lambda task=task: _status(store, task["id"], FAILED))
         await tasks.stop()
         return [await tasks.get(task["id"]) for task in ended], heard
 
@@ -1235,7 +1235,7 @@ def test_a_refusal_fails_without_a_retry_but_a_busy_service_is_tried_again(store
         busy = await tasks.submit("thing", ref="busy", retries=2)
         later = await tasks.submit("thing", ref="not now", retries=2)
         for task in (gone, busy, later):
-            await until_async(lambda: _status(store, task["id"], FAILED))
+            await until_async(lambda task=task: _status(store, task["id"], FAILED))
         await tasks.stop()
         return [await tasks.get(t["id"]) for t in (gone, busy, later)]
 

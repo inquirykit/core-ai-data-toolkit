@@ -19824,7 +19824,7 @@
         ]
       },
       "get": {
-        "description": "The backup's archive (a tar file). It holds the evidence's signing key and the keys typed into /admin\n(encrypted with the master key): keep it as safe as the service.",
+        "description": "The backup's archive: a tar compressed with zstd (``tar --zstd -xf``), whose last member, the manifest, names\neach file with its SHA-256 and the files it ``skipped`` (padded with zeros: delete them after unpacking by hand).\nIt holds the evidence's signing key and the keys typed into /admin (encrypted with the master key): keep it as safe\nas the service.",
         "operationId": "download_backup_admin_backups__name__get",
         "parameters": [
           {
@@ -19840,7 +19840,7 @@
         "responses": {
           "200": {
             "content": {
-              "application/x-tar": {
+              "application/octet-stream": {
                 "schema": {
                   "format": "binary",
                   "type": "string"

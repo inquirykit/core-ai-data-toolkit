@@ -1,7 +1,9 @@
 """
-A backup's archive: one tar file holding a copy of the database and every
-other file of the data folder, with a manifest of their sizes and SHA-256
-hashes, which a restore checks before it changes anything (restore.py).
+A backup's archive: one tar, compressed with zstd, holding a copy of the
+database and every other file of the data folder, with a manifest of their
+sizes and SHA-256 hashes, which a restore checks before it changes anything
+(restore.py). The tar is written as a stream, front to back, so it can pass
+through a compressor (and a cipher) on its way to the file.
 
 The archive's paths are relative to the data folder, so restoring is
 unpacking it there. The database is a snapshot (Database.snapshot), stored
@@ -17,15 +19,20 @@ import os
 import tarfile
 import threading
 import time
+from compression import zstd
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
-from core.uploads import synced
-
-# The manifest's path in the archive, its last member: what restore.py reads first.
+# The manifest's path in the archive, its last member: what restore.py checks the rest against.
 MANIFEST = "backup-manifest.json"
-FORMAT = 1
+# 2: the tar is compressed with zstd, and a file that shrank while it was packed is padded and named in ``skipped``.
+FORMAT = 2
+# zstd's level and threads: level 3 shrinks a database copy to about a sixth at about 330 MB/s, and lets media
+# (already compressed) through at about 1 GB/s.
+ZSTD = {zstd.CompressionParameter.compression_level: 3, zstd.CompressionParameter.nb_workers: 4}
+# How much the tar is written and read in at a time.
+CHUNK = 1 << 20
 
 
 class Stopped(Exception):
@@ -37,6 +44,8 @@ class Progress:
     """How far an archive has got, read by the task from another thread to report it."""
     total: int = 0
     done: int = 0
+    # What it is doing: packing, then reading the archive back.
+    step: str = "Packing the files"
     stop: threading.Event = field(default_factory=threading.Event)
 
     def fraction(self) -> float | None:
@@ -47,22 +56,35 @@ class Progress:
 WHOLE = 64 * 1024 * 1024
 
 
-class _Hashing:
-    """A file read into the archive, hashed as it is read, and stopped between reads when asked."""
+class Reading:
+    """A file read into the archive, or an archive read back: hashed and counted as it is read, and stopped between
+    reads when asked. With ``pad``, a read that finds the file shorter than its header said answers zeros for the rest,
+    and ``short`` says so: a stream cannot seek back to take the member out, so it goes in at its size."""
 
-    def __init__(self, f: Any, progress: Progress):
-        self.f, self.progress, self.sha = f, progress, hashlib.sha256()
-        # Whether a read ended before the bytes it asked for: the file is shorter than when it was looked at.
+    def __init__(self, f: Any, progress: Progress, pad: bool = False):
+        self.f, self.progress, self.pad, self.sha = f, progress, pad, hashlib.sha256()
         self.short = False
 
     def read(self, n: int = -1) -> bytes:
         if self.progress.stop.is_set():
             raise Stopped()
         data = self.f.read(n)
-        self.short = self.short or 0 <= len(data) < n
+        if self.pad and 0 <= len(data) < n:
+            self.short = True
+            data += bytes(n - len(data))
         self.sha.update(data)
         self.progress.done += len(data)
         return data
+
+
+def compressing(out: BinaryIO) -> zstd.ZstdFile:
+    """``out`` with what is written to it compressed with zstd; closing it ends the frame and leaves ``out`` open."""
+    return zstd.ZstdFile(out, "w", options=ZSTD)
+
+
+def decompressing(source: BinaryIO) -> zstd.ZstdFile:
+    """``source``, a zstd stream, read decompressed."""
+    return zstd.ZstdFile(source, "r")
 
 
 def data_files(data_dir: Path, leave_out: list[Path]) -> list[tuple[str, Path]]:
@@ -83,55 +105,43 @@ def data_files(data_dir: Path, leave_out: list[Path]) -> list[tuple[str, Path]]:
     return found
 
 
-def write(out: Path, database: tuple[str, Path], files: list[tuple[str, Path]], version: str,
+def write(out: BinaryIO, database: tuple[str, Path], files: list[tuple[str, Path]], version: str,
           progress: Progress) -> dict[str, Any]:
-    """Write the archive to ``out`` (readable by its owner only: it holds the evidence's signing key and the encrypted
-    keys), flushed to the disk: the database snapshot ``database`` (its name in the archive, its path), then
-    ``files``, then the manifest. A file gone meanwhile, or a streamed one that shrank while it was packed, is left
-    out and named in the manifest's ``skipped``. What the manifest says."""
+    """Write the archive's tar to the stream ``out``, which need not seek (a compressor, a pipe): the database snapshot
+    ``database`` (its name in the archive, its path), then ``files``, then the manifest. A file gone meanwhile is left
+    out, and a streamed one that shrank while it was packed goes in padded with zeros; both are named in the
+    manifest's ``skipped``, and a restore leaves them out. What the manifest says."""
     members = [database, *files]
     progress.total = sum(_size(path) for _, path in members)
     entries: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
-    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as raw:
-        with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
-            for name, path in members:
-                try:
-                    f = open(path, "rb")
-                except FileNotFoundError:
-                    skipped.append({"path": name, "error": "gone before it was read"})
-                    continue
-                with f:
-                    info = tar.gettarinfo(fileobj=f, arcname=name)
-                    if info.size <= WHOLE:
-                        # Read before it is packed: one rewritten meanwhile (a running job's) goes in as it was then.
-                        data = f.read()
-                        info.size = len(data)
-                        reader = _Hashing(io.BytesIO(data), progress)
-                    else:
-                        reader = _Hashing(f, progress)
-                    start = tar.offset
-                    try:
-                        tar.addfile(info, reader)
-                    except OSError as e:
-                        if not reader.short:
-                            raise
-                        # Streamed, it ended short of the size its header gave: what was written of it is taken
-                        # back, so the archive goes on whole after the member before.
-                        raw.seek(start)
-                        raw.truncate()
-                        tar.offset = start
-                        skipped.append({"path": name, "error": f"changed while it was packed: {e}"})
-                        continue
+    with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT, bufsize=CHUNK) as tar:
+        for name, path in members:
+            try:
+                f = open(path, "rb")
+            except FileNotFoundError:
+                skipped.append({"path": name, "error": "gone before it was read"})
+                continue
+            with f:
+                info = tar.gettarinfo(fileobj=f, arcname=name)
+                if info.size <= WHOLE:
+                    # Read before it is packed: one rewritten meanwhile (a running job's) goes in as it was then.
+                    data = f.read()
+                    info.size = len(data)
+                    reader = Reading(io.BytesIO(data), progress)
+                else:
+                    reader = Reading(f, progress, pad=True)
+                tar.addfile(info, reader)
+            if reader.short:
+                skipped.append({"path": name, "error": "it shrank while it was packed: what it held is not whole"})
+            else:
                 entries.append({"path": name, "size": info.size, "sha256": reader.sha.hexdigest()})
-            manifest = {"format": FORMAT, "version": version, "created": time.time(), "database": database[0],
-                        "files": entries, "skipped": skipped}
-            body = json.dumps(manifest, indent=1).encode()
-            info = tarfile.TarInfo(MANIFEST)
-            info.size, info.mtime, info.mode = len(body), int(time.time()), 0o600
-            tar.addfile(info, io.BytesIO(body))
-        synced(raw)
+        manifest = {"format": FORMAT, "version": version, "created": time.time(), "database": database[0],
+                    "files": entries, "skipped": skipped}
+        body = json.dumps(manifest, indent=1).encode()
+        info = tarfile.TarInfo(MANIFEST)
+        info.size, info.mtime, info.mode = len(body), int(time.time()), 0o600
+        tar.addfile(info, io.BytesIO(body))
     return manifest
 
 

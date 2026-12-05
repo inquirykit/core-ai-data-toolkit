@@ -48,12 +48,14 @@ async def set_schedule(backups: deps.Backups, body: ScheduleRequest):
 
 
 @router.get("/{name}", response_class=FileResponse,
-            responses={200: {"description": "The archive", "content": {"application/x-tar": {"schema": {
+            responses={200: {"description": "The archive", "content": {"application/octet-stream": {"schema": {
                 "type": "string", "format": "binary"}}}}})
 async def download_backup(backups: deps.Backups, name: str):
-    """The backup's archive (a tar file). It holds the evidence's signing key and the keys typed into /admin
-    (encrypted with the master key): keep it as safe as the service."""
-    return FileResponse(backups.path(name), media_type="application/x-tar", filename=name)
+    """The backup's archive: a tar compressed with zstd (``tar --zstd -xf``), whose last member, the manifest, names
+    each file with its SHA-256 and the files it ``skipped`` (padded with zeros: delete them after unpacking by hand).
+    It holds the evidence's signing key and the keys typed into /admin (encrypted with the master key): keep it as safe
+    as the service."""
+    return FileResponse(backups.path(name), media_type="application/octet-stream", filename=name)
 
 
 @router.delete("/{name}", status_code=204, response_class=Response)

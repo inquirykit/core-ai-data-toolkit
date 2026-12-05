@@ -168,7 +168,7 @@ function RestoreCard({ folder }: { folder: string }) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <CodeBlock wrap className="text-xs">{`make restore FILE=${folder}/backup-YYYYMMDD-HHMMSS.tar\n# in the container, stopped (make down):\ndocker compose run --rm core-ai-data-toolkit python main.py restore backup-YYYYMMDD-HHMMSS.tar`}</CodeBlock>
+        <CodeBlock wrap className="text-xs">{`make restore FILE=${folder}/backup-YYYYMMDD-HHMMSS.tar.zst\n# in the container, stopped (make down):\ndocker compose run --rm core-ai-data-toolkit python main.py restore backup-YYYYMMDD-HHMMSS.tar.zst`}</CodeBlock>
       </CardContent>
     </Card>
   );

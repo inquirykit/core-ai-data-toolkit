@@ -2,9 +2,11 @@
 Restoring a backup, with the service stopped (``python main.py restore
 <archive>``; main.py refuses while another process has the database open).
 
-The archive is checked whole first: its manifest names every file, with its
-size and SHA-256, and a file missing, changed or not named (or an archive cut
-short) refuses the restore before anything moves. Then what the data folder
+The archive is checked whole first, read once front to back as the stream it
+was written as: its manifest names every file, with its size and SHA-256, and
+a file missing, changed or not named (or an archive cut short) refuses the
+restore before anything moves. A file the manifest names as ``skipped`` (one
+that shrank while it was packed) is not unpacked. Then what the data folder
 holds is moved aside, into ``before-restore-<time>`` inside it, never deleted,
 and the archive is unpacked in its place, each file with the mode it was
 packed with (the evidence's read-only files stay so). The backups' own folder
@@ -20,65 +22,95 @@ import os
 import shutil
 import tarfile
 import time
+from compression import zstd
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, BinaryIO
 
-from .archive import FORMAT, MANIFEST
-
-CHUNK = 1 << 20
+from .archive import CHUNK, FORMAT, MANIFEST, decompressing
 
 
 class RestoreError(Exception):
     """The archive cannot be restored: it is not a backup, or does not hold what its manifest says."""
 
 
-def check(archive: Path) -> dict[str, Any]:
-    """The archive's manifest, once every file it names is in the archive with its size and hash, and nothing else is.
-    RestoreError otherwise."""
+def check(source: BinaryIO) -> dict[str, Any]:
+    """The manifest of the archive read from ``source`` (its bytes as written), once every file it names is in the
+    archive with its size and hash, nothing else is but what it skipped, and nothing follows it. RestoreError
+    otherwise. ``source`` is read once, to its end."""
     try:
-        tar = tarfile.open(archive, mode="r:")
-    except (OSError, tarfile.TarError) as e:
-        raise RestoreError(f"{archive} is not a backup archive: {e}") from None
-    with tar:
-        try:
-            return _checked(archive, tar)
-        except (OSError, tarfile.TarError) as e:
-            raise RestoreError(f"{archive} is damaged: {e}") from None
+        with decompressing(source) as tar_bytes:
+            ending = _Ending(tar_bytes)
+            with tarfile.open(fileobj=ending, mode="r|", bufsize=CHUNK) as tar:
+                manifest = _checked(tar)
+                # Read to the end, which checks the compressed stream's own end too: past the tar's last member there
+                # are only zeros.
+                while ending.read(CHUNK):
+                    pass
+                if ending.last > tar.offset:
+                    raise RestoreError("The archive goes on past its end")
+    except (OSError, EOFError, KeyError, tarfile.TarError, zstd.ZstdError) as e:
+        raise RestoreError(f"This is not a backup archive, or it is damaged: {e!s}") from None
+    return manifest
 
 
-def _checked(archive: Path, tar: tarfile.TarFile) -> dict[str, Any]:
-    """``check`` of the archive open as ``tar``."""
-    try:
-        manifest = json.loads(tar.extractfile(MANIFEST).read())  # type: ignore[union-attr]
-    except (KeyError, AttributeError, ValueError):
-        raise RestoreError(f"{archive} has no backup manifest ({MANIFEST})") from None
+class _Ending:
+    """A tar's bytes as tarfile reads them (ahead of where it is), noting where the last byte that is not zero was."""
+
+    def __init__(self, f: BinaryIO):
+        self.f, self.read_to, self.last = f, 0, 0
+
+    def read(self, n: int = -1) -> bytes:
+        data = self.f.read(n)
+        if kept := len(data.rstrip(b"\0")):
+            self.last = self.read_to + kept
+        self.read_to += len(data)
+        return data
+
+
+def _checked(tar: tarfile.TarFile) -> dict[str, Any]:
+    """``check`` of the archive open as ``tar``, a stream: each member is hashed as it passes, and the manifest, the
+    last, is held against them."""
+    held: dict[str, tuple[bool, int, str]] = {}
+    manifest = None
+    for member in tar:
+        if manifest is not None:
+            raise RestoreError(f"The archive goes on past its manifest ({member.name})")
+        source = tar.extractfile(member) if member.isfile() else None
+        if member.name == MANIFEST and source is not None:
+            try:
+                manifest = json.loads(source.read())
+            except ValueError:
+                raise RestoreError("The archive's manifest is not JSON") from None
+            continue
+        if member.name in held:
+            raise RestoreError(f"The archive holds {member.name} twice")
+        sha = hashlib.sha256()
+        while source is not None and (chunk := source.read(CHUNK)):
+            sha.update(chunk)
+        held[member.name] = (member.isfile(), member.size, sha.hexdigest())
+    if not isinstance(manifest, dict):
+        raise RestoreError(f"The archive has no backup manifest ({MANIFEST})")
     if manifest.get("format") != FORMAT:
-        raise RestoreError(f"{archive} is a backup of format {manifest.get('format')!r}; this service reads {FORMAT}")
+        raise RestoreError(f"This is a backup of format {manifest.get('format')!r}; this service reads {FORMAT}")
     named = {f["path"]: f for f in manifest["files"]}
-    held = {m.name: m for m in tar.getmembers() if m.name != MANIFEST}
-    if held.keys() != named.keys():
-        extra, missing = sorted(held.keys() - named.keys()), sorted(named.keys() - held.keys())
+    skipped = {s["path"] for s in manifest["skipped"]}
+    if held.keys() - skipped != named.keys():
+        extra, missing = sorted(held.keys() - skipped - named.keys()), sorted(named.keys() - held.keys())
         raise RestoreError(f"The archive and its manifest disagree: not named {extra[:5]}, missing {missing[:5]}")
     for path, entry in named.items():
-        member = held[path]
-        if not member.isfile() or member.size != entry["size"]:
-            raise RestoreError(f"{path} is not the file the manifest names")
-        sha = hashlib.sha256()
-        source = tar.extractfile(member)
-        assert source is not None
-        while chunk := source.read(CHUNK):
-            sha.update(chunk)
-        if sha.hexdigest() != entry["sha256"]:
-            raise RestoreError(f"{path} does not match its hash: the archive is damaged")
+        if held[path] != (True, entry["size"], entry["sha256"]):
+            raise RestoreError(f"{path} is not the file the manifest names: the archive is damaged")
     return manifest
 
 
 def restore(archive: Path, data_dir: Path, keep: list[Path]) -> tuple[dict[str, Any], Path]:
     """Restore ``archive`` into ``data_dir`` once ``check`` passes, after moving what is there aside; ``keep`` (the
-    backups' folder, the settings file) stays in place, and nothing of the archive is unpacked over it. The manifest
-    and where the old data went. RestoreError when it fails part way, once what was there is back (or, should that
-    fail too, saying where it is)."""
-    manifest = check(archive)
+    backups' folder, the settings file) stays in place, and nothing of the archive is unpacked over it. The archive is
+    read twice, to check it and to unpack it, and nothing of it is written but the files it unpacks. The manifest and
+    where the old data went. RestoreError when it fails part way, once what was there is back (or, should that fail
+    too, saying where it is)."""
+    with open(archive, "rb") as source:
+        manifest = check(source)
     where = archive.resolve()
     if where.is_relative_to(data_dir.resolve()) and not any(where.is_relative_to(p.resolve()) for p in keep):
         # It would be moved aside with the rest before it is unpacked.
@@ -94,25 +126,33 @@ def restore(archive: Path, data_dir: Path, keep: list[Path]) -> tuple[dict[str, 
     # A folder mounted inside it (the image's read-only images/, say) cannot move: it stays, and what the archive holds
     # of it is not unpacked over it.
     mounted = {entry.name for entry in data_dir.iterdir() if entry.is_dir() and entry.is_mount()}
+    named = {f["path"] for f in manifest["files"]}
     moved: list[str] = []
-    unpacked: list[str] = []
+    unpacked: list[tarfile.TarInfo] = []
+
+    def members(tar: tarfile.TarFile):
+        """The members to unpack as they pass, each kept in ``unpacked`` before it is."""
+        for m in tar:
+            if m.name in named and m.name.split("/", 1)[0] not in mounted and \
+                    not any((data_dir / m.name).resolve().is_relative_to(p) for p in stay):
+                unpacked.append(m)
+                yield m
+
     try:
         _set_aside(data_dir, data_dir, aside, stay, mounted, moved)
-        with tarfile.open(archive, mode="r:") as tar:
-            members = [m for m in tar.getmembers() if m.name != MANIFEST and m.name.split("/", 1)[0] not in mounted
-                       and not any((data_dir / m.name).resolve().is_relative_to(p) for p in stay)]
-            unpacked = [m.name for m in members]
-            tar.extractall(data_dir, members=members, filter="data")
-            # The "data" filter makes each file writable by its owner: back to the mode it was packed with.
-            for m in members:
-                os.chmod(data_dir / m.name, m.mode & 0o777)
+        with open(archive, "rb") as source, decompressing(source) as tar_bytes, \
+                tarfile.open(fileobj=tar_bytes, mode="r|", bufsize=CHUNK) as tar:
+            tar.extractall(data_dir, members=members(tar), filter="data")
+        # The "data" filter makes each file writable by its owner: back to the mode it was packed with.
+        for m in unpacked:
+            os.chmod(data_dir / m.name, m.mode & 0o777)
     except BaseException as e:  # a full disk, or Ctrl-C
         try:
-            _put_back(data_dir, aside, moved, unpacked)
+            _put_back(data_dir, aside, moved, [m.name for m in unpacked])
         except OSError as again:
             raise RestoreError(f"Unpacking failed part way ({e!r}), and putting back what was there failed too "
                                f"({again}): {data_dir} is incomplete, and what it held is in {aside}") from None
-        if not isinstance(e, (OSError, tarfile.TarError)):
+        if not isinstance(e, (OSError, EOFError, tarfile.TarError, zstd.ZstdError)):
             raise
         raise RestoreError(f"Unpacking failed part way ({e}): {data_dir} is as it was") from None
     return manifest, aside

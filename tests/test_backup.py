@@ -1,6 +1,7 @@
 """Backups: the database copied while it is written, packed with the data folder's files, kept as the newest few, and
 restored with the service stopped."""
 
+import hashlib
 import io
 import json
 import os
@@ -14,7 +15,8 @@ from fastapi.testclient import TestClient
 
 from api import app as app_module
 from backup import RestoreError, check, restore
-from backup.archive import MANIFEST, Progress, data_files, write
+from backup import archive as archive_module
+from backup.archive import MANIFEST, Progress, compressing, data_files, decompressing, write
 from core.config import Config
 from db import Database
 from db.tables import Field, TableStore, make_schema
@@ -111,12 +113,21 @@ def test_a_backup_holds_the_data_and_restores_into_a_folder(client, tmp_path):
         return str(taken[-1])
 
     database.snapshot = snapshot_seen
+    tasks, sent = client.app.state.backups.tasks, []
+    announce = tasks.announce
+
+    async def heard(event, about, urls):
+        sent.append((event, about))
+        await announce(event, about, urls)
+
+    tasks.announce = heard
     try:
         r = client.post("/admin/backups")
         assert r.status_code == 202 and r.json()["kind"] == "backup"
         task = _wait_for_backup(client)
     finally:
         del database.snapshot
+        tasks.announce = announce
     name = task["result"]["name"]
     listed = client.get("/admin/backups").json()
     assert name in [b["name"] for b in listed["backups"]] and listed["folder"] == str(Config.BACKUP_DIR)
@@ -127,10 +138,14 @@ def test_a_backup_holds_the_data_and_restores_into_a_folder(client, tmp_path):
     assert not list(Config.BACKUP_DIR.glob(".*")), "nothing of the backup's making is left in its folder"
 
     download = client.get(f"/admin/backups/{name}")
-    assert download.status_code == 200 and download.headers["content-type"] == "application/x-tar"
+    assert download.status_code == 200 and download.headers["content-type"] == "application/octet-stream"
+    # The result names the file's SHA-256, and so does the webhook that tells of it: a copy kept off the machine.
+    sha256 = hashlib.sha256(download.content).hexdigest()
+    assert task["result"]["sha256"] == sha256
+    assert [(e, a["result"]["sha256"]) for e, a in sent if a["id"] == task["id"]] == [("backup.finished", sha256)]
     archive = tmp_path / name
     archive.write_bytes(download.content)
-    manifest = check(archive)
+    manifest = _check(archive)
     paths = {f["path"] for f in manifest["files"]}
     assert {"toolkit.duckdb", "jobs/backup-test/log.txt"} <= paths
     assert not any(p.startswith(("backups/", ".")) or p.endswith(".wal") for p in paths)
@@ -147,22 +162,68 @@ def test_a_backup_holds_the_data_and_restores_into_a_folder(client, tmp_path):
         database.close()
 
 
+def test_an_archive_that_does_not_read_back_fails_the_backup_and_is_deleted(client, monkeypatch):
+    """The archive is read back and checked before it is given its name: a writer that breaks it (here bytes after
+    its end) fails the task, and leaves neither the archive nor its partial file."""
+    real = archive_module.write
+
+    def broken(out, *args):
+        manifest = real(out, *args)
+        out.write(b"not a tar")
+        return manifest
+
+    monkeypatch.setattr(archive_module, "write", broken)
+    before = [b["name"] for b in client.get("/admin/backups").json()["backups"]]
+    assert client.post("/admin/backups").status_code == 202
+    task = until(lambda: (t := client.get("/admin/backups").json()["task"]) and t["status"] in ("succeeded", "failed")
+                 and t, timeout=30, what="the backup to end")
+    assert task["status"] == "failed" and "did not read back" in task["error"] and "past its end" in task["error"]
+    assert [b["name"] for b in client.get("/admin/backups").json()["backups"]] == before
+    assert not list(Config.BACKUP_DIR.glob(".*")) and not list(Config.SNAPSHOT_DIR.glob("*"))
+
+
+def _check(archive: Path) -> dict:
+    with open(archive, "rb") as f:
+        return check(f)
+
+
+def _write(out: Path, source: Path, tmp_path: Path) -> dict:
+    """An archive of ``source``'s files, with a database snapshot, written to ``out`` as the runner writes one."""
+    snapshot = tmp_path / "snap.duckdb"
+    snapshot.write_bytes(b"database")
+    with open(out, "wb") as raw, compressing(raw) as z:
+        return write(z, ("toolkit.duckdb", snapshot), data_files(source, []), "test", Progress())
+
+
 def _archive(tmp_path: Path, files: dict[str, bytes]) -> Path:
     source = tmp_path / "source"
     for name, data in files.items():
         (source / name).parent.mkdir(parents=True, exist_ok=True)
         (source / name).write_bytes(data)
-    snapshot = tmp_path / "snap.duckdb"
-    snapshot.write_bytes(b"database")
-    out = tmp_path / "backup-20250101-000000.tar"
-    write(out, ("toolkit.duckdb", snapshot), data_files(source, []), "test", Progress())
+    out = tmp_path / "backup-20250101-000000.tar.zst"
+    _write(out, source, tmp_path)
     return out
 
 
-def test_a_streamed_file_that_shrinks_while_it_is_packed_is_skipped_and_the_backup_ends(tmp_path, monkeypatch):
-    from backup import archive
+def test_an_archive_streams_into_a_pipe_which_cannot_seek(tmp_path):
+    source = tmp_path / "source"
+    (source / "files").mkdir(parents=True)
+    (source / "files/a").write_bytes(os.urandom(300_000))
+    snapshot = tmp_path / "snap.duckdb"
+    snapshot.write_bytes(b"database")
+    read_end, write_end = os.pipe()
+    received = []
+    reader = threading.Thread(target=lambda: received.append(os.fdopen(read_end, "rb").read()))
+    reader.start()
+    with os.fdopen(write_end, "wb") as pipe, compressing(pipe) as z:
+        manifest = write(z, ("toolkit.duckdb", snapshot), data_files(source, []), "test", Progress())
+    reader.join(10)
+    assert check(io.BytesIO(received[0])) == manifest
+    assert [f["path"] for f in manifest["files"]] == ["toolkit.duckdb", "files/a"]
 
-    monkeypatch.setattr(archive, "WHOLE", 1024)
+
+def test_a_streamed_file_that_shrinks_while_it_is_packed_is_padded_skipped_and_not_restored(tmp_path, monkeypatch):
+    monkeypatch.setattr(archive_module, "WHOLE", 1024)
     source = tmp_path / "source"
     (source / "jobs").mkdir(parents=True)
     big = source / "jobs/checkpoint.bin"
@@ -178,34 +239,39 @@ def test_a_streamed_file_that_shrinks_while_it_is_packed_is_skipped_and_the_back
         return info
 
     monkeypatch.setattr(tarfile.TarFile, "gettarinfo", rewritten_as_it_is_packed)
-    snapshot = tmp_path / "snap.duckdb"
-    snapshot.write_bytes(b"database")
-    out = tmp_path / "backup-20250101-000000.tar"
-    manifest = write(out, ("toolkit.duckdb", snapshot), data_files(source, []), "test", Progress())
+    out = tmp_path / "backup-20250101-000000.tar.zst"
+    manifest = _write(out, source, tmp_path)
     assert [s["path"] for s in manifest["skipped"]] == ["jobs/checkpoint.bin"]
-    assert "changed while it was packed" in manifest["skipped"][0]["error"]
-    # The archive holds the rest, as its manifest says.
-    assert [f["path"] for f in check(out)["files"]] == ["toolkit.duckdb", "files/keep"]
+    assert "shrank while it was packed" in manifest["skipped"][0]["error"]
+    # It is in the archive at the size its header gave, zeros after what was left of it.
+    with open(out, "rb") as f, decompressing(f) as z, tarfile.open(fileobj=z, mode="r|") as tar:
+        held = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
+    assert held["jobs/checkpoint.bin"] == b"x" * 1000 + bytes(499_000)
+    # The archive holds the rest, as its manifest says, and a restore leaves the padded file out.
+    assert [f["path"] for f in _check(out)["files"]] == ["toolkit.duckdb", "files/keep"]
+    data = tmp_path / "data"
+    restore(out, data, keep=[])
+    assert (data / "files/keep").read_bytes() == b"y" * 5000 and not (data / "jobs").exists()
 
 
 def test_a_restore_sets_aside_what_was_there_and_keeps_the_backups(tmp_path):
     archive = _archive(tmp_path, {"files/w/b/1": b"bytes", "secrets.json": b"{}"})
     data = tmp_path / "data"
-    for name in ("toolkit.duckdb", "files/w/b/old", "backups/backup-x.tar"):
+    for name in ("toolkit.duckdb", "files/w/b/old", "backups/backup-x.tar.zst"):
         (data / name).parent.mkdir(parents=True, exist_ok=True)
         (data / name).write_bytes(b"before")
     manifest, aside = restore(archive, data, keep=[data / "backups"])
     assert manifest["version"] == "test"
     assert (data / "toolkit.duckdb").read_bytes() == b"database" and (data / "files/w/b/1").read_bytes() == b"bytes"
     assert (aside / "toolkit.duckdb").read_bytes() == b"before" and (aside / "files/w/b/old").exists()
-    assert (data / "backups/backup-x.tar").read_bytes() == b"before"
+    assert (data / "backups/backup-x.tar.zst").read_bytes() == b"before"
     assert sorted(p.name for p in data.iterdir()) == ["backups", aside.name, "files", "secrets.json", "toolkit.duckdb"]
 
 
 def test_an_archive_inside_the_data_folder_is_refused_before_anything_moves(tmp_path):
     data = tmp_path / "data"
     archive = _archive(tmp_path, {"secrets.json": b"{}"})
-    inside = data / "downloaded.tar"
+    inside = data / "downloaded.tar.zst"
     inside.parent.mkdir()
     inside.write_bytes(archive.read_bytes())
     (data / "toolkit.duckdb").write_bytes(b"before")
@@ -224,22 +290,37 @@ def test_the_settings_file_inside_the_data_folder_is_neither_packed_nor_restored
 
 
 def _rewritten(archive: Path, change) -> None:
-    """The archive with its members passed through ``change(name, data)``: None drops one."""
-    with tarfile.open(archive) as tar:
-        members = [(m, tar.extractfile(m).read()) for m in tar.getmembers()]
-    with tarfile.open(archive, "w") as tar:
+    """The archive with its members passed through ``change(name, data)``: None drops one, a list puts several in its
+    place (name, data)."""
+    with open(archive, "rb") as f, decompressing(f) as z, tarfile.open(fileobj=z, mode="r|") as tar:
+        members = [(m, tar.extractfile(m).read()) for m in tar]
+    with open(archive, "wb") as f, compressing(f) as z, tarfile.open(fileobj=z, mode="w|") as tar:
         for member, data in members:
-            data = change(member.name, data)
-            if data is not None:
-                member.size = len(data)
-                tar.addfile(member, io.BytesIO(data))
+            changed = change(member.name, data)
+            for name, data in changed if isinstance(changed, list) else [] if changed is None else [(member.name, changed)]:
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+
+
+def _skipping(name, data):
+    """The manifest saying secrets.json was skipped."""
+    manifest = json.loads(data)
+    manifest["files"] = [f for f in manifest["files"] if f["path"] != "secrets.json"]
+    return json.dumps({**manifest, "skipped": [{"path": "secrets.json", "error": "shrank"}]}).encode()
 
 
 @pytest.mark.parametrize("change, said", [
-    (lambda name, data: b"other" if name == "secrets.json" else data, "not the file|hash"),
+    (lambda name, data: b"other" if name == "secrets.json" else data, "not the file"),
     (lambda name, data: None if name == MANIFEST else data, "no backup manifest"),
     (lambda name, data: None if name == "secrets.json" else data, "disagree"),
-    (lambda name, data: json.dumps({**json.loads(data), "format": 9}).encode() if name == MANIFEST else data, "format"),
+    # A member neither named nor skipped, one twice, and one after the manifest
+    (lambda name, data: [(name, data), ("files/extra", b"x")] if name == "secrets.json" else data, "disagree"),
+    (lambda name, data: [(name, data), (name, data)] if name == "secrets.json" else data, "twice"),
+    (lambda name, data: [(name, data), ("files/extra", b"x")] if name == MANIFEST else data, "past its manifest"),
+    # A skipped member is let through, but not unpacked (above), and a manifest of format 1 is refused
+    (lambda name, data: _skipping(name, data) if name == MANIFEST else data, None),
+    (lambda name, data: json.dumps({**json.loads(data), "format": 1}).encode() if name == MANIFEST else data, "format"),
 ])
 def test_a_damaged_archive_is_refused_before_anything_moves(tmp_path, change, said):
     archive = _archive(tmp_path, {"secrets.json": b"{}"})
@@ -247,9 +328,31 @@ def test_a_damaged_archive_is_refused_before_anything_moves(tmp_path, change, sa
     data = tmp_path / "data"
     data.mkdir()
     (data / "toolkit.duckdb").write_bytes(b"before")
+    if said is None:
+        restore(archive, data, keep=[])
+        assert (data / "toolkit.duckdb").read_bytes() == b"database" and not (data / "secrets.json").exists()
+        return
     with pytest.raises(RestoreError, match=said):
         restore(archive, data, keep=[])
     assert [p.name for p in data.iterdir()] == ["toolkit.duckdb"]
+
+
+def test_bytes_after_the_end_of_an_archive_are_refused(tmp_path):
+    archive = _archive(tmp_path, {"secrets.json": b"{}"})
+    with open(archive, "rb") as f, decompressing(f) as z:
+        tar = z.read()
+    # Past the tar's end, inside the compressed stream
+    with open(archive, "wb") as f, compressing(f) as z:
+        z.write(tar + b"more")
+    with pytest.raises(RestoreError, match="past its end"):
+        _check(archive)
+    # After the compressed stream
+    with open(archive, "wb") as f, compressing(f) as z:
+        z.write(tar)
+    with open(archive, "ab") as f:
+        f.write(b"more")
+    with pytest.raises(RestoreError, match="damaged"):
+        _check(archive)
 
 
 def _tree(folder: Path) -> dict[str, bytes]:
@@ -348,10 +451,8 @@ def test_files_come_back_with_their_modes(tmp_path):
     record.parent.mkdir(parents=True)
     record.write_bytes(b"{}")
     os.chmod(record, 0o444)
-    snapshot = tmp_path / "snap.duckdb"
-    snapshot.write_bytes(b"database")
-    archive = tmp_path / "backup-20250101-000000.tar"
-    write(archive, ("toolkit.duckdb", snapshot), data_files(source, []), "test", Progress())
+    archive = tmp_path / "backup-20250101-000000.tar.zst"
+    _write(archive, source, tmp_path)
     data = tmp_path / "data"
     restore(archive, data, keep=[])
     assert stat.S_IMODE((data / "evidence/captures/c1/record.json").stat().st_mode) == 0o444
@@ -361,7 +462,7 @@ def test_only_the_newest_are_kept(client):
     backups = client.app.state.backups
     keep = backups.keep
     Config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    names = [f"backup-2000010{i}-000000.tar" for i in range(1, 5)]
+    names = [f"backup-2000010{i}-000000.tar.zst" for i in range(1, 5)]
     for name in names:
         (Config.BACKUP_DIR / name).write_bytes(b"")
     try:
@@ -381,7 +482,8 @@ def test_backups_of_one_second_go_by_time_and_the_one_made_is_never_deleted(clie
     backups = client.app.state.backups
     keep = backups.keep
     Config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    first, second = Config.BACKUP_DIR / "backup-29990101-000000.tar", Config.BACKUP_DIR / "backup-29990101-000000-2.tar"
+    first = Config.BACKUP_DIR / "backup-29990101-000000.tar.zst"
+    second = Config.BACKUP_DIR / "backup-29990101-000000-2.tar.zst"
     first.write_bytes(b"")
     second.write_bytes(b"")
     os.utime(first, (4_000_000_000, 4_000_000_000))
@@ -396,7 +498,8 @@ def test_backups_of_one_second_go_by_time_and_the_one_made_is_never_deleted(clie
         second.unlink(missing_ok=True)
 
 
-@pytest.mark.parametrize("name", ["..%2Fsecrets.json", "secrets.json", "backup-20000101-000000.tar", ".snapshot"])
+@pytest.mark.parametrize("name", ["..%2Fsecrets.json", "secrets.json", "backup-20000101-000000.tar.zst",
+                                  "backup-20000101-000000.tar", ".snapshot"])
 def test_a_name_that_is_not_a_backup_there_is_not_found(client, name):
     assert client.get(f"/admin/backups/{name}").status_code == 404
     assert client.delete(f"/admin/backups/{name}").status_code == 404
@@ -422,12 +525,12 @@ def test_a_backup_resumed_after_its_archive_was_made_ends_with_it(client):
     service starts, that task resumes, finds the archive it names and succeeds, rather than failing or backing up
     again."""
     Config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    made = Config.BACKUP_DIR / "backup-20000105-000000.tar"
+    made = Config.BACKUP_DIR / "backup-20000105-000000.tar.zst"
     made.write_bytes(b"archive")
     try:
         backups = client.app.state.backups
         result = client.portal.call(backups._run, {"id": "resumed", "state": {"name": made.name}})
-        assert result == {"name": made.name, "size": 7}
+        assert result == {"name": made.name, "size": 7, "sha256": hashlib.sha256(b"archive").hexdigest()}
     finally:
         made.unlink()
 

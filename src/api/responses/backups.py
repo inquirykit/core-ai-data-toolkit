@@ -6,7 +6,7 @@ from .tasks import Task
 
 
 class Backup(Out):
-    # backup-<UTC date>-<time>.tar: its name, as GET /admin/backups/{name} downloads it
+    # backup-<UTC date>-<time>.tar.zst: its name, as GET /admin/backups/{name} downloads it
     name: str
     size: int
     # When it was finished (Unix time)

@@ -2,8 +2,11 @@
 Backups, taken while the service runs: a kind of task (``backup``) that
 copies the database as one transaction sees it and packs it with every other
 file of the data folder into one archive in the backups' folder (archive.py),
-then deletes all but the newest ``keep``. A schedule of the ``backup`` kind
-takes one on a cron or an interval (at most one such schedule: ``set_schedule``).
+then deletes all but the newest ``keep``. An archive is written under a
+partial name, read back whole and checked as a restore would, and only then
+given its name: a backup that is listed reads back. A schedule of the
+``backup`` kind takes one on a cron or an interval (at most one such
+schedule: ``set_schedule``).
 
 The database is copied first and the files after, so a file deleted between
 the two (a bucket's, with its row) can be missing beside a row that names it:
@@ -13,6 +16,7 @@ the backup of a service at rest has none. Restoring is offline (restore.py).
 import asyncio
 import builtins
 import contextlib
+import hashlib
 import os
 import re
 import time
@@ -20,22 +24,29 @@ from pathlib import Path
 from typing import Any
 
 from core.errors import NotFound
-from core.uploads import sync_folder
+from core.uploads import sync_folder, synced
 from db import Database
-from tasks.runner import Kind, TaskCancelled, TaskRunner
+from tasks.runner import Kind, TaskCancelled, TaskFailed, TaskRunner
 from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
 from . import archive
+from .restore import RestoreError, check
 
 KIND = "backup"
 # Every backup task works on this one ref, so two are never queued or run at once (Kind.one_per_ref).
 REF = "data"
 # A backup's file name: when it was begun, in UTC; a second one in the same second gets -2, -3...
-NAME = re.compile(r"backup-\d{8}-\d{6}(-\d+)?\.tar")
+NAME = re.compile(r"backup-\d{8}-\d{6}(-\d+)?\.tar\.zst")
 # A backup's ended task is kept this long (its archive is kept by ``keep``, not by it).
 KEEP_TASK_S = 30 * 86400
 # How often a running backup reports how far it has got.
 PROGRESS_S = 2.0
+
+
+def _sha256(path: Path) -> str:
+    """The SHA-256 of the file at ``path``. Blocking."""
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def _keep(partial: Path, final: Path) -> None:
@@ -105,7 +116,8 @@ class Backups:
         if made and (self.folder / made).is_file():
             # Resumed, and the archive it was making is there: the database is one restored from that archive, whose
             # snapshot caught this task as it ran, or the service stopped between the archive and the task's end.
-            return {"name": made, "size": (self.folder / made).stat().st_size}
+            return {"name": made, "size": (self.folder / made).stat().st_size,
+                    "sha256": await asyncio.to_thread(_sha256, self.folder / made)}
         # Its stop is set by a cancel or a timeout, which the steps below look at, and the packing thread too.
         progress = archive.Progress()
         await self.tasks.on_stop(task, progress.stop.set)
@@ -121,30 +133,28 @@ class Backups:
             if progress.stop.is_set():
                 raise TaskCancelled()
             await self.tasks.progress(task["id"], None, "Copying the database")
-            snapshot = Path(await self.database.run(self.database.snapshot, name.removesuffix(".tar") + ".duckdb",
-                                                    long=True))
+            snapshot = Path(await self.database.run(self.database.snapshot, name.split(".")[0] + ".duckdb", long=True))
             if progress.stop.is_set():
                 raise TaskCancelled()
             await self.tasks.progress(task["id"], 0.0, "Packing the files")
             files = await asyncio.to_thread(archive.data_files, self.data_dir, self._left_out())
             database = (Path(self.database.path).relative_to(self.data_dir).as_posix(), snapshot)
-            work = asyncio.ensure_future(asyncio.to_thread(archive.write, partial, database, files, self.version,
-                                                           progress))
+            work = asyncio.ensure_future(asyncio.to_thread(self._pack, partial, database, files, progress))
             try:
                 while not (await asyncio.wait({work}, timeout=PROGRESS_S))[0]:
-                    await self.tasks.progress(task["id"], progress.fraction(), "Packing the files")
+                    await self.tasks.progress(task["id"], progress.fraction(), progress.step)
             except asyncio.CancelledError:
                 progress.stop.set()  # the service is stopping: the thread stops at its next read
                 raise
             try:
-                manifest = work.result()
+                manifest, sha256 = work.result()
             except archive.Stopped:
                 raise TaskCancelled() from None
             # The archive was flushed to the disk as it was closed; its move is too.
             await asyncio.to_thread(_keep, partial, self.folder / name)
             deleted = await asyncio.to_thread(self._prune, name)
-            return {"name": name, "size": (self.folder / name).stat().st_size, "files": len(manifest["files"]),
-                    "skipped": manifest["skipped"], "deleted": deleted,
+            return {"name": name, "size": (self.folder / name).stat().st_size, "sha256": sha256,
+                    "files": len(manifest["files"]), "skipped": manifest["skipped"], "deleted": deleted,
                     "seconds": round(time.monotonic() - started, 1)}
         finally:
             # Not while the thread may still write it (the service stopping): the next backup clears it then.
@@ -152,6 +162,26 @@ class Backups:
                 partial.unlink(missing_ok=True)
             if snapshot is not None:
                 snapshot.unlink(missing_ok=True)
+
+    def _pack(self, partial: Path, database: tuple[str, Path], files: builtins.list[tuple[str, Path]],
+              progress: archive.Progress) -> tuple[dict[str, Any], str]:
+        """Write the archive to ``partial`` (readable by its owner only: it holds the evidence's signing key and the
+        encrypted keys), flushed to the disk, then read it back whole and check it as a restore would. Its manifest
+        and the SHA-256 of the file. Blocking."""
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as raw:
+            with archive.compressing(raw) as out:
+                manifest = archive.write(out, database, files, self.version, progress)
+            synced(raw)
+        progress.step, progress.total, progress.done = "Checking the archive", partial.stat().st_size, 0
+        with open(partial, "rb") as f:
+            read = archive.Reading(f, progress)
+            try:
+                if check(read) != manifest:
+                    raise RestoreError("its manifest is not the one written")
+            except RestoreError as e:
+                raise TaskFailed(f"The archive made did not read back, so it was deleted: {e}") from None
+        return manifest, read.sha.hexdigest()
 
     def _left_out(self) -> builtins.list[Path]:
         """What of the data folder a backup does not pack: the backups, the live database and its write-ahead log
@@ -168,10 +198,10 @@ class Backups:
             with contextlib.suppress(OSError):
                 left.unlink()
         base = time.strftime("backup-%Y%m%d-%H%M%S", time.gmtime())
-        name, n = f"{base}.tar", 1
+        name, n = f"{base}.tar.zst", 1
         while (self.folder / name).exists():
             n += 1
-            name = f"{base}-{n}.tar"
+            name = f"{base}-{n}.tar.zst"
         return name
 
     def _prune(self, made: str) -> builtins.list[str]:

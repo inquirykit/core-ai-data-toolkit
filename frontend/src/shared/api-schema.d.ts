@@ -171,8 +171,10 @@ export interface paths {
         };
         /**
          * Download Backup
-         * @description The backup's archive (a tar file). It holds the evidence's signing key and the keys typed into /admin
-         *     (encrypted with the master key): keep it as safe as the service.
+         * @description The backup's archive: a tar compressed with zstd (``tar --zstd -xf``), whose last member, the manifest, names
+         *     each file with its SHA-256 and the files it ``skipped`` (padded with zeros: delete them after unpacking by hand).
+         *     It holds the evidence's signing key and the keys typed into /admin (encrypted with the master key): keep it as safe
+         *     as the service.
          */
         get: operations["download_backup_admin_backups__name__get"];
         put?: never;
@@ -11921,7 +11923,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-tar": string;
+                    "application/octet-stream": string;
                 };
             };
             /** @description The body or a parameter does not fit */

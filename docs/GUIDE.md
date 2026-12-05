@@ -662,7 +662,7 @@ go on meanwhile and the copy holds none of them half-done. Take one from Setting
 ```bash
 curl -X POST localhost:8000/admin/backups -H "Authorization: Bearer $ADMIN_KEY"     # a task of kind "backup"
 curl localhost:8000/admin/backups -H "Authorization: Bearer $ADMIN_KEY"             # the list, the schedule, the last task
-curl -O localhost:8000/admin/backups/backup-20261121-030000.tar -H "Authorization: Bearer $ADMIN_KEY"
+curl -O localhost:8000/admin/backups/backup-20261121-030000.tar.zst -H "Authorization: Bearer $ADMIN_KEY"
 curl -X PUT localhost:8000/admin/backups/schedule -H "Authorization: Bearer $ADMIN_KEY" \
   -H "Content-Type: application/json" -d '{"cron": "0 3 * * *"}'                 # daily at 03:00; {} stops it
 ```
@@ -670,8 +670,9 @@ curl -X PUT localhost:8000/admin/backups/schedule -H "Authorization: Bearer $ADM
 Backups go to `BACKUP_DIR` (`DATA_DIR/backups` by default, which no backup holds), and only the newest `BACKUP_KEEP`
 (7) are kept. That folder is on the same disk as the data: copy the archives somewhere else (a remote, another
 machine) for a backup that outlives the disk. An archive holds the evidence's signing key and the encrypted API keys,
-so keep it as safe as the service. A finished backup is a `backup.finished` webhook event, so a failed one can alert
-you. The database is copied before the files, so a bucket's file deleted in between can be missing beside its row.
+so keep it as safe as the service. An archive is a tar compressed with zstd, read back whole and checked before it
+is listed. A finished backup is a `backup.finished` webhook event, so a failed one can alert you, and its result
+carries the archive's SHA-256: a copy of it kept off the machine. The database is copied before the files, so a bucket's file deleted in between can be missing beside its row.
 
 Three things are not in a backup: the settings file (`.env`, or `ENV_FILE`, which holds keys in plain text; in the
 image it is `DATA_DIR/settings.env`, left out all the same and left as it is by a restore), `model_servers.toml` (`MODEL_SERVERS_FILE`), and the master key that opens the saved API keys
@@ -681,9 +682,9 @@ the same master key, the saved API keys cannot be opened and must be typed in ag
 To restore, stop the service, then:
 
 ```bash
-make restore FILE=data/backups/backup-20261121-030000.tar    # or: uv run main.py restore <archive>
+make restore FILE=data/backups/backup-20261121-030000.tar.zst    # or: uv run main.py restore <archive>
 # In the container, with the service stopped (make down):
-docker compose run --rm core-ai-data-toolkit python main.py restore backup-20261121-030000.tar
+docker compose run --rm core-ai-data-toolkit python main.py restore backup-20261121-030000.tar.zst
 ```
 
 A name alone is looked for in `BACKUP_DIR`. The archive is checked first (each file against the size and SHA-256 its

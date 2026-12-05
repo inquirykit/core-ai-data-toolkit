@@ -91,6 +91,8 @@ CONCURRENCY = 2
 KEEP_DAYS = 30
 # Seconds after which an upload's partial file, left by a service that stopped during it, is deleted.
 PARTIAL_S = 86400.0
+# Seconds a received file with no task is kept: its task is queued just after it is renamed into place.
+UNQUEUED_S = 600.0
 NOT_NAME = re.compile(r"[^A-Za-z0-9_]+")
 
 Row = dict[str, Any]
@@ -266,7 +268,8 @@ class Imports:
 
     async def prune(self) -> int:
         """Delete the files of imports that ended or are no longer there (deleted, or ended while the service was
-        stopping), and partial uploads older than PARTIAL_S; how many. Hourly, in api/app.py's lifespan."""
+        stopping), and partial uploads older than PARTIAL_S; how many. A file with no task is left UNQUEUED_S, as one
+        just received waits for its task. Hourly, in api/app.py's lifespan."""
         names = await asyncio.to_thread(lambda: os.listdir(self.folder) if self.folder.is_dir() else [])
         deleted = 0
         for name in names:
@@ -275,7 +278,7 @@ class Imports:
                 stale = await asyncio.to_thread(_older, path, PARTIAL_S)
             else:
                 task = await self.tasks.lookup(name)
-                stale = task is None or task["status"] in FINISHED
+                stale = task["status"] in FINISHED if task else await asyncio.to_thread(_older, path, UNQUEUED_S)
             if stale:
                 await asyncio.to_thread(path.unlink, missing_ok=True)
                 deleted += 1

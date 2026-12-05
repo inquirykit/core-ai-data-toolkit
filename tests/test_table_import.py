@@ -3,7 +3,9 @@ task, a batch at a time, the rows that do not fit skipped and counted; and an im
 
 import asyncio
 import json
+import os
 import re
+import time
 from pathlib import Path
 
 import duckdb
@@ -207,6 +209,20 @@ def test_a_client_key_cannot_import(client, own_db, monkeypatch):
     _, token = keys._make("writer", grants=Grants(tables={"inn.goods": ["read", "write"]}))
     r = client.post("/db/inn/goods/_import?_format=csv", content=b"n\n9\n", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code in (401, 403)
+
+
+def test_the_prune_leaves_a_file_just_received_whose_task_is_not_queued_yet(client):
+    """An upload is renamed into place, then its task is queued: a prune in between must not take its file."""
+    imports = client.app.state.imports
+    imports.folder.mkdir(parents=True, exist_ok=True)
+    fresh, old = imports.folder / "0123456789abcdef", imports.folder / "fedcba9876543210"
+    fresh.write_bytes(b"id\n1\n")
+    old.write_bytes(b"id\n1\n")
+    an_hour_ago = time.time() - 3600
+    os.utime(old, (an_hour_ago, an_hour_ago))
+    client.portal.call(imports.prune)
+    assert fresh.is_file() and not old.exists()
+    fresh.unlink()
 
 
 def test_field_names_and_row_ids():

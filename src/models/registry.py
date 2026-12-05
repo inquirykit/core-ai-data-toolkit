@@ -59,7 +59,7 @@ class ModelCard:
     def __post_init__(self):
         object.__setattr__(self, "tags", _as_tuple(self.tags))
 
-    def merged(self, later: "ModelCard") -> "ModelCard":
+    def merged(self, later: ModelCard) -> ModelCard:
         """``later`` (a later registration of the same ID), keeping what it leaves out from this one."""
         return replace(later, description=later.description or self.description, tags=later.tags or self.tags)
 

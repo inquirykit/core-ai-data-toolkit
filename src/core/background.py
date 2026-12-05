@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 logger = logging.getLogger(__name__)
 
 # The tasks to_its_end runs, held until they end (the event loop holds a task only weakly).
-_finishing: set["asyncio.Task[Any]"] = set()
+_finishing: set[asyncio.Task[Any]] = set()
 
 
 async def to_its_end(work: Awaitable[Any]) -> Any:

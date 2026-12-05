@@ -146,7 +146,7 @@ class Cadence(BaseModel):
         return self
 
     @classmethod
-    def kept(cls, schedule: dict[str, Any]) -> "Cadence":
+    def kept(cls, schedule: dict[str, Any]) -> Cadence:
         """A kept schedule's cadence, as it was checked when it was kept."""
         return cls.model_construct(cron=schedule["cron"], interval_s=schedule["interval_s"])
 

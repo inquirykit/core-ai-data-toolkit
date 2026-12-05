@@ -138,7 +138,7 @@ class Tsa:
             self._client = None
 
 
-async def timestamp_one(store: "Ledger", tsa: Tsa, capture_id: str, canonical: bytes, record_hash: str) -> dict:
+async def timestamp_one(store: Ledger, tsa: Tsa, capture_id: str, canonical: bytes, record_hash: str) -> dict:
     """Request a token for one record of the workspace and record the outcome; what POST /evidence/captures answers
     as ``timestamp``."""
     if not tsa.enabled:
@@ -153,7 +153,7 @@ async def timestamp_one(store: "Ledger", tsa: Tsa, capture_id: str, canonical: b
     return {"status": "granted", "genTime": ts.gen_time, "tsa": tsa.url}
 
 
-async def timestamp_pending(store: "EvidenceStore", tsa: Tsa) -> tuple[int, int]:
+async def timestamp_pending(store: EvidenceStore, tsa: Tsa) -> tuple[int, int]:
     """Try again for every record without a token, in every workspace; how many were granted and how many failed."""
     ok = failed = 0
     if not tsa.enabled:

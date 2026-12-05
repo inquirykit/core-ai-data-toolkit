@@ -382,7 +382,7 @@ class ModelManager:
             return None
         return entry.line.batch_size or entry.line.max_concurrency
 
-    def width(self, model_id: str, task: str) -> "Width":
+    def width(self, model_id: str, task: str) -> Width:
         """A gate for one caller's many requests to the model: one at a time until the model is loaded, then
         ``parallelism`` at once (``Width``)."""
         return Width(self, model_id, task)

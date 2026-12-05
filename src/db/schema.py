@@ -194,7 +194,7 @@ class Field:
         return out
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "Field":
+    def from_dict(cls, d: dict[str, Any]) -> Field:
         """What ``to_dict`` gave (a record saved before vector fields lacks their options)."""
         return cls(**{("from_" if k == "from" else k): v for k, v in d.items()})
 
@@ -257,7 +257,7 @@ class TableSchema:
     bucket: bool = False
     # The table's actions by name (actions.py); changed on their own (ddl.py's set_actions), never by a schema put,
     # and not in ``to_dict``.
-    actions: dict[str, "ActionSpec"] = field(default_factory=dict)
+    actions: dict[str, ActionSpec] = field(default_factory=dict)
 
     def check(self, row: dict[str, Any]) -> None:
         for f in self.fields.values():

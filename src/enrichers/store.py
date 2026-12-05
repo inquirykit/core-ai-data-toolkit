@@ -14,7 +14,6 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import Optional
 from collections.abc import Callable
 
 from pydantic import ValidationError
@@ -78,7 +77,7 @@ class EnricherStore(SpecStore):
             return saved
 
     @on_pool
-    def all(self) -> dict[str, "Entry"]:
+    def all(self) -> dict[str, Entry]:
         """Every enricher by name: the built-ins, each replaced by a saved one of the same name, and the rest saved."""
         saved = self._load()
         entries: dict[str, Entry] = {}
@@ -89,7 +88,7 @@ class EnricherStore(SpecStore):
                 entries[name] = Entry(spec, builtin=False, overridden=False)
         return dict(sorted(entries.items()))
 
-    async def get(self, name: str) -> Optional["Entry"]:
+    async def get(self, name: str) -> Entry | None:
         return (await self.all()).get(name)
 
     @on_pool
@@ -99,7 +98,7 @@ class EnricherStore(SpecStore):
             self._save(SCOPE, spec.name, spec.model_dump(mode="json"))
             self._saved = {**self._saved, spec.name: spec}
 
-    async def save(self, spec: EnricherSpec) -> "Entry":
+    async def save(self, spec: EnricherSpec) -> Entry:
         if spec.secret:
             self.check_secret(spec.secret)
         await self._put(spec)

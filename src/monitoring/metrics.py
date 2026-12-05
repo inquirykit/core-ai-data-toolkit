@@ -59,7 +59,7 @@ class Metrics:
     def dropped(self) -> int:
         return self.store.dropped if self.store is not None else 0
 
-    def on_request(self, event: "RequestEvent") -> None:
+    def on_request(self, event: RequestEvent) -> None:
         """The model manager's sink (models/events.py): the request counted, and kept by the monitoring store with its
         inputs and outputs, unless its context skips those (an eval run's, a workflow's)."""
         self.record_request(

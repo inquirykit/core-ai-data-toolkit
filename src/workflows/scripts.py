@@ -78,7 +78,7 @@ class ScriptHost:
         # Absolute, as the process starts in its own folder; not resolved, as a link names the environment's Python.
         return python.absolute()
 
-    async def start(self, code: str, env: str, timeout: float) -> "Harness":
+    async def start(self, code: str, env: str, timeout: float) -> Harness:
         """A process running ``code``, ready for pages, once one of the places is free."""
         python = self.check(env)
         try:
@@ -102,7 +102,7 @@ class Harness:
         self.workdir = workdir
 
     @classmethod
-    async def start(cls, host: ScriptHost, python: Path, code: str, timeout: float) -> "Harness":
+    async def start(cls, host: ScriptHost, python: Path, code: str, timeout: float) -> Harness:
         workdir = Path(await asyncio.to_thread(_made, host.work_dir))
         try:
             with open(workdir / LOG, "wb") as log:

@@ -86,8 +86,8 @@ class Workspaces(Store):
     listing and descriptions."""
 
     def __init__(self, database: Database, vector_max_rows: int = VECTOR_MAX_ROWS,
-                 embed_max_chars: int | None = None, *, embed: "Embed | None" = None,
-                 prompts: "Prompts | None" = None, rerank: "Rerank | None" = None):
+                 embed_max_chars: int | None = None, *, embed: Embed | None = None,
+                 prompts: Prompts | None = None, rerank: Rerank | None = None):
         super().__init__(database)
         # What vector fields with a model embed with (api/app.py gives the model manager's); None refuses those writes
         # (Unavailable).

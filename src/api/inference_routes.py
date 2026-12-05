@@ -14,7 +14,7 @@ result are anything.
 
 import asyncio
 import logging
-from typing import Annotated, Any, Generic, Literal, TypeVar, Union
+from typing import Annotated, Any, Literal, Union
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, create_model
@@ -27,8 +27,6 @@ UNTYPED = "untyped"
 
 ModelId = Field(..., min_length=1, max_length=256)
 Inputs = Field(..., min_length=1, max_length=Config.MAX_BATCH_INPUTS, description="Run together; results come back in this order")
-
-T = TypeVar("T")
 
 
 class UntypedInferenceRequest(BaseModel):
@@ -51,7 +49,7 @@ class UntypedBatchInferenceRequest(BaseModel):
     inputs: list[Any] = Inputs
 
 
-class InferenceResponse(BaseModel, Generic[T]):
+class InferenceResponse[T](BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
     task: str
@@ -65,7 +63,7 @@ class InferenceResponse(BaseModel, Generic[T]):
     trace_id: str | None = Field(None, description="This request's trace (GET /admin/traces/{id}), when tracing is on")
 
 
-class BatchInferenceResponse(BaseModel, Generic[T]):
+class BatchInferenceResponse[T](BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
     task: str

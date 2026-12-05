@@ -169,7 +169,7 @@ def parse_tool_calls(
     known = tool_names(tools) if tools else None
     calls: list[tuple[str, dict[str, Any]]] = []
 
-    def take(match: "re.Match[str]") -> str:
+    def take(match: re.Match[str]) -> str:
         raw = match.group("a") or match.group("b") or match.group("c")
         try:
             found = _as_calls(_loads(raw), known)

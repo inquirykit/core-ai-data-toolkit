@@ -293,7 +293,7 @@ class BaseModel(ABC):
         return {}
 
     @classmethod
-    def listed(cls, task: str) -> Iterable["ModelCard"]:
+    def listed(cls, task: str) -> Iterable[ModelCard]:
         """Model IDs this class lists for ``task`` besides those it registers (``ids``): ones that come and go, such
         as the models jobs here trained. Asked on every listing, so it must be quick; most classes list none."""
         return ()
@@ -305,7 +305,7 @@ class BaseModel(ABC):
         return False
 
     @classmethod
-    async def resolve(cls, model_id: str, task: str, device: str, options: dict[str, Any]) -> "Resolved":
+    async def resolve(cls, model_id: str, task: str, device: str, options: dict[str, Any]) -> Resolved:
         """What the cache loads for ``model_id`` and ``task``, and the memory it will need: an instance of this class.
         A model server entry's chooses its backend here and hands over what runs it (models/servers/model.py)."""
         return await Resolved.of(cls(model_id, task, device, options))
@@ -365,7 +365,7 @@ class BaseModel(ABC):
 
         return commit_of(source, self.options.get("revision"))
 
-    async def _undo(self, loading: "asyncio.Future[None]", before: dict[str, Any]) -> None:
+    async def _undo(self, loading: asyncio.Future[None], before: dict[str, Any]) -> None:
         """Once ``loading`` has ended, however it ended, undo what it got done."""
         with contextlib.suppress(BaseException):
             await loading
@@ -453,7 +453,7 @@ class Resolved:
     estimate: int | None
 
     @classmethod
-    async def of(cls, model: BaseModel) -> "Resolved":
+    async def of(cls, model: BaseModel) -> Resolved:
         """``model`` under its own ID, sized by its estimate."""
         return cls(model, model.model_id, await model.estimate_bytes())
 

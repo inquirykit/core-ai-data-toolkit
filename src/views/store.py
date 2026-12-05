@@ -264,7 +264,7 @@ class Views(SpecStore):
         asking.add_done_callback(functools.partial(self._settle, key, spec.refresh))
         return {**await asyncio.shield(asking), "cached": False}
 
-    def _settle(self, key: tuple, refresh: int, asked: "asyncio.Future") -> None:
+    def _settle(self, key: tuple, refresh: int, asked: asyncio.Future) -> None:
         """Keep a run's answer once it is in, unless it failed. One of a view saved again meanwhile is kept under
         the key of the view as it was, which no run asks for again: it goes as it expires, or as the least used."""
         self._asking.pop(key, None)

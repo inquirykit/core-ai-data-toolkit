@@ -51,7 +51,7 @@ class ActionSpec(NoExtra):
                                       description="Added to declared integer or number fields (no value counts as 0)")
 
     @model_validator(mode="after")
-    def _checked(self) -> "ActionSpec":
+    def _checked(self) -> ActionSpec:
         check_params_schema(self.params)
         if not self.set and not self.inc:
             raise ValueError("An action sets fields or adds to them: give set or inc")

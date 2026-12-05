@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     import numpy
 
 
-def decode_audio(data: bytes) -> tuple["numpy.ndarray", int]:
+def decode_audio(data: bytes) -> tuple[numpy.ndarray, int]:
     """(mono float32 samples in [-1, 1], sample rate). ValueError if it cannot be read."""
     import numpy as np
 
@@ -43,7 +43,7 @@ def decode_audio(data: bytes) -> tuple["numpy.ndarray", int]:
     return samples.reshape(-1, channels).mean(axis=1), rate
 
 
-def resample(samples: "numpy.ndarray", rate: int, target: int) -> "numpy.ndarray":
+def resample(samples: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
     """Linear resampling, good enough for speech recognition."""
     import numpy as np
 

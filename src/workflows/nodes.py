@@ -434,7 +434,7 @@ class SplitNode(Settings):
                                                                    "output")
 
     @model_validator(mode="after")
-    def _overlap(self) -> "SplitNode":
+    def _overlap(self) -> SplitNode:
         if self.overlap * 2 >= self.size:
             raise ValueError("overlap is less than half the size")
         return self

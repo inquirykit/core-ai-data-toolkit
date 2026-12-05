@@ -173,7 +173,7 @@ class Backend(BaseModel):
         return _base_url(value)
 
     @model_validator(mode="after")
-    def one_place(self) -> "Backend":
+    def one_place(self) -> Backend:
         given = [name for name in PLACES if getattr(self, name)]
         if len(given) != 1:
             raise ValueError("give one of provider, url, cmd or hub" + (f", not {' and '.join(given)}" if given else ""))
@@ -219,7 +219,7 @@ class ModelEntry(BaseModel):
     tags: tuple[str, ...] = Field((), max_length=20, description="Labels to filter by in the model browser")
 
     @model_validator(mode="after")
-    def served_here_or_elsewhere(self) -> "ModelEntry":
+    def served_here_or_elsewhere(self) -> ModelEntry:
         if self.task not in tasks():
             raise ValueError(f"no task named {self.task!r}; the tasks are {', '.join(tasks())}")
         elsewhere = [b.label() for b in self.backends if not b.hub]
@@ -414,7 +414,7 @@ class ServerStore:
         self.allow_commands = allow_commands
 
     @classmethod
-    def from_config(cls) -> "ServerStore":
+    def from_config(cls) -> ServerStore:
         from core.config import Config
 
         return cls(Config.MODEL_SERVERS_FILE, Config.MODEL_SERVERS_SAVED_FILE, Config.MODEL_SERVERS_ALLOW_COMMANDS)

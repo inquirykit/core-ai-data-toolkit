@@ -201,7 +201,7 @@ class TransformersModel(BaseModel):
         )
         return result
 
-    def _top(self, logprobs: Any, token: int, top_k: int) -> "tuple[float, dict[str, float]]":
+    def _top(self, logprobs: Any, token: int, top_k: int) -> tuple[float, dict[str, float]]:
         """The token's log probability and the ``top_k`` most likely tokens at that position."""
         top: dict[str, float] = {}
         if top_k:

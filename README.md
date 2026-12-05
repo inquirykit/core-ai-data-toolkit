@@ -73,7 +73,7 @@ LM Studio, vLLM) and let the toolkit forward to it.
 
 ## Requirements
 
-- Python 3.11+ with [uv](https://docs.astral.sh/uv/) (or pip), and Node 22.12+
+- Python 3.14+ with [uv](https://docs.astral.sh/uv/) (or pip), and Node 22.12+
   to build the browser pages. Or just Docker or Podman.
 - macOS (Apple Silicon GPUs through MPS) or Linux (CPU, or NVIDIA GPUs through
   CUDA, which is an install option: see the

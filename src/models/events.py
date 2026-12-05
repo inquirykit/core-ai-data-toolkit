@@ -101,7 +101,7 @@ def check_left() -> None:
         raise ClientLeft("The client left before the model answered")
 
 
-async def unless_left(future: "asyncio.Future[Any]") -> Any:
+async def unless_left(future: asyncio.Future[Any]) -> Any:
     """``future``'s result (a slot handed over, a batch's answer), unless the current request's client leaves first:
     the future is cancelled then, as a cancel of the wait would, and ClientLeft raised."""
     context = request_context.get()

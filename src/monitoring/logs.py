@@ -50,7 +50,7 @@ class LogBuffer(logging.Handler):
             })
             self._next_id += 1
 
-    def install(self, *logger_names: str | None) -> "LogBuffer":
+    def install(self, *logger_names: str | None) -> LogBuffer:
         """Attach to the named loggers (``None`` is the root), once each."""
         for name in logger_names:
             target = logging.getLogger(name)

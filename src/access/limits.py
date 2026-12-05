@@ -87,7 +87,7 @@ class Limiter:
         key.refill(key.limits, time.monotonic() if now is None else now)
         key.inputs -= inputs
 
-    def on_request(self, event: "RequestEvent") -> None:
+    def on_request(self, event: RequestEvent) -> None:
         """The model manager's sink (models/events.py): what a client key's answered request had its model work
         through."""
         if event.context.key is not None and event.items is not None:

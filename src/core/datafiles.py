@@ -188,7 +188,7 @@ class Rows:
     def close(self) -> None:
         self.text.close()
 
-    def __enter__(self) -> "Rows":
+    def __enter__(self) -> Rows:
         return self
 
     def __exit__(self, *exc: object) -> None:

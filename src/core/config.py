@@ -18,7 +18,7 @@ import shutil
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, Literal, cast
 from collections.abc import Callable
 
 from . import PROJECT_ROOT, envfile
@@ -31,8 +31,6 @@ ENV_FILE = PROJECT_ROOT / (os.getenv("ENV_FILE") or ".env")
 _LAUNCHED = dict(os.environ)
 # Settings that came from the file, as opposed to the real environment.
 _FROM_FILE = set(envfile.load(ENV_FILE))
-
-T = TypeVar("T")
 
 
 # How a setting's text becomes its value.
@@ -161,7 +159,7 @@ class Setting:
 SETTINGS: dict[str, Setting] = {}
 
 
-def setting(parse: Callable[[str], T], default: Any, secret: bool = False, minimum: float | None = None,
+def setting[T](parse: Callable[[str], T], default: Any, secret: bool = False, minimum: float | None = None,
             admin: Literal["now", "restart"] | None = None) -> T:
     """Declare a setting; ``_from_environment`` replaces it with its value. Typed as the value for editors."""
     return cast(T, Setting(parse, default, secret, minimum, admin))

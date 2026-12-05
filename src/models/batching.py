@@ -84,7 +84,7 @@ class Slots:
         self._waiters: list[tuple[int, int, asyncio.Future[None], int]] = []
         self._asked = itertools.count()
 
-    def take(self, priority: int = HIGH, passes: int = 1) -> "Ask":
+    def take(self, priority: int = HIGH, passes: int = 1) -> Ask:
         """One slot, held for an ``async with`` block, waited for behind the more urgent and the earlier requests.
         ``passes``: the forward passes it will run, which those behind it wait for (``ahead``); the batcher's wait
         carries none, since the requests it waits for are counted in its queue."""
@@ -109,7 +109,7 @@ class Slots:
         passes."""
         return {id(handed): passes for p, _, handed, passes in self._waiters if -p >= priority and not handed.done()}
 
-    def _wait(self, priority: int, handed: "asyncio.Future[None]", passes: int) -> None:
+    def _wait(self, priority: int, handed: asyncio.Future[None], passes: int) -> None:
         heapq.heappush(self._waiters, (-priority, next(self._asked), handed, passes))
 
     def _release(self) -> None:
@@ -159,7 +159,7 @@ class Ask:
 
 class Waiting(NamedTuple):
     request: Any
-    future: "asyncio.Future[Any]"
+    future: asyncio.Future[Any]
     arrived: float  # time.monotonic()
     priority: int
     items: int  # what a forward pass counts of it (BaseModel.items_in)
@@ -442,7 +442,7 @@ class Line:
             )
 
 
-def _settle(future: "asyncio.Future[Any]", result: Any = None, error: BaseException | None = None) -> None:
+def _settle(future: asyncio.Future[Any], result: Any = None, error: BaseException | None = None) -> None:
     """Give the request its answer, unless it stopped waiting (the client left)."""
     if future.done():
         return

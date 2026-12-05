@@ -70,7 +70,7 @@ class Rule(NoExtra):
     enabled: bool = Field(True, description="Off, it is not checked; one firing is resolved")
 
     @model_validator(mode="after")
-    def filters_it_takes(self) -> "Rule":
+    def filters_it_takes(self) -> Rule:
         measure = MEASURES[self.measure]
         given = [f for f in FILTERS if getattr(self, f)]
         extra = [f for f in given if f not in measure.takes]

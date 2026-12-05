@@ -237,7 +237,7 @@ class VectorQuery(NoExtra):
                                               "each row's embedded text, and keeps the k it scores best")
 
     @model_validator(mode="after")
-    def _one(self) -> "VectorQuery":
+    def _one(self) -> VectorQuery:
         if (self.vector is None) == (self.text is None):
             raise ValueError("give a vector or a text, one of them")
         return self

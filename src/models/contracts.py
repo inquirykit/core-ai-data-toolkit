@@ -286,7 +286,7 @@ class TextGenerationInput(GenerationParams):
     )
 
     @model_validator(mode="after")
-    def has_a_prompt(self) -> "TextGenerationInput":
+    def has_a_prompt(self) -> TextGenerationInput:
         if not self.text and not self.tokens and not self.messages:
             raise ValueError("text, tokens or messages is required")
         return self

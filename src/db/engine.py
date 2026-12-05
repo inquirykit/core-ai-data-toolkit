@@ -38,7 +38,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple
 from collections.abc import Callable, Iterator, Sequence
 
 import duckdb
@@ -136,7 +136,7 @@ class Conn:
         return 0
 
     @contextmanager
-    def transaction(self, read_only: bool = False) -> Iterator["Conn"]:
+    def transaction(self, read_only: bool = False) -> Iterator[Conn]:
         """A transaction on this thread's cursor: committed when the block ends, rolled back when it raises. One
         begun inside another is part of it. In a ``read_only`` one, DuckDB refuses any statement that writes,
         however the SQL hides it (a WITH that inserts is a SELECT to its parser); it is never part of another."""
@@ -411,19 +411,19 @@ class Where:
         self.terms: list[str] = list(conditions)
         self.params: dict[str, Any] = {}
 
-    def add(self, column: str, op: str, value: Any) -> "Where":
+    def add(self, column: str, op: str, value: Any) -> Where:
         """``column op value`` (``ts >= 1.5``), unless the value is None or ""."""
         if value is not None and value != "":
             self.terms.append(f"{column} {op} {self._param(value)}")
         return self
 
-    def among(self, column: str, values: Sequence[Any] | None) -> "Where":
+    def among(self, column: str, values: Sequence[Any] | None) -> Where:
         """``column`` is one of ``values``, unless there are none."""
         if values:
             self.terms.append(f"{column} = ANY({self._param(list(values))})")
         return self
 
-    def after(self, columns: Sequence[str], place: Sequence[Any] | None) -> "Where":
+    def after(self, columns: Sequence[str], place: Sequence[Any] | None) -> Where:
         """The row comes after ``place`` in the order of ``columns``, each ascending: a page that goes on from the
         last row of the one before (its values of them), not from an offset, so a row deleted or added before it
         does not make the page skip or repeat one. Unless there is no place."""
@@ -431,13 +431,13 @@ class Where:
             self.terms.append(f"({', '.join(columns)}) > ({', '.join(self._param(v) for v in place)})")
         return self
 
-    def contains(self, column: str, value: Any) -> "Where":
+    def contains(self, column: str, value: Any) -> Where:
         """The list ``column`` holds ``value``, unless it is None or ""."""
         if value is not None and value != "":
             self.terms.append(f"list_contains({column}, {self._param(value)})")
         return self
 
-    def like(self, columns: Sequence[str], text: str | None) -> "Where":
+    def like(self, columns: Sequence[str], text: str | None) -> Where:
         """One of ``columns`` holds ``text``, ignoring case: as written, since LIKE's wildcards in it (% for any
         characters, _ for one) are escaped."""
         if text:
@@ -461,7 +461,7 @@ def on_pool(method: Callable) -> Callable:
     ``get = on_pool(_get)`` keeps the blocking ``_get`` for the store's own blocking code to call.
     """
     @functools.wraps(method)
-    async def run(self: "Store", *args: Any, **kwargs: Any) -> Any:
+    async def run(self: Store, *args: Any, **kwargs: Any) -> Any:
         return await self._run(functools.partial(method, self, *args, **kwargs))
     return run
 
@@ -469,7 +469,7 @@ def on_pool(method: Callable) -> Callable:
 def on_long_pool(method: Callable) -> Callable:
     """``on_pool`` for a call that may take long (a view's or an admin's SQL): on the long calls' pool (``Database``)."""
     @functools.wraps(method)
-    async def run(self: "Store", *args: Any, **kwargs: Any) -> Any:
+    async def run(self: Store, *args: Any, **kwargs: Any) -> Any:
         return await self._run(functools.partial(method, self, *args, **kwargs), long=True)
     return run
 
@@ -540,7 +540,7 @@ class DocumentStore(Store):
     OWNER = ""
     TABLES: dict[str, Any] = {}
 
-    def __init__(self, database: Database, tables: Optional["TableStore"] = None,
+    def __init__(self, database: Database, tables: TableStore | None = None,
                  workspace: str | None = None):
         super().__init__(database)
         self._ready = False
@@ -791,7 +791,7 @@ class QueuedStore(DocumentStore):
     RETAINED: Sequence[tuple[str, str]] = ()
 
     def __init__(self, database: Database, writer: str, retention_days: float, max_queue: int,
-                 batch_size: int = 200, tables: Optional["TableStore"] = None):
+                 batch_size: int = 200, tables: TableStore | None = None):
         super().__init__(database, tables)
         self.retention_days = retention_days
         self.writer = BatchWriter(self._write, writer, max_queue, batch_size)

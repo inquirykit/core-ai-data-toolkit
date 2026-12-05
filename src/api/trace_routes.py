@@ -39,7 +39,7 @@ class Feedback(NoExtra):
         return value
 
     @model_validator(mode="after")
-    def something_given(self) -> "Feedback":
+    def something_given(self) -> Feedback:
         if self.score is None and self.correction is None and not self.comment:
             raise ValueError("give a score, a correction or a comment")
         return self

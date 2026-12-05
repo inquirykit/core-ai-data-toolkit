@@ -62,8 +62,8 @@ function BackupsCard(props: { data: Listing | null; error: string; onRefresh(): 
             Sealed
           </Badge>
         ) : (
-          <Badge variant="outline" title="Plain: whoever has the file can read it">
-            Plain
+          <Badge variant="outline" title={b.name.endsWith(".tar") ? "Plain, of the format before: this version does not restore it" : "Plain: whoever has the file can read it"}>
+            {b.name.endsWith(".tar") ? "Plain, old" : "Plain"}
           </Badge>
         ),
     },

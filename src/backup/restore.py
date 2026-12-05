@@ -41,6 +41,10 @@ from .seal import VERSION, Opening, SealError
 Key = list[X25519PrivateKey] | bytes | None
 
 
+# A bare tar, an archive of the format before, says so at byte 257 of its first header.
+USTAR_AT, USTAR = 257, b"ustar"
+
+
 class RestoreError(Exception):
     """The archive cannot be restored: it is not a backup, or does not hold what its manifest says."""
 
@@ -135,6 +139,11 @@ def sealed(archive: Path) -> bool:
 def checked(archive: Path, identities: list[X25519PrivateKey] | None = None) -> tuple[dict[str, Any], str]:
     """``check`` of the file ``archive``, opened with one of ``identities`` if it is sealed: its manifest and the
     file's SHA-256. RestoreError for a sealed one without them."""
+    with open(archive, "rb") as f:
+        f.seek(USTAR_AT)
+        if f.read(len(USTAR)) == USTAR:
+            raise RestoreError(f"{archive.name} is an archive of the format before (an uncompressed tar), which this "
+                               "version does not restore: restore it with the version that made it")
     is_sealed = sealed(archive)
     if is_sealed and not identities:
         raise RestoreError(f"{archive.name} is sealed: give the identity that opens it (--identity key.txt)")

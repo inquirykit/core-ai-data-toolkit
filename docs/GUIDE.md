@@ -707,7 +707,9 @@ runs: it reads the archive whole, changes nothing, and prints its SHA-256.
 uv run main.py restore --check backup-20261121-030000.tar.zst.age --identity key.txt
 ```
 
-Archives taken before the recipients were set stay plain, and go by `BACKUP_KEEP` as any other.
+Archives taken before the recipients were set stay plain, and go by `BACKUP_KEEP` as any other. So do the bare
+`.tar` archives of earlier versions, listed as old: this version does not restore them, so restore one with
+the version that made it, or delete them.
 
 #### Restoring
 

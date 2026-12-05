@@ -400,9 +400,9 @@ def _skipping(name, data):
     (lambda name, data: [(name, data), ("files/extra", b"x")] if name == "secrets.json" else data, "disagree"),
     (lambda name, data: [(name, data), (name, data)] if name == "secrets.json" else data, "twice"),
     (lambda name, data: [(name, data), ("files/extra", b"x")] if name == MANIFEST else data, "past its manifest"),
-    # A skipped member is let through, but not unpacked (above), and a manifest of format 1 is refused
+    # A skipped member is let through, but not unpacked (above), and a manifest of a format to come is refused
     (lambda name, data: _skipping(name, data) if name == MANIFEST else data, None),
-    (lambda name, data: json.dumps({**json.loads(data), "format": 1}).encode() if name == MANIFEST else data, "format"),
+    (lambda name, data: json.dumps({**json.loads(data), "format": 3}).encode() if name == MANIFEST else data, "format"),
 ])
 def test_a_damaged_archive_is_refused_before_anything_moves(tmp_path, change, said):
     archive = _archive(tmp_path, {"secrets.json": b"{}"})
@@ -540,11 +540,47 @@ def test_files_come_back_with_their_modes(tmp_path):
     assert stat.S_IMODE((data / "evidence/captures/c1/record.json").stat().st_mode) == 0o444
 
 
+def _old_archive(path: Path) -> Path:
+    """An archive as the versions before wrote one: a bare tar, its manifest of format 1 last."""
+    manifest = json.dumps({"format": 1, "files": [], "skipped": []}).encode()
+    with tarfile.open(path, "w", format=tarfile.PAX_FORMAT) as tar:
+        for name, data in {"secrets.json": b"{}", MANIFEST: manifest}.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return path
+
+
+def test_an_archive_of_the_format_before_is_listed_kept_by_keep_and_refused_by_a_restore(client, tmp_path):
+    Config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    old = _old_archive(Config.BACKUP_DIR / "backup-20000106-000000.tar")
+    try:
+        assert {"name": old.name, "sealed": False}.items() <= next(
+            b for b in client.get("/admin/backups").json()["backups"] if b["name"] == old.name).items()
+        assert client.get(f"/admin/backups/{old.name}").content == old.read_bytes()
+        data = tmp_path / "data"
+        data.mkdir()
+        with pytest.raises(RestoreError, match="format before .* restore it with the version that made it"):
+            restore(old, data, keep=[])
+        assert list(data.iterdir()) == []
+        assert client.delete(f"/admin/backups/{old.name}").status_code == 204 and not old.exists()
+    finally:
+        old.unlink(missing_ok=True)
+
+
+def test_the_snapshot_folder_of_the_versions_before_is_removed(client):
+    old = Config.BACKUP_DIR / ".snapshot"
+    old.mkdir(parents=True, exist_ok=True)
+    (old / "backup-20000101-000000.duckdb").write_bytes(b"a plain copy a crash left")
+    client.app.state.backups._new_name(False)
+    assert not old.exists()
+
+
 def test_only_the_newest_are_kept(client):
     backups = client.app.state.backups
     keep = backups.keep
     Config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    names = [f"backup-2000010{i}-000000.tar.zst" for i in range(1, 5)]
+    names = ["backup-20000101-000000.tar", *(f"backup-2000010{i}-000000.tar.zst" for i in range(2, 5))]
     for name in names:
         (Config.BACKUP_DIR / name).write_bytes(b"")
     try:

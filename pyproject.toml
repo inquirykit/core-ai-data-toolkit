@@ -99,11 +99,16 @@ markers = [
     "schemathesis: the API against its OpenAPI schema (tests/test_schemathesis.py); skip with -m 'not schemathesis'",
 ]
 
-[tool.ruff]
+[tool.ruff.per-file-target-version]
 # Job processes run in their own environments, on Python 3.13 (scripts/setup_job_env.sh: AutoGluon needs below 3.14):
 # the jobs and the modules of ours a job imports are held to 3.13's syntax, so a rewrite for 3.14 (an unquoted forward
 # reference, which 3.13 evaluates at once) cannot break them.
-per-file-target-version = { "src/jobs/**" = "py313", "src/core/__init__.py" = "py313", "src/core/datafiles.py" = "py313", "src/core/discovery.py" = "py313", "src/core/errors.py" = "py313", "src/core/watchdog.py" = "py313" }
+"src/jobs/**" = "py313"
+"src/core/__init__.py" = "py313"
+"src/core/datafiles.py" = "py313"
+"src/core/discovery.py" = "py313"
+"src/core/errors.py" = "py313"
+"src/core/watchdog.py" = "py313"
 
 [tool.ruff.lint]
 # make lint: unused imports and variables, undefined names (pyflakes), bare

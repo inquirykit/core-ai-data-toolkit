@@ -20,8 +20,10 @@ import asyncio
 import builtins
 import contextlib
 import hashlib
+import logging
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -36,12 +38,15 @@ from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 from . import archive, seal
 from .restore import RestoreError, check
 
+logger = logging.getLogger(__name__)
+
 KIND = "backup"
 # Every backup task works on this one ref, so two are never queued or run at once (Kind.one_per_ref).
 REF = "data"
 # A backup's file name: when it was begun, in UTC (a second one in the same second gets -2, -3...), then .tar.zst, and
-# .age when it is sealed.
-NAME = re.compile(r"backup-\d{8}-\d{6}(-\d+)?\.tar\.zst(\.age)?")
+# .age when it is sealed. A bare .tar is one of the format before (restore.py does not restore it), still listed,
+# downloaded, deleted and kept by ``keep`` as any other.
+NAME = re.compile(r"backup-\d{8}-\d{6}(-\d+)?\.tar(\.zst(\.age)?)?")
 PLAIN, SEALED = ".tar.zst", ".tar.zst.age"
 # A backup's ended task is kept this long (its archive is kept by ``keep``, not by it).
 KEEP_TASK_S = 30 * 86400
@@ -214,6 +219,10 @@ class Backups:
         for left in (*self.folder.glob(".backup-*.partial"), *Path(str(self.database.snapshot_dir)).glob("*")):
             with contextlib.suppress(OSError):
                 left.unlink()
+        # Where the versions before took their snapshots: a plain copy of the database a crash left there would stay.
+        if (old := self.folder / ".snapshot").is_dir():
+            shutil.rmtree(old, ignore_errors=True)
+            logger.info("Removed %s, the folder backups of an earlier version copied the database into", old)
         base = time.strftime("backup-%Y%m%d-%H%M%S", time.gmtime())
         stem, n = base, 1
         while (self.folder / (stem + PLAIN)).exists() or (self.folder / (stem + SEALED)).exists():

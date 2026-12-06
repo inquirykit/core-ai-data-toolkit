@@ -385,18 +385,19 @@ class ServerModel(BaseModel):
         return result
 
     def _cannot_serve(self, e: CannotServe) -> Exception:
-        """The server refused the model itself (a 401, 403 or 404: a key it does not take, a model it does not have),
-        as every request after would find. This instance is dropped (the cache sees it gone) and its backend skipped
-        for FAILED_COOLDOWN seconds; the request is tried once more on another backend (``TryNextBackend``), or, with
-        none left, refused as NoBackend (503), which stops an eval run or a workflow's page rather than fail each
-        row."""
-        self._gone = True
-        _failed[(self.model_id, self.index)] = (time.monotonic(), str(e)[:300])
+        """The server answered 401, 403 or 404: most often it cannot serve the model at all (a key it does not take, a
+        model it does not have), but it may be this request's own (a moderation 403, an image it cannot find). With
+        another backend free, this instance is dropped (the cache sees it gone), its backend skipped for
+        FAILED_COOLDOWN seconds and the request tried on the next (``TryNextBackend``). With none, nothing is ended,
+        so one request cannot take the model from every client: this one is refused as NoBackend (503), which stops
+        an eval run or a workflow's page rather than fail each row."""
         said = f"{self.model_id}: {self.server.label()} cannot serve it ({e})"
         spec = _specs.get(self.model_id)  # None: the entry was removed meanwhile
-        if spec is not None and _another(spec, self.index):
-            return TryNextBackend(f"{said}; trying the next backend")
-        return NoBackend(said, FAILED_COOLDOWN / 2)
+        if spec is None or not _another(spec, self.index):
+            return NoBackend(said, FAILED_COOLDOWN / 2)
+        self._gone = True
+        _failed[(self.model_id, self.index)] = (time.monotonic(), str(e)[:300])
+        return TryNextBackend(f"{said}; trying the next backend")
 
     @property
     def _upstream(self) -> str:

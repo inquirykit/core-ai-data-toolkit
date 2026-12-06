@@ -2407,9 +2407,10 @@ started server fails to start, the next backend is tried, and the failed one
 is skipped for a minute. If Ollama stops answering later, the model is
 dropped and the request runs again on the next backend. So it is when a
 server answers a request 401, 403 or 404 (it refuses the key, or has no
-`qwen3.5:4b`), and that backend is skipped for a minute too; with no backend
-left the request is a 503 saying what the server answered, and an eval run
-or a workflow stops there rather than send every row on to fail. Any other
+`qwen3.5:4b`), and that backend is skipped for a minute too. With no other
+backend the request is a 503 saying what the server answered, and an eval run
+or a workflow stops there rather than send every row on to fail; nothing else
+is ended, as such a refusal may be that request's own. Any other
 refusal, a field of `extra` the server does not take say, is that request's
 400. Each response names the backend that answered (`backend`,
 `toolkit.backend` in `/v1` replies), and so does its trace, so evals can tell

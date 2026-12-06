@@ -27,10 +27,11 @@ backend (``TryNextBackend``; the manager resolves the entry again). A url
 server that stops answering marks the model dead: the cache drops it, and the
 request is retried once, on whichever backend is chosen next. So does a
 server that answers a request 401, 403 or 404 (a key it refuses, a model it
-does not have), which every request after would meet too; that backend is
-skipped for ``FAILED_COOLDOWN`` seconds as well. With no backend left it is
-NoBackend (503), naming what the server answered, which stops an eval run or
-a workflow's page rather than fail each row. Any other refusal (a 400) is the
+does not have) while another backend is free, and that backend is skipped for
+``FAILED_COOLDOWN`` seconds as well. With none free, nothing is ended, as the
+refusal may be the request's own (a moderation 403): the request alone is
+NoBackend (503), naming what the server answered, which stops an eval run or a
+workflow's page rather than fail each row. Any other refusal (a 400) is the
 request's own. A load itself sends the server nothing.
 
 The cache holds what runs the chosen backend, under the entry's ID: a

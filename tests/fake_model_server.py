@@ -10,7 +10,8 @@ JSON object when given a response_format), /v1/embeddings, /v1/rerank and
 Ollama's unload (/api/generate with keep_alive 0). A chat's top_k shows in
 the reply. A user message "crash" makes it exit mid-request; --fail makes it
 exit at once; a request for a model named missing... is a 404, as Ollama answers
-one it has not pulled, and a chat with one named base... a 400, as vLLM answers
+one it has not pulled, a completion with one named chat-only... a 404, as OpenAI answers a chat
+model's, and a chat with one named base... a 400, as vLLM answers
 a model with no chat template; "posts" in the model list counts the POSTs
 answered; --key K makes it answer 401 to a request without K as its bearer
 token, --basic USER:PASS to one without them as basic auth; --toolkit makes it answer as another toolkit does: its model list says it
@@ -112,6 +113,8 @@ class Handler(BaseHTTPRequestHandler):
                 results = sorted(results, key=lambda r: -r["relevance_score"])[: body["top_n"]]
             return self._json(200, {"results": results, "usage": {"total_tokens": 5}})
         if self.path == "/v1/completions":
+            if body["model"].startswith("chat-only"):
+                return self._json(404, {"error": "This is a chat model and not supported in the v1/completions endpoint"})
             return self._complete(body)
         if self.path != "/v1/chat/completions":
             return self._json(404, {"error": "not found"})

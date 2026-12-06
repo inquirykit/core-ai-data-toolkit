@@ -24,8 +24,8 @@ from .entries import provider_key
 
 
 class CannotServe(ValueError):
-    """The server answered 401, 403 or 404: it cannot serve this model at all (a key it refuses, a model it does not
-    have), not only this request. ServerModel ends its backend on it (models/servers/model.py)."""
+    """The server answered 401, 403 or 404: most often it cannot serve this model at all (a key it refuses, a model it
+    does not have). ServerModel moves on to another backend on it, or refuses the request (models/servers/model.py)."""
 
 
 def bearer(provider: str | None) -> Callable[[Any], Any] | None:

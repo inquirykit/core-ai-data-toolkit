@@ -596,20 +596,36 @@ def test_server_that_fails_to_start_moves_on_to_the_next_backend():
     ("embedding", {"texts": ["hi"]}, False),
     ("rerank", {"query": "hi", "documents": ["a"]}, False),
 ])
-def test_a_server_that_cannot_serve_the_entry_ends_it_at_its_first_request_saying_why(task, request_, streamed):
+def test_a_server_that_cannot_serve_the_entry_refuses_the_request_as_no_backend_saying_why(task, request_, streamed):
     # The server starts and answers, but has no such model (a 404): the request is NoBackend (503), which stops an
-    # eval run or a workflow rather than fail each row, the server is stopped, and the backend is skipped a while.
+    # eval run or a workflow rather than fail each row.
     serve(**{"local/m": {"task": task, "upstream_model": "missing-model"}})
 
     async def scenario():
         mgr = ModelManager(device="cpu")
         with pytest.raises(servers.NoBackend, match="cannot serve it .*answered 404: .*model 'missing-model' not found"):
             await mgr.run_inference("local/m", task, request_, on_text=(lambda _: None) if streamed else None)
-        assert mgr.get_cache_status()["model_details"] == {} and not servers._processes
-        with pytest.raises(servers.NoBackend, match="skipped for"):
-            await mgr.run_inference("local/m", task, request_)
 
     run(scenario)
+
+
+def test_one_request_s_own_refusal_ends_nothing_on_an_entry_with_one_backend():
+    # A 404 of this request's own (logprobs sent to a chat model's server, say) looks as one for the model does: with
+    # no other backend, only this request is refused, and the next is answered.
+    port, proc = start_fake()
+    try:
+        serve(**{"local/chat": {"backends": [{"url": f"http://127.0.0.1:{port}", "upstream_model": "chat-only"}]}})
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            with pytest.raises(servers.NoBackend, match="answered 404"):
+                await mgr.run_inference("local/chat", "text-generation", {"text": "hi", "logprobs": 1})
+            out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
+            assert out["result"].text.startswith("echo: hi") and out["cold_start"] is False
+
+        run(scenario)
+    finally:
+        proc.kill()
 
 
 def test_a_server_that_cannot_serve_the_entry_moves_it_on_to_the_next_backend():
@@ -686,7 +702,7 @@ def test_a_load_does_not_wait_on_the_server(monkeypatch):
         run(scenario)
 
 
-def test_an_eval_run_over_a_server_without_the_model_stops_at_one_request(own_db):
+def test_an_eval_run_over_a_server_without_the_model_stops_at_once(own_db):
     from db.graph import GraphStore
     from db.tables import TableStore
     from evals.runner import RunExecutor
@@ -719,7 +735,8 @@ def test_an_eval_run_over_a_server_without_the_model_stops_at_one_request(own_db
 
         task, items = run(scenario)
         assert "model 'missing-model' not found" in task["error"] and items == []
-        assert httpx.get(f"http://127.0.0.1:{port}/v1/models").json()["posts"] == 1
+        # The first, and at most one more let through as the run stops.
+        assert httpx.get(f"http://127.0.0.1:{port}/v1/models").json()["posts"] <= 2
     finally:
         proc.kill()
 

@@ -10,7 +10,8 @@ JSON object when given a response_format), /v1/embeddings, /v1/rerank and
 Ollama's unload (/api/generate with keep_alive 0). A chat's top_k shows in
 the reply. A user message "crash" makes it exit mid-request; --fail makes it
 exit at once; a request for a model named missing... is a 404, as Ollama answers
-one it has not pulled, a completion with one named chat-only... a 404, as OpenAI answers a chat
+one it has not pulled (for missing-staggered..., the n-th n tenths of a second
+late), a completion with one named chat-only... a 404, as OpenAI answers a chat
 model's, and a chat with one named base... a 400, as vLLM answers
 a model with no chat template; "posts" in the model list counts the POSTs
 answered; --key K makes it answer 401 to a request without K as its bearer
@@ -26,9 +27,10 @@ import email.policy
 import json
 import os
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-STATE = {"asleep": False, "requests": 0, "posts": 0, "unloaded": []}
+STATE = {"asleep": False, "requests": 0, "posts": 0, "missing": 0, "unloaded": []}
 # With --key or --basic, every request needs it: as a bearer token, or as basic auth.
 WANTED = {"auth": None}
 # With --toolkit, the backend its replies say answered (None: a model of its own); absent, it is no toolkit.
@@ -91,6 +93,9 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(raw or b"{}")
         if str(body.get("model", "")).startswith("missing"):
             # As Ollama answers a model it has not pulled.
+            STATE["missing"] += 1
+            if body["model"].startswith("missing-staggered"):
+                time.sleep(0.1 * STATE["missing"])
             return self._json(404, {"error": f"model '{body['model']}' not found"})
         if self.path.startswith("/sleep"):
             STATE["asleep"] = True

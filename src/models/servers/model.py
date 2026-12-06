@@ -372,7 +372,11 @@ class ServerModel(BaseModel):
             # instance and the manager retries the request once, on the backend chosen next.
             self._gone = True
             raise TryNextBackend(f"{self.model_id}: {self.server.label()} stopped answering ({e})") from e
-        except (httpx.RemoteProtocolError, httpx.ReadError):
+        except (httpx.RemoteProtocolError, httpx.ReadError) as e:
+            if self._gone or not self.is_loaded:
+                # Another request found the server gone or refusing, and the cache dropped this instance, closing its
+                # connections under this one (``_gone`` is put back once it is unloaded): on, as that one went.
+                raise TryNextBackend(f"{self.model_id}: {self.server.label()} was dropped meanwhile") from e
             await self._seen_ending()
             raise
         except CannotServe as e:

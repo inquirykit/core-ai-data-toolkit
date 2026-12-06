@@ -641,6 +641,20 @@ def test_a_server_that_cannot_serve_the_entry_moves_it_on_to_the_next_backend():
     run(scenario)
 
 
+def test_requests_in_flight_when_a_backend_refuses_move_on_with_the_first():
+    # The n-th 404 comes n tenths of a second late: the first drops the instance under the others, which go on too.
+    serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-staggered"},
+                                         {**STARTED, "upstream_model": "second"}]}})
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")
+        await mgr.load_model("local/chat", "text-generation")
+        outs = await asyncio.gather(*(mgr.run_inference("local/chat", "text-generation", chat(f"q{i}")) for i in range(8)))
+        assert all("model=second" in out["result"].text for out in outs)
+
+    run(scenario)
+
+
 def test_a_server_that_refuses_the_key_is_as_one_without_the_model(monkeypatch):
     # The probe passes (as a server whose model list needs no key does), the request is a 401.
     urls_answer(monkeypatch)

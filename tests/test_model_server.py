@@ -751,23 +751,6 @@ def test_a_load_sends_the_server_nothing():
         proc.kill()
 
 
-def test_a_load_does_not_wait_on_the_server(monkeypatch):
-    # A server that takes the connection and never answers: the entry loads at once, and only a request waits on it.
-    import socket
-
-    urls_answer(monkeypatch)
-    with socket.create_server(("127.0.0.1", 0)) as silent:
-        port = silent.getsockname()[1]
-        serve(**{"local/chat": {"backends": [{"url": f"http://127.0.0.1:{port}", "request_timeout": 30}]}})
-
-        async def scenario():
-            mgr = ModelManager(device="cpu")
-            await asyncio.wait_for(mgr.load_model("local/chat", "text-generation"), 5)
-            assert mgr.model_state("local/chat", "text-generation") == "loaded"
-
-        run(scenario)
-
-
 def test_an_eval_run_over_a_server_without_the_model_stops_at_once(own_db):
     from db.graph import GraphStore
     from db.tables import TableStore

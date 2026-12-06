@@ -247,16 +247,16 @@ class ServerModel(BaseModel):
             if probes[index].state == "unlisted":
                 logger.warning("%s: %s %s; using it, as no other backend can serve it",
                                model_id, probes[index].label, probes[index].detail)
-            model = cls(model_id, task, device, options, backend=backend, index=index, label=label,
+            model = cls(model_id, task, device, options, backend=backend, spec=spec, index=index, label=label,
                         peer=probes[index].peer)
         estimate = int(backend.memory_gb * memory.GB) if backend.memory_gb else await model.estimate_bytes()
         return Chosen(model, model_id, estimate, spec=spec, index=index)
 
     def __init__(self, model_id: str, task: str, device: str, options: dict[str, Any], *, backend: Backend,
-                 index: int, label: str, peer: bool):
+                 spec: ServerSpec, index: int, label: str, peer: bool):
         super().__init__(model_id, task, device, options)
-        # The backend's settings, the provider's filled in, and its place in the entry.
-        self.server, self.index = backend, index
+        # The backend's settings, the provider's filled in, and the entry it is backend ``index`` of.
+        self.server, self.spec, self.index = backend, spec, index
         self.max_concurrency = backend.max_concurrency
         self.backend = self._first_hop = label
         self.peer = peer
@@ -396,8 +396,11 @@ class ServerModel(BaseModel):
         so one request cannot take the model from every client: this one is refused as NoBackend (503), which stops
         an eval run or a workflow's page rather than fail each row."""
         said = f"{self.model_id}: {self.server.label()} cannot serve it ({e})"
-        spec = _specs.get(self.model_id)  # None: the entry was removed meanwhile
-        if spec is None or not _another(spec, self.index):
+        if _specs.get(self.model_id) != self.spec:
+            # The entry was edited meanwhile: the request goes to it as it is now, and nothing of it is marked.
+            self._gone = True
+            return TryNextBackend(f"{said}; the entry has changed since")
+        if not _another(self.spec, self.index):
             return NoBackend(said, FAILED_COOLDOWN / 2)
         self._gone = True
         _failed[(self.model_id, self.index)] = (time.monotonic(), str(e)[:300])

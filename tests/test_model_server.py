@@ -656,6 +656,22 @@ def test_requests_in_flight_when_a_backend_refuses_move_on_with_the_first():
     run(scenario)
 
 
+def test_a_refusal_that_comes_after_the_entry_changed_goes_to_the_entry_as_it_is_now():
+    serve(**{"local/chat": {"upstream_model": "missing-staggered"}})  # its 404 a tenth of a second late
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")
+        await mgr.load_model("local/chat", "text-generation")
+        request = asyncio.create_task(mgr.run_inference("local/chat", "text-generation", chat("hi")))
+        await asyncio.sleep(0.05)
+        serve(**{"local/chat": {"upstream_model": "edited"}})
+        assert "model=edited" in (await request)["result"].text
+        probes, _ = await servers.probe(servers.specs()["local/chat"])
+        assert probes[0].state == "ok", "the new entry's backend is not skipped for the old one's answer"
+
+    run(scenario)
+
+
 def test_two_backends_that_refuse_are_a_503_then_skipped_for_a_third():
     # A request is tried twice: the second refusal is the service's (503), not a 500, and the next goes to the third.
     serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-1"},

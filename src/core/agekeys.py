@@ -70,8 +70,17 @@ def recipient(text: str) -> bytes:
     return key
 
 
+class IdentityGiven(ValueError):
+    """An identity where a recipient goes: the setting that holds it is not shown (core/config.py)."""
+
+
 def recipients(text: str) -> list[str]:
-    """BACKUP_RECIPIENTS: comma-separated age recipients, each checked, in lower case; empty is none."""
+    """BACKUP_RECIPIENTS: comma-separated age recipients, each checked, in lower case; empty is none. IdentityGiven
+    for an identity among them, the likeliest mistake: in the file age-keygen writes, the public key is a comment and
+    the identity the one line that is not."""
+    if "age-secret-key-" in text.lower():
+        raise IdentityGiven("it holds an identity (AGE-SECRET-KEY-1..., the key that opens the backups), where the "
+                            "public key (age1..., the identity file's comment) goes")
     found = [v.strip() for v in text.split(",") if v.strip()]
     for value in found:
         recipient(value)

@@ -148,7 +148,7 @@ class Setting:
         try:
             value = self.parse(raw)
         except (TypeError, ValueError) as e:
-            shown = "(hidden)" if self.secret else repr(raw)
+            shown = "(hidden)" if self.secret or isinstance(e, agekeys.IdentityGiven) else repr(raw)
             raise ValueError(f"{self.name}={shown} is not a valid value: {e}") from None
         if isinstance(value, float) and not math.isfinite(value):
             raise ValueError(f"{self.name}={raw!r} is not a finite number")

@@ -273,6 +273,17 @@ def test_a_recipient_that_would_not_seal_stops_startup(monkeypatch):
         SETTINGS["BACKUP_RECIPIENTS"].read()
 
 
+def test_an_identity_given_for_a_recipient_is_never_shown(monkeypatch):
+    """In the file age-keygen writes, the public key is a comment and the identity the one line that is not."""
+    identity = x25519.Identity.generate()
+    for value in (str(identity), f"{identity.to_public()},{str(identity).lower()}"):
+        monkeypatch.setenv("BACKUP_RECIPIENTS", value)
+        with pytest.raises(ValueError, match=r"=\(hidden\) .*an identity .*the public key \(age1") as refused:
+            SETTINGS["BACKUP_RECIPIENTS"].read()
+        said = str(refused.value)
+        assert str(identity)[16:] not in said.upper() and str(identity.to_public()) not in said
+
+
 def test_the_recipients_cannot_be_changed_from_admin(client, tmp_path, monkeypatch):
     """Whoever names a recipient can read the saved keys a sealed backup holds: the admin key may not."""
     monkeypatch.setattr(Config, "ENV_FILE", tmp_path / "settings.env")  # should the PUT write one

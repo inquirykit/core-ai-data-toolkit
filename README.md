@@ -28,7 +28,7 @@ LM Studio, vLLM) and let the toolkit forward to it.
   completions with log probabilities (for lm-evaluation-harness); embeddings,
   reranking and transcription.
 - Model servers: forwards a model to Ollama, LM Studio or a remote GPU box, or
-  starts MLX, vLLM or llama.cpp itself, with fallback backends tried in order.
+  starts MLX, vLLM or llama.cpp itself.
 - A playground to chat with models side by side or try the other tasks.
 
 **Store data**

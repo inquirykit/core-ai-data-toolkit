@@ -1,5 +1,5 @@
 """
-/admin/model-servers: the model servers, their providers and backends, edited from /admin.
+/admin/model-servers: the model servers and their providers, edited from /admin.
 
 All need the admin key. Changes go to the saved file in DATA_DIR, never to
 MODEL_SERVERS_FILE, and take effect at once: a model whose entry changed is
@@ -93,14 +93,14 @@ async def _applied(manager: ModelManager, store: ServerStore) -> dict[str, Any]:
 @router.get("", **responses.answering(responses.ModelServers))
 async def list_model_servers(manager: deps.Manager) -> dict[str, Any]:
     """The providers and models in effect: the file's, each replaced by the one saved from /admin. Each says where it
-    comes from (``file``, ``saved``, ``replaced``), each model its status and serving backend, and the entries that
+    comes from (``file``, ``saved``, ``replaced``), each model its status and what serves it now, and the entries that
     could not be read are listed as problems."""
     return await _listing(manager, _store())
 
 
 @router.put("/providers/{name}", **responses.answering(responses.ModelServers))
 async def put_provider(manager: deps.Manager, name: str, provider: Provider) -> dict[str, Any]:
-    """Create or replace a provider; every backend on it uses the new settings. 409 for a new URL while it has an API
+    """Create or replace a provider; every model on it uses the new settings. 409 for a new URL while it has an API
     key, which was given for the old one, and for a new provider whose key is already set, which was given for no URL
     here: such a provider goes in the file."""
     store = _store()
@@ -110,8 +110,8 @@ async def put_provider(manager: deps.Manager, name: str, provider: Provider) -> 
 
 @router.delete("/providers/{name}", **responses.answering(responses.ModelServers))
 async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> dict[str, Any]:
-    """Remove a saved provider, or the saved changes to one in the file (which comes back). 409 while a model's backends
-    use it. Its saved API key goes too, unless the file's version has the same URL."""
+    """Remove a saved provider, or the saved changes to one in the file (which comes back). 409 while a model
+    uses it. Its saved API key goes too, unless the file's version has the same URL."""
     store = _store()
     if await asyncio.to_thread(store.provider_key_goes, name):
         await save_secret(keys, key_variable(name), "", provider=True)
@@ -122,19 +122,17 @@ async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> 
 @router.put("/providers/{name}/key", **responses.answering(responses.ModelServers))
 async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, body: SecretRequest) -> dict[str, Any]:
     """Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every
-    request to the provider from now on, loaded models included, and a backend skipped for refusing the old one is
-    tried again. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY)."""
+    request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY)."""
     store = _store()
     if name not in (await asyncio.to_thread(store.effective)).providers:
         raise NotFound(f"No provider named {name!r}")
     await save_secret(keys, key_variable(name), body.value.strip(), provider=True)
-    servers.key_changed(name)
     return await _listing(manager, store)
 
 
 @router.put("/models/{model_id:path}", **responses.answering(responses.ModelServers))
 async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> dict[str, Any]:
-    """Create or replace a model's entry: its task and its backends, in the order they are tried. 403 for a command
+    """Create or replace a model's entry: its task and its backend. 403 for a command
     (``cmd``, ``env``) the file does not give, unless MODEL_SERVERS_ALLOW_COMMANDS."""
     store = _store()
     await asyncio.to_thread(store.save_model, model_id, entry)
@@ -152,12 +150,11 @@ async def delete_model(manager: deps.Manager, model_id: str) -> dict[str, Any]:
 @router.post("/probe", **responses.answering(responses.ModelServerProbe))
 @audit.reads
 async def probe_model(body: ProbeRequest) -> dict[str, Any]:
-    """Probe every backend of an entry (the one in effect, or a draft) the way a load would. Nothing starts."""
+    """Probe an entry's backend (the entry in effect, or a draft) the way a load would. Nothing starts."""
     if body.entry is not None:
         spec = ServerSpec.model_validate({**body.entry.model_dump(exclude_unset=True), "model_id": body.model_id})
     else:
         spec = servers.specs().get(body.model_id)
         if spec is None:
             raise NotFound(f"No model server entry for {body.model_id}")
-    probes, chosen = await servers.probe(spec)
-    return {"model_id": body.model_id, "chosen": chosen, "backends": [p.as_dict() for p in probes]}
+    return {"model_id": body.model_id, **(await servers.probe(spec)).as_dict()}

@@ -85,7 +85,7 @@ function ServeAs({ trained }: { trained: { model_id: string; task: string } }) {
   const client = useApi();
   const listing = client.useQuery("get", "/admin/model-servers");
   const [name, setName] = useState("");
-  const serving = (listing.data?.models ?? []).filter((m) => m.backends.some((b) => b.hub === trained.model_id));
+  const serving = (listing.data?.models ?? []).filter((m) => m.hub === trained.model_id);
   const serve = useAction(
     async (event: FormEvent) => {
       event.preventDefault();

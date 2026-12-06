@@ -21,8 +21,6 @@ logger = logging.getLogger(__name__)
 
 # Where an allowed model ID that no class claims is listed.
 DEFAULT_TASK = "text-generation"
-# Loads of one model a request tries, moving to the next backend each time one fails to start.
-MAX_BACKEND_TRIES = 8
 # The tasks ``embed`` and ``rerank`` run.
 EMBEDDING = "embedding"
 RERANK = "rerank"
@@ -104,8 +102,8 @@ class ModelManager:
 
     async def _resolve(self, model_id: str, task: str, options: dict[str, Any]) -> Resolved:
         """What runs ``model_id`` for ``task`` and the memory it will need (``BaseModel.resolve``): UnsupportedModel (a
-        ValueError) if no class serves the pair, NoBackend (503) for a model server entry none of whose backends can
-        serve it now."""
+        ValueError) if no class serves the pair, NoBackend (503) for a model server entry whose backend cannot serve it
+        now."""
         model_class = registry.resolve(model_id, task)
         return await model_class.resolve(model_id, task, self.device, options)
 
@@ -125,28 +123,21 @@ class ModelManager:
                 kind="load", model_key=model_key, duration_ms=seconds * 1000, detail=type(model).__name__
             )
 
-        # A model server entry's backend that fails to start is skipped when it is resolved again, so each try uses
-        # another backend; the last one's error is raised, as LoadFailed unless it is a refusal saying what is wrong.
-        tries = 0
-        while True:
-            started = time.perf_counter()
-            try:
-                return await self.cache.checkout(model_key, create, on_load=loaded, priority=priority)
-            except (registry.UnsupportedModel, CapacityError):
-                # Nothing was loaded.
+        # A failed load is raised as LoadFailed, unless it is a refusal saying what is wrong.
+        started = time.perf_counter()
+        try:
+            return await self.cache.checkout(model_key, create, on_load=loaded, priority=priority)
+        except (registry.UnsupportedModel, CapacityError):
+            # Nothing was loaded.
+            raise
+        except Exception as e:
+            self.monitor.record_event(
+                kind="load_failed", model_key=model_key, duration_ms=_ms_since(started), detail=type(e).__name__
+            )
+            if isinstance(e, (ServiceError, ValueError)):
                 raise
-            except Exception as e:
-                self.monitor.record_event(
-                    kind="load_failed", model_key=model_key, duration_ms=_ms_since(started), detail=type(e).__name__
-                )
-                tries += 1
-                if isinstance(e, TryNextBackend) and tries < MAX_BACKEND_TRIES:
-                    logger.warning("%s", e)
-                elif isinstance(e, (ServiceError, ValueError)):
-                    raise
-                else:
-                    logger.exception("Loading %s for %s failed", model_id, task)
-                    raise LoadFailed(describe(e, f"{model_id} could not be loaded for {task}", Config.DEBUG)) from e
+            logger.exception("Loading %s for %s failed", model_id, task)
+            raise LoadFailed(describe(e, f"{model_id} could not be loaded for {task}", Config.DEBUG)) from e
 
     def check_allowed(self, model_id: str) -> None:
         """Forbidden (403) unless ``allowed`` lets clients use ``model_id``. Every load, run and estimate asked for
@@ -314,16 +305,15 @@ class ModelManager:
                     results = await entry.line.run(requests, call, context.priority, grouped)
                     break
                 except TryNextBackend as e:
-                    # Its server went away before the request reached it, or refused the model while another backend
-                    # was free: once more, on the backend chosen next. Twice is the service's, not this request's
-                    # (503): by the next request the refusing backends are skipped.
+                    # Its server went away before the request reached it, or its entry changed meanwhile: once more,
+                    # on an instance loaded anew. Twice is the service's, not this request's (503).
                     if attempt == 2:
                         raise CapacityError(str(e)) from e
                     logger.warning("%s; trying again", e)
                 finally:
                     await self.cache.checkin(entry)
                     if not entry.model.alive:
-                        # Its server died, went away or refused it: drop it, so the next request starts a new one.
+                        # Its server died or went away: drop it, so the next request starts a new one.
                         await self.cache.discard(model_key, entry, entry.model.ended or "crashed")
             # A model server on another toolkit has heard by now where that one went on to.
             backend = entry.model.backend
@@ -524,7 +514,7 @@ class ModelManager:
         headers from the Hub. UnsupportedModel if no class serves the pair.
         """
         self.check_allowed(model_id)
-        # A model server entry probes its backends here, to size the one a load would use.
+        # A model server entry probes its backend here, to size it.
         resolved = await self._resolve(model_id, task, options)
         need, device = resolved.estimate, resolved.model.memory_device
         plan = self.cache.plan(self._create_model_key(model_id, task), need or 0, device)

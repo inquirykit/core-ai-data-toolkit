@@ -67,7 +67,7 @@ export function servingEntry(trained: { model_id: string; task: string }, existi
   if (existing && existing.task !== trained.task) throw new Error(`${existing.model_id} is for ${existing.task}, not ${trained.task}: pick another name`);
   return {
     task: trained.task,
-    backends: [{ hub: trained.model_id }],
+    hub: trained.model_id,
     ...(existing?.description ? { description: existing.description } : {}),
     ...(existing?.tags?.length ? { tags: existing.tags } : {}),
   };

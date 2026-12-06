@@ -628,7 +628,7 @@ export interface paths {
         /**
          * List Model Servers
          * @description The providers and models in effect: the file's, each replaced by the one saved from /admin. Each says where it
-         *     comes from (``file``, ``saved``, ``replaced``), each model its status and serving backend, and the entries that
+         *     comes from (``file``, ``saved``, ``replaced``), each model its status and what serves it now, and the entries that
          *     could not be read are listed as problems.
          */
         get: operations["list_model_servers_admin_model_servers_get"];
@@ -650,7 +650,7 @@ export interface paths {
         get?: never;
         /**
          * Put Model
-         * @description Create or replace a model's entry: its task and its backends, in the order they are tried. 403 for a command
+         * @description Create or replace a model's entry: its task and its backend. 403 for a command
          *     (``cmd``, ``env``) the file does not give, unless MODEL_SERVERS_ALLOW_COMMANDS.
          */
         put: operations["put_model_admin_model_servers_models__model_id__put"];
@@ -676,7 +676,7 @@ export interface paths {
         put?: never;
         /**
          * Probe Model
-         * @description Probe every backend of an entry (the one in effect, or a draft) the way a load would. Nothing starts.
+         * @description Probe an entry's backend (the entry in effect, or a draft) the way a load would. Nothing starts.
          */
         post: operations["probe_model_admin_model_servers_probe_post"];
         delete?: never;
@@ -695,7 +695,7 @@ export interface paths {
         get?: never;
         /**
          * Put Provider
-         * @description Create or replace a provider; every backend on it uses the new settings. 409 for a new URL while it has an API
+         * @description Create or replace a provider; every model on it uses the new settings. 409 for a new URL while it has an API
          *     key, which was given for the old one, and for a new provider whose key is already set, which was given for no URL
          *     here: such a provider goes in the file.
          */
@@ -703,8 +703,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Provider
-         * @description Remove a saved provider, or the saved changes to one in the file (which comes back). 409 while a model's backends
-         *     use it. Its saved API key goes too, unless the file's version has the same URL.
+         * @description Remove a saved provider, or the saved changes to one in the file (which comes back). 409 while a model
+         *     uses it. Its saved API key goes too, unless the file's version has the same URL.
          */
         delete: operations["delete_provider_admin_model_servers_providers__name__delete"];
         options?: never;
@@ -723,8 +723,7 @@ export interface paths {
         /**
          * Put Provider Key
          * @description Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every
-         *     request to the provider from now on, loaded models included, and a backend skipped for refusing the old one is
-         *     tried again. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY).
+         *     request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY).
          */
         put: operations["put_provider_key_admin_model_servers_providers__name__key_put"];
         post?: never;
@@ -4173,123 +4172,6 @@ export interface components {
             /** Ts */
             ts: number;
         };
-        /**
-         * Backend
-         * @description One way to serve a model. Exactly one of provider, url, cmd and hub says where.
-         */
-        Backend: {
-            /**
-             * Cmd
-             * @description A server to start here; {port} is replaced by a free port
-             * @default []
-             */
-            cmd?: string[];
-            /**
-             * Env
-             * @description Extra environment variables for a cmd server
-             */
-            env?: {
-                [key: string]: string;
-            };
-            /**
-             * Extra
-             * @description Fields added to each chat request; the request's own win
-             */
-            extra?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Health Path
-             * @description GET path that answers 200 when it is up
-             * @default /v1/models
-             */
-            health_path?: string;
-            /**
-             * Hub
-             * @description A model run in this process: a Hub ID, or trained:<job id>
-             */
-            hub?: string | null;
-            /**
-             * Max Concurrency
-             * @description Requests sent at once
-             * @default 8
-             */
-            max_concurrency?: number;
-            /**
-             * Max Length
-             * @description Tokens the hub model reads of each text or pair, at most its own length; the rest is cut
-             */
-            max_length?: number | null;
-            /**
-             * Memory Gb
-             * @description Counted against MAX_MEMORY_GB. 0: estimated from the weights (cmd, hub), none for a server elsewhere
-             * @default 0
-             */
-            memory_gb?: number;
-            /**
-             * On Evict
-             * @description "sleep": vLLM sleep mode (cmd); "unload": ask the server to unload the model (Ollama)
-             * @default stop
-             * @enum {string}
-             */
-            on_evict?: "stop" | "sleep" | "unload";
-            /**
-             * Provider
-             * @description A server named under [providers]
-             */
-            provider?: string | null;
-            /**
-             * Request Timeout
-             * @description Seconds per request
-             * @default 600
-             */
-            request_timeout?: number;
-            /**
-             * Revision
-             * @description The hub model's branch, tag or commit to load (default: main)
-             */
-            revision?: string | null;
-            /**
-             * Startup Timeout
-             * @description Seconds a started server has to answer
-             * @default 600
-             */
-            startup_timeout?: number;
-            /**
-             * Upstream Model
-             * @description The "model" sent to the server (default: the model ID)
-             */
-            upstream_model?: string | null;
-            /**
-             * Url
-             * @description A server that already runs: its base URL
-             */
-            url?: string | null;
-        };
-        /** BackendProbe */
-        BackendProbe: {
-            /** Detail */
-            detail: string;
-            /** Index */
-            index: number;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "url" | "cmd" | "hub";
-            /** Label */
-            label: string;
-            /**
-             * Peer
-             * @default false
-             */
-            peer?: boolean;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "ok" | "unlisted" | "unavailable";
-        };
         /** Backup */
         Backup: {
             /** Created */
@@ -6976,17 +6858,92 @@ export interface components {
         };
         /**
          * ModelEntry
-         * @description What a file or /admin says about one model ID: its task and its backends, in the order they are tried.
+         * @description What a file or /admin says about one model ID: its task, and its backend beside it.
          */
         ModelEntry: {
-            /** Backends */
-            backends: components["schemas"]["Backend"][];
+            /**
+             * Cmd
+             * @description A server to start here; {port} is replaced by a free port
+             * @default []
+             */
+            cmd?: string[];
             /**
              * Description
              * @description One line the model browser shows
              * @default
              */
             description?: string;
+            /**
+             * Env
+             * @description Extra environment variables for a cmd server
+             */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * Extra
+             * @description Fields added to each chat request; the request's own win
+             */
+            extra?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Health Path
+             * @description GET path that answers 200 when it is up
+             * @default /v1/models
+             */
+            health_path?: string;
+            /**
+             * Hub
+             * @description A model run in this process: a Hub ID, or trained:<job id>
+             */
+            hub?: string | null;
+            /**
+             * Max Concurrency
+             * @description Requests sent at once
+             * @default 8
+             */
+            max_concurrency?: number;
+            /**
+             * Max Length
+             * @description Tokens the hub model reads of each text or pair, at most its own length; the rest is cut
+             */
+            max_length?: number | null;
+            /**
+             * Memory Gb
+             * @description Counted against MAX_MEMORY_GB. 0: estimated from the weights (cmd, hub), none for a server elsewhere
+             * @default 0
+             */
+            memory_gb?: number;
+            /**
+             * On Evict
+             * @description "sleep": vLLM sleep mode (cmd); "unload": ask the server to unload the model (Ollama)
+             * @default stop
+             * @enum {string}
+             */
+            on_evict?: "stop" | "sleep" | "unload";
+            /**
+             * Provider
+             * @description A server named under [providers]
+             */
+            provider?: string | null;
+            /**
+             * Request Timeout
+             * @description Seconds per request
+             * @default 600
+             */
+            request_timeout?: number;
+            /**
+             * Revision
+             * @description The hub model's branch, tag or commit to load (default: main)
+             */
+            revision?: string | null;
+            /**
+             * Startup Timeout
+             * @description Seconds a started server has to answer
+             * @default 600
+             */
+            startup_timeout?: number;
             /**
              * Tags
              * @description Labels to filter by in the model browser
@@ -6998,6 +6955,16 @@ export interface components {
              * @description A task with a contract (GET /tasks)
              */
             task: string;
+            /**
+             * Upstream Model
+             * @description The "model" sent to the server (default: the model ID)
+             */
+            upstream_model?: string | null;
+            /**
+             * Url
+             * @description A server that already runs: its base URL
+             */
+            url?: string | null;
         };
         /** ModelEvent */
         ModelEvent: {
@@ -7056,27 +7023,102 @@ export interface components {
         };
         /**
          * ModelServerInfo
-         * @description A model server entry in effect. Its backends hold what was given, so a provider's settings stay inherited.
+         * @description A model server entry in effect, as it was given, so a provider's settings stay inherited.
          */
         ModelServerInfo: {
-            /** Backends */
-            backends: components["schemas"]["Backend"][];
+            /**
+             * Cmd
+             * @description A server to start here; {port} is replaced by a free port
+             * @default []
+             */
+            cmd?: string[];
             /**
              * Description
              * @description One line the model browser shows
              * @default
              */
             description?: string;
+            /**
+             * Env
+             * @description Extra environment variables for a cmd server
+             */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * Extra
+             * @description Fields added to each chat request; the request's own win
+             */
+            extra?: {
+                [key: string]: unknown;
+            };
             file_entry: components["schemas"]["ModelEntry"] | null;
+            /**
+             * Health Path
+             * @description GET path that answers 200 when it is up
+             * @default /v1/models
+             */
+            health_path?: string;
+            /**
+             * Hub
+             * @description A model run in this process: a Hub ID, or trained:<job id>
+             */
+            hub?: string | null;
+            /**
+             * Max Concurrency
+             * @description Requests sent at once
+             * @default 8
+             */
+            max_concurrency?: number;
+            /**
+             * Max Length
+             * @description Tokens the hub model reads of each text or pair, at most its own length; the rest is cut
+             */
+            max_length?: number | null;
+            /**
+             * Memory Gb
+             * @description Counted against MAX_MEMORY_GB. 0: estimated from the weights (cmd, hub), none for a server elsewhere
+             * @default 0
+             */
+            memory_gb?: number;
             /** Model Id */
             model_id: string;
+            /**
+             * On Evict
+             * @description "sleep": vLLM sleep mode (cmd); "unload": ask the server to unload the model (Ollama)
+             * @default stop
+             * @enum {string}
+             */
+            on_evict?: "stop" | "sleep" | "unload";
             /**
              * Origin
              * @enum {string}
              */
             origin: "file" | "saved" | "replaced";
+            /**
+             * Provider
+             * @description A server named under [providers]
+             */
+            provider?: string | null;
+            /**
+             * Request Timeout
+             * @description Seconds per request
+             * @default 600
+             */
+            request_timeout?: number;
+            /**
+             * Revision
+             * @description The hub model's branch, tag or commit to load (default: main)
+             */
+            revision?: string | null;
             /** Serving */
             serving: string | null;
+            /**
+             * Startup Timeout
+             * @description Seconds a started server has to answer
+             * @default 600
+             */
+            startup_timeout?: number;
             /**
              * Status
              * @enum {string}
@@ -7093,15 +7135,43 @@ export interface components {
              * @description A task with a contract (GET /tasks)
              */
             task: string;
+            /**
+             * Upstream Model
+             * @description The "model" sent to the server (default: the model ID)
+             */
+            upstream_model?: string | null;
+            /**
+             * Url
+             * @description A server that already runs: its base URL
+             */
+            url?: string | null;
         };
-        /** ModelServerProbe */
+        /**
+         * ModelServerProbe
+         * @description Whether an entry's backend can serve it now, the way a load finds out.
+         */
         ModelServerProbe: {
-            /** Backends */
-            backends: components["schemas"]["BackendProbe"][];
-            /** Chosen */
-            chosen: number | null;
+            /** Detail */
+            detail: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "url" | "cmd" | "hub";
+            /** Label */
+            label: string;
             /** Model Id */
             model_id: string;
+            /**
+             * Peer
+             * @default false
+             */
+            peer?: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "unlisted" | "unavailable";
         };
         /** ModelServerProblem */
         ModelServerProblem: {

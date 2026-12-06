@@ -7,7 +7,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from core.errors import Unavailable
 from models import memory, registry, servers
 from models.manager import LoadFailed, ModelManager
 from models.servers import ServerModel, parse_specs
@@ -26,11 +25,10 @@ def clean_registry():
 
 
 def serve(**specs):
-    """Serve each model ID by its entry (flat, or with backends), started from the fake server by default."""
+    """Serve each model ID by its entry, the fake server started here unless it names a provider, url or hub."""
     def entry(kw):
-        if "backends" in kw:
-            return {"task": "text-generation", **kw}
-        return {"task": "text-generation", "cmd": list(CMD), "startup_timeout": 20, **kw}
+        elsewhere = any(key in kw for key in ("provider", "url", "hub"))
+        return {"task": "text-generation", **({} if elsewhere else STARTED), **kw}
 
     servers.register_specs({model_id: parse_entry(model_id, entry(kw)) for model_id, kw in specs.items()})
 
@@ -39,9 +37,9 @@ def chat(text, **kw):
     return {"text": text, "messages": [{"role": "user", "content": text}], "max_length": 8, **kw}
 
 
-def start_fake(*args):
+def start_fake(*args, port=None):
     """The fake server as one that runs elsewhere (Ollama, say): its port and process, once it answers."""
-    port = servers._free_port()
+    port = port or servers._free_port()
     proc = subprocess.Popen([sys.executable, FAKE, "--port", str(port), *args])
     for _ in range(100):
         try:
@@ -84,7 +82,7 @@ def test_specs_are_validated():
         "a": {"task": "vision-language", "cmd": "mlx_vlm.server --port {port}", "memory_gb": 3},
         "b": {"task": "text-generation", "url": "http://gpu:8000"},
     }})
-    [a], [b] = specs["a"].backends, specs["b"].backends
+    a, b = specs["a"], specs["b"]
     assert a.cmd == ("mlx_vlm.server", "--port", "{port}") and a.kind == "cmd" and a.memory_gb == 3
     assert b.kind == "url" and b.url == "http://gpu:8000"
     for bad in (
@@ -266,8 +264,8 @@ def test_a_url_s_user_and_password_go_with_its_requests_and_are_never_shown(capl
             assert out["backend"] == f"http://127.0.0.1:{port}: remote/chat"
             details = mgr.get_cache_status()["model_details"]["remote/chat:text-generation"]
             assert details["upstream"] == f"127.0.0.1:{port}" and "s3cret" not in str(details)
-            probes, _ = await servers.probe(servers.specs()["remote/gone"])
-            assert probes[0].label == "http://127.0.0.1:9" and "s3cret" not in probes[0].detail
+            found = await servers.probe(servers.specs()["remote/gone"])
+            assert found.label == "http://127.0.0.1:9" and "s3cret" not in found.detail
             with pytest.raises(Exception) as refused:
                 await mgr.run_inference("remote/gone", "text-generation", chat("hi"))
             assert "s3cret" not in str(refused.value)
@@ -442,7 +440,7 @@ def test_server_completions_score_tokens_with_logprobs_and_echo():
     run(scenario)
 
 
-# ------------------------------------------------------------------ backends
+# ---------------------------------------------------------- where it runs
 def test_the_example_file_is_valid():
     import tomllib
 
@@ -451,28 +449,26 @@ def test_the_example_file_is_valid():
     example = Path(__file__).resolve().parent.parent / "model_servers.example.toml"
     layer = parse_layer(tomllib.loads(example.read_text()))
     assert layer.problems == {} and set(layer.providers) == {"ollama", "lmstudio"}
-    assert [b.label() for b in layer.models["qwen3.5-4b"].backends] == ["ollama", "lmstudio", "mlx_vlm.server"]
+    assert layer.models["qwen3.5-4b"].label() == "ollama"
 
 
-def test_flat_and_listed_backends_parse_alike():
-    flat = parse_entry("m", {"task": "text-generation", "url": "http://x:1/", "upstream_model": "u"})
-    listed = parse_entry("m", {"task": "text-generation", "backends": [{"url": "http://x:1", "upstream_model": "u"}]})
-    assert flat == listed and flat.backends[0].url == "http://x:1"
+def test_an_entry_has_one_backend_and_its_keys_are_checked():
+    entry = parse_entry("m", {"task": "text-generation", "url": "http://x:1/", "upstream_model": "u"})
+    assert entry.url == "http://x:1" and entry.kind == "url"
     for bad, message in (
-        ({"task": "text-generation", "url": "http://x", "backends": [{"url": "http://y"}]}, "go on each backend"),
-        ({"task": "text-generation", "backends": [{"url": "http://x", "hub": "org/m"}]}, "not url and hub"),
-        ({"task": "text-generation", "backends": [{"hub": "org/m", "on_evict": "sleep"}]}, "for cmd backends"),
-        ({"task": "text-generation", "backends": [{"url": "http://x", "env": {"A": "1"}}]}, "env is for cmd"),
-        ({"task": "text-generation", "backends": []}, "at least 1"),
+        ({"task": "text-generation", "backends": [{"url": "http://y"}]}, "unknown keys"),
+        ({"task": "text-generation", "url": "http://x", "hub": "org/m"}, "not url and hub"),
+        ({"task": "text-generation", "hub": "org/m", "on_evict": "sleep"}, "for cmd backends"),
+        ({"task": "text-generation", "url": "http://x", "env": {"A": "1"}}, "env is for cmd"),
+        ({"task": "text-generation"}, "give one of provider, url, cmd or hub"),
         ({"task": "embedding", "url": "http://x", "revision": "v1", "max_length": 8}, "revision, max_length are for hub"),
     ):
         with pytest.raises(ValueError, match=message):
             parse_entry("m", bad)
 
 
-def test_provider_that_is_down_falls_back_to_the_started_server():
-    provider("ollama", servers._free_port())
-    serve(**{"local/vlm": {"backends": [{"provider": "ollama", "upstream_model": "fake"}, {**STARTED, "memory_gb": 1}]}})
+def test_a_started_server_runs_here_and_counts_its_memory():
+    serve(**{"local/vlm": {"memory_gb": 1}})
 
     async def scenario():
         mgr = ModelManager(device="cpu", max_memory_gb=10)
@@ -487,11 +483,11 @@ def test_provider_that_is_down_falls_back_to_the_started_server():
     run(scenario)
 
 
-def test_provider_that_lists_the_model_wins_and_counts_no_memory():
+def test_a_provider_counts_no_memory():
     port, proc = start_fake()
     try:
         provider("ollama", port)
-        serve(**{"local/chat": {"backends": [{"provider": "ollama", "upstream_model": "fake"}, {**STARTED, "memory_gb": 3}]}})
+        serve(**{"local/chat": {"provider": "ollama", "upstream_model": "fake"}})
 
         async def scenario():
             mgr = ModelManager(device="cpu", max_memory_gb=10)
@@ -512,11 +508,10 @@ def test_another_toolkit_is_a_peer_and_its_backend_the_second_hop():
     port, proc = start_fake("--toolkit", "ollama: qwen3:8b")
     try:
         provider("gpu-box", port)
-        serve(**{"local/chat": {"backends": [{"provider": "gpu-box", "upstream_model": "fake"}]}})
+        serve(**{"local/chat": {"provider": "gpu-box", "upstream_model": "fake"}})
 
         async def scenario():
-            probes, _ = await servers.probe(servers.specs()["local/chat"])
-            assert probes[0].peer is True
+            assert (await servers.probe(servers.specs()["local/chat"])).peer is True
             mgr = ModelManager(device="cpu")
             out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
             # The request's backend goes on to the one the other toolkit used, and so does the model's.
@@ -538,8 +533,8 @@ def test_a_peer_that_runs_the_model_itself_and_a_server_that_is_no_toolkit():
     plain_port, plain = start_fake()
     try:
         serve(**{
-            "peer/embed": {"task": "embedding", "backends": [{"url": f"http://127.0.0.1:{port}", "upstream_model": "fake"}]},
-            "plain/embed": {"task": "embedding", "backends": [{"url": f"http://127.0.0.1:{plain_port}", "upstream_model": "fake"}]},
+            "peer/embed": {"task": "embedding", "url": f"http://127.0.0.1:{port}", "upstream_model": "fake"},
+            "plain/embed": {"task": "embedding", "url": f"http://127.0.0.1:{plain_port}", "upstream_model": "fake"},
         })
 
         async def scenario():
@@ -557,37 +552,20 @@ def test_a_peer_that_runs_the_model_itself_and_a_server_that_is_no_toolkit():
         plain.kill()
 
 
-def test_server_that_does_not_list_the_model_is_passed_over():
+def test_a_server_that_does_not_list_the_model_is_tried_all_the_same():
     port, proc = start_fake()
     try:
-        serve(**{"local/chat": {"backends": [{"url": f"http://127.0.0.1:{port}", "upstream_model": "other"}, STARTED]}})
+        serve(**{"local/chat": {"url": f"http://127.0.0.1:{port}", "upstream_model": "other"}})
 
         async def scenario():
-            probes, chosen = await servers.probe(servers.specs()["local/chat"])
-            assert [p.state for p in probes] == ["unlisted", "ok"] and chosen == 1
-            assert probes[0].detail == "answers, but does not list other (it lists fake)"
+            found = await servers.probe(servers.specs()["local/chat"])
+            assert found.state == "unlisted" and found.detail == "answers, but does not list other (it lists fake)"
             out = await ModelManager(device="cpu").run_inference("local/chat", "text-generation", chat("hi"))
-            assert out["backend"] == f"{PYTHON}: local/chat"
+            assert out["backend"] == f"http://127.0.0.1:{port}: other"
 
         run(scenario)
     finally:
         proc.kill()
-
-
-def test_server_that_fails_to_start_moves_on_to_the_next_backend():
-    serve(**{"local/chat": {"backends": [
-        {**STARTED, "cmd": [*CMD, "--fail"]}, {**STARTED, "upstream_model": "second"},
-    ]}})
-
-    async def scenario():
-        mgr = ModelManager(device="cpu")
-        out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
-        assert "model=second" in out["result"].text
-        # The failed one is skipped for a while, and says why.
-        probes, chosen = await servers.probe(servers.specs()["local/chat"])
-        assert chosen == 1 and probes[0].state == "unavailable" and "exited with code 7" in probes[0].detail
-
-    run(scenario)
 
 
 @pytest.mark.parametrize("task, request_, streamed", [
@@ -610,50 +588,31 @@ def test_a_server_that_cannot_serve_the_entry_refuses_the_request_as_no_backend_
     run(scenario)
 
 
-def test_one_request_s_own_refusal_ends_nothing_on_an_entry_with_one_backend():
-    # A 404 of this request's own (logprobs sent to a chat model's server, say) looks as one for the model does: with
-    # no other backend, only this request is refused, and the next is answered.
+def test_one_request_s_own_refusal_ends_nothing():
+    # A 404 of this request's own (logprobs sent to a chat model's server, say) looks as one for the model does: only
+    # this request is refused, the model stays loaded, and the next is answered.
     port, proc = start_fake()
+    events = []
+
+    class Monitor:
+        def record_event(self, kind, model_key, duration_ms=None, detail=None):
+            events.append(kind)
+
     try:
-        serve(**{"local/chat": {"backends": [{"url": f"http://127.0.0.1:{port}", "upstream_model": "chat-only"}]}})
+        serve(**{"local/chat": {"url": f"http://127.0.0.1:{port}", "upstream_model": "chat-only"}})
 
         async def scenario():
-            mgr = ModelManager(device="cpu")
-            with pytest.raises(servers.NoBackend, match="answered 404"):
+            mgr = ModelManager(device="cpu", monitor=Monitor())
+            with pytest.raises(servers.NoBackend, match="answered 404") as refused:
                 await mgr.run_inference("local/chat", "text-generation", {"text": "hi", "logprobs": 1})
+            assert refused.value.retry_after == servers.model.RETRY_AFTER
             out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
             assert out["result"].text.startswith("echo: hi") and out["cold_start"] is False
+            assert "unload" not in events
 
         run(scenario)
     finally:
         proc.kill()
-
-
-def test_a_server_that_cannot_serve_the_entry_moves_it_on_to_the_next_backend():
-    serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-model"},
-                                         {**STARTED, "upstream_model": "second"}]}})
-
-    async def scenario():
-        out = await ModelManager(device="cpu").run_inference("local/chat", "text-generation", chat("hi"))
-        assert "model=second" in out["result"].text
-        probes, chosen = await servers.probe(servers.specs()["local/chat"])
-        assert chosen == 1 and probes[0].state == "unavailable" and "not found" in probes[0].detail
-
-    run(scenario)
-
-
-def test_requests_in_flight_when_a_backend_refuses_move_on_with_the_first():
-    # The n-th 404 comes n tenths of a second late: the first drops the instance under the others, which go on too.
-    serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-staggered"},
-                                         {**STARTED, "upstream_model": "second"}]}})
-
-    async def scenario():
-        mgr = ModelManager(device="cpu")
-        await mgr.load_model("local/chat", "text-generation")
-        outs = await asyncio.gather(*(mgr.run_inference("local/chat", "text-generation", chat(f"q{i}")) for i in range(8)))
-        assert all("model=second" in out["result"].text for out in outs)
-
-    run(scenario)
 
 
 def test_a_refusal_that_comes_after_the_entry_changed_goes_to_the_entry_as_it_is_now():
@@ -666,43 +625,6 @@ def test_a_refusal_that_comes_after_the_entry_changed_goes_to_the_entry_as_it_is
         await asyncio.sleep(0.05)
         serve(**{"local/chat": {"upstream_model": "edited"}})
         assert "model=edited" in (await request)["result"].text
-        probes, _ = await servers.probe(servers.specs()["local/chat"])
-        assert probes[0].state == "ok", "the new entry's backend is not skipped for the old one's answer"
-
-    run(scenario)
-
-
-def test_a_backend_dropped_for_a_refusal_says_so_and_retry_after_is_when_its_skip_ends():
-    serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-model"},
-                                         {"url": f"http://127.0.0.1:{servers._free_port()}"}]}})
-    events = []
-
-    class Monitor:
-        def record_event(self, kind, model_key, duration_ms=None, detail=None):
-            events.append((kind, detail))
-
-    async def scenario():
-        mgr = ModelManager(device="cpu", monitor=Monitor())
-        with pytest.raises(servers.NoBackend, match="skipped for") as refused:
-            await mgr.run_inference("local/chat", "text-generation", chat("hi"))
-        assert ("unload", "refused") in events
-        assert refused.value.retry_after == pytest.approx(servers.model.FAILED_COOLDOWN, abs=5)
-
-    run(scenario)
-
-
-def test_two_backends_that_refuse_are_a_503_then_skipped_for_a_third():
-    # A request is tried twice: the second refusal is the service's (503), not a 500, and the next goes to the third.
-    serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-1"},
-                                         {**STARTED, "upstream_model": "missing-2"},
-                                         {**STARTED, "upstream_model": "third"}]}})
-
-    async def scenario():
-        mgr = ModelManager(device="cpu")
-        with pytest.raises(Unavailable, match="missing-2' not found"):
-            await mgr.run_inference("local/chat", "text-generation", chat("hi"))
-        out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
-        assert "model=third" in out["result"].text
 
     run(scenario)
 
@@ -711,30 +633,23 @@ def test_a_server_that_refuses_the_key_is_as_one_without_the_model(monkeypatch):
     # The probe passes (as a server whose model list needs no key does), the request is a 401.
     urls_answer(monkeypatch)
     locked, locked_proc = start_fake("--key", "K")
-    port, proc = start_fake()
     try:
-        serve(**{"local/alone": {"backends": [{"url": f"http://127.0.0.1:{locked}"}]},
-                 "local/chat": {"backends": [{"url": f"http://127.0.0.1:{locked}"},
-                                             {"url": f"http://127.0.0.1:{port}"}]}})
+        serve(**{"local/alone": {"url": f"http://127.0.0.1:{locked}"}})
 
         async def scenario():
-            mgr = ModelManager(device="cpu")
             with pytest.raises(servers.NoBackend, match="answered 401: .*wrong key"):
-                await mgr.run_inference("local/alone", "text-generation", chat("hi"))
-            out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
-            assert out["backend"] == f"http://127.0.0.1:{port}: local/chat"
+                await ModelManager(device="cpu").run_inference("local/alone", "text-generation", chat("hi"))
 
         run(scenario)
     finally:
         locked_proc.kill()
-        proc.kill()
 
 
 def test_a_load_sends_the_server_nothing():
     # A base model on vLLM: its chat is refused (no chat template), its completions answered, and the entry loads.
     port, proc = start_fake()
     try:
-        serve(**{"local/base": {"backends": [{"url": f"http://127.0.0.1:{port}", "upstream_model": "base-model"}]}})
+        serve(**{"local/base": {"url": f"http://127.0.0.1:{port}", "upstream_model": "base-model"}})
 
         async def scenario():
             mgr = ModelManager(device="cpu")
@@ -762,7 +677,7 @@ def test_an_eval_run_over_a_server_without_the_model_stops_at_once(own_db):
 
     port, proc = start_fake()
     try:
-        serve(**{"local/m": {"backends": [{"url": f"http://127.0.0.1:{port}", "upstream_model": "missing-model"}]}})
+        serve(**{"local/m": {"url": f"http://127.0.0.1:{port}", "upstream_model": "missing-model"}})
 
         async def scenario():
             store = EvalStore(own_db, GraphStore(own_db))
@@ -790,32 +705,36 @@ def test_an_eval_run_over_a_server_without_the_model_stops_at_once(own_db):
         proc.kill()
 
 
-def test_server_that_goes_away_is_replaced_and_the_request_retried():
+def test_a_server_that_goes_away_is_dropped_and_loaded_again_once_it_is_back():
     port, proc = start_fake()
+    procs = [proc]
     try:
         provider("ollama", port)
-        serve(**{"local/chat": {"backends": [{"provider": "ollama", "upstream_model": "fake"}, STARTED]}})
+        serve(**{"local/chat": {"provider": "ollama", "upstream_model": "fake"}})
 
         async def scenario():
             mgr = ModelManager(device="cpu")
             out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
             assert out["backend"] == "ollama: fake"
-            assert mgr.get_cache_status()["model_details"]["local/chat:text-generation"]["upstream"] == "ollama"
             proc.kill()
             proc.wait()
-            # Answered all the same: the instance on Ollama is dropped, and the request runs on the next backend.
-            out = await mgr.run_inference("local/chat", "text-generation", chat("again"))
-            assert out["backend"] == f"{PYTHON}: local/chat" and out["cold_start"] is True
-            assert out["result"].text.startswith("echo: again")
+            # The instance on Ollama is dropped, and the request's one retry finds nothing answering there.
+            with pytest.raises(servers.NoBackend, match="nothing answers at"):
+                await mgr.run_inference("local/chat", "text-generation", chat("again"))
+            assert not mgr.is_loaded("local/chat")
+            procs.append(start_fake(port=port)[1])
+            out = await mgr.run_inference("local/chat", "text-generation", chat("back"))
+            assert out["result"].text.startswith("echo: back") and out["cold_start"] is True
 
         run(scenario)
     finally:
-        proc.kill()
+        for p in procs:
+            p.kill()
 
 
 def test_hub_backend_runs_the_model_in_process():
     with registered(FakeModel, task="text-generation", ids=["org/small"]):
-        serve(**{"local/chat": {"backends": [{"url": f"http://127.0.0.1:{servers._free_port()}"}, {"hub": "org/small"}]}})
+        serve(**{"local/chat": {"hub": "org/small"}})
 
         async def scenario():
             mgr = ModelManager(device="cpu")
@@ -898,9 +817,8 @@ def test_hub_backend_gets_its_load_settings_batches_and_has_its_models_prompts()
         assert registry.prompts("my-emb") == {"query": "org/emb@v2: "}
 
 
-def test_an_entry_says_the_revision_of_the_backend_that_answers(monkeypatch):
-    """The commit of the weights loaded: the hub backend's at the entry's revision, none for a server elsewhere (not
-    its hub fallback's)."""
+def test_an_entry_says_the_revision_of_its_weights(monkeypatch):
+    """The commit of the weights loaded: the hub backend's at the entry's revision, none for a server elsewhere."""
     from models import hub
 
     monkeypatch.setattr(hub, "commit_of", lambda repo_id, revision=None: f"{repo_id}@{revision or 'main'}")
@@ -913,43 +831,39 @@ def test_an_entry_says_the_revision_of_the_backend_that_answers(monkeypatch):
             assert out["revision"] == "org/emb@v2"
 
         run(scenario)
-        servers.register_specs({"two": parse_entry("two", {"task": "embedding", "backends": [
-            {"url": "http://127.0.0.1:9"}, {"hub": "org/emb"}]})})
+        servers.register_specs({"remote": parse_entry("remote", {"task": "embedding", "url": "http://127.0.0.1:9"})})
         urls_answer(monkeypatch)
-        chosen = asyncio.run(ServerModel.resolve("two", "embedding", "cpu", {}))
-        assert chosen.model.find_revision() is None
+        resolved = asyncio.run(ServerModel.resolve("remote", "embedding", "cpu", {}))
+        assert resolved.model.find_revision() is None
 
 
-def test_an_entry_resolves_to_what_runs_its_first_backend_that_can_serve_it(monkeypatch):
+def test_an_entry_resolves_to_what_runs_its_backend(monkeypatch):
     """A server's backend hands the cache a ServerModel bound to it, a hub backend the in-process model itself; both
-    under the entry's ID, labelled, and sized by the backend's memory_gb when it gives one."""
+    under the entry's ID, labelled, and sized by the entry's memory_gb when it gives one."""
     monkeypatch.setattr(BatchingEmbedder, "size_bytes", 5)
     with registered(BatchingEmbedder, task="embedding", ids=["org/emb"]):
         servers.register_specs({
-            "remote": parse_entry("remote", {"task": "embedding", "backends": [
-                {"url": "http://gpu-box:8000", "upstream_model": "bge"}, {"hub": "org/emb"}]}),
-            "local": parse_entry("local", {"task": "embedding", "backends": [
-                {"url": f"http://127.0.0.1:{servers._free_port()}"}, {"hub": "org/emb", "revision": "v2"}]}),
+            "remote": parse_entry("remote", {"task": "embedding", "url": "http://gpu-box:8000", "upstream_model": "bge"}),
+            "local": parse_entry("local", {"task": "embedding", "hub": "org/emb", "revision": "v2"}),
             "sized": parse_entry("sized", {"task": "embedding", "hub": "org/emb", "memory_gb": 2}),
         })
 
         async def resolved(model_id):
-            chosen = await ServerModel.resolve(model_id, "embedding", "cpu", {"torch_dtype": "float16"})
-            return chosen, chosen.model
+            found = await ServerModel.resolve(model_id, "embedding", "cpu", {"torch_dtype": "float16"})
+            return found, found.model
 
         async def scenario():
-            # Nothing answers at the second entry's URL: its hub backend is chosen.
-            chosen, model = await resolved("local")
-            assert type(model) is BatchingEmbedder and (chosen.model_id, model.model_id) == ("local", "org/emb")
+            found, model = await resolved("local")
+            assert type(model) is BatchingEmbedder and (found.model_id, model.model_id) == ("local", "org/emb")
             assert model.options == {"torch_dtype": "float16", "revision": "v2"}
-            assert (model.backend, model.upstream, chosen.estimate) == ("in-process: org/emb", None, 5)
-            chosen, model = await resolved("sized")
-            assert type(model) is BatchingEmbedder and chosen.estimate == 2 * memory.GB
+            assert (model.backend, model.upstream, found.estimate) == ("in-process: org/emb", None, 5)
+            found, model = await resolved("sized")
+            assert type(model) is BatchingEmbedder and found.estimate == 2 * memory.GB
 
             urls_answer(monkeypatch)
-            chosen, model = await resolved("remote")
-            assert type(model) is ServerModel and (chosen.model_id, model.model_id) == ("remote", "remote")
-            assert (model.backend, model.upstream, chosen.estimate) == ("http://gpu-box:8000: bge", "gpu-box:8000", 0)
+            found, model = await resolved("remote")
+            assert type(model) is ServerModel and (found.model_id, model.model_id) == ("remote", "remote")
+            assert (model.backend, model.upstream, found.estimate) == ("http://gpu-box:8000: bge", "gpu-box:8000", 0)
             assert not model.batches and model.items_in({"texts": ["a", "b"]}) == 1
 
         asyncio.run(scenario())
@@ -960,21 +874,13 @@ class Broken(FakeModel):
         raise RuntimeError("no weights")
 
 
-def test_a_hub_backend_that_fails_to_load_moves_the_entry_on_to_the_next():
-    with registered(Broken, task="text-generation", ids=["org/broken"]), \
-            registered(FakeModel, task="text-generation", ids=["org/small"]):
-        serve(**{"local/chat": {"backends": [{"hub": "org/broken"}, {"hub": "org/small"}]},
-                 "alone": {"backends": [{"hub": "org/broken"}]}})
+def test_a_hub_model_that_fails_to_load_fails_the_load():
+    with registered(Broken, task="text-generation", ids=["org/broken"]):
+        serve(**{"alone": {"hub": "org/broken"}})
 
         async def scenario():
-            mgr = ModelManager(device="cpu")
-            out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
-            assert out["backend"] == "in-process: org/small"
-            probes, chosen = await servers.probe(servers.specs()["local/chat"])
-            assert chosen == 1 and "failed 0 s ago" in probes[0].detail and "no weights" in probes[0].detail
-            # With no other backend, the load's own error.
             with pytest.raises(LoadFailed) as failed:
-                await mgr.run_inference("alone", "text-generation", chat("hi"))
+                await ModelManager(device="cpu").run_inference("alone", "text-generation", chat("hi"))
             assert "no weights" in str(failed.value.__cause__)
 
         run(scenario)
@@ -994,16 +900,17 @@ def test_hub_backend_with_a_setting_its_model_does_not_read_is_refused():
         run(scenario)
 
 
-def test_no_backend_is_unavailable_with_the_reasons():
-    serve(**{"local/chat": {"backends": [
-        {"url": f"http://127.0.0.1:{servers._free_port()}"}, {"cmd": ["no-such-model-server", "--port", "{port}"]},
-    ]}})
+def test_a_backend_that_cannot_serve_now_is_unavailable_saying_why():
+    serve(**{"down": {"url": f"http://127.0.0.1:{servers._free_port()}"},
+             "missing": {"cmd": ["no-such-model-server", "--port", "{port}"]}})
 
     async def scenario():
-        with pytest.raises(servers.NoBackend) as caught:
-            await ModelManager(device="cpu").run_inference("local/chat", "text-generation", chat("hi"))
-        assert "nothing answers at http://127.0.0.1:" in str(caught.value)
-        assert "no-such-model-server is not installed" in str(caught.value)
+        mgr = ModelManager(device="cpu")
+        with pytest.raises(servers.NoBackend, match="nothing answers at http://127.0.0.1:") as caught:
+            await mgr.run_inference("down", "text-generation", chat("hi"))
+        assert caught.value.retry_after == servers.model.RETRY_AFTER
+        with pytest.raises(servers.NoBackend, match="no-such-model-server is not installed"):
+            await mgr.run_inference("missing", "text-generation", chat("hi"))
 
     run(scenario)
 
@@ -1022,7 +929,7 @@ def test_ollama_is_asked_to_unload_on_evict():
     port, proc = start_fake()
     try:
         provider("ollama", port, on_evict="unload")
-        serve(**{"local/chat": {"backends": [{"provider": "ollama", "upstream_model": "fake"}]}})
+        serve(**{"local/chat": {"provider": "ollama", "upstream_model": "fake"}})
 
         async def scenario():
             mgr = ModelManager(device="cpu")

@@ -193,7 +193,7 @@ registered after every model file, so they win over a file that claims the
 same ID. An entry is also a name for a model run here, for any task: a `hub`
 backend naming a classifier, or one a job trained (`trained:<job id>`), makes
 the entry's ID an alias. A task the OpenAI API lacks (classification, token
-classification) takes `hub` backends only.
+classification) takes a `hub` backend.
 
 The generic `ImageTextToTextModel` (`generic/vision_model.py`) serves any
 Hub ID for `vision-language` that no file claims, with Transformers'

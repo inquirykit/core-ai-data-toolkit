@@ -242,10 +242,10 @@ describe("what a job made", () => {
     expect(servable(done(trained))).toEqual(trained);
     expect(servable(done({ model_id: "autogluon:ab12cd34", task: "tabular-prediction" }))).toBeNull();
     expect(servable(done(trained, "failed"))).toBeNull();
-    expect(servingEntry(trained)).toEqual({ task: "text-classification", backends: [{ hub: "trained:ab12cd34" }] });
+    expect(servingEntry(trained)).toEqual({ task: "text-classification", hub: "trained:ab12cd34" });
     expect(() => servingEntry(trained, undefined, "trained:ab12cd34")).toThrow("a trained model's ID");
-    const existing = { model_id: "intent", task: "text-classification", backends: [{ hub: "trained:00ff00ff" }], description: "Support intents", tags: ["support"] } as ModelServerInfo;
-    expect(servingEntry(trained, existing)).toEqual({ task: "text-classification", backends: [{ hub: "trained:ab12cd34" }], description: "Support intents", tags: ["support"] });
+    const existing = { model_id: "intent", task: "text-classification", hub: "trained:00ff00ff", description: "Support intents", tags: ["support"] } as ModelServerInfo;
+    expect(servingEntry(trained, existing)).toEqual({ task: "text-classification", hub: "trained:ab12cd34", description: "Support intents", tags: ["support"] });
     expect(() => servingEntry(trained, { ...existing, task: "embedding" })).toThrow("intent is for embedding, not text-classification");
   });
 

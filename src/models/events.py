@@ -152,7 +152,7 @@ class RequestEvent:
     cold: bool
     # One per input: a batch is one request with several
     calls: list[Call]
-    # Which of a model server's backends answered; None for other models
+    # The backend of a model server entry that answered; None for other models
     backend: str | None = None
     # The failure's type name, and the type with its message
     error: str | None = None

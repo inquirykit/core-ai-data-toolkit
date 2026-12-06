@@ -77,7 +77,7 @@ export function ProvidersCard({ data }: { data: ModelServers }) {
               icon={p.origin === "replaced" ? <Undo2 aria-hidden="true" /> : undefined}
               hint={p.origin === "saved" && p.used_by.length ? `Used by ${p.used_by.join(", ")}` : undefined}
               title={p.origin === "replaced" ? `Revert ${p.name} to the file's version?` : `Delete ${p.name}?`}
-              body={p.origin === "replaced" ? "The saved settings are removed and the file's are used again." : "Backends can no longer name it."}
+              body={p.origin === "replaced" ? "The saved settings are removed and the file's are used again." : "Models can no longer name it."}
               action={p.origin === "replaced" ? "Revert" : "Delete"}
               busy={remove.running?.[0].name === p.name}
               onConfirm={() => remove.run(p)}
@@ -104,7 +104,7 @@ export function ProvidersCard({ data }: { data: ModelServers }) {
     <Card className="gap-4">
       <CardHeader>
         <CardTitle>Providers</CardTitle>
-        <CardDescription>Servers and hosted services that run elsewhere, named once for every backend on them, with their API key if they ask for one. A backend takes their settings unless it sets its own.</CardDescription>
+        <CardDescription>Servers and hosted services that run elsewhere, named once for every model on them, with their API key if they ask for one. A model takes their settings unless it sets its own.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         {data.providers.length > 0 ? (
@@ -183,7 +183,7 @@ function ProviderEditor(props: { isNew: boolean; name: string; initial: Partial<
     <form noValidate onSubmit={save.run} className="grid gap-3 rounded-lg border p-4">
       <h4 className="text-sm font-semibold">{props.isNew ? "New provider" : `Edit ${name}`}</h4>
       <Notice notice={save.notice} />
-      <Field label="Name" className="sm:w-1/2" hint={props.isNew ? "What backends call it: lower case letters, digits, _ and -" : "Fixed once saved"}>
+      <Field label="Name" className="sm:w-1/2" hint={props.isNew ? "What models call it: lower case letters, digits, _ and -" : "Fixed once saved"}>
         <Input autoComplete="off" spellCheck={false} readOnly={!props.isNew} className="font-mono text-[13px]" placeholder="ollama" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <div className="flex flex-wrap items-end gap-2">

@@ -1,4 +1,4 @@
-# Models served by OpenAI-compatible servers, each with backends tried in order.
+# Models served by OpenAI-compatible servers, each by its one backend.
 #
 # Copy to model_servers.toml (or point MODEL_SERVERS_FILE at another file)
 # and restart. Each [models."<id>"] entry makes <id> a model clients can name
@@ -6,30 +6,29 @@
 # edited in /admin (Model servers); those are saved to model_servers.json in DATA_DIR
 # and replace this file's entry of the same name until reverted.
 #
-# A model has one or more backends. When it loads, every backend is probed
-# and the first that can serve it is used until the model unloads:
+# A model has one backend. When it loads, the backend is checked, and the load
+# is refused (503, saying why) when it cannot serve the model:
 #   provider / url  a server that already runs (Ollama, LM Studio, a GPU box).
-#                   It must answer health_path; when that is a model list
-#                   (/v1/models), it must list upstream_model, or it is used
-#                   only if no other backend can serve the model.
+#                   It must answer health_path. When that is a model list
+#                   (/v1/models) without upstream_model, it is tried all the
+#                   same, with a warning in the log.
 #   cmd             a server this service starts on the first request and
 #                   stops when the cache evicts it (or after MODEL_IDLE_TIMEOUT).
-#                   Its program must be installed. One that fails to start is
-#                   skipped for a minute and the next backend is tried.
-#   hub             a Hub model run in this process (Transformers): the last
-#                   resort, often too big unquantized.
+#                   Its program must be installed.
+#   hub             a Hub model run in this process (Transformers), often too
+#                   big unquantized.
 # A server elsewhere that stops answering drops the model; the request is
-# retried once on the next backend. Each response names the backend that
+# retried once, which loads it again. Each response names the backend that
 # answered ("backend" in the result, "toolkit.backend" in /v1 replies), and so
 # does each request's trace.
 #
 # Models listed here are always allowed (ALLOWED_MODELS need not list them),
 # and they win over any model file that claims the same ID.
 #
-# [providers.<name>] names a server once for every backend on it:
+# [providers.<name>] names a server once for every model on it:
 #   url, health_path, max_concurrency, request_timeout, on_evict ("unload": ask
 #   Ollama to unload the model when the cache evicts it), description.
-#   A backend with provider = "<name>" takes these unless it sets its own.
+#   A model with provider = "<name>" takes these unless it sets its own.
 #   An API key is not kept here: paste it into the provider in /admin, which
 #   keeps it encrypted, or set PROVIDER_<NAME>_API_KEY in the environment (see
 #   env.example).
@@ -41,13 +40,11 @@
 #                    elsewhere can answer. Chat tasks get tools and
 #                    response_format passed through. Any other task GET /tasks
 #                    lists ("text-classification", "token-classification"...)
-#                    runs here: its backends are hub ones.
-#   backends         the list of backends, in order. Without it, the model's
-#                    own backend keys (cmd or url beside task) are its one backend.
+#                    runs here: its backend is a hub one.
 #   description      one line the model browser in /admin shows
 #   tags             labels to filter by there, e.g. ["chat", "mlx"]
 #
-# A backend's keys (exactly one of provider, url, cmd, hub):
+# Its backend's keys, beside task (exactly one of provider, url, cmd, hub):
 #   provider         a [providers] name
 #   url              the base URL of a server that already runs; never started
 #                    or stopped here, and counts as 0 GB unless memory_gb says
@@ -78,10 +75,9 @@
 # On a Mac, run the service natively (not in a container): containers on
 # macOS get no Metal GPU, so MLX and MPS only work in host processes.
 
-# --- Ollama or LM Studio first, else a server started here -------------------
-# The 4B model goes to Ollama when it runs and has the model pulled, else to
-# LM Studio, else the service starts MLX itself. From a container, use
-# http://host.docker.internal:11434 (cmd backends cannot run Metal there).
+# --- Ollama and LM Studio -----------------------------------------------------
+# The 4B model on Ollama, which must run and have it pulled. From a container,
+# use http://host.docker.internal:11434 (cmd backends cannot run Metal there).
 
 [providers.ollama]
 url = "http://127.0.0.1:11434"
@@ -92,24 +88,19 @@ max_concurrency = 4
 url = "http://127.0.0.1:1234"
 max_concurrency = 4
 
-# Each [[models."<id>".backends]] table is the next backend, in order.
 [models."qwen3.5-4b"]
 task = "vision-language"
-description = "Qwen3.5 4B: chat, images and documents"
-tags = ["chat", "image"]
-
-[[models."qwen3.5-4b".backends]]
 provider = "ollama"
 upstream_model = "qwen3.5:4b"
+description = "Qwen3.5 4B on Ollama: chat, images and documents"
+tags = ["chat", "image"]
 
-[[models."qwen3.5-4b".backends]]
+[models."qwen3.5-4b-lmstudio"]
+task = "vision-language"
 provider = "lmstudio"
 upstream_model = "qwen/qwen3.5-4b"
-
-[[models."qwen3.5-4b".backends]]
-cmd = "mlx_vlm.server --model mlx-community/Qwen3.5-4B-4bit --host 127.0.0.1 --port {port}"
-upstream_model = "mlx-community/Qwen3.5-4B-4bit"
-memory_gb = 3.5
+description = "Qwen3.5 4B on LM Studio"
+tags = ["chat", "image"]
 
 # --- Apple Silicon: MLX servers (pip install mlx-vlm mlx-lm) ---------------
 # Models of 3B and up fit the default 8 GB budget only quantized, so they are

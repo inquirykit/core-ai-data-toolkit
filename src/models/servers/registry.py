@@ -6,10 +6,7 @@ models/servers/entries.py), once, when registry.discover() runs; reload() reads
 them again after an edit in /admin, and tests add entries with
 register_specs(). Each time, the entries are registered with ServerModel
 (models/servers/model.py) last, after registry.unregister dropped the old
-registrations, so they win over model files claiming the same IDs. The
-backends that failed to start or refused the model are kept here too
-(ServerModel skips one for a while), and forgotten when their entry, or their
-provider's key, changes.
+registrations, so they win over model files claiming the same IDs.
 """
 
 import contextlib
@@ -25,8 +22,6 @@ logger = logging.getLogger(__name__)
 
 _providers: dict[str, Provider] = {}
 _specs: dict[str, ServerSpec] = {}
-# (model ID, backend index) -> when it failed to start or refused the model (time.monotonic()) and why.
-_failed: dict[tuple[str, int], tuple[float, str]] = {}
 
 
 def configured(model_id: str) -> bool:
@@ -46,9 +41,8 @@ def specs() -> dict[str, ServerSpec]:
 
 
 def serving(model_id: str) -> list[str]:
-    """The entries with a backend that runs ``model_id`` in this process (``hub``), by name: a trained model's
-    aliases."""
-    return sorted(name for name, spec in _specs.items() if any(b.hub == model_id for b in spec.backends))
+    """The entries that run ``model_id`` in this process (``hub``), by name: a trained model's aliases."""
+    return sorted(name for name, spec in _specs.items() if spec.hub == model_id)
 
 
 def _register() -> None:
@@ -76,31 +70,20 @@ def apply(providers: dict[str, Provider], specs: dict[str, ServerSpec]) -> list[
     changed = sorted(
         model_id for model_id in {*_specs, *specs}
         if _specs.get(model_id) != specs.get(model_id)
-        or any(b.provider in edited for b in (specs.get(model_id) or _specs[model_id]).backends)
+        or (specs.get(model_id) or _specs[model_id]).provider in edited
     )
     _providers.clear()
     _providers.update(providers)
     _specs.clear()
     _specs.update(specs)
-    for key in [k for k in _failed if k[0] in changed]:
-        del _failed[key]
     _register()
     return changed
 
 
-def key_changed(provider: str) -> None:
-    """Forget the failures of the backends on ``provider``, whose API key was just saved: one it refused (a 401) may
-    take the new key."""
-    for model_id, index in list(_failed):
-        spec = _specs.get(model_id)
-        if spec is not None and index < len(spec.backends) and spec.backends[index].provider == provider:
-            del _failed[(model_id, index)]
-
-
 @contextmanager
 def restored() -> Iterator[None]:
-    """When the block ends, the entries and providers in effect are those of when it began, served again, and no
-    backend is remembered as failed: tests serve their own entries this way."""
+    """When the block ends, the entries and providers in effect are those of when it began, served again: tests serve
+    their own entries this way."""
     saved_specs, saved_providers = dict(_specs), dict(_providers)
     try:
         yield
@@ -109,7 +92,6 @@ def restored() -> Iterator[None]:
         _specs.update(saved_specs)
         _providers.clear()
         _providers.update(saved_providers)
-        _failed.clear()
         _register()
 
 

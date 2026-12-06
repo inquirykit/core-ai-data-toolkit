@@ -35,9 +35,9 @@ _MISSING = object()
 
 
 class TryNextBackend(RuntimeError):
-    """The model's backend cannot serve it, but another may: a model server that failed to start, one that went
-    away before a request reached it, or one that refused the model (a 401, 403 or 404). The manager drops the
-    instance and tries again with a fresh one, which picks the next backend (see models/servers/model.py)."""
+    """This instance of the model cannot serve the request, but a fresh one may: a model server that went away before
+    the request reached it, or whose entry changed meanwhile, or a predictor process that stopped. The manager drops
+    the instance and tries the request once more with a fresh one (see models/servers/model.py)."""
 
 
 def dtype_name(requested: Any, device: str, half_on_mps: bool = False) -> Any:
@@ -141,13 +141,13 @@ class BaseModel(ABC):
     # What /models/status shows: "in-process", or "server" for a model
     # served by another process (models/servers).
     kind = "in-process"
-    # Which of a model server's backends answers, e.g. "ollama: qwen3.5:4b"
-    # (see models/servers/model.py); None for a model with only one way to run.
+    # The backend a model server entry runs on, e.g. "ollama: qwen3.5:4b"
+    # (see models/servers/model.py); None for a model that runs only as itself.
     backend: str | None = None
     # The server elsewhere that answers it, by its provider's name or its URL's host, e.g. "ollama" or "gpu-box:8000";
     # None when it runs on this machine, in this process or in one of its own (a server this service started).
     upstream: str | None = None
-    # Whether that server is another toolkit, which says in each reply which of its backends answered: ``backend``
+    # Whether that server is another toolkit, which says in each reply which backend answered there: ``backend``
     # then goes on to that one, "gpu-box: qwen3:8b → ollama: qwen3:8b".
     peer = False
     # Whether its weights go to ``self.device``. False for a model that runs on the CPU whatever the device (rules, a
@@ -276,7 +276,7 @@ class BaseModel(ABC):
         return self._loaded
 
     # Why the model can no longer answer, once ``alive`` is False: the detail of its drop in the model events (a
-    # model server's "gone" or "refused"); None says "crashed".
+    # model server's "gone" or "reconfigured"); None says "crashed".
     ended: str | None = None
 
     @property

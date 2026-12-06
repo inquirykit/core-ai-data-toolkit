@@ -1,4 +1,4 @@
-// The model server entries down the side, each with its status and serving backend.
+// The model server entries down the side, each with its status and backend.
 
 import { ServerCog } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -44,8 +44,7 @@ function EntryRow({ info, active }: { info: ModelServerInfo; active: boolean }) 
         <span className={cn("truncate font-mono text-[13px]", active && "font-medium")}>{info.model_id}</span>
         <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{ORIGIN[info.origin]}</span>
       </span>
-      {/* The backends in the order they are tried. */}
-      <span className="truncate pl-4 text-[11px] text-muted-foreground">{info.backends.map(backendLabel).join(" → ")}</span>
+      <span className="truncate pl-4 text-[11px] text-muted-foreground">{backendLabel(info)}</span>
     </NavRow>
   );
 }

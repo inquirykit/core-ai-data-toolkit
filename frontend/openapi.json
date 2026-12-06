@@ -800,210 +800,6 @@
         "title": "AuditEntry",
         "type": "object"
       },
-      "Backend": {
-        "additionalProperties": false,
-        "description": "One way to serve a model. Exactly one of provider, url, cmd and hub says where.",
-        "properties": {
-          "cmd": {
-            "default": [],
-            "description": "A server to start here; {port} is replaced by a free port",
-            "items": {
-              "type": "string"
-            },
-            "title": "Cmd",
-            "type": "array"
-          },
-          "env": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Extra environment variables for a cmd server",
-            "title": "Env",
-            "type": "object"
-          },
-          "extra": {
-            "additionalProperties": true,
-            "description": "Fields added to each chat request; the request's own win",
-            "title": "Extra",
-            "type": "object"
-          },
-          "health_path": {
-            "default": "/v1/models",
-            "description": "GET path that answers 200 when it is up",
-            "pattern": "^/",
-            "title": "Health Path",
-            "type": "string"
-          },
-          "hub": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A model run in this process: a Hub ID, or trained:<job id>",
-            "title": "Hub"
-          },
-          "max_concurrency": {
-            "default": 8,
-            "description": "Requests sent at once",
-            "maximum": 1024.0,
-            "minimum": 1.0,
-            "title": "Max Concurrency",
-            "type": "integer"
-          },
-          "max_length": {
-            "anyOf": [
-              {
-                "maximum": 1048576.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Tokens the hub model reads of each text or pair, at most its own length; the rest is cut",
-            "title": "Max Length"
-          },
-          "memory_gb": {
-            "default": 0.0,
-            "description": "Counted against MAX_MEMORY_GB. 0: estimated from the weights (cmd, hub), none for a server elsewhere",
-            "maximum": 4096.0,
-            "minimum": 0.0,
-            "title": "Memory Gb",
-            "type": "number"
-          },
-          "on_evict": {
-            "default": "stop",
-            "description": "\"sleep\": vLLM sleep mode (cmd); \"unload\": ask the server to unload the model (Ollama)",
-            "enum": [
-              "stop",
-              "sleep",
-              "unload"
-            ],
-            "title": "On Evict",
-            "type": "string"
-          },
-          "provider": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A server named under [providers]",
-            "title": "Provider"
-          },
-          "request_timeout": {
-            "default": 600.0,
-            "description": "Seconds per request",
-            "exclusiveMinimum": 0.0,
-            "maximum": 86400.0,
-            "title": "Request Timeout",
-            "type": "number"
-          },
-          "revision": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The hub model's branch, tag or commit to load (default: main)",
-            "title": "Revision"
-          },
-          "startup_timeout": {
-            "default": 600.0,
-            "description": "Seconds a started server has to answer",
-            "exclusiveMinimum": 0.0,
-            "maximum": 86400.0,
-            "title": "Startup Timeout",
-            "type": "number"
-          },
-          "upstream_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The \"model\" sent to the server (default: the model ID)",
-            "title": "Upstream Model"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A server that already runs: its base URL",
-            "title": "Url"
-          }
-        },
-        "title": "Backend",
-        "type": "object"
-      },
-      "BackendProbe": {
-        "properties": {
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          },
-          "index": {
-            "title": "Index",
-            "type": "integer"
-          },
-          "kind": {
-            "enum": [
-              "url",
-              "cmd",
-              "hub"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "peer": {
-            "default": false,
-            "title": "Peer",
-            "type": "boolean"
-          },
-          "state": {
-            "enum": [
-              "ok",
-              "unlisted",
-              "unavailable"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "index",
-          "label",
-          "kind",
-          "state",
-          "detail"
-        ],
-        "title": "BackendProbe",
-        "type": "object"
-      },
       "Backup": {
         "properties": {
           "created": {
@@ -7883,15 +7679,15 @@
       },
       "ModelEntry": {
         "additionalProperties": false,
-        "description": "What a file or /admin says about one model ID: its task and its backends, in the order they are tried.",
+        "description": "What a file or /admin says about one model ID: its task, and its backend beside it.",
         "properties": {
-          "backends": {
+          "cmd": {
+            "default": [],
+            "description": "A server to start here; {port} is replaced by a free port",
             "items": {
-              "$ref": "#/components/schemas/Backend"
+              "type": "string"
             },
-            "maxItems": 16,
-            "minItems": 1,
-            "title": "Backends",
+            "title": "Cmd",
             "type": "array"
           },
           "description": {
@@ -7900,6 +7696,121 @@
             "maxLength": 500,
             "title": "Description",
             "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra environment variables for a cmd server",
+            "title": "Env",
+            "type": "object"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "description": "Fields added to each chat request; the request's own win",
+            "title": "Extra",
+            "type": "object"
+          },
+          "health_path": {
+            "default": "/v1/models",
+            "description": "GET path that answers 200 when it is up",
+            "pattern": "^/",
+            "title": "Health Path",
+            "type": "string"
+          },
+          "hub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A model run in this process: a Hub ID, or trained:<job id>",
+            "title": "Hub"
+          },
+          "max_concurrency": {
+            "default": 8,
+            "description": "Requests sent at once",
+            "maximum": 1024.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "max_length": {
+            "anyOf": [
+              {
+                "maximum": 1048576.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tokens the hub model reads of each text or pair, at most its own length; the rest is cut",
+            "title": "Max Length"
+          },
+          "memory_gb": {
+            "default": 0.0,
+            "description": "Counted against MAX_MEMORY_GB. 0: estimated from the weights (cmd, hub), none for a server elsewhere",
+            "maximum": 4096.0,
+            "minimum": 0.0,
+            "title": "Memory Gb",
+            "type": "number"
+          },
+          "on_evict": {
+            "default": "stop",
+            "description": "\"sleep\": vLLM sleep mode (cmd); \"unload\": ask the server to unload the model (Ollama)",
+            "enum": [
+              "stop",
+              "sleep",
+              "unload"
+            ],
+            "title": "On Evict",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A server named under [providers]",
+            "title": "Provider"
+          },
+          "request_timeout": {
+            "default": 600.0,
+            "description": "Seconds per request",
+            "exclusiveMinimum": 0.0,
+            "maximum": 86400.0,
+            "title": "Request Timeout",
+            "type": "number"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hub model's branch, tag or commit to load (default: main)",
+            "title": "Revision"
+          },
+          "startup_timeout": {
+            "default": 600.0,
+            "description": "Seconds a started server has to answer",
+            "exclusiveMinimum": 0.0,
+            "maximum": 86400.0,
+            "title": "Startup Timeout",
+            "type": "number"
           },
           "tags": {
             "default": [],
@@ -7917,11 +7828,34 @@
             "minLength": 1,
             "title": "Task",
             "type": "string"
+          },
+          "upstream_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The \"model\" sent to the server (default: the model ID)",
+            "title": "Upstream Model"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A server that already runs: its base URL",
+            "title": "Url"
           }
         },
         "required": [
-          "task",
-          "backends"
+          "task"
         ],
         "title": "ModelEntry",
         "type": "object"
@@ -8082,15 +8016,15 @@
         "type": "object"
       },
       "ModelServerInfo": {
-        "description": "A model server entry in effect. Its backends hold what was given, so a provider's settings stay inherited.",
+        "description": "A model server entry in effect, as it was given, so a provider's settings stay inherited.",
         "properties": {
-          "backends": {
+          "cmd": {
+            "default": [],
+            "description": "A server to start here; {port} is replaced by a free port",
             "items": {
-              "$ref": "#/components/schemas/Backend"
+              "type": "string"
             },
-            "maxItems": 16,
-            "minItems": 1,
-            "title": "Backends",
+            "title": "Cmd",
             "type": "array"
           },
           "description": {
@@ -8099,6 +8033,20 @@
             "maxLength": 500,
             "title": "Description",
             "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra environment variables for a cmd server",
+            "title": "Env",
+            "type": "object"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "description": "Fields added to each chat request; the request's own win",
+            "title": "Extra",
+            "type": "object"
           },
           "file_entry": {
             "anyOf": [
@@ -8110,8 +8058,68 @@
               }
             ]
           },
+          "health_path": {
+            "default": "/v1/models",
+            "description": "GET path that answers 200 when it is up",
+            "pattern": "^/",
+            "title": "Health Path",
+            "type": "string"
+          },
+          "hub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A model run in this process: a Hub ID, or trained:<job id>",
+            "title": "Hub"
+          },
+          "max_concurrency": {
+            "default": 8,
+            "description": "Requests sent at once",
+            "maximum": 1024.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "max_length": {
+            "anyOf": [
+              {
+                "maximum": 1048576.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tokens the hub model reads of each text or pair, at most its own length; the rest is cut",
+            "title": "Max Length"
+          },
+          "memory_gb": {
+            "default": 0.0,
+            "description": "Counted against MAX_MEMORY_GB. 0: estimated from the weights (cmd, hub), none for a server elsewhere",
+            "maximum": 4096.0,
+            "minimum": 0.0,
+            "title": "Memory Gb",
+            "type": "number"
+          },
           "model_id": {
             "title": "Model Id",
+            "type": "string"
+          },
+          "on_evict": {
+            "default": "stop",
+            "description": "\"sleep\": vLLM sleep mode (cmd); \"unload\": ask the server to unload the model (Ollama)",
+            "enum": [
+              "stop",
+              "sleep",
+              "unload"
+            ],
+            "title": "On Evict",
             "type": "string"
           },
           "origin": {
@@ -8123,6 +8131,39 @@
             "title": "Origin",
             "type": "string"
           },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A server named under [providers]",
+            "title": "Provider"
+          },
+          "request_timeout": {
+            "default": 600.0,
+            "description": "Seconds per request",
+            "exclusiveMinimum": 0.0,
+            "maximum": 86400.0,
+            "title": "Request Timeout",
+            "type": "number"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hub model's branch, tag or commit to load (default: main)",
+            "title": "Revision"
+          },
           "serving": {
             "anyOf": [
               {
@@ -8133,6 +8174,14 @@
               }
             ],
             "title": "Serving"
+          },
+          "startup_timeout": {
+            "default": 600.0,
+            "description": "Seconds a started server has to answer",
+            "exclusiveMinimum": 0.0,
+            "maximum": 86400.0,
+            "title": "Startup Timeout",
+            "type": "number"
           },
           "status": {
             "enum": [
@@ -8159,11 +8208,34 @@
             "minLength": 1,
             "title": "Task",
             "type": "string"
+          },
+          "upstream_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The \"model\" sent to the server (default: the model ID)",
+            "title": "Upstream Model"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A server that already runs: its base URL",
+            "title": "Url"
           }
         },
         "required": [
           "task",
-          "backends",
           "model_id",
           "origin",
           "file_entry",
@@ -8174,34 +8246,50 @@
         "type": "object"
       },
       "ModelServerProbe": {
+        "description": "Whether an entry's backend can serve it now, the way a load finds out.",
         "properties": {
-          "backends": {
-            "items": {
-              "$ref": "#/components/schemas/BackendProbe"
-            },
-            "title": "Backends",
-            "type": "array"
+          "detail": {
+            "title": "Detail",
+            "type": "string"
           },
-          "chosen": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
+          "kind": {
+            "enum": [
+              "url",
+              "cmd",
+              "hub"
             ],
-            "title": "Chosen"
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
           },
           "model_id": {
             "title": "Model Id",
+            "type": "string"
+          },
+          "peer": {
+            "default": false,
+            "title": "Peer",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "unlisted",
+              "unavailable"
+            ],
+            "title": "State",
             "type": "string"
           }
         },
         "required": [
           "model_id",
-          "chosen",
-          "backends"
+          "label",
+          "kind",
+          "state",
+          "detail"
         ],
         "title": "ModelServerProbe",
         "type": "object"
@@ -21754,7 +21842,7 @@
     },
     "/admin/model-servers": {
       "get": {
-        "description": "The providers and models in effect: the file's, each replaced by the one saved from /admin. Each says where it\ncomes from (``file``, ``saved``, ``replaced``), each model its status and serving backend, and the entries that\ncould not be read are listed as problems.",
+        "description": "The providers and models in effect: the file's, each replaced by the one saved from /admin. Each says where it\ncomes from (``file``, ``saved``, ``replaced``), each model its status and what serves it now, and the entries that\ncould not be read are listed as problems.",
         "operationId": "list_model_servers_admin_model_servers_get",
         "responses": {
           "200": {
@@ -21863,7 +21951,7 @@
         ]
       },
       "put": {
-        "description": "Create or replace a model's entry: its task and its backends, in the order they are tried. 403 for a command\n(``cmd``, ``env``) the file does not give, unless MODEL_SERVERS_ALLOW_COMMANDS.",
+        "description": "Create or replace a model's entry: its task and its backend. 403 for a command\n(``cmd``, ``env``) the file does not give, unless MODEL_SERVERS_ALLOW_COMMANDS.",
         "operationId": "put_model_admin_model_servers_models__model_id__put",
         "parameters": [
           {
@@ -21934,7 +22022,7 @@
     },
     "/admin/model-servers/probe": {
       "post": {
-        "description": "Probe every backend of an entry (the one in effect, or a draft) the way a load would. Nothing starts.",
+        "description": "Probe an entry's backend (the entry in effect, or a draft) the way a load would. Nothing starts.",
         "operationId": "probe_model_admin_model_servers_probe_post",
         "requestBody": {
           "content": {
@@ -21994,7 +22082,7 @@
     },
     "/admin/model-servers/providers/{name}": {
       "delete": {
-        "description": "Remove a saved provider, or the saved changes to one in the file (which comes back). 409 while a model's backends\nuse it. Its saved API key goes too, unless the file's version has the same URL.",
+        "description": "Remove a saved provider, or the saved changes to one in the file (which comes back). 409 while a model\nuses it. Its saved API key goes too, unless the file's version has the same URL.",
         "operationId": "delete_provider_admin_model_servers_providers__name__delete",
         "parameters": [
           {
@@ -22053,7 +22141,7 @@
         ]
       },
       "put": {
-        "description": "Create or replace a provider; every backend on it uses the new settings. 409 for a new URL while it has an API\nkey, which was given for the old one, and for a new provider whose key is already set, which was given for no URL\nhere: such a provider goes in the file.",
+        "description": "Create or replace a provider; every model on it uses the new settings. 409 for a new URL while it has an API\nkey, which was given for the old one, and for a new provider whose key is already set, which was given for no URL\nhere: such a provider goes in the file.",
         "operationId": "put_provider_admin_model_servers_providers__name__put",
         "parameters": [
           {
@@ -22124,7 +22212,7 @@
     },
     "/admin/model-servers/providers/{name}/key": {
       "put": {
-        "description": "Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every\nrequest to the provider from now on, loaded models included, and a backend skipped for refusing the old one is\ntried again. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY).",
+        "description": "Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every\nrequest to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY).",
         "operationId": "put_provider_key_admin_model_servers_providers__name__key_put",
         "parameters": [
           {

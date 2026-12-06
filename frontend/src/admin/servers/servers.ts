@@ -13,14 +13,11 @@ import type { Schemas } from "../../shared/api";
 /** GET /admin/model-servers, and the reply of every change to it. */
 export type ModelServers = Schemas["ModelServers"];
 export type ProviderInfo = Schemas["ProviderInfo"];
-/** One backend as given: what it leaves out is its provider's setting, or the default. */
-export type Backend = Schemas["Backend"];
 export type ModelTask = ModelEntry["task"];
 /** PUT /admin/model-servers/providers/{name} body. */
 export type Provider = Schemas["Provider"];
 /** POST /admin/model-servers/probe */
 export type ModelServerProbe = Schemas["ModelServerProbe"];
-export type BackendProbe = Schemas["BackendProbe"];
 
 /** What the section shows, the entries and the providers (GET /admin/model-servers): what every change here changes. */
 
@@ -101,10 +98,10 @@ export const BACKEND_KINDS: [BackendKind, string, string][] = [
   ["provider", "Provider", "A server named once under providers, such as Ollama or LM Studio"],
   ["url", "URL", "A server that already runs elsewhere"],
   ["cmd", "Command", "A server this service starts when the model loads, and stops when it is evicted"],
-  ["hub", "In-process", "A Hugging Face model run in this process: the last resort"],
+  ["hub", "In-process", "A Hugging Face model run in this process"],
 ];
 
-/** One backend's editor: every field as text, empty meaning not given (the provider's value, or the default). */
+/** The backend's part of the editor: every field as text, empty meaning not given (the provider's value, or the default). */
 export interface BackendForm {
   kind: BackendKind;
   provider: string;
@@ -121,24 +118,29 @@ export interface BackendForm {
   startup_timeout: string;
   request_timeout: string;
   health_path: string;
-  on_evict: "" | NonNullable<Backend["on_evict"]>;
+  on_evict: "" | NonNullable<ModelEntry["on_evict"]>;
   env: KV[];
   /** A JSON object as text, parsed on submit */
   extra: string;
 }
 
-export interface EntryForm {
+/** One entry's editor: what it is, and its backend's fields beside. */
+export interface EntryForm extends BackendForm {
   model_id: string;
   task: ModelTask;
   description: string;
   /** Comma-separated */
   tags: string;
-  backends: BackendForm[];
 }
 
-export const emptyBackend = (kind: BackendKind = "provider", provider = ""): BackendForm => ({
-  kind,
-  provider: kind === "provider" ? provider : "",
+/** A new entry, on ``provider`` when one is given, else at a URL. */
+export const emptyEntry = (provider = ""): EntryForm => ({
+  model_id: "",
+  task: "vision-language",
+  description: "",
+  tags: "",
+  kind: provider ? "provider" : "url",
+  provider,
   url: "",
   cmd: "",
   hub: "",
@@ -155,42 +157,13 @@ export const emptyBackend = (kind: BackendKind = "provider", provider = ""): Bac
   extra: "",
 });
 
-export const emptyEntry = (provider = ""): EntryForm => ({
-  model_id: "",
-  task: "vision-language",
-  description: "",
-  tags: "",
-  backends: [emptyBackend(provider ? "provider" : "url", provider)],
-});
-
 const text = (value: string | number | null | undefined) => (value == null ? "" : String(value));
 
-function kindOf(backend: Backend): BackendKind {
+function kindOf(backend: ModelEntry): BackendKind {
   if (backend.provider) return "provider";
   if (backend.cmd?.length) return "cmd";
   if (backend.hub) return "hub";
   return "url";
-}
-
-export function backendForm(backend: Backend): BackendForm {
-  return {
-    kind: kindOf(backend),
-    provider: text(backend.provider),
-    url: text(backend.url),
-    cmd: backend.cmd?.length ? shellJoin(backend.cmd) : "",
-    hub: text(backend.hub),
-    revision: text(backend.revision),
-    max_length: text(backend.max_length),
-    upstream_model: text(backend.upstream_model),
-    memory_gb: text(backend.memory_gb),
-    max_concurrency: text(backend.max_concurrency),
-    startup_timeout: text(backend.startup_timeout),
-    request_timeout: text(backend.request_timeout),
-    health_path: text(backend.health_path),
-    on_evict: backend.on_evict ?? "",
-    env: Object.entries(backend.env ?? {}).map(([key, value]) => ({ key, value })),
-    extra: backend.extra && Object.keys(backend.extra).length ? JSON.stringify(backend.extra, null, 2) : "",
-  };
 }
 
 export function entryForm(entry: ModelEntry, modelId: string): EntryForm {
@@ -199,7 +172,22 @@ export function entryForm(entry: ModelEntry, modelId: string): EntryForm {
     task: entry.task,
     description: entry.description ?? "",
     tags: (entry.tags ?? []).join(", "),
-    backends: entry.backends.map(backendForm),
+    kind: kindOf(entry),
+    provider: text(entry.provider),
+    url: text(entry.url),
+    cmd: entry.cmd?.length ? shellJoin(entry.cmd) : "",
+    hub: text(entry.hub),
+    revision: text(entry.revision),
+    max_length: text(entry.max_length),
+    upstream_model: text(entry.upstream_model),
+    memory_gb: text(entry.memory_gb),
+    max_concurrency: text(entry.max_concurrency),
+    startup_timeout: text(entry.startup_timeout),
+    request_timeout: text(entry.request_timeout),
+    health_path: text(entry.health_path),
+    on_evict: entry.on_evict ?? "",
+    env: Object.entries(entry.env ?? {}).map(([key, value]) => ({ key, value })),
+    extra: entry.extra && Object.keys(entry.extra).length ? JSON.stringify(entry.extra, null, 2) : "",
   };
 }
 
@@ -209,9 +197,12 @@ function parseExtra(value: string): { extra: Record<string, unknown> } | { error
   return parsed.ok ? { extra: parsed.value } : { error: parsed.error };
 }
 
-/** The backend the form describes, with only the fields it gives. Throws on bad JSON or quotes: validate first. */
-export function backendFromForm(form: BackendForm): Backend {
-  const out: Backend = {};
+/** The entry the form describes, with only the fields it gives. Throws on bad JSON or quotes: validate first. */
+export function entryFromForm(form: EntryForm): ModelEntry {
+  const tags = form.tags.split(",").map((t) => t.trim()).filter(Boolean);
+  const out: ModelEntry = { task: form.task };
+  if (form.description.trim()) out.description = form.description.trim();
+  if (tags.length) out.tags = tags;
   if (form.kind === "provider") out.provider = form.provider.trim();
   if (form.kind === "url") out.url = form.url.trim();
   if (form.kind === "cmd") out.cmd = shellSplit(form.cmd);
@@ -233,16 +224,6 @@ export function backendFromForm(form: BackendForm): Backend {
   return out;
 }
 
-export function entryFromForm(form: EntryForm): ModelEntry {
-  const tags = form.tags.split(",").map((t) => t.trim()).filter(Boolean);
-  return {
-    task: form.task,
-    backends: form.backends.map(backendFromForm),
-    ...(form.description.trim() ? { description: form.description.trim() } : {}),
-    ...(tags.length ? { tags } : {}),
-  };
-}
-
 /** The same form as the editor shows it; two forms with the same key are the same entry. */
 export const formKey = (form: EntryForm): string => JSON.stringify(form);
 
@@ -252,33 +233,27 @@ const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /**
  * What stops the form being saved that only the page can tell (a command's quoting, the extra JSON, a provider that
  * exists, a part left empty, a server elsewhere for a task only this service runs); empty when nothing does.
- * ``providers``: the names that exist; ``remoteTasks``: the tasks a server elsewhere answers. What the Backend schema
+ * ``providers``: the names that exist; ``remoteTasks``: the tasks a server elsewhere answers. What the ModelEntry schema
  * holds (numbers' bounds, the revision, the health path, the URL, on_evict) the server's answer says.
  */
 export function validateEntry(form: EntryForm, providers: string[], remoteTasks: string[]): string[] {
   const errors: string[] = [];
   if (!MODEL_ID_RE.test(form.model_id.trim())) errors.push("The model ID is letters, digits and ._:/@+-, up to 200");
-  if (!form.backends.length) errors.push("Add at least one backend");
-  form.backends.forEach((b, i) => {
-    const at = `Backend ${i + 1}`;
-    if (!remoteTasks.includes(form.task) && b.kind !== "hub") errors.push(`${at}: ${form.task} runs in this process, so make it in-process (Hub)`);
-    if (b.kind === "provider" && !b.provider) errors.push(`${at}: pick a provider`);
-    if (b.kind === "provider" && b.provider && !providers.includes(b.provider)) errors.push(`${at}: there is no provider named ${b.provider}`);
-    if (b.kind === "url" && !b.url.trim()) errors.push(`${at}: give the URL`);
-    if (b.kind === "hub" && !b.hub.trim()) errors.push(`${at}: give the Hub model ID`);
-    if (b.kind === "cmd") {
-      try {
-        if (!shellSplit(b.cmd).length) errors.push(`${at}: give the command`);
-      } catch (e) {
-        errors.push(`${at}: ${(e as Error).message}`);
-      }
+  if (!remoteTasks.includes(form.task) && form.kind !== "hub") errors.push(`${form.task} runs in this process, so make it in-process (Hub)`);
+  if (form.kind === "provider" && !form.provider) errors.push("Pick a provider");
+  if (form.kind === "provider" && form.provider && !providers.includes(form.provider)) errors.push(`There is no provider named ${form.provider}`);
+  if (form.kind === "url" && !form.url.trim()) errors.push("Give the URL");
+  if (form.kind === "hub" && !form.hub.trim()) errors.push("Give the Hub model ID");
+  if (form.kind === "cmd") {
+    try {
+      if (!shellSplit(form.cmd).length) errors.push("Give the command");
+    } catch (e) {
+      errors.push((e as Error).message);
     }
-    if (b.kind === "cmd") {
-      for (const row of b.env) if (!ENV_RE.test(row.key.trim())) errors.push(`${at}: ${row.key.trim() || "a variable"} is not a valid variable name`);
-    }
-    const extra = parseExtra(b.extra);
-    if ("error" in extra) errors.push(`${at}: ${extra.error}`);
-  });
+    for (const row of form.env) if (!ENV_RE.test(row.key.trim())) errors.push(`${row.key.trim() || "A variable"} is not a valid variable name`);
+  }
+  const extra = parseExtra(form.extra);
+  if ("error" in extra) errors.push(extra.error);
   return errors;
 }
 
@@ -323,8 +298,8 @@ export const providerNameProblem = (name: string): string =>
   PROVIDER_NAME_RE.test(name.trim()) ? "" : "The name is lower case letters, digits, _ and -, starting with a letter";
 
 // --------------------------------------------------------------- display
-/** What a backend is in a few words: the provider, the URL's host, the program, or in-process with the Hub ID. */
-export function backendLabel(backend: Backend): string {
+/** What an entry's backend is in a few words: the provider, the URL's host, the program, or in-process with the Hub ID. */
+export function backendLabel(backend: ModelEntry): string {
   switch (kindOf(backend)) {
     case "provider":
       return backend.provider ?? "";
@@ -337,7 +312,7 @@ export function backendLabel(backend: Backend): string {
   }
 }
 
-export const PROBE: Record<BackendProbe["state"], Status> = {
+export const PROBE: Record<ModelServerProbe["state"], Status> = {
   ok: { label: "can serve", color: "var(--good)" },
   unlisted: { label: "does not list the model", color: "var(--warning)" },
   unavailable: { label: "unavailable", color: "var(--critical)" },

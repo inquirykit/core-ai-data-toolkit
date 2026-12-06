@@ -12,7 +12,7 @@ import { OverviewView } from "./ServersOverview";
 
 /**
  * /admin#/servers: the model server entries on the left; on the right where
- * they come from and the providers, or one entry's editor with its backends.
+ * they come from and the providers, or one entry's editor with its backend.
  */
 export function ServersSection() {
   const client = useApi();

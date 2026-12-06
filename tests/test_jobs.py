@@ -649,7 +649,7 @@ def test_a_job_whose_model_an_entry_serves_is_not_deleted(client):
     client.portal.call(store.claim, id)
     client.portal.call(store.settle, id, Ended("succeeded", result={"model_id": f"trained:{id}",
                                                                    "task": "text-classification"}))
-    entry = {"task": "text-classification", "backends": [{"hub": f"trained:{id}"}]}
+    entry = {"task": "text-classification", "hub": f"trained:{id}"}
     with servers.restored():
         servers.register_specs({"intent": parse_entry("intent", entry)})
         r = client.delete(f"/jobs/{id}")

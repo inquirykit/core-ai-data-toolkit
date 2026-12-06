@@ -1,10 +1,9 @@
 """
-What MODEL_SERVERS_FILE and /admin say about model servers: providers, models
-and their backends.
+What MODEL_SERVERS_FILE and /admin say about model servers: providers and
+models.
 
-An entry is a name the operator chooses for a model, and what serves it. A
-model ID is served by one or more backends, tried in order when the model
-loads (models/servers/model.py). Each backend says where with one of:
+An entry is a name the operator chooses for a model, and the one backend that
+serves it (models/servers/model.py), which says where with one of:
 
 - ``provider``: a server named once under [providers], such as Ollama or LM
   Studio;
@@ -16,7 +15,7 @@ loads (models/servers/model.py). Each backend says where with one of:
 An entry may be for any task with a contract (models/contracts.py, or a
 model file's ``define_task``). A server elsewhere answers only the tasks the
 OpenAI API has (``REMOTE_TASKS``); an entry for any other task, a classifier
-say, runs its model here, so its backends are ``hub`` ones. A ``hub`` backend
+say, runs its model here, so its backend is a ``hub`` one. A ``hub`` backend
 may name any model this service runs, a classifier a job trained
 (``trained:<job id>``) too: so an entry is also an alias, and pointing its
 ``hub`` at the next model trained keeps the name that clients, workflows,
@@ -26,9 +25,6 @@ A ``hub`` backend can say how its model loads: ``revision`` and ``max_length``,
 for the model files that read them (their ``load_settings``; the embedding and
 rerank ones). Which repos may run their own code is TRUST_REMOTE_CODE_MODELS's
 to say, not an entry's.
-
-A model without ``backends`` is its own one backend: the flat form, with
-``cmd`` or ``url`` beside ``task``, as the file has always taken.
 
 The TOML file (MODEL_SERVERS_FILE) is the operator's. Entries saved from /admin
 go to a JSON file of the same shape (in DATA_DIR). One saved there replaces the
@@ -129,7 +125,7 @@ class Provider(BaseModel):
 
 
 class Backend(BaseModel):
-    """One way to serve a model. Exactly one of provider, url, cmd and hub says where."""
+    """What serves a model, and how. Exactly one of provider, url, cmd and hub says where."""
 
     model_config = FROZEN
 
@@ -208,13 +204,10 @@ class Backend(BaseModel):
         return without_credentials(self.url) if self.url else ""
 
 
-class ModelEntry(BaseModel):
-    """What a file or /admin says about one model ID: its task and its backends, in the order they are tried."""
-
-    model_config = FROZEN
+class ModelEntry(Backend):
+    """What a file or /admin says about one model ID: its task, and its backend beside it."""
 
     task: str = Field(..., min_length=1, max_length=100, description="A task with a contract (GET /tasks)")
-    backends: tuple[Backend, ...] = Field(..., min_length=1, max_length=16)
     description: str = Field("", max_length=500, description="One line the model browser shows")
     tags: tuple[str, ...] = Field((), max_length=20, description="Labels to filter by in the model browser")
 
@@ -222,10 +215,9 @@ class ModelEntry(BaseModel):
     def served_here_or_elsewhere(self) -> ModelEntry:
         if self.task not in tasks():
             raise ValueError(f"no task named {self.task!r}; the tasks are {', '.join(tasks())}")
-        elsewhere = [b.label() for b in self.backends if not b.hub]
-        if self.task not in REMOTE_TASKS and elsewhere:
-            raise ValueError(f"{self.task} runs in this process, so its backends are hub ones, not "
-                             f"{', '.join(elsewhere)} (a server elsewhere answers {', '.join(REMOTE_TASKS)})")
+        if self.task not in REMOTE_TASKS and not self.hub:
+            raise ValueError(f"{self.task} runs in this process, so its backend is a hub one, not {self.label()} "
+                             f"(a server elsewhere answers {', '.join(REMOTE_TASKS)})")
         return self
 
 
@@ -242,55 +234,41 @@ class ServerSpec(ModelEntry):
     model_id: str
 
 
-def with_provider(backend: Backend, providers: dict[str, Provider]) -> Backend:
-    """``backend`` with its provider's settings filled in (the ones it sets win). KeyError: no such provider."""
-    if not backend.provider:
-        return backend
-    provider = providers[backend.provider]
-    inherited = {name: getattr(provider, name) for name in INHERITED if name not in backend.model_fields_set}
-    return backend.model_copy(update=inherited)
+def with_provider(spec: ServerSpec, providers: dict[str, Provider]) -> ServerSpec:
+    """``spec`` with its provider's settings filled in (the ones it sets win). KeyError: no such provider."""
+    if not spec.provider:
+        return spec
+    provider = providers[spec.provider]
+    inherited = {name: getattr(provider, name) for name in INHERITED if name not in spec.model_fields_set}
+    return spec.model_copy(update=inherited)
 
 
 # ------------------------------------------------------------------ parsing
-MODEL_KEYS = {"task", "backends", "description", "tags"}
-BACKEND_KEYS = set(Backend.model_fields)
 
 
-def describe_error(error: ValidationError, strip: str = "") -> str:
-    """A validation error in one line: where and what, for each problem (``strip``: a location prefix to drop)."""
-    problems = error.errors()
-    # A list whose items failed also reports itself as too short; the items' errors say why.
-    if any(p["type"] != "too_short" for p in problems):
-        problems = [p for p in problems if p["type"] != "too_short"]
+def describe_error(error: ValidationError) -> str:
+    """A validation error in one line: where and what, for each problem."""
     parts = []
-    for problem in problems:
+    for problem in error.errors():
         where = ".".join(str(p) for p in problem["loc"])
-        if strip and (where == strip or where.startswith(strip + ".")):
-            where = where[len(strip) + 1:]
         message = problem["msg"].removeprefix("Value error, ")
         parts.append(f"{where}: {message}" if where else message)
     return "; ".join(parts)
 
 
 def parse_entry(model_id: str, raw: Any) -> ServerSpec:
-    """One ``[models."<id>"]`` table, with ``backends`` or flat. ValueError when it is not valid."""
+    """One ``[models."<id>"]`` table. ValueError when it is not valid."""
     if not MODEL_ID.match(model_id):
         raise ValueError(f"{model_id}: a model ID is letters, digits and ._:/@+- (up to 200)")
     if not isinstance(raw, dict):
         raise ValueError(f"{model_id}: expected a table")
-    unknown = sorted(set(raw) - MODEL_KEYS - BACKEND_KEYS)
+    unknown = sorted(set(raw) - set(ModelEntry.model_fields))
     if unknown:
         raise ValueError(f"{model_id}: unknown keys {unknown}")
-    values = dict(raw)
-    flat = {key: values.pop(key) for key in list(values) if key in BACKEND_KEYS}
-    if "backends" in values and flat:
-        raise ValueError(f"{model_id}: {', '.join(sorted(flat))} go on each backend when backends is given")
-    if "backends" not in values:
-        values["backends"] = [flat]
     try:
-        return ServerSpec(model_id=model_id, **values)
+        return ServerSpec(model_id=model_id, **raw)
     except ValidationError as e:
-        raise ValueError(f"{model_id}: {describe_error(e, '' if 'backends' in raw else 'backends.0')}") from None
+        raise ValueError(f"{model_id}: {describe_error(e)}") from None
 
 
 def parse_provider(name: str, raw: Any) -> Provider:
@@ -345,14 +323,15 @@ def dump_entry(spec: ModelEntry) -> dict[str, Any]:
     return spec.model_dump(mode="json", exclude_unset=True, exclude={"model_id"})
 
 
-def new_commands(spec: ModelEntry, *known: ModelEntry | None) -> list[str]:
-    """The commands ``spec`` would run that none of ``known`` does (with the same env): what /admin may not add
+def new_command(spec: ModelEntry, *known: ModelEntry | None) -> str | None:
+    """The command ``spec`` would run, unless one of ``known`` runs it too (with the same env): what /admin may not add
     unless MODEL_SERVERS_ALLOW_COMMANDS is on. ``known``: the file's entry and the one in effect."""
-    def command(backend: Backend) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
-        return backend.cmd, tuple(sorted(backend.env.items()))
+    def command(entry: ModelEntry) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+        return entry.cmd, tuple(sorted(entry.env.items()))
 
-    seen = {command(b) for entry in known if entry is not None for b in entry.backends if b.cmd}
-    return [shlex.join(b.cmd) for b in spec.backends if b.cmd and command(b) not in seen]
+    if not spec.cmd or any(entry is not None and command(entry) == command(spec) for entry in known):
+        return None
+    return shlex.join(spec.cmd)
 
 
 # -------------------------------------------------------------------- store
@@ -374,9 +353,8 @@ class Effective:
             **{f"saved: {k}": v for k, v in self.saved.problems.items()},
         }
         for model_id, spec in self.models.items():
-            for backend in spec.backends:
-                if backend.provider and backend.provider not in self.providers:
-                    self.problems[f"models.{model_id}"] = f"{model_id}: no provider named {backend.provider!r}"
+            if spec.provider and spec.provider not in self.providers:
+                self.problems[f"models.{model_id}"] = f"{model_id}: no provider named {spec.provider!r}"
 
     def origin(self, table: str, name: str) -> str:
         """"file", "saved", or "replaced" (saved, over the file's of the same name)."""
@@ -386,8 +364,8 @@ class Effective:
         return "file"
 
     def users(self, provider: str) -> list[str]:
-        """The models with a backend on ``provider``."""
-        return [m for m, spec in self.models.items() if any(b.provider == provider for b in spec.backends)]
+        """The models served by ``provider``."""
+        return [m for m, spec in self.models.items() if spec.provider == provider]
 
 
 # The saved file's edits, one at a time in this process: each reads the file, checks the change against what is in
@@ -447,7 +425,7 @@ class ServerStore:
     # ------------------------------------------------------------ writing
     @_one_at_a_time
     def save_provider(self, name: str, provider: Provider) -> None:
-        """Create or replace a saved provider; every backend on it uses the new settings. A provider's API key is for
+        """Create or replace a saved provider; every model on it uses the new settings. A provider's API key is for
         its URL, so Conflict for a new URL while it has one, and for a new provider whose key is already set, which was
         given for no URL here: such a provider goes in the file."""
         if not PROVIDER_NAME.match(name):
@@ -473,7 +451,7 @@ class ServerStore:
     @_one_at_a_time
     def delete_provider(self, name: str) -> None:
         """Remove a saved provider, or the saved changes to one in the file (which comes back). Conflict while a
-        model's backends use it."""
+        model uses it."""
         self._deletable_provider(name)
         self._change("providers", name, None)
 
@@ -486,7 +464,8 @@ class ServerStore:
             raise Refused(f"{name} is in {self.file}; remove it there")
         users = effective.users(name)
         if origin == "saved" and users:
-            raise Conflict(f"{', '.join(users)} use {name}; change their backends first")
+            raise Conflict(f"{', '.join(users)} {'uses' if len(users) == 1 else 'use'} {name}; change "
+                           f"{'it' if len(users) == 1 else 'them'} first")
         return effective
 
     @_one_at_a_time
@@ -498,15 +477,14 @@ class ServerStore:
             raise Refused("A model ID is letters, digits and ._:/@+- (up to 200)")
         effective = self.effective()
         spec = ServerSpec.model_validate({**entry.model_dump(exclude_unset=True), "model_id": model_id})
-        missing = sorted({b.provider for b in spec.backends if b.provider and b.provider not in effective.providers})
-        if missing:
-            raise Refused(f"No provider named {', '.join(missing)}")
+        if spec.provider and spec.provider not in effective.providers:
+            raise Refused(f"No provider named {spec.provider}")
         if not self.allow_commands:
-            added = new_commands(spec, effective.file.models.get(model_id), effective.models.get(model_id))
+            added = new_command(spec, effective.file.models.get(model_id), effective.models.get(model_id))
             if added:
                 raise Forbidden(
-                    f"MODEL_SERVERS_ALLOW_COMMANDS is off, so /admin cannot add commands ({'; '.join(added)}). "
-                    f"Put them in {self.file}, or turn the setting on."
+                    f"MODEL_SERVERS_ALLOW_COMMANDS is off, so /admin cannot add a command ({added}). "
+                    f"Put it in {self.file}, or turn the setting on."
                 )
         self._change("models", model_id, dump_entry(spec))
 

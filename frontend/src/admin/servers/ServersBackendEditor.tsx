@@ -1,30 +1,21 @@
-// One backend of an entry, by hand: which fields show depends on its kind, and empty ones take the provider's.
+// An entry's backend, by hand: which fields show depends on its kind, and empty ones take the provider's.
 
-import { ArrowDown, ArrowUp, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { CodeEditor } from "../../shared/code-editor";
 import { Disclosure, Field, KVRows, SelectField, SelectInput, StatusDot, type SelectOption } from "../../shared/components";
-import type { BackendProbe, ProviderInfo } from "./servers";
+import type { ModelServerProbe, ProviderInfo } from "./servers";
 import { BACKEND_KINDS, PROBE, type BackendForm, type BackendKind } from "./servers";
 
 export function BackendEditor(props: {
-  index: number;
-  count: number;
   form: BackendForm;
   providers: ProviderInfo[];
   commandsAllowed: boolean;
-  probe?: BackendProbe;
-  chosen: boolean;
+  probe?: ModelServerProbe;
   stale: boolean;
   onChange(change: Partial<BackendForm>): void;
-  onMove(by: number): void;
-  onRemove(): void;
 }) {
-  const { form, index } = props;
-  const n = index + 1;
+  const { form } = props;
   // A command from the file is kept as it is unless MODEL_SERVERS_ALLOW_COMMANDS is on.
   const locked = form.kind === "cmd" && !props.commandsAllowed;
   const provider = props.providers.find((p) => p.name === form.provider);
@@ -38,14 +29,11 @@ export function BackendEditor(props: {
   ];
 
   return (
-    <div className={cn("grid gap-3 rounded-lg border p-3", props.chosen && !props.stale && "border-good-text/50")}>
+    <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary" className="tabular-nums">
-          {n}
-        </Badge>
         <SelectInput
           className="h-8 w-36"
-          aria-label={`Backend ${n}: kind`}
+          aria-label="Backend: kind"
           disabled={locked}
           value={form.kind}
           onChange={(v) => props.onChange({ kind: v as BackendKind })}
@@ -61,25 +49,14 @@ export function BackendEditor(props: {
             ),
           }))}
         />
-        <div className="ml-auto flex gap-1">
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move backend ${n} up`} disabled={index === 0} onClick={() => props.onMove(-1)}>
-            <ArrowUp aria-hidden="true" />
-          </Button>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move backend ${n} down`} disabled={index === props.count - 1} onClick={() => props.onMove(1)}>
-            <ArrowDown aria-hidden="true" />
-          </Button>
-          <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove backend ${n}`} disabled={props.count === 1} onClick={props.onRemove}>
-            <X aria-hidden="true" />
-          </Button>
-        </div>
       </div>
       {props.probe && (
         <p className={cn("flex items-start gap-2 text-xs [overflow-wrap:anywhere]", props.stale && "opacity-50")}>
           <StatusDot color={PROBE[props.probe.state].color} className="mt-1" />
           <span>
             <span className="font-medium">{PROBE[props.probe.state].label}</span>: {props.probe.detail}
+            {props.stale && " (before your last change)"}
           </span>
-          {props.chosen && <Badge className="h-4 shrink-0 px-1 text-[10px]">used</Badge>}
         </p>
       )}
       {form.kind === "cmd" && (
@@ -93,7 +70,7 @@ export function BackendEditor(props: {
           <SelectField
             label="Provider"
             triggerClassName="font-mono text-xs"
-            aria-label={`Backend ${n}: provider`}
+            aria-label="Backend: provider"
             placeholder={props.providers.length ? "Pick one" : "Add one under Providers & files"}
             value={form.provider}
             onChange={(v) => props.onChange({ provider: v })}
@@ -164,7 +141,7 @@ export function BackendEditor(props: {
             {form.kind !== "hub" && (
               <SelectField
                 label="On evict"
-                aria-label={`Backend ${n}: on evict`}
+                aria-label="Backend: on evict"
                 value={form.on_evict}
                 onChange={(v) => props.onChange({ on_evict: v as BackendForm["on_evict"] })}
                 none={evictDefault}
@@ -175,7 +152,7 @@ export function BackendEditor(props: {
           {form.kind === "cmd" && (
             <KVRows
               label="Environment"
-              ariaLabel={`Backend ${props.index + 1} environment`}
+              ariaLabel="Backend environment"
               rows={form.env}
               onChange={(env) => props.onChange({ env })}
               keyLabel="variable"

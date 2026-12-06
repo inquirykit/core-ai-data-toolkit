@@ -2347,7 +2347,7 @@ model unloads once its requests finish, and the next request loads the new one u
 ```bash
 curl -X PUT localhost:8000/admin/model-servers/models/support-intent -H "X-API-Key: $ADMIN_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"task": "text-classification", "backends": [{"hub": "trained:3f2a9c1e"}]}'
+  -d '{"task": "text-classification", "hub": "trained:3f2a9c1e"}'
 curl -X POST localhost:8000/inference -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
   -d '{"model_id": "support-intent", "task": "text-classification", "input": {"text": "my card was charged twice"}}'
 # ... "backend": "in-process: trained:3f2a9c1e" ...
@@ -2375,9 +2375,9 @@ curl -X POST localhost:8000/admin/runs -H "X-API-Key: $ADMIN_API_KEY" -H 'Conten
 Generative models are best served by a tool built for them. A model ID can
 be forwarded to a server you already run (Ollama, LM Studio, vLLM on another
 box), started here on demand (MLX on Apple Silicon with `mlx_vlm.server` or
-`mlx_lm.server`, vLLM on CUDA, `llama-server` for GGUF), or, as the last
-resort, run in this process. One model can list several of those as
-backends, tried in order. List them in `model_servers.toml` (copy
+`mlx_lm.server`, vLLM on CUDA, `llama-server` for GGUF), or run in this
+process. Each model names one of those, its backend. List them in
+`model_servers.toml` (copy
 [model_servers.example.toml](../model_servers.example.toml)), or add them in
 the Model servers tab of the admin's Settings:
 
@@ -2388,35 +2388,30 @@ on_evict = "unload"   # free Ollama's memory when this cache evicts the model
 
 [models."qwen3.5-4b"]
 task = "vision-language"
-
-[[models."qwen3.5-4b".backends]]
 provider = "ollama"
 upstream_model = "qwen3.5:4b"
 
-[[models."qwen3.5-4b".backends]]
+[models."qwen3.5-4b-mlx"]
+task = "vision-language"
 cmd = "mlx_vlm.server --model mlx-community/Qwen3.5-4B-4bit --host 127.0.0.1 --port {port}"
 upstream_model = "mlx-community/Qwen3.5-4B-4bit"
 memory_gb = 3.5
 ```
 
-When `qwen3.5-4b` loads, each backend is probed and the first that can serve
-it is used until the model unloads: Ollama if it answers and lists
-`qwen3.5:4b`, else the MLX server, which the service starts and waits for.
-The choice is made at load time, not per request, because the memory the
-model counts depends on it and a streamed reply cannot switch servers. If a
-started server fails to start, the next backend is tried, and the failed one
-is skipped for a minute. If Ollama stops answering later, the model is
-dropped and the request runs again on the next backend. So it is when a
-server answers a request 401, 403 or 404 (it refuses the key, or has no
-`qwen3.5:4b`), and that backend is skipped for a minute too. With no other
-backend the request is a 503 saying what the server answered, and an eval run
-or a workflow stops there rather than send every row on to fail; nothing else
-is ended, as such a refusal may be that request's own. Any other
+When `qwen3.5-4b` loads, its backend is checked first: Ollama must answer.
+If it does not, the request is a 503 saying so (`nothing answers at
+http://127.0.0.1:11434`), and an eval run or a workflow stops there rather
+than send every row on to fail. A started server, such as `qwen3.5-4b-mlx`'s,
+must be installed; one that then fails to start fails the load, saying why.
+If Ollama stops answering later, the model is dropped and the request tried
+once more, which loads it again: answered if Ollama is back, a 503 if not.
+When a server answers a request 401, 403 or 404 (it refuses the key, or has
+no `qwen3.5:4b`), that request is a 503 saying what the server answered, and
+nothing else is ended, as such a refusal may be that request's own. Any other
 refusal, a field of `extra` the server does not take say, is that request's
 400. Each response names the backend that answered (`backend`,
 `toolkit.backend` in `/v1` replies), and so does its trace, so evals can tell
-Ollama's weights from MLX's. A single `cmd` or `url` beside `task`, without
-`backends`, still works as one backend.
+Ollama's weights from MLX's.
 
 The cache treats a model server like any other model: it counts `memory_gb`
 against `MAX_MEMORY_GB` (a server elsewhere counts 0 unless it says), evicts
@@ -2442,8 +2437,6 @@ url = "http://gpu-box:8000"
 
 [models."qwen3:8b"]
 task = "text-generation"
-
-[[models."qwen3:8b".backends]]
 provider = "gpu-box"
 ```
 
@@ -2455,10 +2448,10 @@ The Overview's Queues card marks the model `⇄ gpu-box`; its queue there is
 only what waits here, and the other toolkit's Overview shows its own.
 
 **Editing in `/admin`.** The Model servers tab of Settings lists the entries with
-their backends in order, edits providers (with presets for Ollama, LM
+the backend each runs on, edits providers (with presets for Ollama, LM
 Studio, llama.cpp, MLX LM, Jan, LocalAI, vLLM and SGLang at their default
 ports) and entries, and has a Test button that probes the entry as edited and says
-which backend a load would use. Changes are saved to
+whether a load would be refused, and why. Changes are saved to
 `model_servers.json` in `DATA_DIR`, never to the TOML file. A saved entry replaces the file's of the same name until it is
 reverted, and takes effect at once: a loaded model whose entry changed is
 unloaded once its requests finish. Commands run on this host, so the

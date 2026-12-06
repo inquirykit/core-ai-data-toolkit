@@ -91,7 +91,7 @@ class LoadedModel(Out):
     backend: str | None = None
     # The server elsewhere that answers it, e.g. "ollama" or "gpu-box:8000"; None when it runs on this machine
     upstream: str | None = None
-    # That server is another toolkit; ``backend`` then goes on to the one of its backends that answered
+    # That server is another toolkit; ``backend`` then goes on to the backend that answered there
     peer: bool = False
     # The Hub commit its weights were loaded from; None when they are not from the Hub cache
     revision: str | None = None

@@ -14,7 +14,7 @@ export function OverviewView({ data }: { data: ModelServers }) {
         <CardHeader>
           <CardTitle>Where model servers come from</CardTitle>
           <CardDescription>
-            Each model is served by its backends, tried in order when it loads: the first that can serve it is used until it unloads.
+            Each model is served by its one backend: a provider, a URL, a command this service starts, or a model run in this process.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 text-sm">

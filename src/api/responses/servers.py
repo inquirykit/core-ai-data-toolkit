@@ -19,7 +19,7 @@ class ProviderInfo(Provider):
 
     name: str
     origin: Origin
-    # The models with a backend on it
+    # The models it serves
     used_by: list[str]
     # Whether it has an API key; the key itself is never answered
     key_set: bool
@@ -28,7 +28,7 @@ class ProviderInfo(Provider):
 
 
 class ModelServerInfo(ModelEntry):
-    """A model server entry in effect. Its backends hold what was given, so a provider's settings stay inherited."""
+    """A model server entry in effect, as it was given, so a provider's settings stay inherited."""
     model_config = ConfigDict(**OPEN, protected_namespaces=())
 
     model_id: str
@@ -36,7 +36,7 @@ class ModelServerInfo(ModelEntry):
     # The file's version, when a saved one replaces it
     file_entry: ModelEntry | None
     status: ModelStatus
-    # The backend that answers now, when loaded, e.g. "ollama: qwen3.5:4b"
+    # What answers now, when loaded, e.g. "ollama: qwen3.5:4b"
     serving: str | None
 
 
@@ -54,32 +54,26 @@ class ModelServers(Out):
     saved_file: str
     # MODEL_SERVERS_ALLOW_COMMANDS: /admin may add cmd and env
     commands_allowed: bool
-    # The tasks an entry may be for, and those a server elsewhere answers (the others take hub backends only)
+    # The tasks an entry may be for, and those a server elsewhere answers (the others take a hub backend)
     tasks: list[str]
     remote_tasks: list[str]
     providers: list[ProviderInfo]
     models: list[ModelServerInfo]
-    # Entries that could not be read, and backends on missing providers
+    # Entries that could not be read, and entries on missing providers
     problems: list[ModelServerProblem]
     # What a change did, e.g. which models it unloaded
     notes: list[str]
 
 
-class BackendProbe(Out):
-    index: int
+class ModelServerProbe(Out):
+    """Whether an entry's backend can serve it now, the way a load finds out."""
+    model_config = ConfigDict(**OPEN, protected_namespaces=())
+
+    model_id: str
     label: str
     kind: Literal["url", "cmd", "hub"]
-    # "unlisted": answers without listing the model, so used only when nothing else can serve it
+    # "unlisted": answers without listing the model; a load still tries it. "unavailable": a load would be refused.
     state: Literal["ok", "unlisted", "unavailable"]
     detail: str
     # It is another toolkit
     peer: bool = False
-
-
-class ModelServerProbe(Out):
-    model_config = ConfigDict(**OPEN, protected_namespaces=())
-
-    model_id: str
-    # The backend a load would use now; None: none can serve the model
-    chosen: int | None
-    backends: list[BackendProbe]

@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModelEntry } from "../../shared/types";
 import {
-  backendForm,
-  backendFromForm,
   backendLabel,
-  emptyBackend,
   emptyEntry,
   entryForm,
   entryFromForm,
@@ -22,11 +19,10 @@ const entry: ModelEntry = {
   task: "vision-language",
   description: "Qwen3.5 4B",
   tags: ["chat", "image"],
-  backends: [
-    { provider: "ollama", upstream_model: "qwen3.5:4b" },
-    { cmd: ["mlx_vlm.server", "--model", "mlx-community/Qwen3.5-4B-4bit", "--port", "{port}"], memory_gb: 3.5, env: { HF_HOME: "/data/hf" } },
-    { hub: "Qwen/Qwen3.5-4B", extra: { chat_template_kwargs: { enable_thinking: false } } },
-  ],
+  cmd: ["mlx_vlm.server", "--model", "mlx-community/Qwen3.5-4B-4bit", "--port", "{port}"],
+  memory_gb: 3.5,
+  env: { HF_HOME: "/data/hf" },
+  extra: { chat_template_kwargs: { enable_thinking: false } },
 };
 
 // The tasks a server elsewhere answers, as GET /admin/model-servers gives them (remote_tasks).
@@ -68,54 +64,55 @@ describe("shell words", () => {
 describe("the entry form", () => {
   it("round-trips an entry, giving only what was given", () => {
     const form = entryForm(entry, "qwen3.5-4b");
-    expect(form.backends.map((b) => b.kind)).toEqual(["provider", "cmd", "hub"]);
-    expect(form.backends[1].cmd).toBe("mlx_vlm.server --model mlx-community/Qwen3.5-4B-4bit --port {port}");
+    expect(form.kind).toBe("cmd");
+    expect(form.cmd).toBe("mlx_vlm.server --model mlx-community/Qwen3.5-4B-4bit --port {port}");
     expect(form.tags).toBe("chat, image");
-    expect(validateEntry(form, ["ollama"], REMOTE)).toEqual([]);
+    expect(validateEntry(form, [], REMOTE)).toEqual([]);
     expect(entryFromForm(form)).toEqual(entry);
+    const onOllama: ModelEntry = { task: "text-generation", provider: "ollama", upstream_model: "qwen3.5:4b" };
+    expect(entryFromForm(entryForm(onOllama, "qwen"))).toEqual(onOllama);
   });
 
   it("drops what the backend's kind does not take", () => {
-    const form = { ...backendForm(entry.backends[1]), kind: "url" as const, url: "http://gpu:8000" };
-    expect(backendFromForm(form)).toEqual({ url: "http://gpu:8000", memory_gb: 3.5 });
+    const form = { ...entryForm(entry, "m"), kind: "url" as const, url: "http://gpu:8000" };
+    expect(entryFromForm(form)).toEqual({
+      task: "vision-language", description: "Qwen3.5 4B", tags: ["chat", "image"], url: "http://gpu:8000", memory_gb: 3.5,
+      extra: { chat_template_kwargs: { enable_thinking: false } },
+    });
   });
 
   it("starts a new entry on the first provider", () => {
-    expect(emptyEntry("ollama").backends).toEqual([emptyBackend("provider", "ollama")]);
-    expect(emptyEntry().backends[0].kind).toBe("url");
+    expect(emptyEntry("ollama")).toMatchObject({ kind: "provider", provider: "ollama" });
+    expect(emptyEntry().kind).toBe("url");
   });
 
   it("says what stops it being saved", () => {
-    const form = entryForm(entry, "bad id");
-    form.backends[0].provider = "nope";
-    form.backends[1].cmd = "a 'b";
-    form.backends[1].max_concurrency = "0.5"; // the schema's to refuse: the server says so
-    form.backends[2].extra = "[1]";
-    expect(validateEntry(form, ["ollama"], REMOTE)).toEqual([
+    const form = { ...entryForm(entry, "bad id"), cmd: "a 'b", extra: "[1]" };
+    form.max_concurrency = "0.5"; // the schema's to refuse: the server says so
+    expect(validateEntry(form, [], REMOTE)).toEqual([
       "The model ID is letters, digits and ._:/@+-, up to 200",
-      "Backend 1: there is no provider named nope",
-      "Backend 2: The command has an unclosed '",
-      "Backend 3: Extra fields are a JSON object",
+      "The command has an unclosed '",
+      "Extra fields are a JSON object",
     ]);
-    expect(validateEntry({ ...emptyEntry(), model_id: "m", backends: [] }, [], REMOTE)).toEqual(["Add at least one backend"]);
+    expect(validateEntry({ ...emptyEntry("nope"), model_id: "m" }, ["ollama"], REMOTE)).toEqual(["There is no provider named nope"]);
   });
 
   it("keeps a hub backend's load settings, and only a hub backend's", () => {
-    const hub: ModelEntry = { task: "rerank", backends: [{ hub: "BAAI/bge-reranker-v2-m3", revision: "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", max_length: 512 }] };
+    const hub: ModelEntry = { task: "rerank", hub: "BAAI/bge-reranker-v2-m3", revision: "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", max_length: 512 };
     const form = entryForm(hub, "bge-rerank");
     expect(validateEntry(form, [], REMOTE)).toEqual([]);
     expect(entryFromForm(form)).toEqual(hub);
     // Another kind drops them.
-    expect(backendFromForm({ ...form.backends[0], kind: "url", url: "http://gpu:8000" })).toEqual({ url: "http://gpu:8000" });
-    form.backends[0].hub = " ";
-    expect(validateEntry(form, [], REMOTE)).toEqual(["Backend 1: give the Hub model ID"]);
+    expect(entryFromForm({ ...form, kind: "url", url: "http://gpu:8000" })).toEqual({ task: "rerank", url: "http://gpu:8000" });
+    expect(validateEntry({ ...form, hub: " " }, [], REMOTE)).toEqual(["Give the Hub model ID"]);
   });
 
-  it("gives a task no server elsewhere answers only in-process backends", () => {
+  it("gives a task no server elsewhere answers only an in-process backend", () => {
     const remote = ["text-generation", "embedding"];
-    const form = entryForm({ task: "text-classification", backends: [{ hub: "trained:ab12cd34" }, { url: "http://gpu:8000" }] }, "intent");
-    expect(validateEntry(form, [], remote)).toEqual(["Backend 2: text-classification runs in this process, so make it in-process (Hub)"]);
+    const form = entryForm({ task: "text-classification", url: "http://gpu:8000" }, "intent");
+    expect(validateEntry(form, [], remote)).toEqual(["text-classification runs in this process, so make it in-process (Hub)"]);
     expect(validateEntry({ ...form, task: "embedding" }, [], remote)).toEqual([]);
+    expect(validateEntry(entryForm({ task: "text-classification", hub: "trained:ab12cd34" }, "intent"), [], remote)).toEqual([]);
   });
 });
 
@@ -156,7 +153,9 @@ describe("the hosted provider presets", () => {
 
 describe("labels", () => {
   it("name a backend in a few words", () => {
-    expect(entry.backends.map(backendLabel)).toEqual(["ollama", "mlx_vlm.server", "in-process Qwen/Qwen3.5-4B"]);
-    expect(backendLabel({ url: "http://gpu-box:8000" })).toBe("gpu-box:8000");
+    const task = "text-generation";
+    expect([{ task, provider: "ollama" }, entry, { task, hub: "Qwen/Qwen3.5-4B" }, { task, url: "http://gpu-box:8000" }].map(backendLabel)).toEqual([
+      "ollama", "mlx_vlm.server", "in-process Qwen/Qwen3.5-4B", "gpu-box:8000",
+    ]);
   });
 });

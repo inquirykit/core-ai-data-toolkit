@@ -209,7 +209,7 @@ class Config:
     PRELOAD_MODELS = setting(items, "", admin="restart")
     PINNED_MODELS = setting(items, "", admin="restart")
     # Models served by OpenAI-compatible servers (Ollama, LM Studio, mlx-vlm,
-    # vLLM, llama-server, ...), each with backends tried in order; see
+    # vLLM, llama-server, ...), each by its one backend; see
     # model_servers.example.toml. Missing: none.
     MODEL_SERVERS_FILE = setting(lambda text: PROJECT_ROOT / (text or "model_servers.toml"), PROJECT_ROOT / "model_servers.toml")
     # Let /admin save model server commands (cmd, env), which run on this host

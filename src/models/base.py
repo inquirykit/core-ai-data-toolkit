@@ -36,8 +36,8 @@ _MISSING = object()
 
 class TryNextBackend(RuntimeError):
     """The model's backend cannot serve it, but another may: a model server that failed to start, one that went
-    away before a request reached it, or one that refused the model (a 401, 403 or 404). The manager drops the instance and tries again with a fresh one,
-    which picks the next backend (see models/servers/model.py)."""
+    away before a request reached it, or one that refused the model (a 401, 403 or 404). The manager drops the
+    instance and tries again with a fresh one, which picks the next backend (see models/servers/model.py)."""
 
 
 def dtype_name(requested: Any, device: str, half_on_mps: bool = False) -> Any:

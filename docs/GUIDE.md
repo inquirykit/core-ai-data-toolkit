@@ -1815,8 +1815,9 @@ the columns. Anything but one SELECT is refused with `400`, saying why (a
 transaction), and DuckDB reads no file there. Times are read in UTC
 whatever the host's zone, here as in a view's SQL and a workflow's SQL node:
 `now()`, `date_trunc`, `hour()`, a date cast from a time and a time written
-without a zone are UTC's, and `t AT TIME ZONE 'Europe/Berlin'` gives a local
-one. `_query` needs the admin key: names resolve within the workspace, but SQL can name any schema (`evals.datasets`,
+without a zone are UTC's. For a local time, `t AT TIME ZONE 'Europe/Berlin'`
+of a time with a zone (`now()`, `to_timestamp(...)`) gives it; of one without,
+it goes the other way, reading `t` as Berlin's. `_query` needs the admin key: names resolve within the workspace, but SQL can name any schema (`evals.datasets`,
 `main.tk_audit`), so it can read everything the service stores; clients use
 the reads above instead.
 

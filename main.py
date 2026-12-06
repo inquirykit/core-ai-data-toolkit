@@ -177,8 +177,8 @@ def _save_keys(keys: dict[str, str]) -> None:
         for name, value in taken.items():
             store.put(name, value)
     except Exception as e:
-        print(f"The backup's {len(taken)} saved keys were not saved again ({e}): type them into /admin again.",
-              file=sys.stderr)
+        print(f"The backup's {len(taken)} saved keys were not saved again ({e}). Set SECRETS_MASTER_KEY, or give this "
+              "machine a credential store, then run this restore again to bring them back.", file=sys.stderr)
         return
     print(f"Its {len(taken)} saved keys are saved again under this machine's master key.")
 

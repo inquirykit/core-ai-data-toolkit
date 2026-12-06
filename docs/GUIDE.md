@@ -700,7 +700,9 @@ BACKUP_RECIPIENTS=age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
 ```
 
 A sealed archive also holds the saved API keys, opened, which a restore saves again under its own machine's master
-key, so they come back on a new machine too. Every restore of a sealed archive needs the identity, a rollback on the
+key, so they come back on a new machine too. Give that machine its master key first (`SECRETS_MASTER_KEY`, or a
+credential store); a restore without one says so, and once it is set, running the restore again brings the keys
+back. Every restore of a sealed archive needs the identity, a rollback on the
 same machine too, and an identity lost is every sealed backup lost. So check one now and then, while the service
 runs: it reads the archive whole, changes nothing, and prints its SHA-256.
 

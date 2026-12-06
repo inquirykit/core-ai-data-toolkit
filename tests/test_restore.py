@@ -104,13 +104,19 @@ def test_a_sealed_backup_is_refused_without_its_identity_and_nothing_moves(here,
     assert sorted(p.name for p in here.iterdir()) == ["files"] and (here / "files/mine").read_bytes() == b"before"
 
 
-def test_without_a_master_key_here_the_keys_are_left_to_be_typed_again(here, tmp_path, capsys, monkeypatch):
+def test_without_a_master_key_here_the_keys_come_back_by_a_restore_once_one_is_set(here, tmp_path, capsys,
+                                                                                   monkeypatch):
     # No SECRETS_MASTER_KEY, and the tests' credential store keeps nothing.
     monkeypatch.setattr(Config, "SECRETS_MASTER_KEY", None)
     key, to = _key(tmp_path)
-    assert main._restore([str(_archive(tmp_path, [to])), "--identity", str(key)]) == 0
+    archive = _archive(tmp_path, [to])
+    assert main._restore([str(archive), "--identity", str(key)]) == 0
     assert (here / "files/w/b/1").read_bytes() == b"bytes"
-    assert "1 saved keys were not saved again" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "1 saved keys were not saved again" in said and "then run this restore again" in said
+    monkeypatch.setattr(Config, "SECRETS_MASTER_KEY", HERE)
+    assert main._restore([str(archive), "--identity", str(key)]) == 0
+    assert KeyStore(Config.SECRETS_FILE, HERE).load() == {"PROVIDER_OPENAI_API_KEY": "sk-from-there"}
 
 
 def test_check_changes_nothing_and_runs_while_the_service_has_the_database_open(here, tmp_path):

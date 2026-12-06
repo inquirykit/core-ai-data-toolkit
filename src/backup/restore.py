@@ -117,6 +117,10 @@ def _checked(tar: tarfile.TarFile) -> dict[str, Any]:
         raise RestoreError(f"The archive has no backup manifest ({MANIFEST})")
     if manifest.get("format") != FORMAT:
         raise RestoreError(f"This is a backup of format {manifest.get('format')!r}; this service reads {FORMAT}")
+    recipients = manifest.get("recipients", [])
+    if not isinstance(manifest.get("version"), str) or not (
+            isinstance(recipients, list) and all(isinstance(r, str) for r in recipients)):
+        raise RestoreError("The archive's manifest is not one a backup writes (its version or recipients)")
     named = {f["path"]: f for f in manifest["files"]}
     if "keys" in manifest:
         named[KEYS] = manifest["keys"]

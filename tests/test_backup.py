@@ -425,6 +425,12 @@ def _skipping(name, data):
     return json.dumps({**manifest, "skipped": [{"path": "secrets.json", "error": "shrank"}]}).encode()
 
 
+def _manifest(data, **fields):
+    """The manifest with ``fields`` changed, None dropping one."""
+    manifest = {**json.loads(data), **fields}
+    return json.dumps({k: v for k, v in manifest.items() if v is not None}).encode()
+
+
 @pytest.mark.parametrize("change, said", [
     (lambda name, data: b"other" if name == "secrets.json" else data, "not the file"),
     (lambda name, data: None if name == MANIFEST else data, "no backup manifest"),
@@ -436,6 +442,10 @@ def _skipping(name, data):
     # A skipped member is let through, but not unpacked (above), and a manifest of a format to come is refused
     (lambda name, data: _skipping(name, data) if name == MANIFEST else data, None),
     (lambda name, data: json.dumps({**json.loads(data), "format": 3}).encode() if name == MANIFEST else data, "format"),
+    # What a restore prints once done: a forged manifest's is refused before
+    (lambda name, data: _manifest(data, version=None) if name == MANIFEST else data, "version or recipients"),
+    (lambda name, data: _manifest(data, recipients=5) if name == MANIFEST else data, "version or recipients"),
+    (lambda name, data: _manifest(data, recipients=[{}]) if name == MANIFEST else data, "version or recipients"),
 ])
 def test_a_damaged_archive_is_refused_before_anything_moves(tmp_path, change, said):
     archive = _archive(tmp_path, {"secrets.json": b"{}"})

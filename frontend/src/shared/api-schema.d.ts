@@ -650,8 +650,8 @@ export interface paths {
         get?: never;
         /**
          * Put Model
-         * @description Create or replace a model's entry: its task and its backend. 403 for a command
-         *     (``cmd``, ``env``) the file does not give, unless MODEL_SERVERS_ALLOW_COMMANDS.
+         * @description Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does
+         *     not give, unless MODEL_SERVERS_ALLOW_COMMANDS.
          */
         put: operations["put_model_admin_model_servers_models__model_id__put"];
         post?: never;
@@ -723,7 +723,8 @@ export interface paths {
         /**
          * Put Provider Key
          * @description Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every
-         *     request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY).
+         *     request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503
+         *     without a master key (SECRETS_MASTER_KEY).
          */
         put: operations["put_provider_key_admin_model_servers_providers__name__key_put"];
         post?: never;

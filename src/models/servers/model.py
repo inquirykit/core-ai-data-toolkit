@@ -311,7 +311,7 @@ class ServerModel(BaseModel):
             raise TryNextBackend(f"{self.model_id}: {self.server.label()} stopped answering ({e})") from e
         except (httpx.RemoteProtocolError, httpx.ReadError) as e:
             if self.ended or not self.is_loaded:
-                # Another request found the server gone or refusing, and the cache dropped this instance, closing its
+                # Another request found the server gone or the entry changed, and the cache dropped this instance, closing its
                 # connections under this one (``ended`` is put back once it is unloaded): on, as that one went.
                 raise TryNextBackend(f"{self.model_id}: {self.server.label()} was dropped meanwhile") from e
             await self._seen_ending()

@@ -10,8 +10,8 @@
 # is refused (503, saying why) when it cannot serve the model:
 #   provider / url  a server that already runs (Ollama, LM Studio, a GPU box).
 #                   It must answer health_path. When that is a model list
-#                   (/v1/models) without upstream_model, it is tried all the
-#                   same, with a warning in the log.
+#                   (/v1/models) that does not list upstream_model, the
+#                   server is tried all the same, with a warning in the log.
 #   cmd             a server this service starts on the first request and
 #                   stops when the cache evicts it (or after MODEL_IDLE_TIMEOUT).
 #                   Its program must be installed.

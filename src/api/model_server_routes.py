@@ -122,7 +122,8 @@ async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> 
 @router.put("/providers/{name}/key", **responses.answering(responses.ModelServers))
 async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, body: SecretRequest) -> dict[str, Any]:
     """Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every
-    request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY)."""
+    request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503
+    without a master key (SECRETS_MASTER_KEY)."""
     store = _store()
     if name not in (await asyncio.to_thread(store.effective)).providers:
         raise NotFound(f"No provider named {name!r}")
@@ -132,8 +133,8 @@ async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, bo
 
 @router.put("/models/{model_id:path}", **responses.answering(responses.ModelServers))
 async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> dict[str, Any]:
-    """Create or replace a model's entry: its task and its backend. 403 for a command
-    (``cmd``, ``env``) the file does not give, unless MODEL_SERVERS_ALLOW_COMMANDS."""
+    """Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does
+    not give, unless MODEL_SERVERS_ALLOW_COMMANDS."""
     store = _store()
     await asyncio.to_thread(store.save_model, model_id, entry)
     return await _applied(manager, store)

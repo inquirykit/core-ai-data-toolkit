@@ -161,7 +161,7 @@ def test_server_that_fails_to_start_is_reported():
             await mgr.run_inference("local/broken", "text-generation", chat("hi"))
         assert "exited with code 7" in str(failed.value.__cause__)
         assert mgr.get_cache_status()["cache_size"] == 0
-        # Its only backend is not skipped afterwards: the next request tries it again.
+        # Nothing is remembered of it: the next request tries it again.
         with pytest.raises(LoadFailed) as failed:
             await mgr.run_inference("local/broken", "text-generation", chat("hi"))
         assert "exited with code 7" in str(failed.value.__cause__)
@@ -621,10 +621,12 @@ def test_a_refusal_that_comes_after_the_entry_changed_goes_to_the_entry_as_it_is
     async def scenario():
         mgr = ModelManager(device="cpu")
         await mgr.load_model("local/chat", "text-generation")
-        request = asyncio.create_task(mgr.run_inference("local/chat", "text-generation", chat("hi")))
+        # The first refusal drops the instance under the others in flight, which go on to the new entry too.
+        requests = [asyncio.create_task(mgr.run_inference("local/chat", "text-generation", chat(f"q{i}")))
+                    for i in range(6)]
         await asyncio.sleep(0.05)
         serve(**{"local/chat": {"upstream_model": "edited"}})
-        assert "model=edited" in (await request)["result"].text
+        assert all("model=edited" in out["result"].text for out in await asyncio.gather(*requests))
 
     run(scenario)
 

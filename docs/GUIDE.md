@@ -2401,8 +2401,10 @@ memory_gb = 3.5
 When `qwen3.5-4b` loads, its backend is checked first: Ollama must answer.
 If it does not, the request is a 503 saying so (`nothing answers at
 http://127.0.0.1:11434`), and an eval run or a workflow stops there rather
-than send every row on to fail. A started server, such as `qwen3.5-4b-mlx`'s,
-must be installed; one that then fails to start fails the load, saying why.
+than send every row on to fail. One that answers without listing
+`qwen3.5:4b` is tried all the same, with a warning in the log. A started
+server, such as `qwen3.5-4b-mlx`'s, must be installed; one that then fails to
+start fails the load (a 503; the log says why).
 If Ollama stops answering later, the model is dropped and the request tried
 once more, which loads it again: answered if Ollama is back, a 503 if not.
 When a server answers a request 401, 403 or 404 (it refuses the key, or has
@@ -2410,8 +2412,7 @@ no `qwen3.5:4b`), that request is a 503 saying what the server answered, and
 nothing else is ended, as such a refusal may be that request's own. Any other
 refusal, a field of `extra` the server does not take say, is that request's
 400. Each response names the backend that answered (`backend`,
-`toolkit.backend` in `/v1` replies), and so does its trace, so evals can tell
-Ollama's weights from MLX's.
+`toolkit.backend` in `/v1` replies), and so does its trace.
 
 The cache treats a model server like any other model: it counts `memory_gb`
 against `MAX_MEMORY_GB` (a server elsewhere counts 0 unless it says), evicts

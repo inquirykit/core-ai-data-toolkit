@@ -749,7 +749,7 @@ it holds the saved API keys in plain text.
 
 ```bash
 tar --zstd -xf backup-20261121-030000.tar.zst
-age -d -i key.txt backup-20261121-030000.tar.zst.age | zstd -d | tar -x --exclude backup-keys.json
+age -d -i key.txt backup-20261121-030000.tar.zst.age | zstd -d | tar -xf - --exclude backup-keys.json
 ```
 
 ## Example usage

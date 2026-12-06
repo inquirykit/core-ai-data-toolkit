@@ -194,7 +194,7 @@ function RestoreCard({ folder, sealed }: { folder: string; sealed: boolean }) {
     "# in the container, running:",
     `docker compose exec${sealed ? " -T" : ""} core-ai-data-toolkit python main.py restore --check ${name}${sealed ? " --identity - < key.txt" : ""}`,
     "# by hand, without the service:",
-    sealed ? `age -d -i key.txt ${name} | zstd -d | tar -x --exclude backup-keys.json` : `tar --zstd -xf ${name}`,
+    sealed ? `age -d -i key.txt ${name} | zstd -d | tar -xf - --exclude backup-keys.json` : `tar --zstd -xf ${name}`,
   ];
   return (
     <Card className="gap-4">

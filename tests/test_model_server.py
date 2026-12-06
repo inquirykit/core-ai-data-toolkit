@@ -10,7 +10,7 @@ import pytest
 from models import memory, registry, servers
 from models.manager import LoadFailed, ModelManager
 from models.servers import ServerModel, parse_specs
-from models.servers.entries import Provider, parse_entry
+from models.servers.entries import Provider, ServerStore, parse_entry
 from tests.fakes import FakeModel, registered
 from tests.waits import until_async
 
@@ -186,6 +186,33 @@ def test_sleep_mode_keeps_the_process_and_wakes_it():
         assert process.returncode is not None
 
     run(scenario)
+
+
+def test_an_edit_to_a_loaded_sleep_mode_entry_stops_its_server():
+    """Its server runs the old entry's command, so the unload that the edit brings stops it rather than put it to
+    sleep for the new entry to wake."""
+    serve(**{"local/sleepy": {"on_evict": "sleep"}})
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")
+        await mgr.run_inference("local/sleepy", "text-generation", chat("hi"))
+        process = mgr.cache.get_model("local/sleepy:text-generation").process
+        # Edited as /admin does: saved, then the files read again.
+        store.save_model("local/sleepy", parse_entry("local/sleepy", {
+            "task": "text-generation", **STARTED, "on_evict": "sleep", "upstream_model": "edited"}))
+        await servers.reload(mgr.cache)
+        assert process.returncode is not None and "local/sleepy" not in servers._sleeping
+        out = await mgr.run_inference("local/sleepy", "text-generation", chat("again"))
+        assert "model=edited" in out["result"].text
+        assert mgr.cache.get_model("local/sleepy:text-generation").process is not process
+
+    from core.config import Config
+
+    store = ServerStore(Config.MODEL_SERVERS_FILE, Config.MODEL_SERVERS_SAVED_FILE, allow_commands=True)
+    try:
+        run(scenario)
+    finally:
+        Path(Config.MODEL_SERVERS_SAVED_FILE).unlink(missing_ok=True)
 
 
 def test_a_sleeping_server_whose_wake_is_cancelled_is_stopped(monkeypatch):

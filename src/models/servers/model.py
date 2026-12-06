@@ -283,9 +283,10 @@ class ServerModel(BaseModel):
         process = getattr(self, "process", None)
         if process is None:
             return
-        # Only a server that started properly sleeps; one that failed to start is stopped.
+        # Only a server that started properly sleeps, and only for the entry it runs: one that failed to start is
+        # stopped, and so is one whose entry changed or went since it loaded, which the next load would wake.
         asleep = (
-            self.server.on_evict == "sleep" and self.is_loaded
+            self.server.on_evict == "sleep" and self.is_loaded and _specs.get(self.model_id) == self.spec
             and process.returncode is None and await processes.sleep(self.model_id, process, client.base_url)
         )
         if not asleep:

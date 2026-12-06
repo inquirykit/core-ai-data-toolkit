@@ -2397,18 +2397,19 @@ When `qwen3.5-4b` loads, each backend is probed and the first that can serve
 it is used until the model unloads: Ollama if it answers and lists
 `qwen3.5:4b`, else the MLX server, which the service starts and waits for.
 The choice is made at load time, not per request, because the memory the
-model counts depends on it and a streamed reply cannot switch servers. The
-load ends with one small request (a one-token chat, a one-word embedding), so
-a server that answers but has no `qwen3.5:4b`, or refuses a field of `extra`,
-fails the load once with what the server said, and an eval run or a workflow
-stops there rather than send every row on to fail. If a started server fails
-to start or that request, the next backend is tried, and the failed one is
-skipped for a minute. If Ollama stops answering later, the model is
-dropped and the request runs again on the next backend. Each response names
-the backend that answered (`backend`, `toolkit.backend` in `/v1` replies),
-and so does its trace, so evals can tell Ollama's weights from MLX's. A
-single `cmd` or `url` beside `task`, without `backends`, still works as one
-backend.
+model counts depends on it and a streamed reply cannot switch servers. If a
+started server fails to start, the next backend is tried, and the failed one
+is skipped for a minute. If Ollama stops answering later, the model is
+dropped and the request runs again on the next backend. So it is when a
+server answers a request 401, 403 or 404 (it refuses the key, or has no
+`qwen3.5:4b`), and that backend is skipped for a minute too; with no backend
+left the request is a 503 saying what the server answered, and an eval run
+or a workflow stops there rather than send every row on to fail. Any other
+refusal, a field of `extra` the server does not take say, is that request's
+400. Each response names the backend that answered (`backend`,
+`toolkit.backend` in `/v1` replies), and so does its trace, so evals can tell
+Ollama's weights from MLX's. A single `cmd` or `url` beside `task`, without
+`backends`, still works as one backend.
 
 The cache treats a model server like any other model: it counts `memory_gb`
 against `MAX_MEMORY_GB` (a server elsewhere counts 0 unless it says), evicts

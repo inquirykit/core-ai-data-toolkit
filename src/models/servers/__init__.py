@@ -21,17 +21,17 @@ model is unloaded:
 - a cmd backend's program must be installed;
 - a hub backend needs a model file that serves its ID for the task.
 
-A server's load ends with one small request of the task, sent as every
-request is (speech-to-text excepted: it would need a sound), so a server that
-answers but cannot serve the entry (a model it does not have, a field of
-``extra`` it refuses) fails the load once, saying what it answered, rather
-than every request after it. A cmd server that fails to start or that test,
-or a hub model that fails to load, is skipped for ``FAILED_COOLDOWN`` seconds,
-and the load moves on to the next backend (``TryNextBackend``; the manager
-resolves the entry again). With no backend left it is NoBackend (503), which
-stops an eval run or a workflow's page rather than fail each row. A url server that
-stops answering marks the model dead: the cache drops it, and the request is
-retried once, on whichever backend is chosen next.
+A cmd server that fails to start, or a hub model that fails to load, is
+skipped for ``FAILED_COOLDOWN`` seconds, and the load moves on to the next
+backend (``TryNextBackend``; the manager resolves the entry again). A url
+server that stops answering marks the model dead: the cache drops it, and the
+request is retried once, on whichever backend is chosen next. So does a
+server that answers a request 401, 403 or 404 (a key it refuses, a model it
+does not have), which every request after would meet too; that backend is
+skipped for ``FAILED_COOLDOWN`` seconds as well. With no backend left it is
+NoBackend (503), naming what the server answered, which stops an eval run or
+a workflow's page rather than fail each row. Any other refusal (a 400) is the
+request's own. A load itself sends the server nothing.
 
 The cache holds what runs the chosen backend, under the entry's ID: a
 ServerModel, which talks to a server, or a hub backend's model itself. To the
@@ -61,5 +61,5 @@ from .entries import (  # noqa: F401  (the names the rest of the service uses, t
 from .model import NoBackend, ServerModel, probe  # noqa: F401
 from .processes import _free_port, _processes, _sleeping, stop_all  # noqa: F401
 from .registry import (  # noqa: F401
-    configured, load_configured, register_specs, reload, restored, serving, specs,
+    configured, key_changed, load_configured, register_specs, reload, restored, serving, specs,
 )

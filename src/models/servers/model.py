@@ -21,7 +21,7 @@ from ..base import BaseModel, Resolved, TryNextBackend
 from ..cache import CapacityError
 from . import processes
 from .entries import Backend, ServerSpec, provider_key, with_provider, without_credentials
-from .openai_client import OpenAIClient, bearer
+from .openai_client import CannotServe, OpenAIClient, bearer
 from .processes import _sleeping
 from .registry import _failed, _providers, _specs
 
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 # Seconds a url backend has to answer when probed: a hosted service's model list is long and comes over the internet.
 PROBE_TIMEOUT = 5.0
-# Seconds a backend that failed to start is skipped for, when the model has another.
+# Seconds a backend that failed to start, or refused the model (a 401, 403 or 404), is skipped for.
 FAILED_COOLDOWN = 60.0
 
 
@@ -56,7 +56,7 @@ class Probe:
 
 
 def _cooling(model_id: str, index: int) -> tuple[float, str] | None:
-    """(seconds since this backend failed to start, why) while it is still skipped; else None."""
+    """(seconds since this backend failed, why) while it is still skipped; else None."""
     failed = _failed.get((model_id, index))
     if failed is None:
         return None
@@ -165,7 +165,7 @@ async def _probe(spec: ServerSpec, index: int) -> Probe:
     cooling = _cooling(spec.model_id, index)
     if cooling is not None:
         ago, why = cooling
-        probe.detail = f"failed to start {ago:.0f} s ago ({why}); skipped for {FAILED_COOLDOWN - ago:.0f} s more"
+        probe.detail = f"failed {ago:.0f} s ago ({why}); skipped for {FAILED_COOLDOWN - ago:.0f} s more"
         return probe
     if backend.cmd:
         return _probe_cmd(spec, backend, probe)
@@ -199,14 +199,17 @@ class Chosen(Resolved):
         try:
             await self.model.start()
         except Exception as e:
-            others = [i for i in range(len(self.spec.backends))
-                      if i != self.index and _cooling(self.model_id, i) is None]
-            if not others:
+            if not _another(self.spec, self.index):
                 raise
             _failed[(self.model_id, self.index)] = (time.monotonic(), str(e)[:300])
             label = self.spec.backends[self.index].label()
             raise TryNextBackend(f"{self.model_id}: {label} failed ({e}); trying the next backend") from e
         logger.info("%s is served by %s", self.model_id, self.model.backend)
+
+
+def _another(spec: ServerSpec, index: int) -> bool:
+    """Whether a backend of ``spec`` other than ``index`` is not being skipped."""
+    return any(i != index and _cooling(spec.model_id, i) is None for i in range(len(spec.backends)))
 
 
 # -------------------------------------------------------------------- model
@@ -244,15 +247,16 @@ class ServerModel(BaseModel):
             if probes[index].state == "unlisted":
                 logger.warning("%s: %s %s; using it, as no other backend can serve it",
                                model_id, probes[index].label, probes[index].detail)
-            model = cls(model_id, task, device, options, backend=backend, label=label, peer=probes[index].peer)
+            model = cls(model_id, task, device, options, backend=backend, index=index, label=label,
+                        peer=probes[index].peer)
         estimate = int(backend.memory_gb * memory.GB) if backend.memory_gb else await model.estimate_bytes()
         return Chosen(model, model_id, estimate, spec=spec, index=index)
 
     def __init__(self, model_id: str, task: str, device: str, options: dict[str, Any], *, backend: Backend,
-                 label: str, peer: bool):
+                 index: int, label: str, peer: bool):
         super().__init__(model_id, task, device, options)
-        # The backend's settings, the provider's filled in.
-        self.server = backend
+        # The backend's settings, the provider's filled in, and its place in the entry.
+        self.server, self.index = backend, index
         self.max_concurrency = backend.max_concurrency
         self.backend = self._first_hop = label
         self.peer = peer
@@ -332,33 +336,6 @@ class ServerModel(BaseModel):
         if backend.cmd:
             # A server elsewhere already answered its probe.
             await processes.wait_ready(self.model_id, self.client.http, backend, process)
-        await self._try_one()
-
-    async def _try_one(self) -> None:
-        """One small request of the task, sent as every request is, so a server that answers but cannot serve this
-        entry (a model it does not have, a field of ``extra`` it refuses, a key not allowed that model) fails the
-        load once, saying what the server said, rather than every request after it: an eval run or a workflow would
-        otherwise send each row on, to fail in turn. NoBackend (503), as no backend can serve the entry: a run
-        stops, and an entry with another backend moves on to it. Speech-to-text is not tried: it would need a sound
-        to send."""
-        from .. import contracts
-
-        tries = {
-            "text-generation": lambda request: self.client.chat(request, None),
-            "vision-language": lambda request: self.client.chat(request, None),
-            "embedding": self.client.embed,
-            "rerank": self.client.rerank,
-        }
-        samples = {"embedding": {"texts": ["test"]}, "rerank": {"query": "test", "documents": ["test"]}}
-        contract = contracts.get(self.task)
-        if self.task not in tries or contract is None:
-            return
-        request = contract.parse_input(samples.get(self.task, {"text": "Say OK.", "max_length": 1}))
-        try:
-            await tries[self.task](request)
-        except (ValueError, RuntimeError) as e:  # what the server answered (openai_client's _raise_for_status)
-            raise NoBackend(f"{self.model_id}: {self.server.label()} answers, but not a request of {self.task} for "
-                            f"{self._upstream} ({e})", FAILED_COOLDOWN / 2) from e
 
     async def unload(self) -> None:
         client = getattr(self, "client", None)
@@ -398,12 +375,28 @@ class ServerModel(BaseModel):
         except (httpx.RemoteProtocolError, httpx.ReadError):
             await self._seen_ending()
             raise
+        except CannotServe as e:
+            raise self._cannot_serve(e) from e
         # Another toolkit says which of its backends answered: ours goes on to it (none: a model of its own).
         hop = self.client.toolkit
         if hop is not None:
             self.peer = True
             self.backend = f"{self._first_hop} → {hop.get('backend') or 'in-process'}"
         return result
+
+    def _cannot_serve(self, e: CannotServe) -> Exception:
+        """The server refused the model itself (a 401, 403 or 404: a key it does not take, a model it does not have),
+        as every request after would find. This instance is dropped (the cache sees it gone) and its backend skipped
+        for FAILED_COOLDOWN seconds; the request is tried once more on another backend (``TryNextBackend``), or, with
+        none left, refused as NoBackend (503), which stops an eval run or a workflow's page rather than fail each
+        row."""
+        self._gone = True
+        _failed[(self.model_id, self.index)] = (time.monotonic(), str(e)[:300])
+        said = f"{self.model_id}: {self.server.label()} cannot serve it ({e})"
+        spec = _specs.get(self.model_id)  # None: the entry was removed meanwhile
+        if spec is not None and _another(spec, self.index):
+            return TryNextBackend(f"{said}; trying the next backend")
+        return NoBackend(said, FAILED_COOLDOWN / 2)
 
     @property
     def _upstream(self) -> str:

@@ -123,12 +123,14 @@ def test_server_starts_on_demand_answers_streams_and_stops():
 
 
 def test_server_refusal_is_a_client_error():
+    # The request's own: the model stays loaded for the next.
     serve(**{"local/chat": {}})
 
     async def scenario():
         mgr = ModelManager(device="cpu")
         with pytest.raises(ValueError, match="answered 400"):
             await mgr.run_inference("local/chat", "text-generation", chat("bad"))
+        assert (await mgr.run_inference("local/chat", "text-generation", chat("hi")))["cold_start"] is False
 
     run(scenario)
 
@@ -587,21 +589,25 @@ def test_server_that_fails_to_start_moves_on_to_the_next_backend():
     run(scenario)
 
 
-@pytest.mark.parametrize("task, request_", [
-    ("text-generation", chat("hi")),
-    ("embedding", {"texts": ["hi"]}),
-    ("rerank", {"query": "hi", "documents": ["a"]}),
+@pytest.mark.parametrize("task, request_, streamed", [
+    ("text-generation", chat("hi"), False),
+    ("text-generation", chat("hi"), True),
+    ("text-generation", {"text": "hi", "logprobs": 1}, False),
+    ("embedding", {"texts": ["hi"]}, False),
+    ("rerank", {"query": "hi", "documents": ["a"]}, False),
 ])
-def test_a_server_that_cannot_serve_the_entry_fails_its_load_once_saying_why(task, request_):
-    # The server starts and answers, but has no such model: the load fails on its test request, as NoBackend (503),
-    # which stops an eval run or a workflow (CapacityError: see test_evals' busy model) rather than fail each row.
+def test_a_server_that_cannot_serve_the_entry_ends_it_at_its_first_request_saying_why(task, request_, streamed):
+    # The server starts and answers, but has no such model (a 404): the request is NoBackend (503), which stops an
+    # eval run or a workflow rather than fail each row, the server is stopped, and the backend is skipped a while.
     serve(**{"local/m": {"task": task, "upstream_model": "missing-model"}})
 
     async def scenario():
         mgr = ModelManager(device="cpu")
-        with pytest.raises(servers.NoBackend, match="answers, but not a request of .*model 'missing-model' not found"):
+        with pytest.raises(servers.NoBackend, match="cannot serve it .*answered 404: .*model 'missing-model' not found"):
+            await mgr.run_inference("local/m", task, request_, on_text=(lambda _: None) if streamed else None)
+        assert mgr.get_cache_status()["model_details"] == {} and not servers._processes
+        with pytest.raises(servers.NoBackend, match="skipped for"):
             await mgr.run_inference("local/m", task, request_)
-        assert mgr.get_cache_status()["model_details"] == {}
 
     run(scenario)
 
@@ -617,6 +623,105 @@ def test_a_server_that_cannot_serve_the_entry_moves_it_on_to_the_next_backend():
         assert chosen == 1 and probes[0].state == "unavailable" and "not found" in probes[0].detail
 
     run(scenario)
+
+
+def test_a_server_that_refuses_the_key_is_as_one_without_the_model(monkeypatch):
+    # The probe passes (as a server whose model list needs no key does), the request is a 401.
+    urls_answer(monkeypatch)
+    locked, locked_proc = start_fake("--key", "K")
+    port, proc = start_fake()
+    try:
+        serve(**{"local/alone": {"backends": [{"url": f"http://127.0.0.1:{locked}"}]},
+                 "local/chat": {"backends": [{"url": f"http://127.0.0.1:{locked}"},
+                                             {"url": f"http://127.0.0.1:{port}"}]}})
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            with pytest.raises(servers.NoBackend, match="answered 401: .*wrong key"):
+                await mgr.run_inference("local/alone", "text-generation", chat("hi"))
+            out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
+            assert out["backend"] == f"http://127.0.0.1:{port}: local/chat"
+
+        run(scenario)
+    finally:
+        locked_proc.kill()
+        proc.kill()
+
+
+def test_a_load_sends_the_server_nothing():
+    # A base model on vLLM: its chat is refused (no chat template), its completions answered, and the entry loads.
+    port, proc = start_fake()
+    try:
+        serve(**{"local/base": {"backends": [{"url": f"http://127.0.0.1:{port}", "upstream_model": "base-model"}]}})
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            await mgr.load_model("local/base", "text-generation")
+            async with httpx.AsyncClient() as http:
+                assert (await http.get(f"http://127.0.0.1:{port}/v1/models")).json()["posts"] == 0
+            out = await mgr.run_inference("local/base", "text-generation", {"text": "hi", "logprobs": 1})
+            assert out["result"].text == " echo: hi"
+            with pytest.raises(ValueError, match="answered 400: .*no chat template"):
+                await mgr.run_inference("local/base", "text-generation", chat("hi"))
+
+        run(scenario)
+    finally:
+        proc.kill()
+
+
+def test_a_load_does_not_wait_on_the_server(monkeypatch):
+    # A server that takes the connection and never answers: the entry loads at once, and only a request waits on it.
+    import socket
+
+    urls_answer(monkeypatch)
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        port = silent.getsockname()[1]
+        serve(**{"local/chat": {"backends": [{"url": f"http://127.0.0.1:{port}", "request_timeout": 30}]}})
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            await asyncio.wait_for(mgr.load_model("local/chat", "text-generation"), 5)
+            assert mgr.model_state("local/chat", "text-generation") == "loaded"
+
+        run(scenario)
+
+
+def test_an_eval_run_over_a_server_without_the_model_stops_at_one_request(own_db):
+    from db.graph import GraphStore
+    from db.tables import TableStore
+    from evals.runner import RunExecutor
+    from evals.store import EvalStore
+    from tasks.runner import TaskRunner
+    from tasks.schedule import Scheduler
+    from tasks.store import TaskStore
+
+    port, proc = start_fake()
+    try:
+        serve(**{"local/m": {"backends": [{"url": f"http://127.0.0.1:{port}", "upstream_model": "missing-model"}]}})
+
+        async def scenario():
+            store = EvalStore(own_db, GraphStore(own_db))
+            dataset = await store.create_dataset("d")
+            await store.add_examples(dataset["id"], [{"input": {"text": f"q{i}"}} for i in range(40)])
+            run_ = await store.create_run(dataset["id"], {"model_id": "local/m", "task": "text-generation"})
+            tasks = TaskRunner(TaskStore(own_db, TableStore(own_db)))
+            runner = RunExecutor(store, manager=ModelManager(device="cpu"), tasks=tasks, scheduler=Scheduler(tasks))
+            await runner.submit(run_["id"])
+            await tasks.start()
+
+            async def waiting():
+                task = await tasks.find("run", run_["id"])
+                return task if task["status"] == "queued" and task["retried"] == 1 else None
+
+            task = await until_async(waiting, 10, "the run was never queued for its retry")
+            await tasks.stop()
+            return task, await store.items(run_["id"])
+
+        task, items = run(scenario)
+        assert "model 'missing-model' not found" in task["error"] and items == []
+        assert httpx.get(f"http://127.0.0.1:{port}/v1/models").json()["posts"] == 1
+    finally:
+        proc.kill()
 
 
 def test_server_that_goes_away_is_replaced_and_the_request_retried():
@@ -800,7 +905,7 @@ def test_a_hub_backend_that_fails_to_load_moves_the_entry_on_to_the_next():
             out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
             assert out["backend"] == "in-process: org/small"
             probes, chosen = await servers.probe(servers.specs()["local/chat"])
-            assert chosen == 1 and "failed to start" in probes[0].detail and "no weights" in probes[0].detail
+            assert chosen == 1 and "failed 0 s ago" in probes[0].detail and "no weights" in probes[0].detail
             # With no other backend, the load's own error.
             with pytest.raises(LoadFailed) as failed:
                 await mgr.run_inference("alone", "text-generation", chat("hi"))

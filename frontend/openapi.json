@@ -22124,7 +22124,7 @@
     },
     "/admin/model-servers/providers/{name}/key": {
       "put": {
-        "description": "Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every\nrequest to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without\na master key (SECRETS_MASTER_KEY).",
+        "description": "Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every\nrequest to the provider from now on, loaded models included, and a backend skipped for refusing the old one is\ntried again. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY).",
         "operationId": "put_provider_key_admin_model_servers_providers__name__key_put",
         "parameters": [
           {

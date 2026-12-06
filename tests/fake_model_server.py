@@ -10,7 +10,9 @@ JSON object when given a response_format), /v1/embeddings, /v1/rerank and
 Ollama's unload (/api/generate with keep_alive 0). A chat's top_k shows in
 the reply. A user message "crash" makes it exit mid-request; --fail makes it
 exit at once; a request for a model named missing... is a 404, as Ollama answers
-one it has not pulled; --key K makes it answer 401 to a request without K as its bearer
+one it has not pulled, and a chat with one named base... a 400, as vLLM answers
+a model with no chat template; "posts" in the model list counts the POSTs
+answered; --key K makes it answer 401 to a request without K as its bearer
 token, --basic USER:PASS to one without them as basic auth; --toolkit makes it answer as another toolkit does: its model list says it
 owns the models, and each reply says which of its backends answered (BACKEND,
 or none: a model of its own).
@@ -25,7 +27,7 @@ import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-STATE = {"asleep": False, "requests": 0, "unloaded": []}
+STATE = {"asleep": False, "requests": 0, "posts": 0, "unloaded": []}
 # With --key or --basic, every request needs it: as a bearer token, or as basic auth.
 WANTED = {"auth": None}
 # With --toolkit, the backend its replies say answered (None: a model of its own); absent, it is no toolkit.
@@ -82,6 +84,7 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         if self._refused():
             return
+        STATE["posts"] += 1
         if self.path == "/v1/audio/transcriptions":
             return self._transcribe(raw)
         body = json.loads(raw or b"{}")
@@ -112,6 +115,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._complete(body)
         if self.path != "/v1/chat/completions":
             return self._json(404, {"error": "not found"})
+        if body["model"].startswith("base"):
+            return self._json(400, {"error": "this model has no chat template"})
         if STATE["asleep"]:
             return self._json(503, {"error": "asleep"})
         STATE["requests"] += 1

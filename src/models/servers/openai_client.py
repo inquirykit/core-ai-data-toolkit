@@ -23,6 +23,11 @@ from ..contracts import EmbeddingOutput, GeneratedText, RerankOutput, ToolCall, 
 from .entries import provider_key
 
 
+class CannotServe(ValueError):
+    """The server answered 401, 403 or 404: it cannot serve this model at all (a key it refuses, a model it does not
+    have), not only this request. ServerModel ends its backend on it (models/servers/model.py)."""
+
+
 def bearer(provider: str | None) -> Callable[[Any], Any] | None:
     """What signs requests to ``provider``, for httpx's ``auth``; None for a server that is no provider. The key is read
     at each request, so one saved in /admin works at once, on models already loaded too."""
@@ -255,6 +260,8 @@ async def _raise_for_status(response: Any) -> None:
         return
     body = (await response.aread()).decode(errors="replace")[:500]
     message = f"model server answered {response.status_code}: {body}"
+    if response.status_code in (401, 403, 404):
+        raise CannotServe(message)
     # The server refused this request (a client error); anything else is ours.
     if 400 <= response.status_code < 500:
         raise ValueError(message)

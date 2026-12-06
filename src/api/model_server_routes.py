@@ -122,12 +122,13 @@ async def delete_provider(manager: deps.Manager, keys: deps.Keys, name: str) -> 
 @router.put("/providers/{name}/key", **responses.answering(responses.ModelServers))
 async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, body: SecretRequest) -> dict[str, Any]:
     """Save a provider's API key, encrypted, or with an empty value remove it. It is sent as a bearer token with every
-    request to the provider from now on, loaded models included. 409 when the server's environment sets it, 503 without
-    a master key (SECRETS_MASTER_KEY)."""
+    request to the provider from now on, loaded models included, and a backend skipped for refusing the old one is
+    tried again. 409 when the server's environment sets it, 503 without a master key (SECRETS_MASTER_KEY)."""
     store = _store()
     if name not in (await asyncio.to_thread(store.effective)).providers:
         raise NotFound(f"No provider named {name!r}")
     await save_secret(keys, key_variable(name), body.value.strip(), provider=True)
+    servers.key_changed(name)
     return await _listing(manager, store)
 
 

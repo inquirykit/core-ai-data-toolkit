@@ -7,8 +7,9 @@ them again after an edit in /admin, and tests add entries with
 register_specs(). Each time, the entries are registered with ServerModel
 (models/servers/model.py) last, after registry.unregister dropped the old
 registrations, so they win over model files claiming the same IDs. The
-backends that failed to start are kept here too (ServerModel skips one for a
-while), and forgotten when their entry changes.
+backends that failed to start or refused the model are kept here too
+(ServerModel skips one for a while), and forgotten when their entry, or their
+provider's key, changes.
 """
 
 import contextlib
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 _providers: dict[str, Provider] = {}
 _specs: dict[str, ServerSpec] = {}
-# (model ID, backend index) -> when it failed to start (time.monotonic()) and why.
+# (model ID, backend index) -> when it failed to start or refused the model (time.monotonic()) and why.
 _failed: dict[tuple[str, int], tuple[float, str]] = {}
 
 
@@ -85,6 +86,15 @@ def apply(providers: dict[str, Provider], specs: dict[str, ServerSpec]) -> list[
         del _failed[key]
     _register()
     return changed
+
+
+def key_changed(provider: str) -> None:
+    """Forget the failures of the backends on ``provider``, whose API key was just saved: one it refused (a 401) may
+    take the new key."""
+    for model_id, index in list(_failed):
+        spec = _specs.get(model_id)
+        if spec is not None and index < len(spec.backends) and spec.backends[index].provider == provider:
+            del _failed[(model_id, index)]
 
 
 @contextmanager

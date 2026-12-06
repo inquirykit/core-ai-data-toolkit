@@ -246,6 +246,27 @@ def test_a_sealed_backup_opens_with_the_identity_and_holds_the_saved_keys(client
         check(f, identities(str(x25519.Identity.generate())))
 
 
+@pytest.mark.parametrize("sealed", [False, True])
+def test_what_a_restore_by_hand_left_in_the_data_folder_is_not_packed(client, monkeypatch, sealed):
+    """tar -x of an archive leaves its manifest, and its keys without --exclude, in the data folder: the next backup
+    packs neither, so it reads back, and a plain one never holds the opened keys."""
+    identity = x25519.Identity.generate()
+    if sealed:
+        monkeypatch.setattr(client.app.state.backups, "recipients", [str(identity.to_public())])
+    left = [Config.DATA_DIR / MANIFEST, Config.DATA_DIR / KEYS]
+    for path in left:
+        path.write_text('{"version": "0", "files": []}')
+    try:
+        assert client.post("/admin/backups").status_code == 202
+        name = _wait_for_backup(client)["result"]["name"]
+    finally:
+        for path in left:
+            path.unlink()
+    members = _members(Config.BACKUP_DIR / name, identities(str(identity)) if sealed else None)
+    assert list(members).count(MANIFEST) == 1 and json.loads(members[MANIFEST])["version"] != "0"
+    assert (KEYS in members) == sealed and b'"files": []' not in members.get(KEYS, b"")
+
+
 def test_a_recipient_that_would_not_seal_stops_startup(monkeypatch):
     monkeypatch.setenv("BACKUP_RECIPIENTS", "age1notakey")
     with pytest.raises(ValueError, match="BACKUP_RECIPIENTS='age1notakey' is not a valid value: .*mistyped"):

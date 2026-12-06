@@ -209,10 +209,13 @@ class Backups:
 
     def _left_out(self) -> builtins.list[Path]:
         """What of the data folder a backup does not pack: the backups, the live database and its write-ahead log
-        (the snapshot stands for them), what restores set aside, and the settings file, should it be in it."""
+        (the snapshot stands for them), what restores set aside, the settings file, should it be in it, and the
+        archive's own manifest and keys, which an archive unpacked by hand leaves there: packed, the manifest would
+        come before the archive's own, and the keys would be opened in a plain archive."""
         database = Path(self.database.path)
         return [self.folder, database, database.with_name(database.name + ".wal"),
-                *self.data_dir.glob("before-restore-*"), *([self.settings_file] if self.settings_file else [])]
+                *self.data_dir.glob("before-restore-*"), *([self.settings_file] if self.settings_file else []),
+                self.data_dir / archive.MANIFEST, self.data_dir / archive.KEYS]
 
     def _new_name(self, sealed: bool) -> str:
         """A name no backup has, sealed or not, and the folders made, with what an earlier backup left behind cleared:

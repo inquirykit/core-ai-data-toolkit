@@ -275,6 +275,10 @@ class BaseModel(ABC):
     def is_loaded(self) -> bool:
         return self._loaded
 
+    # Why the model can no longer answer, once ``alive`` is False: the detail of its drop in the model events (a
+    # model server's "gone" or "refused"); None says "crashed".
+    ended: str | None = None
+
     @property
     def alive(self) -> bool:
         """False once the model can no longer answer (its server died); the cache then drops it."""

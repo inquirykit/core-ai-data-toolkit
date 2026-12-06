@@ -231,7 +231,10 @@ class ServerModel(BaseModel):
         probes, index = await probe(spec)
         if index is None:
             reasons = "; ".join(f"{p.label}: {p.detail}" for p in probes)
-            raise NoBackend(f"{model_id}: no backend can serve it now ({reasons})", FAILED_COOLDOWN / 2)
+            # Retry-After: when the first backend skipped is tried again, if one is.
+            skips = [FAILED_COOLDOWN - c[0] for i in range(len(spec.backends)) if (c := _cooling(model_id, i))]
+            raise NoBackend(f"{model_id}: no backend can serve it now ({reasons})",
+                            min(skips, default=FAILED_COOLDOWN / 2))
         for p in probes[:index]:
             logger.info("%s: skipping %s (%s)", model_id, p.label, p.detail)
         backend = with_provider(spec.backends[index], _providers)
@@ -261,7 +264,7 @@ class ServerModel(BaseModel):
         self.backend = self._first_hop = label
         self.peer = peer
         self.upstream = None if backend.cmd else backend.provider or urlsplit(backend.url).netloc.rpartition("@")[2]
-        self._gone = False
+        self.ended: str | None = None
 
     @classmethod
     def prompts(cls, model_id: str, revision: str | None = None) -> dict[str, str]:
@@ -284,7 +287,7 @@ class ServerModel(BaseModel):
 
     @property
     def alive(self) -> bool:
-        if self._gone:
+        if self.ended:
             return False
         process = getattr(self, "process", None)
         return process is None or process.returncode is None
@@ -340,7 +343,7 @@ class ServerModel(BaseModel):
     async def unload(self) -> None:
         client = getattr(self, "client", None)
         if client is not None:
-            if self.server.on_evict == "unload" and self.is_loaded and not self._gone:
+            if self.server.on_evict == "unload" and self.is_loaded and not self.ended:
                 await processes.unload_upstream(client.http, self.server.label(), self._upstream)
             await client.aclose()
         process = getattr(self, "process", None)
@@ -370,12 +373,12 @@ class ServerModel(BaseModel):
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             # Nothing reached the server: it went away (Ollama quit, say). The cache drops this
             # instance and the manager retries the request once, on the backend chosen next.
-            self._gone = True
+            self.ended = "gone"
             raise TryNextBackend(f"{self.model_id}: {self.server.label()} stopped answering ({e})") from e
         except (httpx.RemoteProtocolError, httpx.ReadError) as e:
-            if self._gone or not self.is_loaded:
+            if self.ended or not self.is_loaded:
                 # Another request found the server gone or refusing, and the cache dropped this instance, closing its
-                # connections under this one (``_gone`` is put back once it is unloaded): on, as that one went.
+                # connections under this one (``ended`` is put back once it is unloaded): on, as that one went.
                 raise TryNextBackend(f"{self.model_id}: {self.server.label()} was dropped meanwhile") from e
             await self._seen_ending()
             raise
@@ -398,11 +401,11 @@ class ServerModel(BaseModel):
         said = f"{self.model_id}: {self.server.label()} cannot serve it ({e})"
         if _specs.get(self.model_id) != self.spec:
             # The entry was edited meanwhile: the request goes to it as it is now, and nothing of it is marked.
-            self._gone = True
+            self.ended = "reconfigured"
             return TryNextBackend(f"{said}; the entry has changed since")
         if not _another(self.spec, self.index):
             return NoBackend(said, FAILED_COOLDOWN / 2)
-        self._gone = True
+        self.ended = "refused"
         _failed[(self.model_id, self.index)] = (time.monotonic(), str(e)[:300])
         return TryNextBackend(f"{said}; trying the next backend")
 

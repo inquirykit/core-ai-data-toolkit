@@ -323,8 +323,8 @@ class ModelManager:
                 finally:
                     await self.cache.checkin(entry)
                     if not entry.model.alive:
-                        # Its server died: drop it, so the next request starts a new one.
-                        await self.cache.discard(model_key, entry, "crashed")
+                        # Its server died, went away or refused it: drop it, so the next request starts a new one.
+                        await self.cache.discard(model_key, entry, entry.model.ended or "crashed")
             # A model server on another toolkit has heard by now where that one went on to.
             backend = entry.model.backend
         except (Exception, asyncio.CancelledError) as e:

@@ -672,6 +672,25 @@ def test_a_refusal_that_comes_after_the_entry_changed_goes_to_the_entry_as_it_is
     run(scenario)
 
 
+def test_a_backend_dropped_for_a_refusal_says_so_and_retry_after_is_when_its_skip_ends():
+    serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-model"},
+                                         {"url": f"http://127.0.0.1:{servers._free_port()}"}]}})
+    events = []
+
+    class Monitor:
+        def record_event(self, kind, model_key, duration_ms=None, detail=None):
+            events.append((kind, detail))
+
+    async def scenario():
+        mgr = ModelManager(device="cpu", monitor=Monitor())
+        with pytest.raises(servers.NoBackend, match="skipped for") as refused:
+            await mgr.run_inference("local/chat", "text-generation", chat("hi"))
+        assert ("unload", "refused") in events
+        assert refused.value.retry_after == pytest.approx(servers.model.FAILED_COOLDOWN, abs=5)
+
+    run(scenario)
+
+
 def test_two_backends_that_refuse_are_a_503_then_skipped_for_a_third():
     # A request is tried twice: the second refusal is the service's (503), not a 500, and the next goes to the third.
     serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-1"},

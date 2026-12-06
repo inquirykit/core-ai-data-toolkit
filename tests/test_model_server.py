@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from core.errors import Unavailable
 from models import memory, registry, servers
 from models.manager import LoadFailed, ModelManager
 from models.servers import ServerModel, parse_specs
@@ -651,6 +652,22 @@ def test_requests_in_flight_when_a_backend_refuses_move_on_with_the_first():
         await mgr.load_model("local/chat", "text-generation")
         outs = await asyncio.gather(*(mgr.run_inference("local/chat", "text-generation", chat(f"q{i}")) for i in range(8)))
         assert all("model=second" in out["result"].text for out in outs)
+
+    run(scenario)
+
+
+def test_two_backends_that_refuse_are_a_503_then_skipped_for_a_third():
+    # A request is tried twice: the second refusal is the service's (503), not a 500, and the next goes to the third.
+    serve(**{"local/chat": {"backends": [{**STARTED, "upstream_model": "missing-1"},
+                                         {**STARTED, "upstream_model": "missing-2"},
+                                         {**STARTED, "upstream_model": "third"}]}})
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")
+        with pytest.raises(Unavailable, match="missing-2' not found"):
+            await mgr.run_inference("local/chat", "text-generation", chat("hi"))
+        out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
+        assert "model=third" in out["result"].text
 
     run(scenario)
 

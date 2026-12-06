@@ -314,9 +314,11 @@ class ModelManager:
                     results = await entry.line.run(requests, call, context.priority, grouped)
                     break
                 except TryNextBackend as e:
-                    # Its server went away before the request reached it: once more, on the backend chosen next.
+                    # Its server went away before the request reached it, or refused the model while another backend
+                    # was free: once more, on the backend chosen next. Twice is the service's, not this request's
+                    # (503): by the next request the refusing backends are skipped.
                     if attempt == 2:
-                        raise
+                        raise CapacityError(str(e)) from e
                     logger.warning("%s; trying again", e)
                 finally:
                     await self.cache.checkin(entry)

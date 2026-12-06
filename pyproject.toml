@@ -101,9 +101,11 @@ markers = [
 
 [tool.ruff.per-file-target-version]
 # Job processes run in their own environments, on Python 3.13 (scripts/setup_job_env.sh: AutoGluon needs below 3.14):
-# the jobs and the modules of ours a job imports are held to 3.13's syntax, so a rewrite for 3.14 (an unquoted forward
-# reference, which 3.13 evaluates at once) cannot break them.
+# the jobs, the modules of ours a job imports, and the Script node's harness (workflows/scripts.py runs it in the
+# scripts environment; it imports only the standard library and nono_py) are held to 3.13's syntax, so a rewrite for
+# 3.14 (an unquoted forward reference, which 3.13 evaluates at once) cannot break them.
 "src/jobs/**" = "py313"
+"src/workflows/script_harness.py" = "py313"
 "src/core/__init__.py" = "py313"
 "src/core/datafiles.py" = "py313"
 "src/core/discovery.py" = "py313"

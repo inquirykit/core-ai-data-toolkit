@@ -8,7 +8,7 @@
 // Kept cheap: a node is the same object until something about it changes, so a drag draws again only what moves;
 // the layout's changes are eased by CSS, not by drawing every frame.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { Background, BackgroundVariant, ControlButton, Controls, MiniMap, ReactFlow, useReactFlow, useStore, useStoreApi, type FitViewOptions, type Node, type NodeChange, type NodeProps } from "@xyflow/react";
+import { Background, BackgroundVariant, ControlButton, Controls, MiniMap, ReactFlow, useReactFlow, useReactFlowStoreApi, useViewportStore, type FitViewOptions, type Node, type NodeChangeset, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./board.css";
 import { FolderPlus, Maximize, Minus, Pencil, Plus, X } from "lucide-react";
@@ -45,7 +45,7 @@ const MAX_ZOOM = 3;
 const FIT: FitViewOptions = { padding: { top: "110px", bottom: "100px", left: "40px", right: "40px" }, maxZoom: 1.1, duration: 500 };
 
 /** How much a card shows at the board's zoom: 0 far off, 1 at about its size, 2 close. */
-const useDetail = () => useStore((s) => (s.transform[2] < 0.6 ? 0 : s.transform[2] < 1.5 ? 1 : 2));
+const useDetail = () => useViewportStore((s) => (s.transform[2] < 0.6 ? 0 : s.transform[2] < 1.5 ? 1 : 2));
 
 
 const same = (a: Record<string, unknown>, b: Record<string, unknown>) => {
@@ -154,8 +154,8 @@ export function Board() {
   const items = session.files;
   const onChoose = (ids: string[], place: string | null) => dispatch({ type: "choose", ids, place });
   const flow = useReactFlow<AnyNode>();
-  const store = useStoreApi();
-  const aspect = useStore((s) => Math.round((s.width / Math.max(1, s.height - 210)) * 5) / 5 || 1.6);
+  const { viewportStore: store } = useReactFlowStoreApi();
+  const aspect = useViewportStore((s) => Math.round((s.width / Math.max(1, s.height - 210)) * 5) / 5 || 1.6);
   const members = useMembers(items, plan);
   const [flash, setFlash] = useState<ReadonlyMap<string, number>>(new Map());
   const groupsOf = useMemo(
@@ -315,7 +315,7 @@ export function Board() {
   };
   const onMaker = (e: MouseEvent | TouchEvent) => inside(pointer(e), at.maker);
 
-  const onNodesChange = (changes: NodeChange<AnyNode>[]) => {
+  const onNodesChange = (changes: NodeChangeset<AnyNode>) => {
     let picks: Set<string> | null = null;
     let moves: Map<string, XY> | null = null;
     for (const c of changes) {
@@ -352,7 +352,7 @@ export function Board() {
         className={cn("upload-board", carrying && "is-dragging")}
         nodes={nodes}
         nodeTypes={NODE_TYPES}
-        colorMode="dark"
+        forceColorMode="dark"
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
         nodesConnectable={false}
@@ -417,7 +417,7 @@ export function Board() {
 
 /** The board's zoom, out and in, with how far it is zoomed between: clicked, it goes back to 100%. Then fit to the view. */
 function Zoom() {
-  const zoom = useStore((s) => s.transform[2]);
+  const zoom = useViewportStore((s) => s.transform[2]);
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const pct = Math.round(zoom * 100);
   return (

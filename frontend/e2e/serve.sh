@@ -23,6 +23,15 @@ EVIDENCE_TSA_URL=
 MODEL_SERVERS_FILE=$dir/model_servers.toml
 SECRETS_MASTER_KEY=$(printf 'test-master-key-only-for-tests!!' | base64)
 EOF
+# An engine for the Model servers tab's form (smoke.e2e.ts), with a weights file inside its folder; nothing starts it.
+mkdir -p "$dir/models"
+: > "$dir/models/m.gguf"
+cat > "$dir/model_servers.toml" <<EOF
+[engines.smoke]
+description = "The smoke test's engine"
+cmd = ["true", "--model", "{model}", "--port", "{port}"]
+fields.model = { type = "path", under = "$dir/models", description = "The weights" }
+EOF
 # Nothing goes to the Hugging Face Hub: the pages only read what is on disk. Nor to the developer's credential store.
 export ENV_FILE="$dir/settings.env" HF_HUB_OFFLINE=1 PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring
 cd "$root"

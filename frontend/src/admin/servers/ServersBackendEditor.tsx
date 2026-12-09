@@ -1,15 +1,20 @@
 // An entry's backend, by hand: which fields show depends on its kind, and empty ones take the provider's.
 
+import type { Ref } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { SchemaForm, type FormSchema, type SchemaFormHandle } from "../../shared/schema-form";
 import { CodeEditor } from "../../shared/code-editor";
 import { Disclosure, Field, KVRows, SelectField, SelectInput, StatusDot, type SelectOption } from "../../shared/components";
-import type { ModelServerProbe, ProviderInfo } from "./servers";
+import type { EngineInfo, ModelServerProbe, ProviderInfo } from "./servers";
 import { BACKEND_KINDS, PROBE, type BackendForm, type BackendKind } from "./servers";
 
 export function BackendEditor(props: {
   form: BackendForm;
   providers: ProviderInfo[];
+  engines: EngineInfo[];
+  /** The engine's fields' form, so saving can check them first */
+  argsForm?: Ref<SchemaFormHandle>;
   commandsAllowed: boolean;
   probe?: ModelServerProbe;
   stale: boolean;
@@ -19,12 +24,15 @@ export function BackendEditor(props: {
   // A command from the file is kept as it is unless MODEL_SERVERS_ALLOW_COMMANDS is on.
   const locked = form.kind === "cmd" && !props.commandsAllowed;
   const provider = props.providers.find((p) => p.name === form.provider);
+  const engine = form.kind === "engine" ? props.engines.find((e) => e.name === form.engine) : undefined;
   const elsewhere = form.kind === "provider" || form.kind === "url";
+  // A server this service starts: from a command, or from an engine.
+  const started = form.kind === "cmd" || form.kind === "engine";
   // On evict: unset leaves it to the provider (or the default); the choices depend on the kind.
   const evictDefault = provider ? `Provider's (${provider.on_evict === "unload" ? "unload" : "nothing"})` : "Default (stop)";
   const evictOptions: SelectOption[] = [
-    { value: "stop", label: form.kind === "cmd" ? "Stop the server" : elsewhere ? "Nothing" : "Unload" },
-    ...(form.kind === "cmd" ? [{ value: "sleep", label: "Sleep (vLLM sleep mode)" }] : []),
+    { value: "stop", label: started ? "Stop the server" : elsewhere ? "Nothing" : "Unload" },
+    ...(started ? [{ value: "sleep", label: "Sleep (vLLM sleep mode)" }] : []),
     ...(elsewhere ? [{ value: "unload", label: "Unload the model (Ollama)" }] : []),
   ];
 
@@ -63,6 +71,39 @@ export function BackendEditor(props: {
         <Field label="Command" hint={locked ? "From the file; MODEL_SERVERS_ALLOW_COMMANDS is off, so it is kept as it is" : "{port} is replaced by a free port; it runs on this host"}>
           <Input autoComplete="off" spellCheck={false} readOnly={locked} className="font-mono text-[13px]" placeholder="mlx_vlm.server --model mlx-community/Qwen3.5-4B-4bit --host 127.0.0.1 --port {port}" value={form.cmd} onChange={(e) => props.onChange({ cmd: e.target.value })} />
         </Field>
+      )}
+
+      {form.kind === "engine" && (
+        <div className="grid gap-3">
+          <SelectField
+            label="Engine"
+            hint={engine ? <span className="font-mono [overflow-wrap:anywhere]">{engine.command}</span> : props.engines.length ? "Set up in the file under [engines]" : "None yet: the file sets them up under [engines] (see model_servers.example.toml)"}
+            triggerClassName="font-mono text-xs"
+            aria-label="Backend: engine"
+            placeholder="Pick one"
+            value={form.engine}
+            onChange={(v) => props.onChange({ engine: v, args: {} })}
+            options={props.engines.map((e) => ({
+              value: e.name,
+              className: "font-mono text-xs",
+              label: (
+                <>
+                  {e.name}
+                  <span className="text-muted-foreground">{e.description}</span>
+                </>
+              ),
+            }))}
+          />
+          {engine && (
+            <SchemaForm<Record<string, unknown>>
+              key={engine.name}
+              ref={props.argsForm}
+              schema={engine.args_schema as FormSchema}
+              value={form.args}
+              onChange={(args) => props.onChange({ args })}
+            />
+          )}
+        </div>
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -110,7 +151,7 @@ export function BackendEditor(props: {
 
       <Disclosure label="More settings" size="xs" contentClassName="grid gap-3 pt-3">
           <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="Memory GB" hint={elsewhere ? "Empty: none (it runs elsewhere)" : "Empty: estimated from the weights"}>
+            <Field label="Memory GB" hint={elsewhere ? "Empty: none (it runs elsewhere)" : started ? "Empty: the size of the weight files it names" : "Empty: estimated from the weights"}>
               <Input type="number" min={0} step={0.1} className="font-mono text-[13px]" value={form.memory_gb} onChange={(e) => props.onChange({ memory_gb: e.target.value })} />
             </Field>
             {form.kind === "hub" && (
@@ -119,7 +160,7 @@ export function BackendEditor(props: {
               </Field>
             )}
             {form.kind !== "hub" && (
-              <Field label="Concurrency" hint={provider ? `Empty: the provider's ${provider.max_concurrency}` : "Empty: 8"}>
+              <Field label="Concurrency" hint={provider ? `Empty: the provider's ${provider.max_concurrency}` : engine ? "Empty: the engine's" : "Empty: 8"}>
                 <Input type="number" min={1} step={1} className="font-mono text-[13px]" value={form.max_concurrency} onChange={(e) => props.onChange({ max_concurrency: e.target.value })} />
               </Field>
             )}
@@ -128,13 +169,13 @@ export function BackendEditor(props: {
                 <Input type="number" min={0} step="any" className="font-mono text-[13px]" value={form.request_timeout} onChange={(e) => props.onChange({ request_timeout: e.target.value })} />
               </Field>
             )}
-            {form.kind === "cmd" && (
-              <Field label="Startup timeout" hint="Seconds; empty: 600">
+            {started && (
+              <Field label="Startup timeout" hint={engine ? "Seconds; empty: the engine's, or 600" : "Seconds; empty: 600"}>
                 <Input type="number" min={0} step="any" className="font-mono text-[13px]" value={form.startup_timeout} onChange={(e) => props.onChange({ startup_timeout: e.target.value })} />
               </Field>
             )}
             {form.kind !== "hub" && (
-              <Field label="Health path" hint={provider ? `Empty: ${provider.health_path}` : "Empty: /v1/models"}>
+              <Field label="Health path" hint={provider ? `Empty: ${provider.health_path}` : engine ? "Empty: the engine's, or /v1/models" : "Empty: /v1/models"}>
                 <Input autoComplete="off" spellCheck={false} className="font-mono text-[13px]" value={form.health_path} onChange={(e) => props.onChange({ health_path: e.target.value })} />
               </Field>
             )}

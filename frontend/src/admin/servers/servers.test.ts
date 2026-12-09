@@ -116,6 +116,30 @@ describe("the entry form", () => {
   });
 });
 
+describe("an engine backend", () => {
+  const onEngine: ModelEntry = {
+    task: "vision-language",
+    engine: "llama.cpp",
+    args: { model: "~/models/ocr.gguf", ctx: 16384 },
+  };
+
+  it("round-trips, giving only the fields filled in", () => {
+    const form = entryForm(onEngine, "ocr");
+    expect(form.kind).toBe("engine");
+    expect(entryFromForm(form)).toEqual(onEngine);
+    expect(entryFromForm({ ...form, args: { model: " ~/models/ocr.gguf ", mmproj: "", ctx: 16384 } })).toEqual(onEngine);
+    expect(entryFromForm({ ...form, args: {} })).toEqual({ task: "vision-language", engine: "llama.cpp" });
+    expect(backendLabel(onEngine)).toBe("llama.cpp");
+  });
+
+  it("names an engine the file sets up", () => {
+    const form = entryForm(onEngine, "ocr");
+    expect(validateEntry(form, [], REMOTE, ["llama.cpp"])).toEqual([]);
+    expect(validateEntry(form, [], REMOTE, ["vllm"])).toEqual(["There is no engine named llama.cpp"]);
+    expect(validateEntry({ ...form, engine: "" }, [], REMOTE, ["llama.cpp"])).toEqual(["Pick an engine"]);
+  });
+});
+
 describe("the provider's name", () => {
   it("is lower case letters, digits, _ and -", () => {
     expect(providerNameProblem("ollama")).toBe("");

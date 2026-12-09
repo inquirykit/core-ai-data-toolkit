@@ -174,6 +174,29 @@ test("a hosted provider is added with its API key, which is not shown again", as
   expect(seen.problems).toEqual([]);
 });
 
+// An engine of the file (e2e/serve.sh writes it) is picked and its fields filled in a form made from their JSON Schema.
+test("a model is added on an engine by filling in its fields", async ({ page }) => {
+  const weights = `${process.env.TMPDIR ?? "/tmp"}/ai-toolkit-smoke/models/m.gguf`;
+  await signIn(page);
+  const seen = watch(page);
+  await page.goto("/admin#/servers/new");
+
+  await opens(seen, "the engine's fields, tested and saved", async () => {
+    await page.getByPlaceholder("qwen3.5-4b").fill("smoke/on-engine");
+    await page.getByRole("combobox", { name: "Backend: kind" }).click();
+    await page.getByRole("option", { name: /^Engine/ }).click();
+    await page.getByRole("combobox", { name: "Backend: engine" }).click();
+    await page.getByRole("option", { name: /^smoke/ }).click();
+    await page.getByRole("textbox", { name: "model*", exact: true }).fill(weights);
+    await page.getByRole("button", { name: "Test" }).click();
+    await expect(page.getByText("can serve")).toBeVisible();
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect(page).toHaveURL(/#\/servers\/model\/smoke%2Fon-engine$/);
+    await expect(page.getByRole("textbox", { name: "model*", exact: true })).toHaveValue(/m\.gguf$/);
+  });
+  expect(seen.problems).toEqual([]);
+});
+
 test("a client key is made, shown once, opens the client routes, is limited to some tables, and is revoked", async ({ page }) => {
   await signIn(page);
   const seen = watch(page);

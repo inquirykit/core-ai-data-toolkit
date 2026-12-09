@@ -1,6 +1,6 @@
 // One entry's editor: its task and its backend, probed as it stands, saved whole.
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Copy, Radar, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import type { ModelServerProbe, ModelServers } from "./servers";
 import { entryForm, entryFromForm, formKey, ORIGIN, serversHash, validateEntry, type EntryForm } from "./servers";
 import { BackendEditor } from "./ServersBackendEditor";
 import { MODEL_SERVERS } from "../../shared/keys";
+import type { SchemaFormHandle } from "../../shared/schema-form";
 
 /**
  * The form for one entry (``loaded`` null for a new one): its task and its
@@ -26,6 +27,7 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
   const [probe, setProbe] = useState<{ key: string; result: ModelServerProbe } | null>(null);
   const isNew = !loaded;
   const providers = data.providers.map((p) => p.name);
+  const argsForm = useRef<SchemaFormHandle>(null);
   const key = formKey(form);
   const dirty = useMemo(() => key !== formKey(props.initial), [key, props.initial]);
   // A probe describes the form it ran on; after an edit it is shown faded.
@@ -35,8 +37,9 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
 
   /** The entry the form describes; throws what is wrong with it, which the action shows. */
   const checked = () => {
-    const errors = validateEntry(form, providers, data.remote_tasks);
+    const errors = validateEntry(form, providers, data.remote_tasks, data.engines.map((e) => e.name));
     if (errors.length) throw new Error(errors.join(" · "));
+    if (form.kind === "engine" && argsForm.current && !argsForm.current.validate()) throw new Error("Fill in the engine's fields as marked");
     return entryFromForm(form);
   };
 
@@ -144,6 +147,8 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
               <BackendEditor
                 form={form}
                 providers={data.providers}
+                engines={data.engines}
+                argsForm={argsForm}
                 commandsAllowed={data.commands_allowed}
                 probe={probe?.result}
                 stale={stale}

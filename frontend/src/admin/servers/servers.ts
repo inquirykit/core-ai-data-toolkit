@@ -13,6 +13,8 @@ import type { Schemas } from "../../shared/api";
 /** GET /admin/model-servers, and the reply of every change to it. */
 export type ModelServers = Schemas["ModelServers"];
 export type ProviderInfo = Schemas["ProviderInfo"];
+/** An engine the file sets up: its command, and the fields an entry fills in (args), as JSON Schema. */
+export type EngineInfo = Schemas["EngineInfo"];
 export type ModelTask = ModelEntry["task"];
 /** PUT /admin/model-servers/providers/{name} body. */
 export type Provider = Schemas["Provider"];
@@ -93,10 +95,11 @@ export const shellJoin = (words: string[]): string =>
   words.map((w) => (w && /^[\w@%+=:,./{}-]+$/.test(w) ? w : `'${w.replaceAll("'", `'"'"'`)}'`)).join(" ");
 
 // ------------------------------------------------------------------ form
-export type BackendKind = "provider" | "url" | "cmd" | "hub";
+export type BackendKind = "provider" | "url" | "engine" | "cmd" | "hub";
 export const BACKEND_KINDS: [BackendKind, string, string][] = [
   ["provider", "Provider", "A server named once under providers, such as Ollama or LM Studio"],
   ["url", "URL", "A server that already runs elsewhere"],
+  ["engine", "Engine", "A server this service starts from an engine the file sets up (llama.cpp, MLX, vLLM): pick it, fill in its fields"],
   ["cmd", "Command", "A server this service starts when the model loads, and stops when it is evicted"],
   ["hub", "In-process", "A Hugging Face model run in this process"],
 ];
@@ -109,6 +112,9 @@ export interface BackendForm {
   /** The command as one line of shell words */
   cmd: string;
   hub: string;
+  /** An engine's name, and its fields' values (what the engine's form holds) */
+  engine: string;
+  args: Record<string, unknown>;
   /** The hub model's branch, tag or commit */
   revision: string;
   max_length: string;
@@ -144,6 +150,8 @@ export const emptyEntry = (provider = ""): EntryForm => ({
   url: "",
   cmd: "",
   hub: "",
+  engine: "",
+  args: {},
   revision: "",
   max_length: "",
   upstream_model: "",
@@ -161,6 +169,7 @@ const text = (value: string | number | null | undefined) => (value == null ? "" 
 
 function kindOf(backend: ModelEntry): BackendKind {
   if (backend.provider) return "provider";
+  if (backend.engine) return "engine";
   if (backend.cmd?.length) return "cmd";
   if (backend.hub) return "hub";
   return "url";
@@ -177,6 +186,8 @@ export function entryForm(entry: ModelEntry, modelId: string): EntryForm {
     url: text(entry.url),
     cmd: entry.cmd?.length ? shellJoin(entry.cmd) : "",
     hub: text(entry.hub),
+    engine: text(entry.engine),
+    args: { ...(entry.args ?? {}) },
     revision: text(entry.revision),
     max_length: text(entry.max_length),
     upstream_model: text(entry.upstream_model),
@@ -206,6 +217,11 @@ export function entryFromForm(form: EntryForm): ModelEntry {
   if (form.kind === "provider") out.provider = form.provider.trim();
   if (form.kind === "url") out.url = form.url.trim();
   if (form.kind === "cmd") out.cmd = shellSplit(form.cmd);
+  if (form.kind === "engine") {
+    out.engine = form.engine;
+    const args = Object.entries(form.args).filter(([, v]) => (typeof v === "string" ? v.trim() !== "" : typeof v === "number"));
+    if (args.length) out.args = Object.fromEntries(args.map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])) as Record<string, string | number>;
+  }
   if (form.kind === "hub") {
     out.hub = form.hub.trim();
     if (form.revision.trim()) out.revision = form.revision.trim();
@@ -231,18 +247,21 @@ const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
- * What stops the form being saved that only the page can tell (a command's quoting, the extra JSON, a provider that
- * exists, a part left empty, a server elsewhere for a task only this service runs); empty when nothing does.
- * ``providers``: the names that exist; ``remoteTasks``: the tasks a server elsewhere answers. What the ModelEntry schema
+ * What stops the form being saved that only the page can tell (a command's quoting, the extra JSON, a provider or an
+ * engine that exists, a part left empty, a server elsewhere for a task only this service runs); empty when nothing
+ * does. ``providers`` and ``engines``: the names that exist; ``remoteTasks``: the tasks a server elsewhere answers.
+ * An engine's fields are its form's to check. What the ModelEntry schema
  * holds (numbers' bounds, the revision, the health path, the URL, on_evict) the server's answer says.
  */
-export function validateEntry(form: EntryForm, providers: string[], remoteTasks: string[]): string[] {
+export function validateEntry(form: EntryForm, providers: string[], remoteTasks: string[], engines: string[] = []): string[] {
   const errors: string[] = [];
   if (!MODEL_ID_RE.test(form.model_id.trim())) errors.push("The model ID is letters, digits and ._:/@+-, up to 200");
   if (!remoteTasks.includes(form.task) && form.kind !== "hub") errors.push(`${form.task} runs in this process, so make it in-process (Hub)`);
   if (form.kind === "provider" && !form.provider) errors.push("Pick a provider");
   if (form.kind === "provider" && form.provider && !providers.includes(form.provider)) errors.push(`There is no provider named ${form.provider}`);
   if (form.kind === "url" && !form.url.trim()) errors.push("Give the URL");
+  if (form.kind === "engine" && !form.engine) errors.push("Pick an engine");
+  if (form.kind === "engine" && form.engine && !engines.includes(form.engine)) errors.push(`There is no engine named ${form.engine}`);
   if (form.kind === "hub" && !form.hub.trim()) errors.push("Give the Hub model ID");
   if (form.kind === "cmd") {
     try {
@@ -303,6 +322,8 @@ export function backendLabel(backend: ModelEntry): string {
   switch (kindOf(backend)) {
     case "provider":
       return backend.provider ?? "";
+    case "engine":
+      return backend.engine ?? "";
     case "cmd":
       return backend.cmd?.[0]?.split("/").pop() ?? "";
     case "hub":

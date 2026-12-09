@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import struct
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -154,3 +155,23 @@ def local_weights(model_id: str) -> int:
     if not path.is_dir():
         return 0
     return sum(f.stat().st_size for f in path.iterdir() if f.is_file() and f.name.endswith(_WEIGHT_SUFFIXES))
+
+
+def command_weights(argv: Sequence[str]) -> int | None:
+    """Memory a server started with ``argv`` needs, from the weight files and folders its arguments name
+    (``--model x.gguf``, ``--mmproj=y.gguf``, an MLX model's folder), or None when it names none. A GGUF or MLX
+    server's weights are no safetensors on the Hub, so this is how such a server is sized."""
+    total = 0
+    for arg in argv:
+        value = arg.partition("=")[2] if arg.startswith("-") else arg
+        if not value:
+            continue
+        path = Path(value).expanduser()
+        try:
+            if path.is_file() and path.name.endswith(_WEIGHT_SUFFIXES):
+                total += path.stat().st_size
+            elif path.is_dir():
+                total += local_weights(value)
+        except OSError:
+            continue
+    return int(total * OVERHEAD) or None

@@ -323,6 +323,20 @@ def test_estimate_falls_back_to_the_weights(monkeypatch):
     assert asyncio.run(ServerModel.resolve("local/chat", "text-generation", "cpu", {})).estimate == 123
 
 
+def test_a_started_server_is_sized_by_the_weight_files_its_command_names(monkeypatch, tmp_path):
+    monkeypatch.setattr(memory, "estimate_bytes", lambda *a: pytest.fail("the files tell; the Hub is not asked"))
+    (tmp_path / "m.gguf").write_bytes(b"\0" * 1000)
+    (tmp_path / "proj.gguf").write_bytes(b"\0" * 500)
+    (tmp_path / "mlx").mkdir()
+    (tmp_path / "mlx" / "model.safetensors").write_bytes(b"\0" * 250)
+    (tmp_path / "notes.txt").write_bytes(b"\0" * 9999)
+    cmd = [*CMD, "--model", str(tmp_path / "m.gguf"), f"--mmproj={tmp_path / 'proj.gguf'}", str(tmp_path / "mlx"),
+           "--log", str(tmp_path / "notes.txt")]
+    serve(**{"local/gguf": {"cmd": cmd}})
+    estimate = asyncio.run(ServerModel.resolve("local/gguf", "text-generation", "cpu", {})).estimate
+    assert estimate == int(1750 * memory.OVERHEAD)
+
+
 def test_streamed_image_chat_through_the_api():
     import json
 

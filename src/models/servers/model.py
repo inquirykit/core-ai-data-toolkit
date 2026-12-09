@@ -253,9 +253,14 @@ class ServerModel(BaseModel):
         return commit_of(self._upstream)
 
     async def estimate_bytes(self) -> int | None:
+        """A started server's size: the weight files its command names (a GGUF, an MLX folder), else its upstream
+        model's safetensors on the Hub. None when neither tells: the cache then counts what loading took here, which
+        a child process does not move, so such an entry wants ``memory_gb``."""
         if not self.server.cmd:
             return 0  # runs elsewhere; uses none of this machine's memory
-        return await asyncio.to_thread(memory.estimate_bytes, self._upstream)
+        return await asyncio.to_thread(
+            lambda: memory.command_weights(self.server.cmd) or memory.estimate_bytes(self._upstream)
+        )
 
     # ------------------------------------------------------------ lifecycle
     async def load(self) -> None:

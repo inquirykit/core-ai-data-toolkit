@@ -31,8 +31,9 @@ request's own. A load itself sends the server nothing.
 The cache holds what runs the backend, under the entry's ID: a ServerModel,
 which talks to a server, or a hub backend's model itself. To the cache it is
 like any other model: loaded on demand, counted against MAX_MEMORY_GB by the
-entry's ``memory_gb`` (estimated from the weights for cmd and hub backends;
-none for a server elsewhere), evicted when idle. Stopping a started server
+entry's ``memory_gb`` (estimated from the weights for cmd and hub backends:
+a cmd's from the weight files and folders its command names, else its upstream
+model's on the Hub; none for a server elsewhere), evicted when idle. Stopping a started server
 returns all of its memory, and a crash in it (a Metal abort, an out-of-memory
 kill) takes down only that model.
 

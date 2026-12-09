@@ -4,7 +4,8 @@ Models served by OpenAI-compatible servers, each entry by its one backend.
 Every model in MODEL_SERVERS_FILE, or saved from /admin (entries.py), names
 its backend: a server that already runs (a ``url``, or a ``provider`` such as
 Ollama or LM Studio), a server this service starts (a ``cmd``: mlx_vlm.server,
-vllm serve, llama-server...), or a Hub model run in this process (``hub``). A
+vllm serve, llama-server..., or an ``engine`` the file sets up once, filled in
+per entry), or a Hub model run in this process (``hub``). A
 task the OpenAI API lacks (a classifier, token classification) takes a hub
 backend: its entry is a stable name for a model run here, a classifier a job
 trained (``trained:<job id>``) too.
@@ -51,11 +52,11 @@ is the one module to import.
 """
 
 from .entries import (  # noqa: F401  (the names the rest of the service uses, through models.servers)
-    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, is_key_variable,
+    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, Engine, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, is_key_variable,
     key_variable, new_command, parse_specs, provider_key, tasks,
 )
 from .model import NoBackend, ServerModel, probe  # noqa: F401
 from .processes import _free_port, _processes, _sleeping, stop_all  # noqa: F401
 from .registry import (  # noqa: F401
-    configured, load_configured, register_specs, reload, restored, serving, specs,
+    configured, engines, load_configured, register_specs, reload, restored, serving, specs,
 )

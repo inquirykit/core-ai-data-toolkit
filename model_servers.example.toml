@@ -17,6 +17,9 @@
 #                   Its program must be installed.
 #   hub             a Hub model run in this process (Transformers), often too
 #                   big unquantized.
+#   engine          a server this service starts, as cmd does, from an engine
+#                   this file sets up (below): the entry gives its fields in
+#                   args, so /admin can add one without MODEL_SERVERS_ALLOW_COMMANDS.
 # A server elsewhere that stops answering drops the model; the request is
 # retried once, which loads it again. Each response names the backend that
 # answered ("backend" in the result, "toolkit.backend" in /v1 replies), and so
@@ -44,7 +47,21 @@
 #   description      one line the model browser in /admin shows
 #   tags             labels to filter by there, e.g. ["chat", "mlx"]
 #
-# Its backend's keys, beside task (exactly one of provider, url, cmd, hub):
+# [engines.<name>] sets up a program once, for every model that names it:
+#   cmd              its words, as a list: {name} is one of its fields, {port}
+#                    the free port. A list inside is a group of words, dropped
+#                    when an optional field in it is not given.
+#   fields.<name>    what an entry gives: type ("path", "int" or "text"),
+#                    description, default, optional, under (a path's folder;
+#                    the file must be inside it), min, max, and sets =
+#                    "max_concurrency" for the field that says how many
+#                    requests the server runs at once.
+#                    A value is always one word and never starts with -.
+#   health_path, max_concurrency, startup_timeout, request_timeout, on_evict,
+#   env              what each server it starts gets, unless the entry sets
+#                    its own. Only this file names engines.
+#
+# Its backend's keys, beside task (exactly one of provider, url, cmd, hub, engine):
 #   provider         a [providers] name
 #   url              the base URL of a server that already runs; never started
 #                    or stopped here, and counts as 0 GB unless memory_gb says
@@ -52,12 +69,15 @@
 #                    A string (split like a shell would) or a list.
 #   hub              a model ID run in this process: a Hub model, or one a job
 #                    trained ("trained:<job id>"), so the entry is its alias
+#   engine           an [engines] name
+#   args             its fields, e.g. { model = "~/models/x.gguf", ctx = 16384 }
 #   revision         the hub model's branch, tag or commit (default: main)
 #   max_length       tokens the hub model reads of each text or pair, the rest
 #                    cut (default: its own; embedding and rerank models)
 #   upstream_model   the "model" sent to the server (default: the model ID)
 #   memory_gb        what it counts against MAX_MEMORY_GB (default: estimated
-#                    from the weights of upstream_model or hub; 0 for url)
+#                    from the weight files a cmd or engine names, else from the
+#                    weights of upstream_model or hub; 0 for url)
 #   max_concurrency  requests sent at once (default 8; servers batch them)
 #   startup_timeout  seconds a cmd server has to answer health_path (600)
 #   request_timeout  seconds per request (600)
@@ -74,6 +94,52 @@
 #
 # On a Mac, run the service natively (not in a container): containers on
 # macOS get no Metal GPU, so MLX and MPS only work in host processes.
+
+# --- Engines ------------------------------------------------------------------
+# Programs set up once; an entry names one and fills in its fields (args), in
+# this file or from /admin. Each must be installed: brew install llama.cpp,
+# pip install mlx-lm mlx-vlm, pip install vllm.
+
+[engines."llama.cpp"]
+description = "A GGUF model on llama.cpp's llama-server (Metal on a Mac, CUDA or the CPU elsewhere)"
+# --kv-unified: the requests running at once share the context, so each may use all of it.
+cmd = ["llama-server", "--model", "{model}", ["--mmproj", "{mmproj}"], "--ctx-size", "{ctx}",
+       "--parallel", "{parallel}", "--kv-unified", "--host", "127.0.0.1", "--port", "{port}"]
+health_path = "/health"
+fields.model = { type = "path", under = "~/models", description = "The .gguf file" }
+fields.mmproj = { type = "path", under = "~/models", optional = true, description = "Its vision projector, for images" }
+fields.ctx = { type = "int", default = 8192, min = 512, max = 1048576, description = "Tokens of context, shared by the requests running at once" }
+fields.parallel = { type = "int", default = 1, min = 1, max = 64, sets = "max_concurrency", description = "Requests it runs at once" }
+
+[engines.mlx-lm]
+description = "A text model on MLX (Apple Silicon)"
+cmd = ["mlx_lm.server", "--model", "{model}", "--host", "127.0.0.1", "--port", "{port}"]
+max_concurrency = 1
+fields.model = { type = "text", description = "A Hub ID (mlx-community/...) or an MLX model's folder" }
+
+[engines.mlx-vlm]
+description = "A vision model on MLX (Apple Silicon): chat, images, documents"
+cmd = ["mlx_vlm.server", "--model", "{model}", "--host", "127.0.0.1", "--port", "{port}"]
+max_concurrency = 1
+fields.model = { type = "text", description = "A Hub ID (mlx-community/...) or an MLX model's folder" }
+
+[engines.vllm]
+description = "A Hub model on vLLM (a CUDA GPU)"
+cmd = ["vllm", "serve", "{model}", "--host", "127.0.0.1", "--port", "{port}", "--max-num-seqs", "{parallel}"]
+health_path = "/health"
+fields.model = { type = "text", description = "A Hub ID" }
+fields.parallel = { type = "int", default = 32, min = 1, max = 1024, sets = "max_concurrency", description = "Requests it runs at once" }
+
+# PaddleOCR-VL 1.8 on llama.cpp: 5 s for a crop on an M1 Max, against 37-57 s
+# in-process. Named after its Hub ID, so requests for that ID run here.
+# hf download PaddlePaddle/PaddleOCR-VL-1.8-GGUF --local-dir ~/models/paddleocr-vl-1.8-gguf
+#
+# [models."PaddlePaddle/PaddleOCR-VL-1.8"]
+# task = "vision-language"
+# engine = "llama.cpp"
+# args = { model = "~/models/paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF.gguf", mmproj = "~/models/paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF-mmproj.gguf", ctx = 16384 }
+# description = "PaddleOCR-VL 1.8: text, tables, formulas, charts and seals from an image"
+# tags = ["image", "ocr"]
 
 # --- Ollama and LM Studio -----------------------------------------------------
 # The 4B model on Ollama, which must run and have it pulled. From a container,

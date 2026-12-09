@@ -4595,6 +4595,44 @@
         "title": "Endpoint",
         "type": "object"
       },
+      "EngineInfo": {
+        "description": "An engine MODEL_SERVERS_FILE sets up: the program an entry picks, and the fields the entry fills in.",
+        "properties": {
+          "args_schema": {
+            "additionalProperties": true,
+            "title": "Args Schema",
+            "type": "object"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "used_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Used By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "command",
+          "args_schema",
+          "used_by"
+        ],
+        "title": "EngineInfo",
+        "type": "object"
+      },
       "EnrichRequest": {
         "additionalProperties": false,
         "properties": {
@@ -7681,6 +7719,21 @@
         "additionalProperties": false,
         "description": "What a file or /admin says about one model ID: its task, and its backend beside it.",
         "properties": {
+          "args": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The engine's fields, e.g. the model file (GET /admin/model-servers lists them)",
+            "title": "Args",
+            "type": "object"
+          },
           "cmd": {
             "default": [],
             "description": "A server to start here; {port} is replaced by a free port",
@@ -7696,6 +7749,18 @@
             "maxLength": 500,
             "title": "Description",
             "type": "string"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A server to start here from an engine in MODEL_SERVERS_FILE (llama.cpp, mlx-lm...), its command filled in from args",
+            "title": "Engine"
           },
           "env": {
             "additionalProperties": {
@@ -8018,6 +8083,21 @@
       "ModelServerInfo": {
         "description": "A model server entry in effect, as it was given, so a provider's settings stay inherited.",
         "properties": {
+          "args": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The engine's fields, e.g. the model file (GET /admin/model-servers lists them)",
+            "title": "Args",
+            "type": "object"
+          },
           "cmd": {
             "default": [],
             "description": "A server to start here; {port} is replaced by a free port",
@@ -8033,6 +8113,18 @@
             "maxLength": 500,
             "title": "Description",
             "type": "string"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A server to start here from an engine in MODEL_SERVERS_FILE (llama.cpp, mlx-lm...), its command filled in from args",
+            "title": "Engine"
           },
           "env": {
             "additionalProperties": {
@@ -8318,6 +8410,13 @@
             "title": "Commands Allowed",
             "type": "boolean"
           },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/EngineInfo"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
           "file": {
             "title": "File",
             "type": "string"
@@ -8380,6 +8479,7 @@
           "commands_allowed",
           "tasks",
           "remote_tasks",
+          "engines",
           "providers",
           "models",
           "problems",
@@ -21951,7 +22051,7 @@
         ]
       },
       "put": {
-        "description": "Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does\nnot give, unless MODEL_SERVERS_ALLOW_COMMANDS.",
+        "description": "Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does\nnot give, unless MODEL_SERVERS_ALLOW_COMMANDS. An engine backend needs no such leave, since its program is the\nfile's: 400 for args its engine refuses.",
         "operationId": "put_model_admin_model_servers_models__model_id__put",
         "parameters": [
           {

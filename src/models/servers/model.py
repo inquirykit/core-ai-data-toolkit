@@ -18,10 +18,10 @@ from .. import memory
 from ..base import BaseModel, Resolved, TryNextBackend
 from ..cache import CapacityError
 from . import processes
-from .entries import Backend, ServerSpec, provider_key, with_provider, without_credentials
+from .entries import Backend, ServerSpec, filled, provider_key, without_credentials
 from .openai_client import CannotServe, OpenAIClient, bearer
 from .processes import _sleeping
-from .registry import _providers, _specs
+from .registry import _engines, _providers, _specs
 
 logger = logging.getLogger(__name__)
 
@@ -117,8 +117,11 @@ def _probe_cmd(spec: ServerSpec, backend: Backend, probe: Probe) -> Probe:
         probe.state, probe.detail = "ok", "asleep; wakes in seconds"
         return probe
     found = shutil.which(backend.cmd[0])
+    missing = [path for path in _engines[spec.engine].paths(spec.args) if not path.exists()] if spec.engine else []
     if found is None:
         probe.detail = f"{backend.cmd[0]} is not installed (not found on PATH)"
+    elif missing:
+        probe.detail = f"{missing[0]} does not exist"
     else:
         probe.state, probe.detail = "ok", f"{found} is installed; it starts when the model loads"
     return probe
@@ -146,9 +149,12 @@ async def probe(spec: ServerSpec) -> Probe:
     """Whether the entry's backend can serve it now, the way a load finds out. Nothing starts."""
     probe = Probe(spec.label(), spec.kind, "unavailable", "")
     try:
-        backend = with_provider(spec, _providers)
+        backend = filled(spec, _providers, _engines)
     except KeyError:
-        probe.detail = f"no provider named {spec.provider!r}"
+        probe.detail = f"no engine named {spec.engine!r}" if spec.engine else f"no provider named {spec.provider!r}"
+        return probe
+    except ValueError as e:
+        probe.detail = f"{spec.engine}: {e}"
         return probe
     if backend.cmd:
         return _probe_cmd(spec, backend, probe)
@@ -175,7 +181,7 @@ class ServerModel(BaseModel):
         found = await probe(spec)
         if found.state == "unavailable":
             raise NoBackend(f"{model_id}: {found.label} cannot serve it now ({found.detail})", RETRY_AFTER)
-        backend = with_provider(spec, _providers)
+        backend = filled(spec, _providers, _engines)
         label = f"{backend.label()}: {backend.hub or backend.upstream_model or model_id}"
         model: BaseModel
         if backend.hub:

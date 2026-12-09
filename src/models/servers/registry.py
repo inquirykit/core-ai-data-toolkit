@@ -16,12 +16,13 @@ from typing import Any
 from collections.abc import Iterator
 
 from . import processes
-from .entries import Provider, ServerSpec, ServerStore
+from .entries import Engine, Provider, ServerSpec, ServerStore
 
 logger = logging.getLogger(__name__)
 
 _providers: dict[str, Provider] = {}
 _specs: dict[str, ServerSpec] = {}
+_engines: dict[str, Engine] = {}
 
 
 def configured(model_id: str) -> bool:
@@ -40,6 +41,10 @@ def specs() -> dict[str, ServerSpec]:
     return dict(_specs)
 
 
+def engines() -> dict[str, Engine]:
+    return dict(_engines)
+
+
 def serving(model_id: str) -> list[str]:
     """The entries that run ``model_id`` in this process (``hub``), by name: a trained model's aliases."""
     return sorted(name for name, spec in _specs.items() if spec.hub == model_id)
@@ -56,22 +61,28 @@ def _register() -> None:
                                  if s.task == task])(ServerModel)
 
 
-def register_specs(specs: dict[str, ServerSpec], providers: dict[str, Provider] | None = None) -> None:
+def register_specs(specs: dict[str, ServerSpec], providers: dict[str, Provider] | None = None,
+                   engines: dict[str, Engine] | None = None) -> None:
     """Serve ``specs`` too, beside those already served (tests add theirs this way)."""
     _specs.update(specs)
     _providers.update(providers or {})
+    _engines.update(engines or {})
     _register()
 
 
-def apply(providers: dict[str, Provider], specs: dict[str, ServerSpec]) -> list[str]:
+def apply(providers: dict[str, Provider], specs: dict[str, ServerSpec], engines: dict[str, Engine]) -> list[str]:
     """Make exactly these the model servers in effect. Returns the model IDs whose serving changed:
-    added, edited, removed, or on a provider that was."""
+    added, edited, removed, or on a provider or an engine that was."""
     edited = {name for name in {*_providers, *providers} if _providers.get(name) != providers.get(name)}
+    edited_engines = {name for name in {*_engines, *engines} if _engines.get(name) != engines.get(name)}
     changed = sorted(
         model_id for model_id in {*_specs, *specs}
         if _specs.get(model_id) != specs.get(model_id)
         or (specs.get(model_id) or _specs[model_id]).provider in edited
+        or (specs.get(model_id) or _specs[model_id]).engine in edited_engines
     )
+    _engines.clear()
+    _engines.update(engines)
     _providers.clear()
     _providers.update(providers)
     _specs.clear()
@@ -84,7 +95,7 @@ def apply(providers: dict[str, Provider], specs: dict[str, ServerSpec]) -> list[
 def restored() -> Iterator[None]:
     """When the block ends, the entries and providers in effect are those of when it began, served again: tests serve
     their own entries this way."""
-    saved_specs, saved_providers = dict(_specs), dict(_providers)
+    saved_specs, saved_providers, saved_engines = dict(_specs), dict(_providers), dict(_engines)
     try:
         yield
     finally:
@@ -92,6 +103,8 @@ def restored() -> Iterator[None]:
         _specs.update(saved_specs)
         _providers.clear()
         _providers.update(saved_providers)
+        _engines.clear()
+        _engines.update(saved_engines)
         _register()
 
 
@@ -101,7 +114,7 @@ def load_configured() -> None:
     effective = store.effective()
     for where, problem in effective.problems.items():
         logger.error("Model servers, %s: %s", where, problem)
-    apply(effective.providers, effective.models)
+    apply(effective.providers, effective.models, effective.engines)
     if effective.models:
         logger.info("Model servers: %s", ", ".join(effective.models))
 
@@ -110,7 +123,7 @@ async def reload(cache: Any) -> list[str]:
     """Read the files again and serve what they say now. The changed models' loaded instances are unloaded
     (once their requests finish) and their sleeping servers stopped, so the next request uses the new entry."""
     effective = ServerStore.from_config().effective()
-    changed = apply(effective.providers, effective.models)
+    changed = apply(effective.providers, effective.models, effective.engines)
     for model_id in changed:
         await processes.stop_sleeping(model_id)
         for key in [k for k, e in list(cache.entries.items()) if e.info.model_id == model_id]:

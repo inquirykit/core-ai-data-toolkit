@@ -1,6 +1,6 @@
 """/admin/model-servers: entries, providers and probes."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import ConfigDict
 
@@ -40,6 +40,19 @@ class ModelServerInfo(ModelEntry):
     serving: str | None
 
 
+class EngineInfo(Out):
+    """An engine MODEL_SERVERS_FILE sets up: the program an entry picks, and the fields the entry fills in."""
+
+    name: str
+    description: str
+    # The command as one line, {name} where a field goes, each group of words that may be dropped in brackets
+    command: str
+    # What an entry's args are, as a JSON Schema
+    args_schema: dict[str, Any]
+    # The models that use it
+    used_by: list[str]
+
+
 class ModelServerProblem(Out):
     # The file and entry, e.g. "file: models.qwen3.5-4b"
     where: str
@@ -57,6 +70,7 @@ class ModelServers(Out):
     # The tasks an entry may be for, and those a server elsewhere answers (the others take a hub backend)
     tasks: list[str]
     remote_tasks: list[str]
+    engines: list[EngineInfo]
     providers: list[ProviderInfo]
     models: list[ModelServerInfo]
     # Entries that could not be read, and entries on missing providers

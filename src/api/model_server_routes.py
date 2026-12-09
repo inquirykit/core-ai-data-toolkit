@@ -6,8 +6,10 @@ MODEL_SERVERS_FILE, and take effect at once: a model whose entry changed is
 unloaded once its requests finish and loads from the new entry on its next
 request. Commands run on this host, so a change may only keep the ``cmd``
 and ``env`` of the file's entry and of the one in effect, unless
-MODEL_SERVERS_ALLOW_COMMANDS is on. The dashboard's Model servers section is
-a client of these routes.
+MODEL_SERVERS_ALLOW_COMMANDS is on. An entry may instead name an engine
+the file sets up (llama.cpp, mlx-lm...) and give its fields: the program
+and its flags stay the file's, so no setting is needed for that. The
+dashboard's Model servers section is a client of these routes.
 
 A provider's API key is for its URL: the URL cannot change while it has one, a
 new provider cannot take one already set, and no enricher or remote may name it
@@ -58,6 +60,11 @@ async def _listing(manager: ModelManager, store: ServerStore, notes: list[str] =
             "key_set": bool(provider_key(name)),
             "file_provider": file_provider.model_dump(mode="json") if origin == "replaced" else None,
         })
+    engines = [
+        {"name": name, "description": engine.description, "command": engine.display(),
+         "args_schema": engine.args_schema(), "used_by": effective.engine_users(name)}
+        for name, engine in sorted(effective.engines.items())
+    ]
     models = []
     for model_id, spec in sorted(effective.models.items()):
         origin = effective.origin("models", model_id)
@@ -75,6 +82,7 @@ async def _listing(manager: ModelManager, store: ServerStore, notes: list[str] =
         "commands_allowed": store.allow_commands,
         "tasks": tasks(),
         "remote_tasks": list(REMOTE_TASKS),
+        "engines": engines,
         "providers": providers,
         "models": models,
         "problems": [{"where": where, "message": message} for where, message in effective.problems.items()],
@@ -134,7 +142,8 @@ async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, bo
 @router.put("/models/{model_id:path}", **responses.answering(responses.ModelServers))
 async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> dict[str, Any]:
     """Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does
-    not give, unless MODEL_SERVERS_ALLOW_COMMANDS."""
+    not give, unless MODEL_SERVERS_ALLOW_COMMANDS. An engine backend needs no such leave, since its program is the
+    file's: 400 for args its engine refuses."""
     store = _store()
     await asyncio.to_thread(store.save_model, model_id, entry)
     return await _applied(manager, store)

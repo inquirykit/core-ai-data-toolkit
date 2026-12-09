@@ -1,7 +1,7 @@
 """
 A stand-in OpenAI-compatible model server for tests/test_model_server.py.
 
-    python fake_model_server.py --port 1234 [--fail] [--key K | --basic USER:PASS] [--toolkit [BACKEND]]
+    python fake_model_server.py --port 1234 [--fail] [--key K | --basic USER:PASS] [--toolkit [BACKEND]] [--model F]
 
 It answers /v1/chat/completions with "echo: <last user text>" (streamed
 word by word when asked; a call of the first tool when given tools, and a
@@ -217,6 +217,7 @@ def main():
     parser.add_argument("--key")
     parser.add_argument("--basic")
     parser.add_argument("--toolkit", nargs="?", const="")
+    parser.add_argument("--model", help="The weights a real server would load; ignored")
     args = parser.parse_args()
     if args.fail:
         sys.exit(7)

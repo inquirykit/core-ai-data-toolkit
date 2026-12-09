@@ -143,6 +143,38 @@ def test_dashboard_cannot_add_commands_unless_allowed(client, monkeypatch):
     assert client.put("/admin/model-servers/models/evil", json=entry).status_code == 200
 
 
+def test_dashboard_adds_a_model_on_an_engine_without_the_command_setting(files, tmp_path):
+    file, _ = files
+    weights = tmp_path / "models" / "m.gguf"
+    weights.parent.mkdir()
+    weights.write_bytes(b"\0" * 10)
+    file.write_text(FILE + f"""
+[engines.fake]
+description = "The fake server"
+cmd = {json.dumps([*CMD, "--model", "{model}"])}
+fields.model = {{ type = "path", under = "{weights.parent}", description = "The weights" }}
+""")
+    with TestClient(app_module.app) as client:
+        servers.load_configured()
+        listing = client.get("/admin/model-servers").json()
+        assert listing["engines"] == [{
+            "name": "fake", "description": "The fake server", "used_by": [],
+            "command": " ".join([*CMD, "--model", "{model}"]),
+            "args_schema": {"type": "object", "required": ["model"], "additionalProperties": False, "properties": {
+                "model": {"title": "model", "type": "string", "minLength": 1,
+                          "description": f"The weights (inside {weights.parent})"}}},
+        }]
+        entry = {"task": "text-generation", "engine": "fake", "args": {"model": str(weights)}}
+        r = client.post("/admin/model-servers/probe", json={"model_id": "local/gguf", "entry": entry})
+        assert r.json()["state"] == "ok" and r.json()["label"] == "fake", r.text
+        r = client.put("/admin/model-servers/models/local/gguf", json=entry)
+        assert r.status_code == 200, r.text
+        assert r.json()["engines"][0]["used_by"] == ["local/gguf"]
+        assert servers.specs()["local/gguf"].engine == "fake"
+        r = client.put("/admin/model-servers/models/local/gguf", json={**entry, "args": {"model": "/etc/hosts"}})
+        assert r.status_code == 400 and "model must be inside" in r.json()["detail"]
+
+
 def test_unknown_provider_and_file_only_entries_are_refused(client):
     r = client.put("/admin/model-servers/models/m", json={"task": "text-generation", "provider": "nope"})
     assert r.status_code == 400 and "nope" in r.json()["detail"]

@@ -10,7 +10,13 @@ serves it (models/servers/model.py), which says where with one of:
 - ``url``: a server that already runs elsewhere;
 - ``cmd``: a server this service starts, ``{port}`` replaced by a free port;
 - ``hub``: a Hugging Face model run in this process by the model file that
-  serves it.
+  serves it;
+- ``engine``: a server this service starts from an engine the file sets up
+  under [engines] (llama.cpp, mlx-lm...), its command made from the entry's
+  ``args``. The program and its flags are the file's; the entry gives only
+  values, each one word, never a flag, a path inside the folder its field
+  names. So /admin may save such an entry without
+  MODEL_SERVERS_ALLOW_COMMANDS, and only the file names engines.
 
 An entry may be for any task with a contract (models/contracts.py, or a
 model file's ``define_task``). A server elsewhere answers only the tasks the
@@ -62,15 +68,20 @@ from .. import contracts
 REMOTE_TASKS = ("text-generation", "vision-language", "embedding", "rerank", "speech-to-text")
 
 PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
+ENGINE_NAME = re.compile(r"^[a-z][a-z0-9._-]{0,62}$")
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$")
 # What a hub backend may say about how its model loads (see BaseModel.load_settings).
 LOAD_SETTINGS = ("revision", "max_length")
 
 FROZEN = ConfigDict(extra="forbid", frozen=True)
 # The keys that say where a backend is; exactly one is given.
-PLACES = ("provider", "url", "cmd", "hub")
+PLACES = ("provider", "url", "cmd", "hub", "engine")
 # What a backend takes from its provider unless it sets them itself.
 INHERITED = ("url", "health_path", "max_concurrency", "request_timeout", "on_evict")
+# What a backend takes from its engine unless it sets them itself.
+ENGINE_SETTINGS = ("health_path", "max_concurrency", "startup_timeout", "request_timeout", "on_evict")
+# A field in an engine's command: {name}. {port} is the free port the server is started on.
+FIELD = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
 
 
 def _base_url(value: str | None) -> str | None:
@@ -124,8 +135,181 @@ class Provider(BaseModel):
         return _base_url(value)
 
 
+class EngineField(BaseModel):
+    """One value an entry gives its engine: what it is, its checks, and its default."""
+
+    model_config = FROZEN
+
+    type: Literal["path", "int", "text"] = Field("text", description="path: a file or folder on this host; int: a whole number")
+    description: str = Field("", max_length=500)
+    default: int | str | None = Field(None, description="Taken when the entry gives none")
+    optional: bool = Field(False, description="May be left out: the group of words it is in is dropped")
+    under: str | None = Field(None, description="path: the folder it must be inside, e.g. ~/models")
+    min: int | None = None
+    max: int | None = None
+    sets: Literal["max_concurrency"] | None = Field(
+        None, description="The backend setting this value sets too, e.g. llama-server's --parallel and max_concurrency"
+    )
+
+    @model_validator(mode="after")
+    def consistent(self) -> EngineField:
+        if self.under is not None and self.type != "path":
+            raise ValueError("under is for path fields")
+        if (self.min is not None or self.max is not None or self.sets) and self.type != "int":
+            raise ValueError("min, max and sets are for int fields")
+        if self.optional and self.default is not None:
+            raise ValueError("a field with a default is never left out, so it is not optional")
+        if self.default is not None:
+            self.value("default", self.default)
+        return self
+
+    def value(self, name: str, raw: Any) -> str:
+        """``raw`` as the one word of the command it becomes. ValueError for one this field refuses: a value can never
+        become a flag, nor reach a file outside ``under``."""
+        if self.type == "int":
+            if isinstance(raw, bool) or not isinstance(raw, int):
+                raise ValueError(f"{name} is a whole number")
+            if (self.min is not None and raw < self.min) or (self.max is not None and raw > self.max):
+                raise ValueError(f"{name} is from {self.min} to {self.max}")
+            return str(raw)
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError(f"{name} is text, not empty")
+        if raw.startswith("-"):
+            raise ValueError(f"{name} cannot start with -, which would make it a flag")
+        if any(c in raw for c in "{}\0\n"):
+            raise ValueError(f"{name} cannot hold braces or line breaks")
+        if self.type == "path":
+            path = Path(raw).expanduser()
+            if not path.is_absolute():
+                raise ValueError(f"{name} is a path from / or ~")
+            path = path.resolve()
+            if self.under is not None and not path.is_relative_to(Path(self.under).expanduser().resolve()):
+                raise ValueError(f"{name} must be inside {self.under}")
+            return str(path)
+        return raw
+
+    def json_schema(self, name: str) -> dict[str, Any]:
+        """This field as a JSON Schema property, for /admin's form."""
+        inside = f"inside {self.under}" if self.under else ""
+        hint = f"{self.description} ({inside})" if self.description and inside else self.description or inside
+        schema: dict[str, Any] = {"title": name, "description": hint,
+                                  "type": "integer" if self.type == "int" else "string"}
+        if self.min is not None:
+            schema["minimum"] = self.min
+        if self.max is not None:
+            schema["maximum"] = self.max
+        if self.default is not None:
+            schema["default"] = self.default
+        if self.type != "int":
+            schema["minLength"] = 1
+        return schema
+
+
+class Engine(BaseModel):
+    """A program the operator sets up once (llama.cpp's llama-server, mlx_lm.server, vllm serve): its command with
+    fields for each entry to fill, and the backend settings it brings. Only MODEL_SERVERS_FILE names engines, so an
+    entry saved from /admin chooses values, never a program."""
+
+    model_config = FROZEN
+
+    description: str = Field("", max_length=500)
+    cmd: tuple[str | tuple[str, ...], ...] = Field(
+        ..., description="Its words: {name} is a field, {port} the free port; a list inside is a group of words, "
+                         "dropped when an optional field in it is left out"
+    )
+    fields: dict[str, EngineField] = Field(default_factory=dict)
+    health_path: str | None = Field(None, pattern=r"^/", description="GET path that answers 200 when it is up")
+    max_concurrency: int | None = Field(None, ge=1, le=1024)
+    startup_timeout: float | None = Field(None, gt=0, le=86400)
+    request_timeout: float | None = Field(None, gt=0, le=86400)
+    on_evict: Literal["stop", "sleep"] | None = None
+    env: dict[str, str] = Field(default_factory=dict, description="Environment variables for every server it starts")
+
+    @field_validator("cmd", mode="before")
+    @classmethod
+    def split_cmd(cls, value: Any) -> Any:
+        return shlex.split(value) if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def fields_match_the_command(self) -> Engine:
+        if not self.cmd or not isinstance(self.cmd[0], str) or FIELD.search(self.cmd[0]):
+            raise ValueError("cmd starts with the program, which no field fills")
+        used: set[str] = set()
+        for word in self.cmd:
+            group = word if isinstance(word, tuple) else (word,)
+            names = {name for w in group for name in FIELD.findall(w)}
+            if isinstance(word, tuple) and not names - {"port"}:
+                raise ValueError(f"the group {list(word)} holds no field, so nothing would drop it")
+            if isinstance(word, tuple) and "port" in names:
+                raise ValueError("{port} cannot be in a group: the server always needs it")
+            for name in names - {"port"}:
+                if name not in self.fields:
+                    raise ValueError(f"cmd names {{{name}}}, which is not among the fields")
+                if self.fields[name].optional and not isinstance(word, tuple):
+                    raise ValueError(f"{name} is optional, so it goes in a group, e.g. [\"--flag\", \"{{{name}}}\"]")
+            used |= names
+        if "port" not in used:
+            raise ValueError("cmd has no {port}: the server must listen on the port it is given")
+        unused = sorted(set(self.fields) - used)
+        if unused:
+            raise ValueError(f"fields {unused} are not in cmd")
+        return self
+
+    def values(self, args: dict[str, Any]) -> dict[str, str]:
+        """Each field's word for ``args`` (defaults filled in, optional ones left out). ValueError for a value it
+        refuses, a required one missing, or one it has no field for."""
+        unknown = sorted(set(args) - set(self.fields))
+        if unknown:
+            raise ValueError(f"the engine has no field {', '.join(unknown)}")
+        values = {}
+        for name, spec in self.fields.items():
+            raw = args.get(name, spec.default)
+            if raw is None:
+                if not spec.optional:
+                    raise ValueError(f"{name} is required" + (f": {spec.description}" if spec.description else ""))
+                continue
+            values[name] = spec.value(name, raw)
+        return values
+
+    def command(self, args: dict[str, Any]) -> tuple[tuple[str, ...], dict[str, int]]:
+        """The command for ``args`` ({port} kept, for the start to fill), and the settings its fields set."""
+        values = self.values(args)
+
+        def fill(word: str) -> str:
+            return FIELD.sub(lambda m: m[0] if m[1] == "port" else values[m[1]], word)
+
+        argv: list[str] = []
+        for word in self.cmd:
+            if isinstance(word, tuple):
+                if all(name in values for w in word for name in FIELD.findall(w)):
+                    argv += [fill(w) for w in word]
+            else:
+                argv.append(fill(word))
+        settings = {spec.sets: int(values[name]) for name, spec in self.fields.items() if spec.sets and name in values}
+        return tuple(argv), settings
+
+    def paths(self, args: dict[str, Any]) -> list[Path]:
+        """The files and folders ``args`` names (its path fields), as the command gets them."""
+        values = self.values(args)
+        return [Path(values[name]) for name, spec in self.fields.items() if spec.type == "path" and name in values]
+
+    def args_schema(self) -> dict[str, Any]:
+        """What an entry's ``args`` are, as a JSON Schema, for /admin's form."""
+        required = [name for name, spec in self.fields.items() if not spec.optional and spec.default is None]
+        return {"type": "object", "properties": {name: spec.json_schema(name) for name, spec in self.fields.items()},
+                "required": required, "additionalProperties": False}
+
+    def display(self) -> str:
+        """The command as one line, each group in brackets."""
+        def quoted(word: str) -> str:
+            return word if re.fullmatch(r"[\w@%+=:,./{}-]+", word) else shlex.quote(word)
+
+        return " ".join(f"[{' '.join(map(quoted, word))}]" if isinstance(word, tuple) else quoted(word)
+                        for word in self.cmd)
+
+
 class Backend(BaseModel):
-    """What serves a model, and how. Exactly one of provider, url, cmd and hub says where."""
+    """What serves a model, and how. Exactly one of provider, url, cmd, hub and engine says where."""
 
     model_config = FROZEN
 
@@ -133,6 +317,13 @@ class Backend(BaseModel):
     url: str | None = Field(None, description="A server that already runs: its base URL")
     cmd: tuple[str, ...] = Field((), description="A server to start here; {port} is replaced by a free port")
     hub: str | None = Field(None, description="A model run in this process: a Hub ID, or trained:<job id>")
+    engine: str | None = Field(
+        None, description="A server to start here from an engine in MODEL_SERVERS_FILE (llama.cpp, mlx-lm...), its "
+                          "command filled in from args"
+    )
+    args: dict[str, int | str] = Field(
+        default_factory=dict, description="The engine's fields, e.g. the model file (GET /admin/model-servers lists them)",
+    )
     revision: str | None = Field(
         None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$",
         description="The hub model's branch, tag or commit to load (default: main)",
@@ -172,13 +363,16 @@ class Backend(BaseModel):
     def one_place(self) -> Backend:
         given = [name for name in PLACES if getattr(self, name)]
         if len(given) != 1:
-            raise ValueError("give one of provider, url, cmd or hub" + (f", not {' and '.join(given)}" if given else ""))
-        if self.on_evict == "sleep" and not self.cmd:
-            raise ValueError('on_evict "sleep" is for cmd backends (vLLM sleep mode)')
-        if self.on_evict == "unload" and (self.cmd or self.hub):
+            raise ValueError("give one of provider, url, cmd, hub or engine"
+                             + (f", not {' and '.join(given)}" if given else ""))
+        if self.on_evict == "sleep" and not (self.cmd or self.engine):
+            raise ValueError('on_evict "sleep" is for cmd and engine backends (vLLM sleep mode)')
+        if self.on_evict == "unload" and (self.cmd or self.hub or self.engine):
             raise ValueError('on_evict "unload" is for provider and url backends (Ollama)')
         if self.env and not self.cmd:
-            raise ValueError("env is for cmd backends")
+            raise ValueError("env is for cmd backends (an engine's comes from the engine)")
+        if self.args and not self.engine:
+            raise ValueError("args are for engine backends")
         given = [name for name in LOAD_SETTINGS if getattr(self, name)]
         if given and not self.hub:
             raise ValueError(f"{', '.join(given)} {'is' if len(given) == 1 else 'are'} for hub backends")
@@ -190,13 +384,15 @@ class Backend(BaseModel):
 
     @property
     def kind(self) -> str:
-        """"cmd", "hub" or "url" (a provider's backend is a url one)."""
-        return "cmd" if self.cmd else "hub" if self.hub else "url"
+        """"cmd", "hub" or "url" (a provider's backend is a url one, an engine's a cmd one)."""
+        return "cmd" if self.cmd or self.engine else "hub" if self.hub else "url"
 
     def label(self) -> str:
-        """What /admin, the log and traces call it: the provider, the URL, the program, or in-process."""
+        """What /admin, the log and traces call it: the provider, the engine, the URL, the program, or in-process."""
         if self.provider:
             return self.provider
+        if self.engine:
+            return self.engine
         if self.cmd:
             return Path(self.cmd[0]).name
         if self.hub:
@@ -243,6 +439,28 @@ def with_provider(spec: ServerSpec, providers: dict[str, Provider]) -> ServerSpe
     return spec.model_copy(update=inherited)
 
 
+def with_engine(spec: ServerSpec, engines: dict[str, Engine]) -> ServerSpec:
+    """``spec`` with its engine's command made from its args, and the engine's settings filled in (the ones it sets
+    win, but for a setting a field sets). KeyError: no such engine; ValueError: args the engine refuses."""
+    if not spec.engine:
+        return spec
+    engine = engines[spec.engine]
+    cmd, settings = engine.command(spec.args)
+    both = sorted(set(settings) & spec.model_fields_set)
+    if both:
+        field = next(name for name, f in engine.fields.items() if f.sets == both[0])
+        raise ValueError(f"{both[0]} comes from {field} with {spec.engine}: leave it out")
+    inherited = {name: getattr(engine, name) for name in ENGINE_SETTINGS
+                 if getattr(engine, name) is not None and name not in spec.model_fields_set}
+    return spec.model_copy(update={**inherited, **settings, "cmd": cmd, "env": dict(engine.env)})
+
+
+def filled(spec: ServerSpec, providers: dict[str, Provider], engines: dict[str, Engine]) -> ServerSpec:
+    """``spec`` as it runs: its provider's or its engine's settings filled in. KeyError: no such provider or engine;
+    ValueError: args its engine refuses."""
+    return with_engine(with_provider(spec, providers), engines)
+
+
 # ------------------------------------------------------------------ parsing
 
 
@@ -282,21 +500,41 @@ def parse_provider(name: str, raw: Any) -> Provider:
         raise ValueError(f"{name}: {describe_error(e)}") from None
 
 
+def parse_engine(name: str, raw: Any) -> Engine:
+    if not ENGINE_NAME.match(name):
+        raise ValueError(f"{name}: an engine name is lower case letters, digits, ., _ and - (up to 63)")
+    if not isinstance(raw, dict):
+        raise ValueError(f"{name}: expected a table")
+    try:
+        return Engine(**raw)
+    except ValidationError as e:
+        raise ValueError(f"{name}: {describe_error(e)}") from None
+
+
 @dataclass
 class Layer:
-    """What one file says: its providers and models, and what it could not read (where -> why)."""
+    """What one file says: its engines, providers and models, and what it could not read (where -> why)."""
 
     providers: dict[str, Provider] = field(default_factory=dict)
     models: dict[str, ServerSpec] = field(default_factory=dict)
     problems: dict[str, str] = field(default_factory=dict)
+    engines: dict[str, Engine] = field(default_factory=dict)
 
 
-def parse_layer(data: dict[str, Any]) -> Layer:
-    """The providers and models of ``data`` (the files' shape); a bad entry is a problem, the rest still count."""
+def parse_layer(data: dict[str, Any], engines: bool = True) -> Layer:
+    """The engines, providers and models of ``data`` (the files' shape); a bad entry is a problem, the rest still
+    count. ``engines``: whether it may name engines, which only MODEL_SERVERS_FILE does."""
     layer = Layer()
-    unknown = sorted(set(data) - {"providers", "models"})
+    unknown = sorted(set(data) - {"providers", "models", "engines"})
     if unknown:
         layer.problems["file"] = f"unknown tables {unknown}"
+    if data.get("engines") and not engines:
+        layer.problems["engines"] = "engines are named in MODEL_SERVERS_FILE only"
+    for name, raw in (data.get("engines") or {}).items() if engines else ():
+        try:
+            layer.engines[name] = parse_engine(name, raw)
+        except ValueError as e:
+            layer.problems[f"engines.{name}"] = str(e)
     for name, raw in (data.get("providers") or {}).items():
         try:
             layer.providers[name] = parse_provider(name, raw)
@@ -344,8 +582,10 @@ class Effective:
     providers: dict[str, Provider] = field(default_factory=dict)
     models: dict[str, ServerSpec] = field(default_factory=dict)
     problems: dict[str, str] = field(default_factory=dict)
+    engines: dict[str, Engine] = field(default_factory=dict)
 
     def __post_init__(self):
+        self.engines = dict(self.file.engines)
         self.providers = {**self.file.providers, **self.saved.providers}
         self.models = {**self.file.models, **self.saved.models}
         self.problems = {
@@ -355,6 +595,10 @@ class Effective:
         for model_id, spec in self.models.items():
             if spec.provider and spec.provider not in self.providers:
                 self.problems[f"models.{model_id}"] = f"{model_id}: no provider named {spec.provider!r}"
+            if spec.engine:
+                problem = engine_problem(spec, self.engines)
+                if problem:
+                    self.problems[f"models.{model_id}"] = f"{model_id}: {problem}"
 
     def origin(self, table: str, name: str) -> str:
         """"file", "saved", or "replaced" (saved, over the file's of the same name)."""
@@ -366,6 +610,21 @@ class Effective:
     def users(self, provider: str) -> list[str]:
         """The models served by ``provider``."""
         return [m for m, spec in self.models.items() if spec.provider == provider]
+
+    def engine_users(self, engine: str) -> list[str]:
+        """The models served by ``engine``."""
+        return [m for m, spec in self.models.items() if spec.engine == engine]
+
+
+def engine_problem(spec: ServerSpec, engines: dict[str, Engine]) -> str | None:
+    """What stops ``spec``'s engine making its command: no such engine, or args it refuses. None when nothing does."""
+    if spec.engine not in engines:
+        return f"no engine named {spec.engine!r} in MODEL_SERVERS_FILE"
+    try:
+        with_engine(spec, engines)
+    except ValueError as e:
+        return f"{spec.engine}: {e}"
+    return None
 
 
 # The saved file's edits, one at a time in this process: each reads the file, checks the change against what is in
@@ -415,7 +674,7 @@ class ServerStore:
 
     def read_saved(self) -> Layer:
         try:
-            return parse_layer(self._saved_raw())
+            return parse_layer(self._saved_raw(), engines=False)
         except (OSError, ValueError) as e:
             return Layer(problems={"file": f"{self.saved}: {e}"})
 
@@ -479,6 +738,10 @@ class ServerStore:
         spec = ServerSpec.model_validate({**entry.model_dump(exclude_unset=True), "model_id": model_id})
         if spec.provider and spec.provider not in effective.providers:
             raise Refused(f"No provider named {spec.provider}")
+        # An engine's program and flags are the file's; the entry chooses values, which the engine checks.
+        problem = spec.engine and engine_problem(spec, effective.engines)
+        if problem:
+            raise Refused(problem[:1].upper() + problem[1:])
         if not self.allow_commands:
             added = new_command(spec, effective.file.models.get(model_id), effective.models.get(model_id))
             if added:

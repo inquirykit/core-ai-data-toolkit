@@ -2422,6 +2422,40 @@ out-of-memory kill) only that model fails, and the next request starts it
 again. On CUDA, `on_evict = "sleep"` uses vLLM's sleep mode, so an evicted
 model wakes in seconds instead of reloading.
 
+**Engines.** A program you start the same way for many models is set up once
+in the file, as an engine, and each model names it and fills in its fields.
+The example file sets up llama.cpp, MLX LM, MLX VLM and vLLM:
+
+```toml
+[engines."llama.cpp"]
+cmd = ["llama-server", "--model", "{model}", ["--mmproj", "{mmproj}"], "--ctx-size", "{ctx}",
+       "--parallel", "{parallel}", "--kv-unified", "--host", "127.0.0.1", "--port", "{port}"]
+health_path = "/health"
+fields.model = { type = "path", under = "~/models", description = "The .gguf file" }
+fields.mmproj = { type = "path", under = "~/models", optional = true }
+fields.ctx = { type = "int", default = 8192, min = 512 }
+fields.parallel = { type = "int", default = 1, min = 1, max = 64, sets = "max_concurrency" }
+
+[models."PaddlePaddle/PaddleOCR-VL-1.8"]
+task = "vision-language"
+engine = "llama.cpp"
+args = { model = "~/models/paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF.gguf", mmproj = "~/models/paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF-mmproj.gguf", ctx = 16384 }
+```
+
+`{model}` and the others are the fields; `{port}` is the free port. The
+`--mmproj` pair is a group: left out when the model gives no `mmproj`.
+`parallel` sets `max_concurrency` too, so this service sends the server as
+many requests as it runs. Each value is one word of the command and can never
+start with `-`, and a path must be inside its field's `under` folder, so the
+admin key chooses values, never a program: the Model servers tab adds such a
+model without `MODEL_SERVERS_ALLOW_COMMANDS`, with a form made from the
+engine's fields. Only the file names engines. A model whose `memory_gb` is
+unset is counted by the size of the weight files its command names (the
+`.gguf` and its projector here), where a model on the Hub is counted by its
+safetensors. Naming the entry after the Hub ID, as here, sends every request
+for `PaddlePaddle/PaddleOCR-VL-1.8` to llama.cpp instead of running it in this
+process: on an M1 Max that took a crop's OCR from 37-57 seconds to 5.
+
 Each model server runs up to `max_concurrency` requests at once (default 8),
 since those servers batch; in-process models run one at a time. Servers
 given by `url` can be on other machines, which is how to spread models over
@@ -2457,7 +2491,8 @@ whether a load would be refused, and why. Changes are saved to
 reverted, and takes effect at once: a loaded model whose entry changed is
 unloaded once its requests finish. Commands run on this host, so the
 dashboard can keep the `cmd` and `env` the file gives a model but not add
-new ones, unless `MODEL_SERVERS_ALLOW_COMMANDS=true`.
+new ones, unless `MODEL_SERVERS_ALLOW_COMMANDS=true`. A model on an engine
+needs no such leave: pick the engine and fill in its fields.
 
 **API keys.** To use a hosted service, pick it under Add hosted in the
 Providers card (OpenAI, OpenRouter, Groq, Mistral, DeepSeek, Together,

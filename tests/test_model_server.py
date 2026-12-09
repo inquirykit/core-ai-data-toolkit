@@ -491,6 +491,7 @@ def test_the_example_file_is_valid():
     layer = parse_layer(tomllib.loads(example.read_text()))
     assert layer.problems == {} and set(layer.providers) == {"ollama", "lmstudio"}
     assert layer.models["qwen3.5-4b"].label() == "ollama"
+    assert set(layer.engines) == {"llama.cpp", "mlx-lm", "mlx-vlm", "vllm"}
 
 
 def test_an_entry_has_one_backend_and_its_keys_are_checked():
@@ -499,9 +500,9 @@ def test_an_entry_has_one_backend_and_its_keys_are_checked():
     for bad, message in (
         ({"task": "text-generation", "backends": [{"url": "http://y"}]}, "unknown keys"),
         ({"task": "text-generation", "url": "http://x", "hub": "org/m"}, "not url and hub"),
-        ({"task": "text-generation", "hub": "org/m", "on_evict": "sleep"}, "for cmd backends"),
+        ({"task": "text-generation", "hub": "org/m", "on_evict": "sleep"}, "for cmd and engine backends"),
         ({"task": "text-generation", "url": "http://x", "env": {"A": "1"}}, "env is for cmd"),
-        ({"task": "text-generation"}, "give one of provider, url, cmd or hub"),
+        ({"task": "text-generation"}, "give one of provider, url, cmd, hub or engine"),
         ({"task": "embedding", "url": "http://x", "revision": "v1", "max_length": 8}, "revision, max_length are for hub"),
     ):
         with pytest.raises(ValueError, match=message):
@@ -1031,3 +1032,138 @@ def test_the_watchdog_ends_as_its_command_did():
     assert ended("sh", "-c", "exit 3") == 3
     assert ended("sh", "-c", "kill -TERM $$") == -signal.SIGTERM
     assert ended("sh", "-c", "kill -KILL $$") == -signal.SIGKILL
+
+
+# ------------------------------------------------------------------ engines
+def engine(tmp_path, **kw):
+    """The fake server as an engine, its model file a field under ``tmp_path``."""
+    from models.servers.entries import Engine
+
+    return Engine(**{
+        "cmd": [*CMD, "--model", "{model}"], "health_path": "/v1/models", "startup_timeout": 20,
+        "fields": {"model": {"type": "path", "under": str(tmp_path), "description": "The weights"}},
+        **kw,
+    })
+
+
+def test_an_engine_makes_the_command_from_an_entry_s_args(tmp_path):
+    from models.servers.entries import with_engine
+
+    eng = engine(tmp_path, cmd=[*CMD, "--model", "{model}", ["--key", "{key}"], "-np", "{parallel}"], fields={
+        "model": {"type": "path", "under": str(tmp_path), "description": "The weights"},
+        "key": {"type": "text", "optional": True},
+        "parallel": {"type": "int", "default": 2, "min": 1, "max": 8, "sets": "max_concurrency"},
+    })
+    weights = tmp_path / "m.gguf"
+
+    def made(**args):
+        spec = parse_entry("e", {"task": "text-generation", "engine": "fake", "args": args})
+        return with_engine(spec, {"fake": eng})
+
+    spec = made(model=str(weights))
+    assert spec.cmd == (*CMD, "--model", str(weights.resolve()), "-np", "2") and spec.kind == "cmd"
+    assert spec.max_concurrency == 2 and spec.startup_timeout == 20 and spec.label() == "fake"
+    # An optional field given brings its group; a value is one word, never a flag.
+    assert made(model=str(weights), key="k k", parallel=4).cmd == (
+        *CMD, "--model", str(weights.resolve()), "--key", "k k", "-np", "4")
+    assert made(model=str(weights), parallel=4).max_concurrency == 4
+    for args, message in (
+        ({}, "model is required: The weights"),
+        ({"model": "/etc/passwd"}, f"model must be inside {tmp_path}"),
+        ({"model": str(tmp_path / ".." / "x.gguf")}, "must be inside"),
+        ({"model": "relative.gguf"}, "a path from / or ~"),
+        ({"model": str(weights), "key": "--no-auth"}, "cannot start with -"),
+        ({"model": str(weights), "parallel": 99}, "parallel is from 1 to 8"),
+        ({"model": str(weights), "parallel": "4"}, "whole number"),
+        ({"model": str(weights), "threads": 4}, "no field threads"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            made(**args)
+    # A setting a field sets is not the entry's to set as well.
+    spec = parse_entry("e", {"task": "text-generation", "engine": "fake", "args": {"model": str(weights)},
+                             "max_concurrency": 3})
+    with pytest.raises(ValueError, match="max_concurrency comes from parallel"):
+        with_engine(spec, {"fake": eng})
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"cmd": ["srv", "--port", "{port}", "{model}"]}, "not among the fields"),
+    ({"cmd": ["srv", "--port", "{port}"], "fields": {"m": {}}}, "fields \\['m'\\] are not in cmd"),
+    ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"optional": True}}}, "goes in a group"),
+    ({"cmd": ["srv", "{m}"], "fields": {"m": {}}}, "has no {port}"),
+    ({"cmd": ["srv", "--port", "{port}", ["--x"]]}, "holds no field"),
+    ({"cmd": ["{m}", "--port", "{port}"], "fields": {"m": {}}}, "starts with the program"),
+    ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "int", "under": "/"}}}, "under is for path"),
+    ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "int", "default": "x"}}}, "whole number"),
+])
+def test_an_engine_s_fields_and_command_must_agree(bad, message):
+    from models.servers.entries import parse_engine
+
+    with pytest.raises(ValueError, match=message):
+        parse_engine("x", bad)
+
+
+def test_engines_are_the_file_s_and_admin_saves_entries_on_them_without_the_command_setting(tmp_path):
+    import json
+
+    from core.errors import Refused
+
+    (tmp_path / "w").mkdir()
+    file, saved = tmp_path / "servers.toml", tmp_path / "saved.json"
+    file.write_text(f"""
+[engines.fake]
+cmd = ["srv", "--model", "{{model}}", "--port", "{{port}}"]
+fields.model = {{ type = "path", under = "{tmp_path / 'w'}" }}
+""")
+    store = ServerStore(file, saved, allow_commands=False)
+    entry = parse_entry("m", {"task": "text-generation", "engine": "fake", "args": {"model": str(tmp_path / "w/a.gguf")}})
+    store.save_model("m", entry)
+    effective = store.effective()
+    assert effective.models["m"].engine == "fake" and effective.engine_users("fake") == ["m"] and not effective.problems
+    for args, message in (({"model": "/etc/passwd"}, "Fake: model must be inside"), ({}, "Fake: model is required")):
+        with pytest.raises(Refused, match=message):
+            store.save_model("m", parse_entry("m", {"task": "text-generation", "engine": "fake", "args": args}))
+    with pytest.raises(Refused, match="No engine named 'other'"):
+        store.save_model("m", parse_entry("m", {"task": "text-generation", "engine": "other"}))
+    # The saved file cannot name an engine: only the operator's file says which programs run.
+    saved.write_text(json.dumps({**json.loads(saved.read_text()), "engines": {"x": {"cmd": ["sh", "{port}"]}}}))
+    effective = store.effective()
+    assert effective.engines.keys() == {"fake"} and "MODEL_SERVERS_FILE only" in effective.problems["saved: engines"]
+
+
+def test_an_engine_entry_starts_its_server_and_is_sized_by_its_files(tmp_path):
+    weights = tmp_path / "m.gguf"
+    weights.write_bytes(b"\0" * 1000)
+    servers.register_specs({"local/eng": parse_entry("local/eng", {
+        "task": "text-generation", "engine": "fake", "args": {"model": str(weights)}})}, engines={"fake": engine(tmp_path)})
+
+    async def scenario():
+        found = await servers.probe(servers.specs()["local/eng"])
+        assert found.state == "ok" and found.label == "fake" and found.kind == "cmd"
+        assert (await ServerModel.resolve("local/eng", "text-generation", "cpu", {})).estimate == int(1000 * memory.OVERHEAD)
+        mgr = ModelManager(device="cpu", max_memory_gb=10)
+        out = await mgr.run_inference("local/eng", "text-generation", chat("hi"))
+        assert out["backend"] == "fake: local/eng" and out["result"].text.startswith("echo: hi")
+        model = mgr.cache.get_model("local/eng:text-generation")
+        assert model.process.returncode is None
+
+    run(scenario)
+
+
+def test_an_engine_entry_whose_file_is_missing_or_whose_engine_went_cannot_load(tmp_path):
+    servers.register_specs({"local/eng": parse_entry("local/eng", {
+        "task": "text-generation", "engine": "fake", "args": {"model": str(tmp_path / "gone.gguf")}})},
+        engines={"fake": engine(tmp_path)})
+    found = asyncio.run(servers.probe(servers.specs()["local/eng"]))
+    assert found.state == "unavailable" and found.detail == f"{(tmp_path / 'gone.gguf').resolve()} does not exist"
+    spec = parse_entry("x", {"task": "text-generation", "engine": "nope"})
+    assert asyncio.run(servers.probe(spec)).detail == "no engine named 'nope'"
+
+
+def test_an_edited_engine_changes_the_entries_on_it(tmp_path):
+    from models.servers import registry as server_registry
+
+    spec = parse_entry("e", {"task": "text-generation", "engine": "fake", "args": {"model": str(tmp_path / "m")}})
+    server_registry.apply({}, {"e": spec}, {"fake": engine(tmp_path)})
+    assert server_registry.apply({}, {"e": spec}, {"fake": engine(tmp_path)}) == []
+    assert server_registry.apply({}, {"e": spec}, {"fake": engine(tmp_path, startup_timeout=30)}) == ["e"]

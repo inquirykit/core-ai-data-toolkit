@@ -651,7 +651,8 @@ export interface paths {
         /**
          * Put Model
          * @description Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does
-         *     not give, unless MODEL_SERVERS_ALLOW_COMMANDS.
+         *     not give, unless MODEL_SERVERS_ALLOW_COMMANDS. An engine backend needs no such leave, since its program is the
+         *     file's: 400 for args its engine refuses.
          */
         put: operations["put_model_admin_model_servers_models__model_id__put"];
         post?: never;
@@ -5628,6 +5629,24 @@ export interface components {
              */
             url: string;
         };
+        /**
+         * EngineInfo
+         * @description An engine MODEL_SERVERS_FILE sets up: the program an entry picks, and the fields the entry fills in.
+         */
+        EngineInfo: {
+            /** Args Schema */
+            args_schema: {
+                [key: string]: unknown;
+            };
+            /** Command */
+            command: string;
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /** Used By */
+            used_by: string[];
+        };
         /** EnrichRequest */
         EnrichRequest: {
             /**
@@ -6863,6 +6882,13 @@ export interface components {
          */
         ModelEntry: {
             /**
+             * Args
+             * @description The engine's fields, e.g. the model file (GET /admin/model-servers lists them)
+             */
+            args?: {
+                [key: string]: number | string;
+            };
+            /**
              * Cmd
              * @description A server to start here; {port} is replaced by a free port
              * @default []
@@ -6874,6 +6900,11 @@ export interface components {
              * @default
              */
             description?: string;
+            /**
+             * Engine
+             * @description A server to start here from an engine in MODEL_SERVERS_FILE (llama.cpp, mlx-lm...), its command filled in from args
+             */
+            engine?: string | null;
             /**
              * Env
              * @description Extra environment variables for a cmd server
@@ -7028,6 +7059,13 @@ export interface components {
          */
         ModelServerInfo: {
             /**
+             * Args
+             * @description The engine's fields, e.g. the model file (GET /admin/model-servers lists them)
+             */
+            args?: {
+                [key: string]: number | string;
+            };
+            /**
              * Cmd
              * @description A server to start here; {port} is replaced by a free port
              * @default []
@@ -7039,6 +7077,11 @@ export interface components {
              * @default
              */
             description?: string;
+            /**
+             * Engine
+             * @description A server to start here from an engine in MODEL_SERVERS_FILE (llama.cpp, mlx-lm...), its command filled in from args
+             */
+            engine?: string | null;
             /**
              * Env
              * @description Extra environment variables for a cmd server
@@ -7185,6 +7228,8 @@ export interface components {
         ModelServers: {
             /** Commands Allowed */
             commands_allowed: boolean;
+            /** Engines */
+            engines: components["schemas"]["EngineInfo"][];
             /** File */
             file: string;
             /** File Exists */

@@ -41,10 +41,6 @@ def specs() -> dict[str, ServerSpec]:
     return dict(_specs)
 
 
-def engines() -> dict[str, Engine]:
-    return dict(_engines)
-
-
 def serving(model_id: str) -> list[str]:
     """The entries that run ``model_id`` in this process (``hub``), by name: a trained model's aliases."""
     return sorted(name for name, spec in _specs.items() if spec.hub == model_id)

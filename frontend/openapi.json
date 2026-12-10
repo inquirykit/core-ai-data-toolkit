@@ -4614,21 +4614,13 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "used_by": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Used By",
-            "type": "array"
           }
         },
         "required": [
           "name",
           "description",
           "command",
-          "args_schema",
-          "used_by"
+          "args_schema"
         ],
         "title": "EngineInfo",
         "type": "object"

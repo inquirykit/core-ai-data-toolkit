@@ -5644,8 +5644,6 @@ export interface components {
             description: string;
             /** Name */
             name: string;
-            /** Used By */
-            used_by: string[];
         };
         /** EnrichRequest */
         EnrichRequest: {

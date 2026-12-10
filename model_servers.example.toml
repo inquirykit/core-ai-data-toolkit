@@ -52,11 +52,15 @@
 #                    the free port. A list inside is a group of words, dropped
 #                    when an optional field in it is not given.
 #   fields.<name>    what an entry gives: type ("path", "int" or "text"),
-#                    description, default, optional, under (a path's folder;
-#                    the file must be inside it), min, max, and sets =
-#                    "max_concurrency" for the field that says how many
-#                    requests the server runs at once.
-#                    A value is always one word and never starts with -.
+#                    description, default, optional, under (a path's folder,
+#                    required: the file must be inside it), min, max, and
+#                    sets = "max_concurrency" for the field that says how
+#                    many requests the server runs at once (min 1, max 1024).
+#                    A value is always one word and never starts with -
+#                    (an int may be negative only when min says so). A text
+#                    field is not checked as a path: a model's Hub ID, say.
+#   upstream_model   the "model" sent to the server, fields filled in, e.g.
+#                    "{model}" for a server that loads what a request names
 #   health_path, max_concurrency, startup_timeout, request_timeout, on_evict,
 #   env              what each server it starts gets, unless the entry sets
 #                    its own. Only this file names engines.
@@ -114,12 +118,15 @@ fields.parallel = { type = "int", default = 1, min = 1, max = 64, sets = "max_co
 [engines.mlx-lm]
 description = "A text model on MLX (Apple Silicon)"
 cmd = ["mlx_lm.server", "--model", "{model}", "--host", "127.0.0.1", "--port", "{port}"]
+# It loads the model each request names, so the request names this one.
+upstream_model = "{model}"
 max_concurrency = 1
 fields.model = { type = "text", description = "A Hub ID (mlx-community/...) or an MLX model's folder" }
 
 [engines.mlx-vlm]
 description = "A vision model on MLX (Apple Silicon): chat, images, documents"
 cmd = ["mlx_vlm.server", "--model", "{model}", "--host", "127.0.0.1", "--port", "{port}"]
+upstream_model = "{model}"
 max_concurrency = 1
 fields.model = { type = "text", description = "A Hub ID (mlx-community/...) or an MLX model's folder" }
 
@@ -127,6 +134,8 @@ fields.model = { type = "text", description = "A Hub ID (mlx-community/...) or a
 description = "A Hub model on vLLM (a CUDA GPU)"
 cmd = ["vllm", "serve", "{model}", "--host", "127.0.0.1", "--port", "{port}", "--max-num-seqs", "{parallel}"]
 health_path = "/health"
+# vLLM answers only the model it serves, by that name.
+upstream_model = "{model}"
 fields.model = { type = "text", description = "A Hub ID" }
 fields.parallel = { type = "int", default = 32, min = 1, max = 1024, sets = "max_concurrency", description = "Requests it runs at once" }
 

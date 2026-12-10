@@ -144,7 +144,7 @@ class EngineField(BaseModel):
     description: str = Field("", max_length=500)
     default: int | str | None = Field(None, description="Taken when the entry gives none")
     optional: bool = Field(False, description="May be left out: the group of words it is in is dropped")
-    under: str | None = Field(None, description="path: the folder it must be inside, e.g. ~/models")
+    under: str | None = Field(None, description="path: the folder it must be inside, e.g. ~/models (required)")
     min: int | None = None
     max: int | None = None
     sets: Literal["max_concurrency"] | None = Field(
@@ -153,10 +153,17 @@ class EngineField(BaseModel):
 
     @model_validator(mode="after")
     def consistent(self) -> EngineField:
-        if self.under is not None and self.type != "path":
-            raise ValueError("under is for path fields")
+        if (self.under is not None) != (self.type == "path"):
+            raise ValueError("a path field names the folder its files must be inside (under), and only a path field")
+        if self.under is not None:
+            try:
+                Path(self.under).expanduser()
+            except RuntimeError:
+                raise ValueError(f"under: {self.under} names no user's home") from None
         if (self.min is not None or self.max is not None or self.sets) and self.type != "int":
             raise ValueError("min, max and sets are for int fields")
+        if self.sets and not (self.min is not None and self.min >= 1 and self.max is not None and self.max <= 1024):
+            raise ValueError(f"a field that sets {self.sets} has a min of 1 or more and a max of 1024 or less")
         if self.optional and self.default is not None:
             raise ValueError("a field with a default is never left out, so it is not optional")
         if self.default is not None:
@@ -171,6 +178,9 @@ class EngineField(BaseModel):
                 raise ValueError(f"{name} is a whole number")
             if (self.min is not None and raw < self.min) or (self.max is not None and raw > self.max):
                 raise ValueError(f"{name} is from {self.min} to {self.max}")
+            # A negative number starts with -: only where the operator's min allows one.
+            if raw < 0 and self.min is None:
+                raise ValueError(f"{name} is 0 or more")
             return str(raw)
         if not isinstance(raw, str) or not raw.strip():
             raise ValueError(f"{name} is text, not empty")
@@ -179,11 +189,14 @@ class EngineField(BaseModel):
         if any(c in raw for c in "{}\0\n"):
             raise ValueError(f"{name} cannot hold braces or line breaks")
         if self.type == "path":
-            path = Path(raw).expanduser()
+            try:
+                path = Path(raw).expanduser()
+            except RuntimeError:
+                raise ValueError(f"{name}: {raw.split('/')[0]} names no user's home") from None
             if not path.is_absolute():
                 raise ValueError(f"{name} is a path from / or ~")
             path = path.resolve()
-            if self.under is not None and not path.is_relative_to(Path(self.under).expanduser().resolve()):
+            if not path.is_relative_to(Path(str(self.under)).expanduser().resolve()):
                 raise ValueError(f"{name} must be inside {self.under}")
             return str(path)
         return raw
@@ -224,6 +237,10 @@ class Engine(BaseModel):
     request_timeout: float | None = Field(None, gt=0, le=86400)
     on_evict: Literal["stop", "sleep"] | None = None
     env: dict[str, str] = Field(default_factory=dict, description="Environment variables for every server it starts")
+    upstream_model: str | None = Field(
+        None, description='The "model" sent to the server, its fields filled in (e.g. "{model}" for a server that '
+                          'loads the model a request names); an entry\'s own wins. Default: the model ID'
+    )
 
     @field_validator("cmd", mode="before")
     @classmethod
@@ -250,6 +267,11 @@ class Engine(BaseModel):
             used |= names
         if "port" not in used:
             raise ValueError("cmd has no {port}: the server must listen on the port it is given")
+        if "port" in self.fields:
+            raise ValueError("port is the free port the server is given, not a field")
+        unknown = sorted(set(FIELD.findall(self.upstream_model or "")) - set(self.fields))
+        if unknown:
+            raise ValueError(f"upstream_model names {unknown}, which are not among the fields")
         unused = sorted(set(self.fields) - used)
         if unused:
             raise ValueError(f"fields {unused} are not in cmd")
@@ -271,8 +293,9 @@ class Engine(BaseModel):
             values[name] = spec.value(name, raw)
         return values
 
-    def command(self, args: dict[str, Any]) -> tuple[tuple[str, ...], dict[str, int]]:
-        """The command for ``args`` ({port} kept, for the start to fill), and the settings its fields set."""
+    def command(self, args: dict[str, Any]) -> tuple[tuple[str, ...], dict[str, Any]]:
+        """The command for ``args`` ({port} kept, for the start to fill), and the settings its fields set: a ``sets``
+        field's, and ``upstream_model``."""
         values = self.values(args)
 
         def fill(word: str) -> str:
@@ -285,7 +308,11 @@ class Engine(BaseModel):
                     argv += [fill(w) for w in word]
             else:
                 argv.append(fill(word))
-        settings = {spec.sets: int(values[name]) for name, spec in self.fields.items() if spec.sets and name in values}
+        settings: dict[str, Any] = {
+            spec.sets: int(values[name]) for name, spec in self.fields.items() if spec.sets and name in values
+        }
+        if self.upstream_model and all(name in values for name in FIELD.findall(self.upstream_model)):
+            settings["upstream_model"] = fill(self.upstream_model)
         return tuple(argv), settings
 
     def paths(self, args: dict[str, Any]) -> list[Path]:
@@ -446,6 +473,8 @@ def with_engine(spec: ServerSpec, engines: dict[str, Engine]) -> ServerSpec:
         return spec
     engine = engines[spec.engine]
     cmd, settings = engine.command(spec.args)
+    if "upstream_model" in spec.model_fields_set:
+        settings.pop("upstream_model", None)
     both = sorted(set(settings) & spec.model_fields_set)
     if both:
         field = next(name for name, f in engine.fields.items() if f.sets == both[0])
@@ -611,10 +640,6 @@ class Effective:
         """The models served by ``provider``."""
         return [m for m, spec in self.models.items() if spec.provider == provider]
 
-    def engine_users(self, engine: str) -> list[str]:
-        """The models served by ``engine``."""
-        return [m for m, spec in self.models.items() if spec.engine == engine]
-
 
 def engine_problem(spec: ServerSpec, engines: dict[str, Engine]) -> str | None:
     """What stops ``spec``'s engine making its command: no such engine, or args it refuses. None when nothing does."""
@@ -741,7 +766,7 @@ class ServerStore:
         # An engine's program and flags are the file's; the entry chooses values, which the engine checks.
         problem = spec.engine and engine_problem(spec, effective.engines)
         if problem:
-            raise Refused(problem[:1].upper() + problem[1:])
+            raise Refused(problem)
         if not self.allow_commands:
             added = new_command(spec, effective.file.models.get(model_id), effective.models.get(model_id))
             if added:

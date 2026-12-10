@@ -18,7 +18,7 @@ from .. import memory
 from ..base import BaseModel, Resolved, TryNextBackend
 from ..cache import CapacityError
 from . import processes
-from .entries import Backend, ServerSpec, filled, provider_key, without_credentials
+from .entries import Backend, Engine, ServerSpec, filled, provider_key, without_credentials
 from .openai_client import CannotServe, OpenAIClient, bearer
 from .processes import _sleeping
 from .registry import _engines, _providers, _specs
@@ -112,12 +112,12 @@ async def _probe_url(backend: Backend, name: str, probe: Probe) -> Probe:
     return probe
 
 
-def _probe_cmd(spec: ServerSpec, backend: Backend, probe: Probe) -> Probe:
+def _probe_cmd(spec: ServerSpec, backend: Backend, probe: Probe, engines: dict[str, Engine]) -> Probe:
     if spec.model_id in _sleeping:
         probe.state, probe.detail = "ok", "asleep; wakes in seconds"
         return probe
     found = shutil.which(backend.cmd[0])
-    missing = [path for path in _engines[spec.engine].paths(spec.args) if not path.exists()] if spec.engine else []
+    missing = [path for path in engines[spec.engine].paths(spec.args) if not path.exists()] if spec.engine else []
     if found is None:
         probe.detail = f"{backend.cmd[0]} is not installed (not found on PATH)"
     elif missing:
@@ -145,11 +145,13 @@ def _probe_hub(spec: ServerSpec, backend: Backend, probe: Probe) -> Probe:
     return probe
 
 
-async def probe(spec: ServerSpec) -> Probe:
-    """Whether the entry's backend can serve it now, the way a load finds out. Nothing starts."""
+async def probe(spec: ServerSpec, engines: dict[str, Engine] | None = None) -> Probe:
+    """Whether the entry's backend can serve it now, the way a load finds out. Nothing starts. ``engines``: those to
+    make its command with, when not the ones in effect (/admin's Test reads the file as it is now)."""
     probe = Probe(spec.label(), spec.kind, "unavailable", "")
+    engines = _engines if engines is None else engines
     try:
-        backend = filled(spec, _providers, _engines)
+        backend = filled(spec, _providers, engines)
     except KeyError:
         probe.detail = f"no engine named {spec.engine!r}" if spec.engine else f"no provider named {spec.provider!r}"
         return probe
@@ -157,7 +159,7 @@ async def probe(spec: ServerSpec) -> Probe:
         probe.detail = f"{spec.engine}: {e}"
         return probe
     if backend.cmd:
-        return _probe_cmd(spec, backend, probe)
+        return _probe_cmd(spec, backend, probe, engines)
     if backend.hub:
         return _probe_hub(spec, backend, probe)
     return await _probe_url(backend, backend.upstream_model or spec.model_id, probe)
@@ -202,6 +204,7 @@ class ServerModel(BaseModel):
         super().__init__(model_id, task, device, options)
         # The backend's settings, the provider's filled in, and the entry as it was when it loaded.
         self.server, self.spec = backend, spec
+        self.engine = _engines.get(spec.engine) if spec.engine else None
         self.max_concurrency = backend.max_concurrency
         self.backend = self._first_hop = label
         self.peer = peer
@@ -240,10 +243,13 @@ class ServerModel(BaseModel):
         from .. import registry
 
         spec = _specs.get(model_id)
-        if spec is None or not (spec.cmd or spec.hub):
+        if spec is None or not (spec.cmd or spec.hub or spec.engine):
             return None
-        if spec.cmd:
-            return spec.upstream_model or model_id
+        if spec.cmd or spec.engine:
+            try:
+                return filled(spec, _providers, _engines).upstream_model or model_id
+            except (KeyError, ValueError):
+                return spec.upstream_model or model_id
         try:
             runs_it = registry.resolve(spec.hub, spec.task)
         except registry.UnsupportedModel:
@@ -297,7 +303,7 @@ class ServerModel(BaseModel):
         # Only a server that started properly sleeps, and only for the entry it runs: one that failed to start is
         # stopped, and so is one whose entry changed or went since it loaded, which the next load would wake.
         asleep = (
-            self.server.on_evict == "sleep" and self.is_loaded and _specs.get(self.model_id) == self.spec
+            self.server.on_evict == "sleep" and self.is_loaded and self._as_loaded()
             and process.returncode is None and await processes.sleep(self.model_id, process, client.base_url)
         )
         if not asleep:
@@ -344,10 +350,16 @@ class ServerModel(BaseModel):
         (503), naming what the server answered, which stops an eval run or a workflow's page rather than fail each
         row. Unless the entry was edited meanwhile: then the request goes to it as it is now (``TryNextBackend``)."""
         said = f"{self.model_id}: {self.server.label()} cannot serve it ({e})"
-        if _specs.get(self.model_id) != self.spec:
+        if not self._as_loaded():
             self.ended = "reconfigured"
             return TryNextBackend(f"{said}; the entry has changed since")
         return NoBackend(said, RETRY_AFTER)
+
+    def _as_loaded(self) -> bool:
+        """Whether the entry, and its engine, are still as they were when it loaded."""
+        return _specs.get(self.model_id) == self.spec and (
+            not self.spec.engine or _engines.get(self.spec.engine) == self.engine
+        )
 
     @property
     def _upstream(self) -> str:

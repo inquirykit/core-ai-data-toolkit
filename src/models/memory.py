@@ -166,12 +166,12 @@ def command_weights(argv: Sequence[str]) -> int | None:
         value = arg.partition("=")[2] if arg.startswith("-") else arg
         if not value:
             continue
-        path = Path(value).expanduser()
         try:
+            path = Path(value).expanduser()
             if path.is_file() and path.name.endswith(_WEIGHT_SUFFIXES):
                 total += path.stat().st_size
             elif path.is_dir():
                 total += local_weights(value)
-        except OSError:
+        except (OSError, RuntimeError):  # RuntimeError: ~name of no user
             continue
     return int(total * OVERHEAD) or None

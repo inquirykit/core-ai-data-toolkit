@@ -49,8 +49,6 @@ class EngineInfo(Out):
     command: str
     # What an entry's args are, as a JSON Schema
     args_schema: dict[str, Any]
-    # The models that use it
-    used_by: list[str]
 
 
 class ModelServerProblem(Out):

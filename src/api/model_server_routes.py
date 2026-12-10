@@ -62,7 +62,7 @@ async def _listing(manager: ModelManager, store: ServerStore, notes: list[str] =
         })
     engines = [
         {"name": name, "description": engine.description, "command": engine.display(),
-         "args_schema": engine.args_schema(), "used_by": effective.engine_users(name)}
+         "args_schema": engine.args_schema()}
         for name, engine in sorted(effective.engines.items())
     ]
     models = []
@@ -167,4 +167,6 @@ async def probe_model(body: ProbeRequest) -> dict[str, Any]:
         spec = servers.specs().get(body.model_id)
         if spec is None:
             raise NotFound(f"No model server entry for {body.model_id}")
-    return {"model_id": body.model_id, **(await servers.probe(spec)).as_dict()}
+    # The file's engines as they are now, so one just added there can be tried before anything reloads.
+    engines = (await asyncio.to_thread(_store().read_file)).engines
+    return {"model_id": body.model_id, **(await servers.probe(spec, engines)).as_dict()}

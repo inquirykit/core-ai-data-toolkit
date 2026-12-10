@@ -1076,6 +1076,7 @@ def test_an_engine_makes_the_command_from_an_entry_s_args(tmp_path):
         ({"model": str(weights), "parallel": 99}, "parallel is from 1 to 8"),
         ({"model": str(weights), "parallel": "4"}, "whole number"),
         ({"model": str(weights), "threads": 4}, "no field threads"),
+        ({"model": "~nosuchuser9/m.gguf"}, "names no user's home"),
     ):
         with pytest.raises(ValueError, match=message):
             made(**args)
@@ -1093,7 +1094,14 @@ def test_an_engine_makes_the_command_from_an_entry_s_args(tmp_path):
     ({"cmd": ["srv", "{m}"], "fields": {"m": {}}}, "has no {port}"),
     ({"cmd": ["srv", "--port", "{port}", ["--x"]]}, "holds no field"),
     ({"cmd": ["{m}", "--port", "{port}"], "fields": {"m": {}}}, "starts with the program"),
-    ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "int", "under": "/"}}}, "under is for path"),
+    ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "int", "under": "/"}}}, "only a path field"),
+    ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "path"}}}, "names the folder"),
+    ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "path", "under": "~nosuchuser9/x"}}},
+     "names no user's home"),
+    ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "int", "min": 1, "sets": "max_concurrency"}}},
+     "max of 1024 or less"),
+    ({"cmd": ["srv", "--port", "{port}", "{port}"], "fields": {"port": {}}}, "not a field"),
+    ({"cmd": ["srv", "--port", "{port}"], "upstream_model": "{model}"}, "not among the fields"),
     ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "int", "default": "x"}}}, "whole number"),
 ])
 def test_an_engine_s_fields_and_command_must_agree(bad, message):
@@ -1119,11 +1127,11 @@ fields.model = {{ type = "path", under = "{tmp_path / 'w'}" }}
     entry = parse_entry("m", {"task": "text-generation", "engine": "fake", "args": {"model": str(tmp_path / "w/a.gguf")}})
     store.save_model("m", entry)
     effective = store.effective()
-    assert effective.models["m"].engine == "fake" and effective.engine_users("fake") == ["m"] and not effective.problems
-    for args, message in (({"model": "/etc/passwd"}, "Fake: model must be inside"), ({}, "Fake: model is required")):
+    assert effective.models["m"].engine == "fake" and not effective.problems
+    for args, message in (({"model": "/etc/passwd"}, "fake: model must be inside"), ({}, "fake: model is required")):
         with pytest.raises(Refused, match=message):
             store.save_model("m", parse_entry("m", {"task": "text-generation", "engine": "fake", "args": args}))
-    with pytest.raises(Refused, match="No engine named 'other'"):
+    with pytest.raises(Refused, match="no engine named 'other'"):
         store.save_model("m", parse_entry("m", {"task": "text-generation", "engine": "other"}))
     # The saved file cannot name an engine: only the operator's file says which programs run.
     saved.write_text(json.dumps({**json.loads(saved.read_text()), "engines": {"x": {"cmd": ["sh", "{port}"]}}}))
@@ -1167,3 +1175,50 @@ def test_an_edited_engine_changes_the_entries_on_it(tmp_path):
     server_registry.apply({}, {"e": spec}, {"fake": engine(tmp_path)})
     assert server_registry.apply({}, {"e": spec}, {"fake": engine(tmp_path)}) == []
     assert server_registry.apply({}, {"e": spec}, {"fake": engine(tmp_path, startup_timeout=30)}) == ["e"]
+
+
+def test_an_engine_names_the_model_it_is_sent_and_an_int_is_never_a_flag(tmp_path):
+    from models.servers.entries import Engine, with_engine
+
+    eng = Engine(cmd=["srv", "--model", "{model}", "--n", "{n}", "--port", "{port}"], upstream_model="{model}",
+                 fields={"model": {"type": "text"}, "n": {"type": "int", "default": 0}})
+    spec = parse_entry("mine", {"task": "text-generation", "engine": "mlx", "args": {"model": "org/m"}})
+    assert with_engine(spec, {"mlx": eng}).upstream_model == "org/m"
+    own = parse_entry("mine", {**spec.model_dump(exclude_unset=True, exclude={"model_id"}), "upstream_model": "x"})
+    assert with_engine(own, {"mlx": eng}).upstream_model == "x"
+    with pytest.raises(ValueError, match="n is 0 or more"):
+        with_engine(parse_entry("m", {"task": "text-generation", "engine": "mlx", "args": {"model": "a", "n": -5}}),
+                    {"mlx": eng})
+
+
+def test_an_edited_engine_wakes_no_sleeping_server_of_its_old_command(tmp_path):
+    from models.servers import registry as server_registry
+
+    (tmp_path / "m").write_bytes(b"\0")
+    spec = parse_entry("local/eng", {"task": "text-generation", "engine": "fake", "on_evict": "sleep",
+                                     "args": {"model": str(tmp_path / "m")}})
+    server_registry.apply({}, {"local/eng": spec}, {"fake": engine(tmp_path)})
+
+    async def scenario():
+        mgr = ModelManager(device="cpu", max_memory_gb=10)
+        await mgr.run_inference("local/eng", "text-generation", chat("hi"))
+        first = mgr.cache.get_model("local/eng:text-generation").process
+        # The operator edits the engine; the reload unloads the entry on it.
+        server_registry.apply({}, {"local/eng": spec}, {"fake": engine(tmp_path, env={"X": "1"})})
+        await mgr.unload_model("local/eng", "text-generation")
+        # Stopped, not put to sleep for the next load to wake: that starts the new command.
+        assert first.returncode is not None and "local/eng" not in servers._sleeping
+        await mgr.run_inference("local/eng", "text-generation", chat("again"))
+        model = mgr.cache.get_model("local/eng:text-generation")
+        assert model.process is not first and model.server.env == {"X": "1"}
+
+    run(scenario)
+
+
+def test_an_engine_entry_s_weights_are_its_upstream_model_s(tmp_path):
+    from models.servers.entries import Engine
+
+    eng = Engine(cmd=["srv", "{model}", "--port", "{port}"], upstream_model="{model}", fields={"model": {}})
+    servers.register_specs({"mine": parse_entry("mine", {"task": "text-generation", "engine": "vllm",
+                                                         "args": {"model": "org/m"}})}, engines={"vllm": eng})
+    assert ServerModel.weights_source("mine") == "org/m"

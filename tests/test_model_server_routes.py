@@ -158,7 +158,7 @@ fields.model = {{ type = "path", under = "{weights.parent}", description = "The 
         servers.load_configured()
         listing = client.get("/admin/model-servers").json()
         assert listing["engines"] == [{
-            "name": "fake", "description": "The fake server", "used_by": [],
+            "name": "fake", "description": "The fake server",
             "command": " ".join([*CMD, "--model", "{model}"]),
             "args_schema": {"type": "object", "required": ["model"], "additionalProperties": False, "properties": {
                 "model": {"title": "model", "type": "string", "minLength": 1,
@@ -169,10 +169,16 @@ fields.model = {{ type = "path", under = "{weights.parent}", description = "The 
         assert r.json()["state"] == "ok" and r.json()["label"] == "fake", r.text
         r = client.put("/admin/model-servers/models/local/gguf", json=entry)
         assert r.status_code == 200, r.text
-        assert r.json()["engines"][0]["used_by"] == ["local/gguf"]
         assert servers.specs()["local/gguf"].engine == "fake"
-        r = client.put("/admin/model-servers/models/local/gguf", json={**entry, "args": {"model": "/etc/hosts"}})
-        assert r.status_code == 400 and "model must be inside" in r.json()["detail"]
+        for args, said in (({"model": "/etc/hosts"}, "fake: model must be inside"), ({"model": "~nosuchuser9/m"}, "no user's home")):
+            r = client.put("/admin/model-servers/models/local/gguf", json={**entry, "args": args})
+            assert r.status_code == 400 and said in r.json()["detail"], r.text
+            r = client.post("/admin/model-servers/probe", json={"model_id": "local/gguf", "entry": {**entry, "args": args}})
+            assert r.status_code == 200 and r.json()["state"] == "unavailable" and said in r.json()["detail"], r.text
+        # An engine added to the file is tried at once, before anything reloads.
+        file.write_text(file.read_text().replace("[engines.fake]", "[engines.second]\ncmd = \"srv --port {port}\"\n\n[engines.fake]"))
+        r = client.post("/admin/model-servers/probe", json={"model_id": "x", "entry": {"task": "text-generation", "engine": "second"}})
+        assert r.json()["detail"] != "no engine named 'second'", r.text
 
 
 def test_unknown_provider_and_file_only_entries_are_refused(client):

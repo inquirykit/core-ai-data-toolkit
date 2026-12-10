@@ -52,11 +52,11 @@ is the one module to import.
 """
 
 from .entries import (  # noqa: F401  (the names the rest of the service uses, through models.servers)
-    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, Engine, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, is_key_variable,
+    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, is_key_variable,
     key_variable, new_command, parse_specs, provider_key, tasks,
 )
 from .model import NoBackend, ServerModel, probe  # noqa: F401
 from .processes import _free_port, _processes, _sleeping, stop_all  # noqa: F401
 from .registry import (  # noqa: F401
-    configured, engines, load_configured, register_specs, reload, restored, serving, specs,
+    configured, load_configured, register_specs, reload, restored, serving, specs,
 )

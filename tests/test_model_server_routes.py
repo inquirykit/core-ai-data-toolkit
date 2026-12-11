@@ -245,10 +245,11 @@ def test_an_entry_can_name_a_classifier_a_job_trained(client):
         r = client.post("/admin/model-servers/probe", json={"model_id": "intent", "entry": entry})
         assert r.status_code == 200, r.text
         assert r.json()["state"] == "ok" and "TrainedClassifier" in r.json()["detail"]
-        servers.register_specs({"intent": parse_entry("intent", entry)})
+        servers.register_specs({"intent": parse_entry("intent", entry), "intent-b": parse_entry("intent-b", {
+            "task": "text-classification", "same": f"trained:{id}"})})
         assert ServerModel.weights_source("intent") == str(workdir / "model")
         # An entry serving a job's model keeps the job from being deleted, which would leave it serving nothing.
-        assert servers.serving(f"trained:{id}") == ["intent"] and servers.serving("trained:other") == []
+        assert servers.serving(f"trained:{id}") == ["intent", "intent-b"] and servers.serving("trained:other") == []
     finally:
         shutil.rmtree(workdir)
 
@@ -441,3 +442,46 @@ def test_without_a_master_key_saving_says_what_to_set(client, no_keys, monkeypat
     r = save_key(client, "cloud", "k")
     assert r.status_code == 503 and "SECRETS_MASTER_KEY" in r.json()["detail"]
     assert provider_of(client.get("/admin/model-servers"), "cloud")["key_set"] is False
+
+
+def test_dashboard_adds_a_name_for_a_model_with_its_own_defaults(client):
+    entry = {"task": "text-generation", "same": "local/chat", "defaults": {"max_length": 3}}
+    r = client.post("/admin/model-servers/probe", json={"model_id": "short", "entry": entry})
+    assert r.json()["state"] == "ok" and r.json()["label"] == "same as local/chat", r.text
+    r = client.put("/admin/model-servers/models/short", json=entry)
+    assert r.status_code == 200, r.text
+    assert servers.specs()["short"].same == "local/chat"
+    for bad, said in (({"same": "short"}, "short is another name, for local/chat: point at local/chat"),
+                      ({"task": "embedding", "defaults": {}}, "local/chat is for text-generation, not embedding")):
+        r = client.put("/admin/model-servers/models/other", json={**entry, **bad})
+        assert r.status_code == 400 and said in r.json()["detail"], r.text
+    listed = next(m for m in client.get("/admin/model-servers").json()["models"] if m["model_id"] == "short")
+    assert listed["defaults"] == {"max_length": 3} and listed["status"] == "unloaded", listed
+    r = client.post("/inference", json={"model_id": "short", "task": "text-generation", "input": {"text": "hi"}})
+    assert r.status_code == 200 and r.json()["result"]["text"].endswith("max_tokens=3)"), r.text
+    listed = {m["model_id"]: m for m in client.get("/admin/model-servers").json()["models"]}
+    assert listed["short"]["status"] == listed["local/chat"]["status"] == "loaded"
+    assert listed["short"]["serving"] == listed["local/chat"]["serving"] == f"{Path(sys.executable).name}: local/chat"
+
+
+def test_pointing_a_name_at_another_model_lets_the_old_one_go_unless_a_name_holds_it(client):
+    manager = client.app.state.manager
+
+    def ask(name):
+        r = client.post("/inference", json={"model_id": name, "task": "text-generation", "input": {"text": "hi"}})
+        assert r.status_code == 200, r.text
+
+    def point(name, model):
+        r = client.put(f"/admin/model-servers/models/{name}", json={"task": "text-generation", "hub": model})
+        assert r.status_code == 200, r.text
+
+    with registered(FakeModel, task="text-generation", ids=["org/a", "org/b"]):
+        point("intent", "org/a")
+        point("other", "org/a")
+        ask("intent")
+        point("intent", "org/b")
+        # Another name holds it.
+        assert manager.is_loaded("org/a")
+        ask("intent")
+        point("other", "org/b")
+        assert not manager.is_loaded("org/a") and manager.is_loaded("intent") and manager.is_loaded("other")

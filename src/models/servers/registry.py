@@ -42,8 +42,9 @@ def specs() -> dict[str, ServerSpec]:
 
 
 def serving(model_id: str) -> list[str]:
-    """The entries that run ``model_id`` in this process (``hub``), by name: a trained model's aliases."""
-    return sorted(name for name, spec in _specs.items() if spec.hub == model_id)
+    """The entries that run ``model_id`` (``hub``) or are another name for it (``same``), by name: a trained model's
+    aliases."""
+    return sorted(name for name, spec in _specs.items() if model_id in (spec.hub, spec.same))
 
 
 def _register() -> None:
@@ -117,10 +118,14 @@ def load_configured() -> None:
 
 async def reload(cache: Any) -> list[str]:
     """Read the files again and serve what they say now. The changed models' loaded instances are unloaded
-    (once their requests finish) and their sleeping servers stopped, so the next request uses the new entry."""
+    (once their requests finish) and their sleeping servers stopped, so the next request uses the new entry. So is
+    a model a changed name named, unless a name still does: a retrained classifier's name pointed at the next one
+    lets the old go."""
+    named = {spec.names(_specs) for spec in _specs.values()}
     effective = ServerStore.from_config().effective()
     changed = apply(effective.providers, effective.models, effective.engines)
-    for model_id in changed:
+    named -= {spec.names(_specs) for spec in _specs.values()}
+    for model_id in [*changed, *filter(None, named)]:
         await processes.stop_sleeping(model_id)
         for key in [k for k, e in list(cache.entries.items()) if e.info.model_id == model_id]:
             with contextlib.suppress(KeyError):  # unloaded meanwhile

@@ -5,7 +5,8 @@ Every model in MODEL_SERVERS_FILE, or saved from /admin (entries.py), names
 its backend: a server that already runs (a ``url``, or a ``provider`` such as
 Ollama or LM Studio), a server this service starts (a ``cmd``: mlx_vlm.server,
 vllm serve, llama-server..., or an ``engine`` the file sets up once, filled in
-per entry), or a Hub model run in this process (``hub``). A
+per entry), a Hub model run in this process (``hub``), or another model it is a
+name for (``same``). A
 task the OpenAI API lacks (a classifier, token classification) takes a hub
 backend: its entry is a stable name for a model run here, a classifier a job
 trained (``trained:<job id>``) too.
@@ -17,7 +18,8 @@ that cannot work is refused at once, as NoBackend (503) saying why:
   (``/v1/models``) does not list the model is tried all the same, with a
   warning in the log;
 - a cmd backend's program must be installed;
-- a hub backend needs a model file that serves its ID for the task.
+- a hub backend needs a model file that serves its ID for the task;
+- a name for another model, that model's backend (or model file).
 
 A cmd server that fails to start, or a hub model that fails to load, fails
 the load (LoadFailed). A server that stops answering marks the model dead: the
@@ -30,7 +32,11 @@ workflow's page rather than fail each row. Any other refusal (a 400) is the
 request's own. A load itself sends the server nothing.
 
 The cache holds what runs the backend, under the entry's ID: a ServerModel,
-which talks to a server, or a hub backend's model itself. To the cache it is
+which talks to a server, or a hub backend's model itself. A name for another
+model (``same``, or a hub backend with no load settings) has nothing of its
+own there: the manager asks for the model it names (``registry.runs_as``), so
+every name of a model finds the one loaded, and the request keeps its name for
+the allow-list, grants, its event and its trace. To the cache it is
 like any other model: loaded on demand, counted against MAX_MEMORY_GB by the
 entry's ``memory_gb`` (estimated from the weights for cmd and hub backends:
 a cmd's from the weight files and folders its command names, else its upstream
@@ -52,8 +58,8 @@ is the one module to import.
 """
 
 from .entries import (  # noqa: F401  (the names the rest of the service uses, through models.servers)
-    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, is_key_variable,
-    key_variable, new_command, parse_specs, provider_key, tasks,
+    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, Kind, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry,
+    is_key_variable, key_variable, new_command, parse_specs, provider_key, tasks,
 )
 from .model import NoBackend, ServerModel, probe  # noqa: F401
 from .processes import _free_port, _processes, _sleeping, stop_all  # noqa: F401

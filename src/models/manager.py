@@ -9,6 +9,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 from collections.abc import Awaitable, Callable, Sequence
+
+from pydantic import BaseModel as PydanticModel
+
 from core.config import Config
 from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
 from core.priorities import HIGH
@@ -48,6 +51,22 @@ def _parse_inputs(contract: contracts.TaskContract, requests: list[Any], batch: 
         except ValueError as e:
             raise ValueError(f"inputs[{index}]: {e}") from e
     return parsed
+
+
+def _with_defaults(request: Any, defaults: dict[str, Any]) -> Any:
+    """``request`` with ``defaults`` filled in where it leaves them out, to be parsed again."""
+    if isinstance(request, PydanticModel):
+        request = request.model_dump(exclude_unset=True)
+    return {**defaults, **request} if isinstance(request, dict) else request
+
+
+def _runs_as(model_id: str) -> str:
+    """``registry.runs_as``, for a look at what is loaded: a name that cannot load (another name's name) stands for
+    itself, which nothing holds, rather than failing a listing."""
+    try:
+        return registry.runs_as(model_id)
+    except registry.UnsupportedModel:
+        return model_id
 
 
 def _total(results: list[Any], name: str) -> int | None:
@@ -100,6 +119,10 @@ class ModelManager:
         """Create unique key for model caching"""
         return f"{model_id}:{task}"
 
+    def _key(self, model_id: str, task: str) -> str:
+        """The cache's key for ``model_id``: the model's that runs it, so each name of a model finds the one loaded."""
+        return self._create_model_key(_runs_as(model_id), task)
+
     async def _resolve(self, model_id: str, task: str, options: dict[str, Any]) -> Resolved:
         """What runs ``model_id`` for ``task`` and the memory it will need (``BaseModel.resolve``): UnsupportedModel (a
         ValueError) if no class serves the pair, NoBackend (503) for a model server entry whose backend cannot serve it
@@ -108,7 +131,8 @@ class ModelManager:
         return await model_class.resolve(model_id, task, self.device, options)
 
     async def _checkout(self, model_id: str, task: str, priority: int = HIGH, **options) -> tuple[Entry, bool]:
-        """(entry, whether it was loaded now); the caller checks it back in. ``priority``: models/events.py."""
+        """(entry, whether it was loaded now); the caller checks it back in. ``model_id``: the one that runs
+        (``registry.runs_as``). ``priority``: models/events.py."""
         model_key = self._create_model_key(model_id, task)
 
         async def create() -> Resolved:
@@ -154,16 +178,17 @@ class ModelManager:
         return await self._load(model_id, task, pin, **options)
 
     async def _load(self, model_id: str, task: str, pin: bool = False, **options) -> BaseModel:
-        entry, _ = await self._checkout(model_id, task, **options)
+        runs_as = registry.runs_as(model_id)
+        entry, _ = await self._checkout(runs_as, task, **options)
         if pin and not entry.pinned:
-            self.cache.set_pinned(self._create_model_key(model_id, task), True)
+            self.cache.set_pinned(self._create_model_key(runs_as, task), True)
         await self.cache.checkin(entry)
         return entry.model
 
     def set_pinned(self, model_id: str, task: str, pinned: bool) -> None:
-        """Pin (never evict) or unpin a loaded model. NotFound if it is not loaded."""
+        """Pin (never evict) or unpin a loaded model, and so every name of it. NotFound if it is not loaded."""
         try:
-            self.cache.set_pinned(self._create_model_key(model_id, task), pinned)
+            self.cache.set_pinned(self._key(model_id, task), pinned)
         except KeyError:
             raise NotFound(f"Model {self._create_model_key(model_id, task)} not found in cache") from None
 
@@ -205,7 +230,7 @@ class ModelManager:
         """How many texts each request of a bulk embed carries: a batch for a model that batches, so a request someone
         waits on is at most one batch behind it; else as many as the task takes (a model server's, one HTTP call
         each)."""
-        entry = self.cache.entries.get(self._create_model_key(model_id, task))
+        entry = self.cache.entries.get(self._key(model_id, task))
         return (entry.line.batch_size if entry is not None else None) or Config.MAX_EMBEDDING_INPUTS
 
     async def embed(self, model_id: str, texts: list[str]) -> tuple[list[list[float]], int]:
@@ -244,7 +269,7 @@ class ModelManager:
         """``model_id``'s own prompts for embedding, by name (``BaseModel.prompts``): what a /db vector field made
         without its prompts takes (api/app.py hands this to the table store, which embeds with the model first, so
         ALLOWED_MODELS has been checked). In a thread: it may fetch a file from the Hub."""
-        return await asyncio.to_thread(registry.prompts, model_id)
+        return await asyncio.to_thread(lambda: registry.prompts(registry.runs_as(model_id)))
 
     async def run_batch(self, model_id: str, task: str, requests: list[Any]) -> dict[str, Any]:
         """Run several requests on a model at once, loading it first if needed.
@@ -279,9 +304,11 @@ class ModelManager:
         # does not serve (UnsupportedModel, a 400), so a task a client makes up leaves no count behind (/metrics). A
         # made-up model ID of a task a family serves still does with ALLOWED_MODELS empty, which the settings warn of.
         self.check_allowed(model_id)
-        model_key = self._create_model_key(model_id, task)
-        if model_key not in self.cache.entries:
-            registry.entry_for(model_id, task)
+        # The name asked for stays on the request (its allow-list, event and trace); the model it names runs it.
+        runs_as, defaults = registry.request(model_id, task)
+        # What a name for a model run here says answered it, as its own model server entry's hub backend would.
+        named = f"in-process: {runs_as}" if runs_as != model_id else None
+        model_key = self._create_model_key(runs_as, task)
         start_time = time.time()
         started = time.perf_counter()
         trace_ids = [uuid.uuid4().hex for _ in requests]
@@ -295,11 +322,13 @@ class ModelManager:
             # Reject a bad request before it loads (or evicts) anything.
             contract = contracts.get(task)
             if contract is not None:
+                if defaults:
+                    requests = [_with_defaults(request, defaults) for request in requests]
                 requests = _parse_inputs(contract, requests, batch)
             for attempt in (1, 2):
-                entry, loaded = await self._checkout(model_id, task, priority=context.priority)
+                entry, loaded = await self._checkout(runs_as, task, priority=context.priority)
                 cold = cold or loaded
-                backend, revision = entry.model.backend, entry.model.revision
+                backend, revision = entry.model.backend or named, entry.model.revision
                 try:
                     # Overloaded (503) if it would wait for the model longer than MODEL_WAIT_TIMEOUT.
                     results = await entry.line.run(requests, call, context.priority, grouped)
@@ -316,7 +345,7 @@ class ModelManager:
                         # Its server died or went away: drop it, so the next request starts a new one.
                         await self.cache.discard(model_key, entry, entry.model.ended or "crashed")
             # A model server on another toolkit has heard by now where that one went on to.
-            backend = entry.model.backend
+            backend = entry.model.backend or named
         except (Exception, asyncio.CancelledError) as e:
             # A request the client got wrong (a ValueError: a bad input, an unknown model) is theirs, and so is one
             # its caller stopped waiting for (a client that left, a task cancelled); a full cache (errors.Unavailable)
@@ -355,8 +384,8 @@ class ModelManager:
                 logger.exception("A request sink failed: %r", sink)
 
     async def unload_model(self, model_id: str, task: str) -> None:
-        """Unload specific model"""
-        model_key = self._create_model_key(model_id, task)
+        """Unload a model, and so every name of it."""
+        model_key = self._key(model_id, task)
         try:
             await self.cache.remove_model(model_key)
         except KeyError:
@@ -364,12 +393,12 @@ class ModelManager:
 
     def model_state(self, model_id: str, task: str) -> ModelState:
         """"loaded", "loading" or "unloaded"."""
-        return self.cache.state(self._create_model_key(model_id, task))
+        return self.cache.state(self._key(model_id, task))
 
     def parallelism(self, model_id: str, task: str) -> int | None:
         """How many requests the model gets through best at once: a full batch for one that answers several in one
         pass, else as many as it runs at once (its slots); None while it is not loaded."""
-        entry = self.cache.entries.get(self._create_model_key(model_id, task))
+        entry = self.cache.entries.get(self._key(model_id, task))
         if entry is None:
             return None
         return entry.line.batch_size or entry.line.max_concurrency
@@ -381,6 +410,7 @@ class ModelManager:
 
     def is_loaded(self, model_id: str) -> bool:
         """Whether ``model_id`` is loaded for any task (the task runner starts work on loaded models first)."""
+        model_id = _runs_as(model_id)
         return any(info.model_id == model_id for info in self.cache.model_info.values())
 
     def get_cache_status(self) -> dict[str, Any]:
@@ -459,7 +489,9 @@ class ModelManager:
 
     @classmethod
     def _weights_source(cls, model_id: str, task: str) -> str | None:
-        """The Hub ID or local folder ``model_id`` loads its files from for ``task`` (``BaseModel.weights_source``)."""
+        """The Hub ID or local folder ``model_id`` loads its files from for ``task`` (``BaseModel.weights_source``), the
+        model's it is a name for."""
+        model_id = _runs_as(model_id)
         entry = cls._entry(model_id, task)
         return entry.cls.weights_source(model_id) if entry is not None else model_id
 
@@ -492,7 +524,7 @@ class ModelManager:
         self, model_id: str, task: str, card: registry.ModelCard | None, on_disk: dict[str, int]
     ) -> dict[str, Any]:
         entry = self._entry(model_id, task)
-        source = entry.cls.weights_source(model_id) if entry is not None else model_id
+        source = self._weights_source(model_id, task)
         cached = on_disk.get(source, 0) if source else 0
         disk = cached or (memory.local_weights(source) if source else 0)
         return {
@@ -515,9 +547,10 @@ class ModelManager:
         """
         self.check_allowed(model_id)
         # A model server entry probes its backend here, to size it.
-        resolved = await self._resolve(model_id, task, options)
+        runs_as = registry.runs_as(model_id)
+        resolved = await self._resolve(runs_as, task, options)
         need, device = resolved.estimate, resolved.model.memory_device
-        plan = self.cache.plan(self._create_model_key(model_id, task), need or 0, device)
+        plan = self.cache.plan(self._create_model_key(runs_as, task), need or 0, device)
         free, pool = devices.free_bytes(device), devices.pool(device)
         return {
             "model_id": model_id,

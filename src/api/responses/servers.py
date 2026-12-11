@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict
 
-from models.servers import ModelEntry, Provider
+from models.servers import Kind, ModelEntry, Provider
 from .common import OPEN, ModelStatus, Out
 
 
@@ -83,7 +83,7 @@ class ModelServerProbe(Out):
 
     model_id: str
     label: str
-    kind: Literal["url", "cmd", "hub"]
+    kind: Kind
     # "unlisted": answers without listing the model; a load still tries it. "unavailable": a load would be refused.
     state: Literal["ok", "unlisted", "unavailable"]
     detail: str

@@ -16,7 +16,17 @@ serves it (models/servers/model.py), which says where with one of:
   ``args``. The program and its flags are the file's; the entry gives only
   values, each one word, never a flag, a path inside the folder its field
   names. So /admin may save such an entry without
-  MODEL_SERVERS_ALLOW_COMMANDS, and only the file names engines.
+  MODEL_SERVERS_ALLOW_COMMANDS, and only the file names engines;
+- ``same``: another model this one is a name for, loaded once under that
+  one's ID: an entry (a vision model's server, say) or any model this
+  service runs. A ``hub`` backend with no load settings is such a name too,
+  so two entries for one model, or one and the model's own ID, load it once.
+  Each name keeps its own task, ``defaults``, description and grants, but the
+  model it names serves the same task, and is not itself another name.
+
+An entry's ``defaults`` are input fields filled in when a request leaves them
+out: one vision model can be "ocr" and "caption", each with its own prompt,
+for clients that send only the image.
 
 An entry may be for any task with a contract (models/contracts.py, or a
 model file's ``define_task``). A server elsewhere answers only the tasks the
@@ -54,7 +64,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -75,7 +85,9 @@ LOAD_SETTINGS = ("revision", "max_length")
 
 FROZEN = ConfigDict(extra="forbid", frozen=True)
 # The keys that say where a backend is; exactly one is given.
-PLACES = ("provider", "url", "cmd", "hub", "engine")
+PLACES = ("provider", "url", "cmd", "hub", "engine", "same")
+# What a backend is, as /admin shows it (``Backend.kind``).
+Kind = Literal["url", "cmd", "hub", "same"]
 # What a backend takes from its provider unless it sets them itself.
 INHERITED = ("url", "health_path", "max_concurrency", "request_timeout", "on_evict")
 # What a backend takes from its engine unless it sets them itself.
@@ -336,7 +348,7 @@ class Engine(BaseModel):
 
 
 class Backend(BaseModel):
-    """What serves a model, and how. Exactly one of provider, url, cmd, hub and engine says where."""
+    """What serves a model, and how. Exactly one of provider, url, cmd, hub, engine and same says where."""
 
     model_config = FROZEN
 
@@ -350,6 +362,10 @@ class Backend(BaseModel):
     )
     args: dict[str, int | str] = Field(
         default_factory=dict, description="The engine's fields, e.g. the model file (GET /admin/model-servers lists them)",
+    )
+    same: str | None = Field(
+        None, pattern=MODEL_ID.pattern,
+        description="Another model this is a name for, loaded once under its ID: an entry, a Hub ID, trained:<job id>",
     )
     revision: str | None = Field(
         None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$",
@@ -390,8 +406,11 @@ class Backend(BaseModel):
     def one_place(self) -> Backend:
         given = [name for name in PLACES if getattr(self, name)]
         if len(given) != 1:
-            raise ValueError("give one of provider, url, cmd, hub or engine"
+            raise ValueError("give one of provider, url, cmd, hub, engine or same"
                              + (f", not {' and '.join(given)}" if given else ""))
+        if self.same and (settings := sorted(self.model_fields_set & set(Backend.model_fields) - {"same"})):
+            raise ValueError(f"{', '.join(settings)}: a name for another model runs as that one does; set "
+                             f"{'it' if len(settings) == 1 else 'them'} there")
         if self.on_evict == "sleep" and not (self.cmd or self.engine):
             raise ValueError('on_evict "sleep" is for cmd and engine backends (vLLM sleep mode)')
         if self.on_evict == "unload" and (self.cmd or self.hub or self.engine):
@@ -409,13 +428,23 @@ class Backend(BaseModel):
         """The load settings this backend gives, for the in-process model's options."""
         return {name: getattr(self, name) for name in LOAD_SETTINGS if getattr(self, name)}
 
+    def names(self, entries: Container[str]) -> str | None:
+        """The model this is another name for, ``entries`` being those in effect: ``same``'s, or the hub backend's
+        model when it loads that as it is (no load settings) and it is not an entry."""
+        if self.hub and not self.load_settings() and self.hub not in entries:
+            return self.hub
+        return self.same
+
     @property
-    def kind(self) -> str:
-        """"cmd", "hub" or "url" (a provider's backend is a url one, an engine's a cmd one)."""
-        return "cmd" if self.cmd or self.engine else "hub" if self.hub else "url"
+    def kind(self) -> Kind:
+        """"cmd", "hub", "url" or "same" (a provider's backend is a url one, an engine's a cmd one)."""
+        return "same" if self.same else "cmd" if self.cmd or self.engine else "hub" if self.hub else "url"
 
     def label(self) -> str:
-        """What /admin, the log and traces call it: the provider, the engine, the URL, the program, or in-process."""
+        """What /admin, the log and traces call it: the provider, the engine, the URL, the program, in-process, or the
+        model it is a name for."""
+        if self.same:
+            return f"same as {self.same}"
         if self.provider:
             return self.provider
         if self.engine:
@@ -433,15 +462,39 @@ class ModelEntry(Backend):
     task: str = Field(..., min_length=1, max_length=100, description="A task with a contract (GET /tasks)")
     description: str = Field("", max_length=500, description="One line the model browser shows")
     tags: tuple[str, ...] = Field((), max_length=20, description="Labels to filter by in the model browser")
+    defaults: dict[str, Any] = Field(
+        default_factory=dict, max_length=20,
+        description="Input fields filled in when a request leaves them out, e.g. the prompt for an image (GET /tasks)",
+    )
 
     @model_validator(mode="after")
     def served_here_or_elsewhere(self) -> ModelEntry:
         if self.task not in tasks():
             raise ValueError(f"no task named {self.task!r}; the tasks are {', '.join(tasks())}")
-        if self.task not in REMOTE_TASKS and not self.hub:
+        if self.task not in REMOTE_TASKS and not (self.hub or self.same):
             raise ValueError(f"{self.task} runs in this process, so its backend is a hub one, not {self.label()} "
                              f"(a server elsewhere answers {', '.join(REMOTE_TASKS)})")
+        check_defaults(self.task, self.defaults)
         return self
+
+
+def check_defaults(task: str, defaults: dict[str, Any]) -> None:
+    """ValueError unless each of ``defaults`` is a field of ``task``'s input, with a value it takes."""
+    contract = contracts.get(task)
+    unknown = sorted(set(defaults) - set(contract.input.model_fields)) if contract else sorted(defaults)
+    if unknown:
+        raise ValueError(f"defaults: the {task} input has no {', '.join(unknown)}")
+    if not contract or not defaults:
+        return
+    # Each value as the field's own validation takes it; what the whole input needs (a prompt) is the request's.
+    blank = contract.input.model_construct()
+    for name, value in defaults.items():
+        try:
+            contract.input.__pydantic_validator__.validate_assignment(blank, name, value)
+        except ValidationError as e:
+            own = [error for error in e.errors() if error["loc"][:1] == (name,)]
+            if own:
+                raise ValueError(f"defaults.{name}: {own[0]['msg'].removeprefix('Value error, ')}") from None
 
 
 def tasks() -> list[str]:
@@ -455,6 +508,12 @@ class ServerSpec(ModelEntry):
     model_config = ConfigDict(**FROZEN, protected_namespaces=())
 
     model_id: str
+
+    @model_validator(mode="after")
+    def not_itself(self) -> ServerSpec:
+        if self.same == self.model_id:
+            raise ValueError("same names the entry itself")
+        return self
 
 
 def with_provider(spec: ServerSpec, providers: dict[str, Provider]) -> ServerSpec:
@@ -624,10 +683,10 @@ class Effective:
         for model_id, spec in self.models.items():
             if spec.provider and spec.provider not in self.providers:
                 self.problems[f"models.{model_id}"] = f"{model_id}: no provider named {spec.provider!r}"
-            if spec.engine:
-                problem = engine_problem(spec, self.engines)
-                if problem:
-                    self.problems[f"models.{model_id}"] = f"{model_id}: {problem}"
+            problem = (spec.engine and engine_problem(spec, self.engines)) or (
+                spec.same and same_problem(spec, self.models))
+            if problem:
+                self.problems[f"models.{model_id}"] = f"{model_id}: {problem}"
 
     def origin(self, table: str, name: str) -> str:
         """"file", "saved", or "replaced" (saved, over the file's of the same name)."""
@@ -649,6 +708,19 @@ def engine_problem(spec: ServerSpec, engines: dict[str, Engine]) -> str | None:
         with_engine(spec, engines)
     except ValueError as e:
         return f"{spec.engine}: {e}"
+    return None
+
+
+def same_problem(spec: ServerSpec, models: dict[str, ServerSpec]) -> str | None:
+    """What stops ``spec`` running as the entry its ``same`` names: that one is another name too, or for another
+    task. None when nothing does, or when it names no entry (a load finds out whether this service runs it)."""
+    target = models.get(spec.same or "")
+    if target is None:
+        return None
+    if (further := target.names(models)) is not None:
+        return f"{spec.same} is another name, for {further}: point at {further}"
+    if target.task != spec.task:
+        return f"{spec.same} is for {target.task}, not {spec.task}"
     return None
 
 
@@ -764,7 +836,8 @@ class ServerStore:
         if spec.provider and spec.provider not in effective.providers:
             raise Refused(f"No provider named {spec.provider}")
         # An engine's program and flags are the file's; the entry chooses values, which the engine checks.
-        problem = spec.engine and engine_problem(spec, effective.engines)
+        problem = (spec.engine and engine_problem(spec, effective.engines)) or (
+            spec.same and same_problem(spec, effective.models))
         if problem:
             raise Refused(problem)
         if not self.allow_commands:

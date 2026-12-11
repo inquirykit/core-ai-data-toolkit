@@ -1,4 +1,5 @@
 import asyncio
+import re
 import subprocess
 import sys
 import time
@@ -7,7 +8,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from models import memory, registry, servers
+from core.errors import Forbidden
+from models import contracts, memory, registry, servers
 from models.manager import LoadFailed, ModelManager
 from models.servers import ServerModel, parse_specs
 from models.servers.entries import Provider, ServerStore, parse_entry
@@ -502,7 +504,7 @@ def test_an_entry_has_one_backend_and_its_keys_are_checked():
         ({"task": "text-generation", "url": "http://x", "hub": "org/m"}, "not url and hub"),
         ({"task": "text-generation", "hub": "org/m", "on_evict": "sleep"}, "for cmd and engine backends"),
         ({"task": "text-generation", "url": "http://x", "env": {"A": "1"}}, "env is for cmd"),
-        ({"task": "text-generation"}, "give one of provider, url, cmd, hub or engine"),
+        ({"task": "text-generation"}, "give one of provider, url, cmd, hub, engine or same"),
         ({"task": "embedding", "url": "http://x", "revision": "v1", "max_length": 8}, "revision, max_length are for hub"),
     ):
         with pytest.raises(ValueError, match=message):
@@ -784,9 +786,10 @@ def test_hub_backend_runs_the_model_in_process():
             mgr = ModelManager(device="cpu")
             out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
             assert out["result"].text == "echo: hi" and out["backend"] == "in-process: org/small"
-            details = mgr.get_cache_status()["model_details"]["local/chat:text-generation"]
+            # Loaded as it is, under its own ID: the entry is another name for it.
+            details = mgr.get_cache_status()["model_details"]["org/small:text-generation"]
             assert details["kind"] == "in-process" and details["upstream"] is None
-            model = mgr.cache.get_model("local/chat:text-generation")
+            model = mgr.cache.get_model("org/small:text-generation")
             assert model.model_id == "org/small" and model.is_loaded
             await mgr.unload_model("local/chat", "text-generation")
             assert not model.is_loaded and model.unload_calls == 1
@@ -801,23 +804,101 @@ class OwnProcess(FakeModel):
     on_device = False
 
 
-def test_the_cache_holds_the_model_a_hub_backend_runs_under_the_entrys_id():
-    with registered(OwnProcess, task="text-classification", ids=["org/predictor"]):
-        servers.register_specs({"intent": parse_entry("intent", {"task": "text-classification",
-                                                                 "hub": "org/predictor"})})
+def test_names_of_one_model_load_it_once():
+    """Two hub entries for one model and the model's own ID: one load, one line in the cache, one size. A hub entry
+    with a load setting of its own loads its own."""
+    class Revisioned(OwnProcess):
+        load_settings = ("revision",)
+
+    with registered(Revisioned, task="text-classification", ids=["org/predictor"]):
+        servers.register_specs({
+            "intent": parse_entry("intent", {"task": "text-classification", "hub": "org/predictor"}),
+            "intent-b": parse_entry("intent-b", {"task": "text-classification", "hub": "org/predictor"}),
+            "intent-v2": parse_entry("intent-v2", {"task": "text-classification", "hub": "org/predictor",
+                                                   "revision": "v2"}),
+        })
 
         async def scenario():
             mgr = ModelManager(device="cpu")
-            await mgr.run_inference("intent", "text-classification", {"text": "hi"})
-            model = mgr.cache.get_model("intent:text-classification")
-            assert type(model) is OwnProcess and model.model_id == "org/predictor"
-            # Shown as it runs, in a process of its own, under the ID clients ask for it by.
-            details = mgr.get_cache_status()["model_details"]["intent:text-classification"]
-            assert (details["model_id"], details["kind"], details["backend"]) == ("intent", "server",
-                                                                                  "in-process: org/predictor")
-            assert mgr.is_loaded("intent") and not mgr.is_loaded("org/predictor")
+            for name in ("intent", "intent-b", "org/predictor"):
+                out = await mgr.run_inference(name, "text-classification", {"text": "hi"})
+                assert out["model_used"] == "org/predictor:text-classification"
+            assert list(mgr.cache.entries) == ["org/predictor:text-classification"]
+            model = mgr.cache.get_model("org/predictor:text-classification")
+            assert type(model) is Revisioned and model.load_calls == 1
+            assert mgr.is_loaded("intent") and mgr.model_state("intent-b", "text-classification") == "loaded"
+            await mgr.run_inference("intent-v2", "text-classification", {"text": "hi"})
+            assert "intent-v2:text-classification" in mgr.cache.entries
+            # Unloading one name unloads the model every name runs on.
+            await mgr.unload_model("intent-b", "text-classification")
+            assert not mgr.is_loaded("intent") and not model.is_loaded
 
         run(scenario)
+
+
+def test_a_name_for_a_started_server_shares_its_process_with_its_own_defaults():
+    serve(**{"local/chat": {}})
+    servers.register_specs({"short": parse_entry("short", {"task": "text-generation", "same": "local/chat",
+                                                           "defaults": {"max_length": 3}})})
+
+    async def scenario():
+        # Only the name is allowed: the model it names need not be.
+        mgr = ModelManager(device="cpu", allowed=lambda model_id: model_id == "short")
+        out = await mgr.run_inference("short", "text-generation", {"text": "hi"})
+        assert out["result"].text == "echo: hi (model=local/chat, max_tokens=3)"
+        assert out["model_used"] == "local/chat:text-generation" and out["backend"] == f"{PYTHON}: local/chat"
+        # The request's own values win; a request parsed already gets the defaults for what it left out.
+        out = await mgr.run_inference("short", "text-generation", {"text": "hi", "max_length": 5})
+        assert out["result"].text.endswith("max_tokens=5)") and out["cold_start"] is False
+        parsed = contracts.get("text-generation").parse_input({"text": "hi"})
+        assert (await mgr.run_inference("short", "text-generation", parsed))["result"].text.endswith("max_tokens=3)")
+        with pytest.raises(Forbidden):
+            await mgr.run_inference("local/chat", "text-generation", chat("hi"))
+        mgr.allowed = None
+        out = await mgr.run_inference("local/chat", "text-generation", {"text": "hi"})
+        assert out["cold_start"] is False and out["result"].text.endswith("max_tokens=None)")
+        assert list(mgr.cache.entries) == ["local/chat:text-generation"]
+        assert mgr.model_state("short", "text-generation") == "loaded" and mgr.parallelism("short", "text-generation")
+
+    run(scenario)
+
+
+def test_a_name_points_at_a_model_that_serves_its_task():
+    serve(**{"local/chat": {}})
+    servers.register_specs({name: parse_entry(name, {"task": task, "same": same}) for name, task, same in (
+        ("a", "text-generation", "local/chat"), ("b", "text-generation", "a"),
+        ("v", "vision-language", "local/chat"), ("c1", "text-generation", "c2"), ("c2", "text-generation", "c1"),
+    )})
+    specs = servers.specs()
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")
+        with pytest.raises(ValueError, match="b is another name for a, which is another name for local/chat: point b at local/chat"):
+            await mgr.run_inference("b", "text-generation", chat("hi"))
+        with pytest.raises(ValueError, match="c1 is another name for c2, which is another name for c1"):
+            await mgr.run_inference("c1", "text-generation", chat("hi"))
+        with pytest.raises(ValueError, match="local/chat serves text-generation, not vision-language"):
+            await mgr.run_inference("v", "vision-language", {"text": "hi"})
+        assert mgr.cache.entries == {} and mgr.model_state("b", "text-generation") == "unloaded"
+        found = await servers.probe(specs["b"])
+        assert (found.state, found.detail) == ("unavailable", "a is another name, for local/chat: point at local/chat")
+        assert (await servers.probe(specs["v"])).detail == "local/chat is for text-generation, not vision-language"
+        found = await servers.probe(specs["a"])
+        assert found.state == "ok" and found.detail.startswith(f"{PYTHON}: ") and found.label == "same as local/chat"
+
+    run(scenario)
+
+
+def test_a_name_sets_nothing_of_how_its_model_runs():
+    for raw, said in (
+        ({"same": "m", "max_concurrency": 2}, "max_concurrency: a name for another model runs as that one does"),
+        ({"same": "m", "hub": "org/x"}, "give one of provider, url, cmd, hub, engine or same, not hub and same"),
+        ({"same": "x"}, "same names the entry itself"),
+        ({"same": "m", "defaults": {"nope": 1}}, "defaults: the text-generation input has no nope"),
+        ({"same": "m", "defaults": {"max_length": -1}}, "defaults.max_length: Input should be greater than or equal to 0"),
+    ):
+        with pytest.raises(ValueError, match=re.escape(said)):
+            parse_entry("x", {"task": "text-generation", **raw})
 
 
 class BatchingEmbedder(FakeModel):

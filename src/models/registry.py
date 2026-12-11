@@ -218,6 +218,37 @@ def operator_chose(model_id: str) -> bool:
     return specific and any(cls.operator_chose(model_id) for cls in dict.fromkeys(e.cls for e in candidates))
 
 
+def _same_as(model_id: str) -> str | None:
+    candidates, specific = _candidates(model_id)
+    if not specific:
+        return None
+    return next(filter(None, (cls.same_as(model_id) for cls in dict.fromkeys(e.cls for e in candidates))), None)
+
+
+def runs_as(model_id: str) -> str:
+    """The model ID that runs ``model_id``, which loads under it (``BaseModel.same_as``): ``model_id`` itself, unless
+    it is another name for a model. UnsupportedModel when that one is another name too: names point at a model."""
+    return _target(model_id, _same_as(model_id))
+
+
+def request(model_id: str, task: str) -> tuple[str, dict[str, Any]]:
+    """What a request to ``model_id`` for ``task`` runs on (``runs_as``), and the input fields it gets when it leaves
+    them out (``BaseModel.defaults``): one lookup, asked on every request. UnsupportedModel if no class serves the
+    pair."""
+    cls = resolve(model_id, task)
+    return _target(model_id, cls.same_as(model_id)), cls.defaults(model_id)
+
+
+def _target(model_id: str, target: str | None) -> str:
+    if target is None:
+        return model_id
+    further = _same_as(target)
+    if further is not None:
+        raise UnsupportedModel(f"{model_id} is another name for {target}, which is another name for {further}: "
+                               f"point {model_id} at {further}")
+    return target
+
+
 def prompts(model_id: str) -> dict[str, str]:
     """The prompts the class serving ``model_id`` for embedding says it wants (``BaseModel.prompts``). It may fetch
     a file from the Hub, so it blocks."""

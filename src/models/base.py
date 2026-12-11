@@ -309,6 +309,18 @@ class BaseModel(ABC):
         return False
 
     @classmethod
+    def same_as(cls, model_id: str) -> str | None:
+        """The model ``model_id`` is another name for, which loads once under its own ID and answers for both (a model
+        server entry's ``same``). Asked on every request, so it must be quick; None for most: a model of its own."""
+        return None
+
+    @classmethod
+    def defaults(cls, model_id: str) -> dict[str, Any]:
+        """Input fields filled in when a request to ``model_id`` leaves them out (a model server entry's
+        ``defaults``). Asked on every request, so it must be quick; most models have none."""
+        return {}
+
+    @classmethod
     async def resolve(cls, model_id: str, task: str, device: str, options: dict[str, Any]) -> Resolved:
         """What the cache loads for ``model_id`` and ``task``, and the memory it will need: an instance of this class.
         A model server entry's chooses its backend here and hands over what runs it (models/servers/model.py)."""

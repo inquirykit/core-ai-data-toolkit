@@ -18,7 +18,7 @@ from .. import memory
 from ..base import BaseModel, Resolved, TryNextBackend
 from ..cache import CapacityError
 from . import processes
-from .entries import Backend, Engine, ServerSpec, filled, provider_key, without_credentials
+from .entries import Backend, Engine, Kind, ServerSpec, filled, provider_key, same_problem, without_credentials
 from .openai_client import CannotServe, OpenAIClient, bearer
 from .processes import _sleeping
 from .registry import _engines, _providers, _specs
@@ -42,7 +42,7 @@ class Probe:
     a load still tries it) or "unavailable"."""
 
     label: str
-    kind: str
+    kind: Kind
     state: str
     detail: str
     # The server is another toolkit (its model list says so)
@@ -145,11 +145,33 @@ def _probe_hub(spec: ServerSpec, backend: Backend, probe: Probe) -> Probe:
     return probe
 
 
+async def _probe_same(spec: ServerSpec, checked: Probe, engines: dict[str, Engine]) -> Probe:
+    from .. import registry
+
+    target = _specs.get(spec.same or "")
+    problem = same_problem(spec, _specs)
+    if problem:
+        checked.detail = problem
+    elif target is not None:
+        found = await probe(target, engines)
+        checked.state, checked.detail, checked.peer = found.state, f"{found.label}: {found.detail}", found.peer
+    else:
+        try:
+            cls = registry.resolve(spec.same, spec.task)
+        except registry.UnsupportedModel as e:
+            checked.detail = str(e)
+        else:
+            checked.state, checked.detail = "ok", f"{spec.same} runs in this process ({cls.__name__})"
+    return checked
+
+
 async def probe(spec: ServerSpec, engines: dict[str, Engine] | None = None) -> Probe:
     """Whether the entry's backend can serve it now, the way a load finds out. Nothing starts. ``engines``: those to
     make its command with, when not the ones in effect (/admin's Test reads the file as it is now)."""
     probe = Probe(spec.label(), spec.kind, "unavailable", "")
     engines = _engines if engines is None else engines
+    if spec.same:
+        return await _probe_same(spec, probe, engines)
     try:
         backend = filled(spec, _providers, engines)
     except KeyError:
@@ -174,6 +196,18 @@ class ServerModel(BaseModel):
     @classmethod
     def operator_chose(cls, model_id: str) -> bool:
         return model_id in _specs
+
+    @classmethod
+    def same_as(cls, model_id: str) -> str | None:
+        """The model the entry is another name for: its ``same``, or its hub backend's model when it loads that as it
+        is (no load settings), so each name of a model loads it once."""
+        spec = _specs.get(model_id)
+        return spec.names(_specs) if spec is not None else None
+
+    @classmethod
+    def defaults(cls, model_id: str) -> dict[str, Any]:
+        spec = _specs.get(model_id)
+        return spec.defaults if spec is not None else {}
 
     @classmethod
     async def resolve(cls, model_id: str, task: str, device: str, options: dict[str, Any]) -> Resolved:

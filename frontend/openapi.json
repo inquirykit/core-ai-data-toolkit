@@ -30543,7 +30543,7 @@
     },
     "/inference": {
       "post": {
-        "description": "Run a model. ``input`` and ``result`` follow the task's contract (see GET /tasks).",
+        "description": "Run a model. ``input`` and ``result`` follow the task's contract (see GET /tasks). A model server entry's\n``defaults`` fill in the input fields it leaves out, so a request to such a model may lack fields the contract\nrequires.",
         "operationId": "run_inference_inference_post",
         "requestBody": {
           "content": {

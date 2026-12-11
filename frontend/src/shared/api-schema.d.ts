@@ -2484,7 +2484,9 @@ export interface paths {
         put?: never;
         /**
          * Run Inference
-         * @description Run a model. ``input`` and ``result`` follow the task's contract (see GET /tasks).
+         * @description Run a model. ``input`` and ``result`` follow the task's contract (see GET /tasks). A model server entry's
+         *     ``defaults`` fill in the input fields it leaves out, so a request to such a model may lack fields the contract
+         *     requires.
          */
         post: operations["run_inference_inference_post"];
         delete?: never;

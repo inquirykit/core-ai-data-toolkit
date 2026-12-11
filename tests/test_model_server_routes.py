@@ -459,6 +459,17 @@ def test_dashboard_adds_a_name_for_a_model_with_its_own_defaults(client):
     assert listed["defaults"] == {"max_length": 3} and listed["status"] == "unloaded", listed
     r = client.post("/inference", json={"model_id": "short", "task": "text-generation", "input": {"text": "hi"}})
     assert r.status_code == 200 and r.json()["result"]["text"].endswith("max_tokens=3)"), r.text
+    # An input that leaves out what the contract requires, which the defaults give; one that still lacks it is a 400.
+    client.put("/admin/model-servers/models/short", json={**entry, "defaults": {"text": "preset", "max_length": 3}})
+    for path, body in (("/inference", {"input": {}}), ("/inference/batch", {"inputs": [{}, {"text": "own"}]})):
+        r = client.post(path, json={"model_id": "short", "task": "text-generation", **body})
+        assert r.status_code == 200 and "echo: preset" in r.text, r.text
+    assert "echo: own" in r.text
+    r = client.post("/inference", json={"model_id": "local/chat", "task": "text-generation", "input": {}})
+    assert r.status_code == 422, r.text
+    client.put("/admin/model-servers/models/short", json=entry)
+    r = client.post("/inference", json={"model_id": "short", "task": "text-generation", "input": {}})
+    assert r.status_code == 400 and r.json()["detail"] == "input: text, tokens or messages is required", r.text
     listed = {m["model_id"]: m for m in client.get("/admin/model-servers").json()["models"]}
     assert listed["short"]["status"] == listed["local/chat"]["status"] == "loaded"
     assert listed["short"]["serving"] == listed["local/chat"]["serving"] == f"{Path(sys.executable).name}: local/chat"

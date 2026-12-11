@@ -83,13 +83,24 @@ def _class_name(task: str) -> str:
     return "".join(part.capitalize() for part in task.replace("_", "-").split("-"))
 
 
+def _has_defaults(model_id: str, task: str) -> bool:
+    try:
+        return bool(registry.request(model_id, task)[1])
+    except registry.UnsupportedModel:
+        return False
+
+
 def _by_task(variants: dict[str, type], untyped: type) -> Any:
     """A union of ``variants`` (task -> model) plus ``untyped``, picked by the ``task`` field."""
 
     def pick(value: Any) -> str:
         task = value.get("task") if isinstance(value, dict) else getattr(value, "task", None)
         # A task that is no string (a list, say) is nobody's: the untyped variant then refuses it as a 422.
-        return task if isinstance(task, str) and task in variants else UNTYPED
+        if not (isinstance(task, str) and task in variants):
+            return UNTYPED
+        model_id = value.get("model_id") if isinstance(value, dict) else getattr(value, "model_id", None)
+        # A model with input defaults takes an input that leaves them out: the manager fills them in, then checks it.
+        return UNTYPED if isinstance(model_id, str) and _has_defaults(model_id, task) else task
 
     members = [Annotated[model, Tag(task)] for task, model in variants.items()]
     members.append(Annotated[untyped, Tag(UNTYPED)])
@@ -170,7 +181,9 @@ async def _infer(manager: ModelManager, model_id: str, task: str, request: Any) 
 
 @router.post("/inference", response_model=InferenceResult)
 async def run_inference(manager: deps.Manager, request: InferenceRequest):
-    """Run a model. ``input`` and ``result`` follow the task's contract (see GET /tasks)."""
+    """Run a model. ``input`` and ``result`` follow the task's contract (see GET /tasks). A model server entry's
+    ``defaults`` fill in the input fields it leaves out, so a request to such a model may lack fields the contract
+    requires."""
     return await _infer(manager, request.model_id, request.task, request.input)
 
 

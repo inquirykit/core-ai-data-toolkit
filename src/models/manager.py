@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Awaitable, Callable, Sequence
 
-from pydantic import BaseModel as PydanticModel
+from pydantic import BaseModel as PydanticModel, ValidationError
 
 from core.config import Config
 from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
@@ -53,11 +53,23 @@ def _parse_inputs(contract: contracts.TaskContract, requests: list[Any], batch: 
     return parsed
 
 
-def _with_defaults(request: Any, defaults: dict[str, Any]) -> Any:
-    """``request`` with ``defaults`` filled in where it leaves them out, to be parsed again."""
-    if isinstance(request, PydanticModel):
-        request = request.model_dump(exclude_unset=True)
-    return {**defaults, **request} if isinstance(request, dict) else request
+def _with_defaults(
+    contract: contracts.TaskContract, requests: list[Any], batch: bool, defaults: dict[str, Any]
+) -> list[Any]:
+    """Each request with ``defaults`` filled in where it leaves them out, then validated. A request to a model with
+    defaults reaches here unchecked (the route cannot tell what they fill in), so what is still wrong is Refused,
+    saying where and what, as the route's 422 would have."""
+    parsed = []
+    for index, request in enumerate(requests):
+        if isinstance(request, PydanticModel):
+            request = request.model_dump(exclude_unset=True)
+        try:
+            parsed.append(contract.parse_input({**defaults, **request} if isinstance(request, dict) else request))
+        except ValidationError as e:
+            said = "; ".join(f"{'.'.join(map(str, error['loc'])) or 'input'}: "
+                             f"{error['msg'].removeprefix('Value error, ')}" for error in e.errors())
+            raise Refused(f"inputs[{index}]: {said}" if batch else said) from None
+    return parsed
 
 
 def _runs_as(model_id: str) -> str:
@@ -322,9 +334,8 @@ class ModelManager:
             # Reject a bad request before it loads (or evicts) anything.
             contract = contracts.get(task)
             if contract is not None:
-                if defaults:
-                    requests = [_with_defaults(request, defaults) for request in requests]
-                requests = _parse_inputs(contract, requests, batch)
+                requests = (_with_defaults(contract, requests, batch, defaults) if defaults
+                            else _parse_inputs(contract, requests, batch))
             for attempt in (1, 2):
                 entry, loaded = await self._checkout(runs_as, task, priority=context.priority)
                 cold = cold or loaded

@@ -7735,6 +7735,13 @@
             "title": "Cmd",
             "type": "array"
           },
+          "defaults": {
+            "additionalProperties": true,
+            "description": "Input fields filled in when a request leaves them out, e.g. the prompt for an image (GET /tasks)",
+            "maxProperties": 20,
+            "title": "Defaults",
+            "type": "object"
+          },
           "description": {
             "default": "",
             "description": "One line the model browser shows",
@@ -7860,6 +7867,19 @@
             ],
             "description": "The hub model's branch, tag or commit to load (default: main)",
             "title": "Revision"
+          },
+          "same": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Another model this is a name for, loaded once under its ID: an entry, a Hub ID, trained:<job id>",
+            "title": "Same"
           },
           "startup_timeout": {
             "default": 600.0,
@@ -8099,6 +8119,13 @@
             "title": "Cmd",
             "type": "array"
           },
+          "defaults": {
+            "additionalProperties": true,
+            "description": "Input fields filled in when a request leaves them out, e.g. the prompt for an image (GET /tasks)",
+            "maxProperties": 20,
+            "title": "Defaults",
+            "type": "object"
+          },
           "description": {
             "default": "",
             "description": "One line the model browser shows",
@@ -8248,6 +8275,19 @@
             "description": "The hub model's branch, tag or commit to load (default: main)",
             "title": "Revision"
           },
+          "same": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Another model this is a name for, loaded once under its ID: an entry, a Hub ID, trained:<job id>",
+            "title": "Same"
+          },
           "serving": {
             "anyOf": [
               {
@@ -8340,7 +8380,8 @@
             "enum": [
               "url",
               "cmd",
-              "hub"
+              "hub",
+              "same"
             ],
             "title": "Kind",
             "type": "string"

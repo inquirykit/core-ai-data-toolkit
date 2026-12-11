@@ -110,7 +110,7 @@ describe("the entry form", () => {
   it("gives a task no server elsewhere answers only an in-process backend", () => {
     const remote = ["text-generation", "embedding"];
     const form = entryForm({ task: "text-classification", url: "http://gpu:8000" }, "intent");
-    expect(validateEntry(form, [], remote)).toEqual(["text-classification runs in this process, so make it in-process (Hub)"]);
+    expect(validateEntry(form, [], remote)).toEqual(["text-classification runs in this process, so make it in-process (Hub) or the same as a model"]);
     expect(validateEntry({ ...form, task: "embedding" }, [], remote)).toEqual([]);
     expect(validateEntry(entryForm({ task: "text-classification", hub: "trained:ab12cd34" }, "intent"), [], remote)).toEqual([]);
   });
@@ -137,6 +137,27 @@ describe("an engine backend", () => {
     expect(validateEntry(form, [], REMOTE, ["llama.cpp"])).toEqual([]);
     expect(validateEntry(form, [], REMOTE, ["vllm"])).toEqual(["There is no engine named llama.cpp"]);
     expect(validateEntry({ ...form, engine: "" }, [], REMOTE, ["llama.cpp"])).toEqual(["Pick an engine"]);
+  });
+});
+
+describe("a name for another model", () => {
+  const ocr: ModelEntry = { task: "vision-language", same: "qwen3-vl-4b", defaults: { text: "OCR:" } };
+
+  it("round-trips, setting nothing of how the model runs", () => {
+    const form = entryForm(ocr, "ocr");
+    expect(form.kind).toBe("same");
+    expect(entryFromForm(form)).toEqual(ocr);
+    expect(entryFromForm({ ...form, same: " qwen3-vl-4b ", memory_gb: "4", upstream_model: "x", extra: '{"a": 1}' })).toEqual(ocr);
+    expect(backendLabel(ocr)).toBe("same as qwen3-vl-4b");
+  });
+
+  it("names the model, for any task, with defaults that are a JSON object", () => {
+    const form = entryForm({ task: "text-classification", same: "trained:ab12cd34" }, "intent");
+    expect(validateEntry(form, [], ["text-generation"])).toEqual([]);
+    expect(validateEntry({ ...form, same: "" }, [], ["text-generation"])).toEqual(["Name the model it is another name for"]);
+    expect(validateEntry({ ...form, defaults: "[1]" }, [], ["text-generation"])).toHaveLength(1);
+    // Defaults go with any backend.
+    expect(entryFromForm({ ...entryForm(entry, "m"), defaults: '{"text": "hi"}' }).defaults).toEqual({ text: "hi" });
   });
 });
 

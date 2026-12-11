@@ -6893,6 +6893,13 @@ export interface components {
              */
             cmd?: string[];
             /**
+             * Defaults
+             * @description Input fields filled in when a request leaves them out, e.g. the prompt for an image (GET /tasks)
+             */
+            defaults?: {
+                [key: string]: unknown;
+            };
+            /**
              * Description
              * @description One line the model browser shows
              * @default
@@ -6968,6 +6975,11 @@ export interface components {
              * @description The hub model's branch, tag or commit to load (default: main)
              */
             revision?: string | null;
+            /**
+             * Same
+             * @description Another model this is a name for, loaded once under its ID: an entry, a Hub ID, trained:<job id>
+             */
+            same?: string | null;
             /**
              * Startup Timeout
              * @description Seconds a started server has to answer
@@ -7070,6 +7082,13 @@ export interface components {
              */
             cmd?: string[];
             /**
+             * Defaults
+             * @description Input fields filled in when a request leaves them out, e.g. the prompt for an image (GET /tasks)
+             */
+            defaults?: {
+                [key: string]: unknown;
+            };
+            /**
              * Description
              * @description One line the model browser shows
              * @default
@@ -7153,6 +7172,11 @@ export interface components {
              * @description The hub model's branch, tag or commit to load (default: main)
              */
             revision?: string | null;
+            /**
+             * Same
+             * @description Another model this is a name for, loaded once under its ID: an entry, a Hub ID, trained:<job id>
+             */
+            same?: string | null;
             /** Serving */
             serving: string | null;
             /**
@@ -7199,7 +7223,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "url" | "cmd" | "hub";
+            kind: "url" | "cmd" | "hub" | "same";
             /** Label */
             label: string;
             /** Model Id */

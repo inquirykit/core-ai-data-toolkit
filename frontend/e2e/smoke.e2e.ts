@@ -175,7 +175,7 @@ test("a hosted provider is added with its API key, which is not shown again", as
 });
 
 // An engine of the file (e2e/serve.sh writes it) is picked and its fields filled in a form made from their JSON Schema.
-test("a model is added on an engine by filling in its fields", async ({ page }) => {
+test("a model is added on an engine by filling in its fields, and another name for it", async ({ page }) => {
   const weights = `${process.env.TMPDIR ?? "/tmp"}/ai-toolkit-smoke/models/m.gguf`;
   await signIn(page);
   const seen = watch(page);
@@ -193,6 +193,20 @@ test("a model is added on an engine by filling in its fields", async ({ page }) 
     await page.getByRole("button", { name: "Create" }).click();
     await expect(page).toHaveURL(/#\/servers\/model\/smoke%2Fon-engine$/);
     await expect(page.getByRole("textbox", { name: "model*", exact: true })).toHaveValue(/m\.gguf$/);
+  });
+
+  await opens(seen, "another name for it, with a default prompt", async () => {
+    await page.goto("/admin#/servers/new");
+    await page.getByPlaceholder("qwen3.5-4b").fill("smoke/ocr");
+    await page.getByRole("combobox", { name: "Backend: kind" }).click();
+    await page.getByRole("option", { name: /^Same as/ }).click();
+    await page.getByPlaceholder("qwen3-vl-4b").fill("smoke/on-engine");
+    await page.getByRole("textbox", { name: "Defaults" }).fill('{"text": "OCR:"}');
+    await page.getByRole("button", { name: "Test" }).click();
+    await expect(page.getByText("can serve")).toBeVisible();
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect(page).toHaveURL(/#\/servers\/model\/smoke%2Focr$/);
+    await expect(page.getByPlaceholder("qwen3-vl-4b")).toHaveValue("smoke/on-engine");
   });
   expect(seen.problems).toEqual([]);
 });

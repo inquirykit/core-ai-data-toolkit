@@ -13,6 +13,7 @@ import type { ModelServerInfo } from "../../shared/types";
 import type { ModelServerProbe, ModelServers } from "./servers";
 import { entryForm, entryFromForm, formKey, ORIGIN, serversHash, validateEntry, type EntryForm } from "./servers";
 import { BackendEditor } from "./ServersBackendEditor";
+import { CodeEditor } from "../../shared/code-editor";
 import { MODEL_SERVERS } from "../../shared/keys";
 import type { SchemaFormHandle } from "../../shared/schema-form";
 
@@ -138,6 +139,9 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
                   <Input autoComplete="off" value={form.tags} onChange={(e) => set({ tags: e.target.value })} />
                 </Field>
               </div>
+              <Field label="Defaults" hint="A JSON object of input fields filled in when a request leaves them out (GET /tasks has each task's), e.g. the prompt for an image">
+                <CodeEditor aria-label="Defaults" language="json" minHeight="3rem" placeholder={'{"text": "OCR:"}'} value={form.defaults} onChange={(defaults) => set({ defaults })} />
+              </Field>
             </section>
 
             <section className="grid gap-3">

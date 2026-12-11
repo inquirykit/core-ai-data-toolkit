@@ -132,6 +132,11 @@ export function BackendEditor(props: {
             <Input type="url" autoComplete="off" spellCheck={false} className="font-mono text-[13px]" placeholder="http://gpu-box:8000" value={form.url} onChange={(e) => props.onChange({ url: e.target.value })} />
           </Field>
         )}
+        {form.kind === "same" && (
+          <Field label="Same as" hint="Another entry's model ID, or any model this service runs (a Hub ID, trained:<job id>); it serves this task too">
+            <Input autoComplete="off" spellCheck={false} className="font-mono text-[13px]" placeholder="qwen3-vl-4b" value={form.same} onChange={(e) => props.onChange({ same: e.target.value })} />
+          </Field>
+        )}
         {form.kind === "hub" && (
           <Field label="Hub model" hint="Run here by the model file that serves it: a Hub ID, or trained:<job id> for one a job trained">
             <Input autoComplete="off" spellCheck={false} className="font-mono text-[13px]" placeholder="Qwen/Qwen3.5-4B" value={form.hub} onChange={(e) => props.onChange({ hub: e.target.value })} />
@@ -142,14 +147,14 @@ export function BackendEditor(props: {
             <Input autoComplete="off" spellCheck={false} className="font-mono text-[13px]" value={form.revision} onChange={(e) => props.onChange({ revision: e.target.value })} />
           </Field>
         )}
-        {form.kind !== "hub" && (
+        {form.kind !== "hub" && form.kind !== "same" && (
           <Field label="Upstream model" hint={form.kind === "provider" ? "The server's name for it: Ollama qwen3.5:4b, LM Studio qwen/qwen3.5-4b" : "The model sent to the server; empty: the model ID"}>
             <Input autoComplete="off" spellCheck={false} className="font-mono text-[13px]" value={form.upstream_model} onChange={(e) => props.onChange({ upstream_model: e.target.value })} />
           </Field>
         )}
       </div>
 
-      <Disclosure label="More settings" size="xs" contentClassName="grid gap-3 pt-3">
+      {form.kind !== "same" && <Disclosure label="More settings" size="xs" contentClassName="grid gap-3 pt-3">
           <div className="grid gap-3 sm:grid-cols-4">
             <Field label="Memory GB" hint={elsewhere ? "Empty: none (it runs elsewhere)" : started ? "Empty: the size of the weight files it names" : "Empty: estimated from the weights"}>
               <Input type="number" min={0} step={0.1} className="font-mono text-[13px]" value={form.memory_gb} onChange={(e) => props.onChange({ memory_gb: e.target.value })} />
@@ -215,7 +220,7 @@ export function BackendEditor(props: {
               />
             </Field>
           )}
-      </Disclosure>
+      </Disclosure>}
     </div>
   );
 }

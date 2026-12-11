@@ -95,13 +95,14 @@ export const shellJoin = (words: string[]): string =>
   words.map((w) => (w && /^[\w@%+=:,./{}-]+$/.test(w) ? w : `'${w.replaceAll("'", `'"'"'`)}'`)).join(" ");
 
 // ------------------------------------------------------------------ form
-export type BackendKind = "provider" | "url" | "engine" | "cmd" | "hub";
+export type BackendKind = "provider" | "url" | "engine" | "cmd" | "hub" | "same";
 export const BACKEND_KINDS: [BackendKind, string, string][] = [
   ["provider", "Provider", "A server named once under providers, such as Ollama or LM Studio"],
   ["url", "URL", "A server that already runs elsewhere"],
   ["engine", "Engine", "A server this service starts from an engine the file sets up (llama.cpp, MLX, vLLM): pick it, fill in its fields"],
   ["cmd", "Command", "A server this service starts when the model loads, and stops when it is evicted"],
   ["hub", "In-process", "A Hugging Face model run in this process"],
+  ["same", "Same as", "Another name for a model, loaded once for every name: an entry here, or any model this service runs"],
 ];
 
 /** The backend's part of the editor: every field as text, empty meaning not given (the provider's value, or the default). */
@@ -115,6 +116,8 @@ export interface BackendForm {
   /** An engine's name, and its fields' values (what the engine's form holds) */
   engine: string;
   args: Record<string, unknown>;
+  /** The model this is another name for */
+  same: string;
   /** The hub model's branch, tag or commit */
   revision: string;
   max_length: string;
@@ -137,6 +140,8 @@ export interface EntryForm extends BackendForm {
   description: string;
   /** Comma-separated */
   tags: string;
+  /** The input fields filled in when a request leaves them out: a JSON object as text, parsed on submit */
+  defaults: string;
 }
 
 /** A new entry, on ``provider`` when one is given, else at a URL. */
@@ -145,6 +150,7 @@ export const emptyEntry = (provider = ""): EntryForm => ({
   task: "vision-language",
   description: "",
   tags: "",
+  defaults: "",
   kind: provider ? "provider" : "url",
   provider,
   url: "",
@@ -152,6 +158,7 @@ export const emptyEntry = (provider = ""): EntryForm => ({
   hub: "",
   engine: "",
   args: {},
+  same: "",
   revision: "",
   max_length: "",
   upstream_model: "",
@@ -168,6 +175,7 @@ export const emptyEntry = (provider = ""): EntryForm => ({
 const text = (value: string | number | null | undefined) => (value == null ? "" : String(value));
 
 function kindOf(backend: ModelEntry): BackendKind {
+  if (backend.same) return "same";
   if (backend.provider) return "provider";
   if (backend.engine) return "engine";
   if (backend.cmd?.length) return "cmd";
@@ -181,6 +189,7 @@ export function entryForm(entry: ModelEntry, modelId: string): EntryForm {
     task: entry.task,
     description: entry.description ?? "",
     tags: (entry.tags ?? []).join(", "),
+    defaults: asJson(entry.defaults),
     kind: kindOf(entry),
     provider: text(entry.provider),
     url: text(entry.url),
@@ -188,6 +197,7 @@ export function entryForm(entry: ModelEntry, modelId: string): EntryForm {
     hub: text(entry.hub),
     engine: text(entry.engine),
     args: { ...(entry.args ?? {}) },
+    same: text(entry.same),
     revision: text(entry.revision),
     max_length: text(entry.max_length),
     upstream_model: text(entry.upstream_model),
@@ -198,14 +208,23 @@ export function entryForm(entry: ModelEntry, modelId: string): EntryForm {
     health_path: text(entry.health_path),
     on_evict: entry.on_evict ?? "",
     env: Object.entries(entry.env ?? {}).map(([key, value]) => ({ key, value })),
-    extra: entry.extra && Object.keys(entry.extra).length ? JSON.stringify(entry.extra, null, 2) : "",
+    extra: asJson(entry.extra),
   };
 }
+
+const asJson = (value: Record<string, unknown> | null | undefined) =>
+  value && Object.keys(value).length ? JSON.stringify(value, null, 2) : "";
 
 /** The extra fields as an object, or what is wrong with the text. Empty text is none. */
 function parseExtra(value: string): { extra: Record<string, unknown> } | { error: string } {
   const parsed = parseJsonObject(value, { what: "Extra fields", plural: true, emptyMeans: {} });
   return parsed.ok ? { extra: parsed.value } : { error: parsed.error };
+}
+
+/** The defaults as an object, or what is wrong with the text. Empty text is none. */
+function parseDefaults(value: string): { defaults: Record<string, unknown> } | { error: string } {
+  const parsed = parseJsonObject(value, { what: "Defaults", plural: true, emptyMeans: {} });
+  return parsed.ok ? { defaults: parsed.value } : { error: parsed.error };
 }
 
 /** The entry the form describes, with only the fields it gives. Throws on bad JSON or quotes: validate first. */
@@ -214,6 +233,11 @@ export function entryFromForm(form: EntryForm): ModelEntry {
   const out: ModelEntry = { task: form.task };
   if (form.description.trim()) out.description = form.description.trim();
   if (tags.length) out.tags = tags;
+  const defaults = parseDefaults(form.defaults);
+  if ("error" in defaults) throw new Error(defaults.error);
+  if (Object.keys(defaults.defaults).length) out.defaults = defaults.defaults;
+  // A name for another model runs as that one does: it sets nothing else.
+  if (form.kind === "same") return { ...out, same: form.same.trim() };
   if (form.kind === "provider") out.provider = form.provider.trim();
   if (form.kind === "url") out.url = form.url.trim();
   if (form.kind === "cmd") out.cmd = shellSplit(form.cmd);
@@ -256,7 +280,8 @@ const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export function validateEntry(form: EntryForm, providers: string[], remoteTasks: string[], engines: string[] = []): string[] {
   const errors: string[] = [];
   if (!MODEL_ID_RE.test(form.model_id.trim())) errors.push("The model ID is letters, digits and ._:/@+-, up to 200");
-  if (!remoteTasks.includes(form.task) && form.kind !== "hub") errors.push(`${form.task} runs in this process, so make it in-process (Hub)`);
+  if (!remoteTasks.includes(form.task) && form.kind !== "hub" && form.kind !== "same") errors.push(`${form.task} runs in this process, so make it in-process (Hub) or the same as a model`);
+  if (form.kind === "same" && !form.same.trim()) errors.push("Name the model it is another name for");
   if (form.kind === "provider" && !form.provider) errors.push("Pick a provider");
   if (form.kind === "provider" && form.provider && !providers.includes(form.provider)) errors.push(`There is no provider named ${form.provider}`);
   if (form.kind === "url" && !form.url.trim()) errors.push("Give the URL");
@@ -273,6 +298,8 @@ export function validateEntry(form: EntryForm, providers: string[], remoteTasks:
   }
   const extra = parseExtra(form.extra);
   if ("error" in extra) errors.push(extra.error);
+  const defaults = parseDefaults(form.defaults);
+  if ("error" in defaults) errors.push(defaults.error);
   return errors;
 }
 
@@ -328,6 +355,8 @@ export function backendLabel(backend: ModelEntry): string {
       return backend.cmd?.[0]?.split("/").pop() ?? "";
     case "hub":
       return `in-process ${backend.hub ?? ""}`.trim();
+    case "same":
+      return `same as ${backend.same ?? ""}`;
     case "url":
       return (backend.url ?? "").replace(/^https?:\/\//, "");
   }

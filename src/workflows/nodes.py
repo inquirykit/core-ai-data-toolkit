@@ -280,17 +280,10 @@ async def _check_task(step: Step) -> None:
         if unknown:
             raise Refused(f"Node {step.id!r}: {s.task} takes no {', '.join(unknown)}")
         # What the model's input defaults give (a model server entry's), the node need not.
-        given = {*s.inputs, *s.params, *(await asyncio.to_thread(_defaults, s.model, s.task))}
+        given = {*s.inputs, *s.params, *(await asyncio.to_thread(registry.lookup, s.model, s.task))[1]}
         missing = [name for name, f in fields.items() if f.is_required() and name not in given]
         if missing:
             raise Refused(f"Node {step.id!r}: {s.task} needs {', '.join(missing)}: give each in inputs or params")
-
-
-def _defaults(model: str, task: str) -> dict[str, Any]:
-    try:
-        return registry.request(model, task)[1]
-    except (registry.UnsupportedModel, Unavailable):
-        return {}  # a run says why
 
 
 def _task_gives(settings: TaskNode) -> list[str] | None:

@@ -250,6 +250,15 @@ def request(model_id: str, task: str) -> tuple[str, dict[str, Any]]:
     return target or model_id, cls.defaults(model_id)
 
 
+def lookup(model_id: str, task: str) -> tuple[str, dict[str, Any]]:
+    """``request``'s answer, or ``model_id`` itself and no defaults when it cannot run: for a look that must not fail
+    (what is loaded, the defaults a route or a workflow check reckons with). The request itself says why."""
+    try:
+        return request(model_id, task)
+    except (UnsupportedModel, Unavailable):
+        return model_id, {}
+
+
 def names() -> dict[str, list[str]]:
     """The model IDs that are other names for a model, by the model: the model server entries that say so."""
     from .servers import specs

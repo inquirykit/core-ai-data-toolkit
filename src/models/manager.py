@@ -75,15 +75,6 @@ def _with_defaults(
     return parsed
 
 
-def _runs_as(model_id: str, task: str) -> str:
-    """``registry.runs_as``, for a look at what is loaded: a name that cannot load stands for itself, which nothing
-    holds, rather than failing a listing."""
-    try:
-        return registry.runs_as(model_id, task)
-    except (registry.UnsupportedModel, Unavailable):
-        return model_id
-
-
 def _total(results: list[Any], name: str) -> int | None:
     """The sum of the ``name`` counts over ``results``; None when none of them has one."""
     counts = [count for count in (getattr(result, name, None) for result in results) if count is not None]
@@ -136,7 +127,7 @@ class ModelManager:
 
     def _key(self, model_id: str, task: str) -> str:
         """The cache's key for ``model_id``: the model's that runs it, so each name of a model finds the one loaded."""
-        return self._create_model_key(_runs_as(model_id, task), task)
+        return self._create_model_key(registry.lookup(model_id, task)[0], task)
 
     async def _resolve(self, model_id: str, task: str, options: dict[str, Any]) -> Resolved:
         """What runs ``model_id`` for ``task`` and the memory it will need (``BaseModel.resolve``): UnsupportedModel (a
@@ -424,7 +415,7 @@ class ModelManager:
 
     def is_loaded(self, model_id: str) -> bool:
         """Whether ``model_id`` is loaded for any task (the task runner starts work on loaded models first)."""
-        return any(info.model_id == _runs_as(model_id, info.task) for info in self.cache.model_info.values())
+        return any(info.model_id == registry.lookup(model_id, info.task)[0] for info in self.cache.model_info.values())
 
     def get_cache_status(self) -> dict[str, Any]:
         """The cache's figures, and each loaded model's other names (model server entries that are names for it)."""
@@ -509,7 +500,7 @@ class ModelManager:
     def _weights_source(cls, model_id: str, task: str) -> str | None:
         """The Hub ID or local folder ``model_id`` loads its files from for ``task`` (``BaseModel.weights_source``), the
         model's it is a name for."""
-        model_id = _runs_as(model_id, task)
+        model_id = registry.lookup(model_id, task)[0]
         entry = cls._entry(model_id, task)
         return entry.cls.weights_source(model_id) if entry is not None else model_id
 

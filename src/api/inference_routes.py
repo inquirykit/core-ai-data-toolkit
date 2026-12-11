@@ -20,7 +20,6 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, create_model
 
 from core.config import Config
-from core.errors import Unavailable
 from models import ModelManager, registry, contracts
 from . import deps, responses
 
@@ -84,13 +83,6 @@ def _class_name(task: str) -> str:
     return "".join(part.capitalize() for part in task.replace("_", "-").split("-"))
 
 
-def _has_defaults(model_id: str, task: str) -> bool:
-    try:
-        return bool(registry.request(model_id, task)[1])
-    except (registry.UnsupportedModel, Unavailable):
-        return False  # the manager says why, to a client allowed the model
-
-
 def _by_task(variants: dict[str, type], untyped: type) -> Any:
     """A union of ``variants`` (task -> model) plus ``untyped``, picked by the ``task`` field."""
 
@@ -101,7 +93,7 @@ def _by_task(variants: dict[str, type], untyped: type) -> Any:
             return UNTYPED
         model_id = value.get("model_id") if isinstance(value, dict) else getattr(value, "model_id", None)
         # A model with input defaults takes an input that leaves them out: the manager fills them in, then checks it.
-        return UNTYPED if isinstance(model_id, str) and _has_defaults(model_id, task) else task
+        return UNTYPED if isinstance(model_id, str) and registry.lookup(model_id, task)[1] else task
 
     members = [Annotated[model, Tag(task)] for task, model in variants.items()]
     members.append(Annotated[untyped, Tag(UNTYPED)])

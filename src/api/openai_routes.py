@@ -59,7 +59,7 @@ from models.chat import (
     vision_messages,
 )
 from models.contracts import TranscriptSegment
-from core.errors import Refused, ServiceError, TooLarge, Unavailable
+from core.errors import Refused, ServiceError, TooLarge
 from . import deps, responses
 from .streaming import Chunks, begin_stream, stream_events
 
@@ -220,10 +220,7 @@ def generation_input(request: ChatCompletionRequest, task: str = CHAT_TASK) -> d
 def _left_out(model: str, task: str, fields: dict[str, tuple[Any, Any]]) -> dict[str, Any]:
     """Each field's value, given (the client's, the route's own): the client's unless it left it out (None), else the
     model's input default (a model server entry's ``defaults``), else the route's."""
-    try:
-        defaults = registry.request(model, task)[1]
-    except (registry.UnsupportedModel, Unavailable):
-        defaults = {}  # the request says why when it runs
+    defaults = registry.lookup(model, task)[1]
     return {name: given if given is not None else defaults.get(name, own) for name, (given, own) in fields.items()}
 
 

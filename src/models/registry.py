@@ -35,6 +35,7 @@ from typing import Any
 from collections.abc import Iterable, Iterator
 
 from core.discovery import import_files
+from core.errors import Unavailable
 
 logger = logging.getLogger(__name__)
 
@@ -225,28 +226,40 @@ def _same_as(model_id: str) -> str | None:
     return next(filter(None, (cls.same_as(model_id) for cls in dict.fromkeys(e.cls for e in candidates))), None)
 
 
-def runs_as(model_id: str) -> str:
-    """The model ID that runs ``model_id``, which loads under it (``BaseModel.same_as``): ``model_id`` itself, unless
-    it is another name for a model. UnsupportedModel when that one is another name too: names point at a model."""
-    return _target(model_id, _same_as(model_id))
+def runs_as(model_id: str, task: str) -> str:
+    """The model ID that runs ``model_id`` for ``task``, which loads under it (``BaseModel.same_as``): ``model_id``
+    itself, unless it is another name for a model. UnsupportedModel if no class serves the pair; Unavailable (503,
+    saying why) for a name that cannot run: the model it names is another name, or does not serve the task."""
+    return request(model_id, task)[0]
 
 
 def request(model_id: str, task: str) -> tuple[str, dict[str, Any]]:
     """What a request to ``model_id`` for ``task`` runs on (``runs_as``), and the input fields it gets when it leaves
-    them out (``BaseModel.defaults``): one lookup, asked on every request. UnsupportedModel if no class serves the
-    pair."""
+    them out (``BaseModel.defaults``): one lookup, asked on every request."""
     cls = resolve(model_id, task)
-    return _target(model_id, cls.same_as(model_id)), cls.defaults(model_id)
+    target = cls.same_as(model_id)
+    if target is not None:
+        further = _same_as(target)
+        if further is not None:
+            raise Unavailable(f"{model_id} is another name for {target}, which is another name for {further}: "
+                              f"point {model_id} at {further}")
+        try:
+            entry_for(target, task)
+        except UnsupportedModel as e:
+            raise Unavailable(f"{model_id} is another name for {target}, which cannot serve it: {e}") from None
+    return target or model_id, cls.defaults(model_id)
 
 
-def _target(model_id: str, target: str | None) -> str:
-    if target is None:
-        return model_id
-    further = _same_as(target)
-    if further is not None:
-        raise UnsupportedModel(f"{model_id} is another name for {target}, which is another name for {further}: "
-                               f"point {model_id} at {further}")
-    return target
+def names() -> dict[str, list[str]]:
+    """The model IDs that are other names for a model, by the model: the model server entries that say so."""
+    from .servers import specs
+
+    by: dict[str, list[str]] = {}
+    for name in sorted(specs()):
+        target = _same_as(name)
+        if target is not None:
+            by.setdefault(target, []).append(name)
+    return by
 
 
 def prompts(model_id: str) -> dict[str, str]:

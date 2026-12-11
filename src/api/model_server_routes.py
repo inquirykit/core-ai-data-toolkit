@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from models import ModelManager, servers
 from models.servers import (
-    REMOTE_TASKS, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry, key_variable, provider_key, tasks,
+    REMOTE_TASKS, ModelEntry, Provider, ServerStore, dump_entry, key_variable, provider_key, tasks,
 )
 from core.errors import NotFound
 from . import audit, deps, responses
@@ -166,7 +166,7 @@ async def delete_model(manager: deps.Manager, model_id: str) -> dict[str, Any]:
 async def probe_model(body: ProbeRequest) -> dict[str, Any]:
     """Probe an entry's backend (the entry in effect, or a draft) the way a load would. Nothing starts."""
     if body.entry is not None:
-        spec = ServerSpec.model_validate({**body.entry.model_dump(exclude_unset=True), "model_id": body.model_id})
+        spec = servers.draft(body.model_id, body.entry)
     else:
         spec = servers.specs().get(body.model_id)
         if spec is None:

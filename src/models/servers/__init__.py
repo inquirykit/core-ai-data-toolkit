@@ -33,7 +33,7 @@ request's own. A load itself sends the server nothing.
 
 The cache holds what runs the backend, under the entry's ID: a ServerModel,
 which talks to a server, or a hub backend's model itself. A name for another
-model (``same``, or a hub backend with no load settings) has nothing of its
+model (``same``, or a hub backend that sets nothing else) has nothing of its
 own there: the manager asks for the model it names (``registry.runs_as``), so
 every name of a model finds the one loaded, and the request keeps its name for
 the allow-list, grants, its event and its trace. To the cache it is
@@ -58,7 +58,7 @@ is the one module to import.
 """
 
 from .entries import (  # noqa: F401  (the names the rest of the service uses, through models.servers)
-    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, Kind, ModelEntry, Provider, ServerSpec, ServerStore, dump_entry,
+    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, Kind, ModelEntry, Provider, ServerSpec, ServerStore, draft, dump_entry,
     is_key_variable, key_variable, new_command, parse_specs, provider_key, tasks,
 )
 from .model import NoBackend, ServerModel, probe  # noqa: F401

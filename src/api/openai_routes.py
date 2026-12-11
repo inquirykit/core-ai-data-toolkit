@@ -59,7 +59,7 @@ from models.chat import (
     vision_messages,
 )
 from models.contracts import TranscriptSegment
-from core.errors import Refused, ServiceError, TooLarge
+from core.errors import Refused, ServiceError, TooLarge, Unavailable
 from . import deps, responses
 from .streaming import Chunks, begin_stream, stream_events
 
@@ -194,8 +194,11 @@ def generation_input(request: ChatCompletionRequest, task: str = CHAT_TASK) -> d
         # The transcript carries the instruction itself: it is for models without a chat template.
         "text": build_prompt(request.messages, toolcalls.instructions(tools, choice, json_schema)),
         "messages": vision_messages(request.messages) if task == VISION_TASK else trim_messages(request.messages),
-        "max_length": request.max_tokens or min(DEFAULT_MAX_TOKENS, Config.MAX_GENERATION_LENGTH),
-        "top_p": request.top_p or 0.9,
+        **_left_out(request.model, task, {
+            "max_length": (request.max_tokens or None, min(DEFAULT_MAX_TOKENS, Config.MAX_GENERATION_LENGTH)),
+            "top_p": (request.top_p or None, 0.9),
+            **_sampling_left_out(request.temperature),
+        }),
     }
     if tools:
         kwargs["tools"] = tools
@@ -211,7 +214,23 @@ def generation_input(request: ChatCompletionRequest, task: str = CHAT_TASK) -> d
             kwargs["logprobs"] = request.top_logprobs or 0
     elif request.logprobs:
         raise Refused("logprobs need a text-generation model")
-    return {**kwargs, **_sampling(request.temperature)}
+    return kwargs
+
+
+def _left_out(model: str, task: str, fields: dict[str, tuple[Any, Any]]) -> dict[str, Any]:
+    """Each field's value, given (the client's, the route's own): the client's unless it left it out (None), else the
+    model's input default (a model server entry's ``defaults``), else the route's."""
+    try:
+        defaults = registry.request(model, task)[1]
+    except (registry.UnsupportedModel, Unavailable):
+        defaults = {}  # the request says why when it runs
+    return {name: given if given is not None else defaults.get(name, own) for name, (given, own) in fields.items()}
+
+
+def _sampling_left_out(temperature: float | None) -> dict[str, tuple[Any, Any]]:
+    """``_sampling``'s fields for ``_left_out``: the client's when it gave a temperature."""
+    sampling = _sampling(temperature)
+    return {name: ((value, value) if temperature is not None else (None, value)) for name, value in sampling.items()}
 
 
 def _sampling(temperature: float | None) -> dict[str, Any]:
@@ -454,10 +473,12 @@ DEFAULT_COMPLETION_TOKENS = 16  # OpenAI's default for this endpoint
 def completion_input(request: CompletionRequest, prompt: Prompt) -> dict[str, Any]:
     """The text-generation input for one prompt of a completions request."""
     kwargs: dict[str, Any] = {
-        "max_length": DEFAULT_COMPLETION_TOKENS if request.max_tokens is None else request.max_tokens,
-        "top_p": request.top_p or 0.9,
+        **_left_out(request.model, CHAT_TASK, {
+            "max_length": (request.max_tokens, DEFAULT_COMPLETION_TOKENS),
+            "top_p": (request.top_p or None, 0.9),
+            **_sampling_left_out(request.temperature),
+        }),
         "echo": request.echo,
-        **_sampling(request.temperature),
     }
     if isinstance(prompt, str):
         kwargs["text"] = prompt[-Config.MAX_INPUT_CHARS:]

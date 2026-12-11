@@ -95,6 +95,8 @@ class LoadedModel(Out):
     peer: bool = False
     # The Hub commit its weights were loaded from; None when they are not from the Hub cache
     revision: str | None = None
+    # The other names requests ask for it by (model server entries that are names for it), for this task
+    names: list[str] = []
 
 
 class CacheStatus(Out):

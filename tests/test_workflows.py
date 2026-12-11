@@ -15,6 +15,8 @@ from workflows import nodes as workflow_nodes, runner as workflow_runner
 from core.config import Config
 from core.errors import Unavailable
 from core.priorities import HIGH, LOW
+from models import servers
+from models.servers.entries import parse_entry
 from tests.fakes import FakeModel, registered
 from tests.waits import until
 
@@ -119,6 +121,15 @@ def test_a_spec_that_cannot_run_is_refused_saying_why(client, tickets, nodes, ed
     r = client.post("/workflows", json=spec(nodes, edges))
     assert r.status_code == 400, r.text
     assert detail in r.json()["detail"]
+
+
+def test_a_task_node_may_leave_out_what_its_models_defaults_give(client, tickets):
+    qa = {**CLASSIFY, "settings": {"task": "question-answering", "model": "faq", "inputs": {"question": "body"}}}
+    with registered(FakeModel, task="question-answering", ids=["org/qa"]), servers.restored():
+        servers.register_specs({"faq": parse_entry("faq", {"task": "question-answering", "same": "org/qa",
+                                                           "defaults": {"context": "The office opens at nine."}})})
+        r = client.post("/workflows", json=spec([read(), qa], [edge("A", "B")]))
+        assert r.status_code == 201, r.text
 
 
 def test_a_model_taken_out_of_the_allow_list_ends_a_run_saying_so_and_is_not_tried_again(client, tickets, monkeypatch):

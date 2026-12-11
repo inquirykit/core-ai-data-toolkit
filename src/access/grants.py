@@ -13,7 +13,7 @@ from is the schema's: the admin chose that, as PostgreSQL runs a foreign key's a
 
 ``models`` narrows ALLOWED_MODELS for the key (api/deps.py's model_allowed), for its own requests: a workflow it
 invokes runs the admin's. ``manage_models`` opens the admin's routes that load, unload and pin models to the key, for
-its models only. ``limits`` say how much it may send (access/limits.py).
+its models only; a model one of them is another name for (a model server entry's ``same``) goes with it. ``limits`` say how much it may send (access/limits.py).
 
 Each field left out (null) leaves that alone: a key without grants reaches every table and model a client key does,
 and manages none.

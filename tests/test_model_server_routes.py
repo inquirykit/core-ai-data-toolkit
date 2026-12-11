@@ -496,3 +496,46 @@ def test_pointing_a_name_at_another_model_lets_the_old_one_go_unless_a_name_hold
         ask("intent")
         point("other", "org/b")
         assert not manager.is_loaded("org/a") and manager.is_loaded("intent") and manager.is_loaded("other")
+
+
+def test_a_name_leaves_the_model_it_names_alone_unless_nothing_holds_it(client):
+    """Deleting or repointing a name unloads the model it named only when that is no entry, no name names it now,
+    and it is not pinned; an entry other names point at is not deleted under them."""
+    manager = client.app.state.manager
+
+    def put(name, **entry):
+        r = client.put(f"/admin/model-servers/models/{name}", json={"task": "text-generation", **entry})
+        assert r.status_code == 200, r.text
+
+    def ask(name):
+        r = client.post("/inference", json={"model_id": name, "task": "text-generation", "input": {"text": "hi"}})
+        assert r.status_code == 200, r.text
+
+    with registered(FakeModel, task="text-generation", ids=["org/a", "org/b"]):
+        put("short", same="local/chat")
+        ask("local/chat")
+        assert client.delete("/admin/model-servers/models/short").status_code == 200
+        assert manager.is_loaded("local/chat")
+        put("saved", hub="org/b", revision="v1")
+        put("short", same="saved")
+        r = client.delete("/admin/model-servers/models/saved")
+        assert r.status_code == 409 and "short is another name for saved" in r.json()["detail"], r.text
+        r = client.put("/admin/model-servers/models/self", json={"task": "text-generation", "same": "self"})
+        assert r.status_code == 400 and r.json()["detail"] == "self: same names the entry itself", r.text
+        put("pinned-name", hub="org/a")
+        r = client.post("/models/load", json={"model_id": "pinned-name", "task": "text-generation", "pin": True})
+        assert r.status_code == 200, r.text
+        put("pinned-name", hub="org/b")
+        assert manager.is_loaded("org/a")
+
+
+def test_a_names_defaults_reach_what_a_v1_request_leaves_out(client):
+    client.put("/admin/model-servers/models/short", json={"task": "text-generation", "same": "local/chat",
+                                                         "defaults": {"max_length": 3}})
+    chat = {"model": "short", "messages": [{"role": "user", "content": "hi"}]}
+    r = client.post("/v1/chat/completions", json=chat)
+    assert r.status_code == 200 and "max_tokens=3" in r.json()["choices"][0]["message"]["content"], r.text
+    r = client.post("/v1/chat/completions", json={**chat, "max_tokens": 5})
+    assert "max_tokens=5" in r.json()["choices"][0]["message"]["content"], r.text
+    r = client.post("/v1/chat/completions", json={**chat, "model": "local/chat"})
+    assert "max_tokens=256" in r.json()["choices"][0]["message"]["content"], r.text

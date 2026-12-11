@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from core.errors import Forbidden
+from core.errors import Forbidden, Unavailable
 from models import contracts, memory, registry, servers
 from models.manager import LoadFailed, ModelManager
 from models.servers import ServerModel, parse_specs
@@ -816,6 +816,8 @@ def test_names_of_one_model_load_it_once():
             "intent-b": parse_entry("intent-b", {"task": "text-classification", "hub": "org/predictor"}),
             "intent-v2": parse_entry("intent-v2", {"task": "text-classification", "hub": "org/predictor",
                                                    "revision": "v2"}),
+            "intent-6gb": parse_entry("intent-6gb", {"task": "text-classification", "hub": "org/predictor",
+                                                    "memory_gb": 6}),
         })
 
         async def scenario():
@@ -829,6 +831,12 @@ def test_names_of_one_model_load_it_once():
             assert mgr.is_loaded("intent") and mgr.model_state("intent-b", "text-classification") == "loaded"
             await mgr.run_inference("intent-v2", "text-classification", {"text": "hi"})
             assert "intent-v2:text-classification" in mgr.cache.entries
+            # A hub entry that sets how much memory its model takes loads its own, counted so.
+            out = await mgr.run_inference("intent-6gb", "text-classification", {"text": "hi"})
+            assert out["backend"] == "in-process: org/predictor"
+            assert mgr.get_cache_status()["model_details"]["intent-6gb:text-classification"]["memory_usage"] == 6
+            assert mgr.get_cache_status()["model_details"]["org/predictor:text-classification"]["names"] == [
+                "intent", "intent-b"]
             # Unloading one name unloads the model every name runs on.
             await mgr.unload_model("intent-b", "text-classification")
             assert not mgr.is_loaded("intent") and not model.is_loaded
@@ -850,6 +858,8 @@ def test_a_name_for_a_started_server_shares_its_process_with_its_own_defaults():
         # The request's own values win; a request parsed already gets the defaults for what it left out.
         out = await mgr.run_inference("short", "text-generation", {"text": "hi", "max_length": 5})
         assert out["result"].text.endswith("max_tokens=5)") and out["cold_start"] is False
+        out = await mgr.run_inference("short", "text-generation", {"text": "hi", "max_length": None})
+        assert out["result"].text.endswith("max_tokens=3)")
         parsed = contracts.get("text-generation").parse_input({"text": "hi"})
         assert (await mgr.run_inference("short", "text-generation", parsed))["result"].text.endswith("max_tokens=3)")
         with pytest.raises(Forbidden):
@@ -873,12 +883,17 @@ def test_a_name_points_at_a_model_that_serves_its_task():
 
     async def scenario():
         mgr = ModelManager(device="cpu")
-        with pytest.raises(ValueError, match="b is another name for a, which is another name for local/chat: point b at local/chat"):
+        # What the operator set up wrong is the service's (503), saying why, as a backend that cannot serve is.
+        with pytest.raises(Unavailable, match="b is another name for a, which is another name for local/chat: point b at local/chat"):
             await mgr.run_inference("b", "text-generation", chat("hi"))
-        with pytest.raises(ValueError, match="c1 is another name for c2, which is another name for c1"):
+        with pytest.raises(Unavailable, match="c1 is another name for c2, which is another name for c1"):
             await mgr.run_inference("c1", "text-generation", chat("hi"))
-        with pytest.raises(ValueError, match="local/chat serves text-generation, not vision-language"):
+        with pytest.raises(Unavailable, match="v is another name for local/chat, which cannot serve it: local/chat serves text-generation, not vision-language"):
             await mgr.run_inference("v", "vision-language", {"text": "hi"})
+        # A name is for its own task: loading or sizing it for another is refused, as running it is.
+        for ask in (mgr.load_model("a", "vision-language"), mgr.plan_load("a", "vision-language")):
+            with pytest.raises(registry.UnsupportedModel, match="a serves text-generation, not vision-language"):
+                await ask
         assert mgr.cache.entries == {} and mgr.model_state("b", "text-generation") == "unloaded"
         found = await servers.probe(specs["b"])
         assert (found.state, found.detail) == ("unavailable", "a is another name, for local/chat: point at local/chat")

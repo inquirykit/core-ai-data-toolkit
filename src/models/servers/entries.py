@@ -19,7 +19,7 @@ serves it (models/servers/model.py), which says where with one of:
   MODEL_SERVERS_ALLOW_COMMANDS, and only the file names engines;
 - ``same``: another model this one is a name for, loaded once under that
   one's ID: an entry (a vision model's server, say) or any model this
-  service runs. A ``hub`` backend with no load settings is such a name too,
+  service runs. A ``hub`` backend that sets nothing else is such a name too,
   so two entries for one model, or one and the model's own ID, load it once.
   Each name keeps its own task, ``defaults``, description and grants, but the
   model it names serves the same task, and is not itself another name.
@@ -430,8 +430,8 @@ class Backend(BaseModel):
 
     def names(self, entries: Container[str]) -> str | None:
         """The model this is another name for, ``entries`` being those in effect: ``same``'s, or the hub backend's
-        model when it loads that as it is (no load settings) and it is not an entry."""
-        if self.hub and not self.load_settings() and self.hub not in entries:
+        model when the backend sets nothing else (no load setting, no ``memory_gb``) and it is not an entry."""
+        if self.hub and self.model_fields_set & set(Backend.model_fields) == {"hub"} and self.hub not in entries:
             return self.hub
         return self.same
 
@@ -711,6 +711,14 @@ def engine_problem(spec: ServerSpec, engines: dict[str, Engine]) -> str | None:
     return None
 
 
+def draft(model_id: str, entry: ModelEntry) -> ServerSpec:
+    """``entry`` as the spec of ``model_id``; Refused, saying why, when it cannot be (it names itself)."""
+    try:
+        return ServerSpec.model_validate({**entry.model_dump(exclude_unset=True), "model_id": model_id})
+    except ValidationError as e:
+        raise Refused(f"{model_id}: {describe_error(e)}") from None
+
+
 def same_problem(spec: ServerSpec, models: dict[str, ServerSpec]) -> str | None:
     """What stops ``spec`` running as the entry its ``same`` names: that one is another name too, or for another
     task. None when nothing does, or when it names no entry (a load finds out whether this service runs it)."""
@@ -832,7 +840,7 @@ class ServerStore:
         if not MODEL_ID.match(model_id):
             raise Refused("A model ID is letters, digits and ._:/@+- (up to 200)")
         effective = self.effective()
-        spec = ServerSpec.model_validate({**entry.model_dump(exclude_unset=True), "model_id": model_id})
+        spec = draft(model_id, entry)
         if spec.provider and spec.provider not in effective.providers:
             raise Refused(f"No provider named {spec.provider}")
         # An engine's program and flags are the file's; the entry chooses values, which the engine checks.
@@ -855,8 +863,13 @@ class ServerStore:
         effective = self.effective()
         if model_id not in effective.models:
             raise NotFound(f"No model server entry for {model_id}")
-        if effective.origin("models", model_id) == "file":
+        origin = effective.origin("models", model_id)
+        if origin == "file":
             raise Refused(f"{model_id} is in {self.file}; remove it there")
+        names = [name for name, spec in effective.models.items() if spec.same == model_id]
+        if origin == "saved" and names:
+            raise Conflict(f"{', '.join(names)} {'is another name' if len(names) == 1 else 'are other names'} for "
+                           f"{model_id}: point {'it' if len(names) == 1 else 'them'} elsewhere first")
         self._change("models", model_id, None)
 
     def _change(self, table: str, name: str, value: dict[str, Any] | None) -> None:

@@ -63,8 +63,11 @@ def _with_defaults(
     for index, request in enumerate(requests):
         if isinstance(request, PydanticModel):
             request = request.model_dump(exclude_unset=True)
+        if isinstance(request, dict):
+            # A field sent as null is left out too: the OpenAI routes send every field they take.
+            request = {**defaults, **{k: v for k, v in request.items() if v is not None or k not in defaults}}
         try:
-            parsed.append(contract.parse_input({**defaults, **request} if isinstance(request, dict) else request))
+            parsed.append(contract.parse_input(request))
         except ValidationError as e:
             said = "; ".join(f"{'.'.join(map(str, error['loc'])) or 'input'}: "
                              f"{error['msg'].removeprefix('Value error, ')}" for error in e.errors())
@@ -72,12 +75,12 @@ def _with_defaults(
     return parsed
 
 
-def _runs_as(model_id: str) -> str:
-    """``registry.runs_as``, for a look at what is loaded: a name that cannot load (another name's name) stands for
-    itself, which nothing holds, rather than failing a listing."""
+def _runs_as(model_id: str, task: str) -> str:
+    """``registry.runs_as``, for a look at what is loaded: a name that cannot load stands for itself, which nothing
+    holds, rather than failing a listing."""
     try:
-        return registry.runs_as(model_id)
-    except registry.UnsupportedModel:
+        return registry.runs_as(model_id, task)
+    except (registry.UnsupportedModel, Unavailable):
         return model_id
 
 
@@ -133,7 +136,7 @@ class ModelManager:
 
     def _key(self, model_id: str, task: str) -> str:
         """The cache's key for ``model_id``: the model's that runs it, so each name of a model finds the one loaded."""
-        return self._create_model_key(_runs_as(model_id), task)
+        return self._create_model_key(_runs_as(model_id, task), task)
 
     async def _resolve(self, model_id: str, task: str, options: dict[str, Any]) -> Resolved:
         """What runs ``model_id`` for ``task`` and the memory it will need (``BaseModel.resolve``): UnsupportedModel (a
@@ -190,7 +193,7 @@ class ModelManager:
         return await self._load(model_id, task, pin, **options)
 
     async def _load(self, model_id: str, task: str, pin: bool = False, **options) -> BaseModel:
-        runs_as = registry.runs_as(model_id)
+        runs_as = registry.runs_as(model_id, task)
         entry, _ = await self._checkout(runs_as, task, **options)
         if pin and not entry.pinned:
             self.cache.set_pinned(self._create_model_key(runs_as, task), True)
@@ -281,7 +284,7 @@ class ModelManager:
         """``model_id``'s own prompts for embedding, by name (``BaseModel.prompts``): what a /db vector field made
         without its prompts takes (api/app.py hands this to the table store, which embeds with the model first, so
         ALLOWED_MODELS has been checked). In a thread: it may fetch a file from the Hub."""
-        return await asyncio.to_thread(lambda: registry.prompts(registry.runs_as(model_id)))
+        return await asyncio.to_thread(lambda: registry.prompts(registry.runs_as(model_id, EMBEDDING)))
 
     async def run_batch(self, model_id: str, task: str, requests: list[Any]) -> dict[str, Any]:
         """Run several requests on a model at once, loading it first if needed.
@@ -421,12 +424,16 @@ class ModelManager:
 
     def is_loaded(self, model_id: str) -> bool:
         """Whether ``model_id`` is loaded for any task (the task runner starts work on loaded models first)."""
-        model_id = _runs_as(model_id)
-        return any(info.model_id == model_id for info in self.cache.model_info.values())
+        return any(info.model_id == _runs_as(model_id, info.task) for info in self.cache.model_info.values())
 
     def get_cache_status(self) -> dict[str, Any]:
-        """Get current cache status"""
-        return self.cache.get_cache_stats()
+        """The cache's figures, and each loaded model's other names (model server entries that are names for it)."""
+        status = self.cache.get_cache_stats()
+        names = registry.names()
+        for key, details in status["model_details"].items():
+            details["names"] = [name for name in names.get(details["model_id"], ())
+                                if self._key(name, details["task"]) == key]
+        return status
 
     async def set_limits(self, max_memory_gb: float) -> list[str]:
         """Change MAX_MEMORY_GB live; returns the model keys evicted to meet it."""
@@ -502,7 +509,7 @@ class ModelManager:
     def _weights_source(cls, model_id: str, task: str) -> str | None:
         """The Hub ID or local folder ``model_id`` loads its files from for ``task`` (``BaseModel.weights_source``), the
         model's it is a name for."""
-        model_id = _runs_as(model_id)
+        model_id = _runs_as(model_id, task)
         entry = cls._entry(model_id, task)
         return entry.cls.weights_source(model_id) if entry is not None else model_id
 
@@ -558,7 +565,7 @@ class ModelManager:
         """
         self.check_allowed(model_id)
         # A model server entry probes its backend here, to size it.
-        runs_as = registry.runs_as(model_id)
+        runs_as = registry.runs_as(model_id, task)
         resolved = await self._resolve(runs_as, task, options)
         need, device = resolved.estimate, resolved.model.memory_device
         plan = self.cache.plan(self._create_model_key(runs_as, task), need or 0, device)

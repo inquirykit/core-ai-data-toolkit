@@ -69,15 +69,12 @@ async def _listing(manager: ModelManager, store: ServerStore, notes: list[str] =
     for model_id, spec in sorted(effective.models.items()):
         origin = effective.origin("models", model_id)
         file_spec = effective.file.models.get(model_id)
-        status = manager.model_state(model_id, spec.task)
-        # A name for a model is served by what serves that one, as the manager tells its requests.
-        target = spec.names(effective.models)
         models.append({
             "model_id": model_id, **dump_entry(spec), "origin": origin,
             "file_entry": dump_entry(file_spec) if origin == "replaced" else None,
-            "status": status,
-            "serving": serving.get(target or model_id) or (
-                f"in-process: {target}" if target and status == "loaded" else None),
+            "status": manager.model_state(model_id, spec.task),
+            # A name for a model is served by what serves that one.
+            "serving": serving.get(spec.same or model_id),
         })
     return {
         "file": str(store.file),

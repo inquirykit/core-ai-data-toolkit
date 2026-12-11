@@ -121,10 +121,10 @@ async def reload(cache: Any) -> list[str]:
     (once their requests finish) and their sleeping servers stopped, so the next request uses the new entry. So is
     a model that a changed name named and no name names now, unless it is an entry, pinned or not (a pin through a
     name is the name's): a retrained classifier's name pointed at the next one lets the old go."""
-    named = {spec.names(_specs) for spec in _specs.values()}
+    named = {spec.same for spec in _specs.values()}
     effective = ServerStore.from_config().effective()
     changed = apply(effective.providers, effective.models, effective.engines)
-    left = named - {spec.names(_specs) for spec in _specs.values()} - set(_specs) - {None}
+    left = named - {spec.same for spec in _specs.values()} - set(_specs) - {None}
     for model_id in changed:
         await processes.stop_sleeping(model_id)
     for key, entry in list(cache.entries.items()):

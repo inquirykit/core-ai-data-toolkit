@@ -323,8 +323,6 @@ class ModelManager:
         self.check_allowed(model_id)
         # The name asked for stays on the request (its allow-list, event and trace); the model it names runs it.
         runs_as, defaults = registry.request(model_id, task)
-        # What a name for a model run here says answered it, as its own model server entry's hub backend would.
-        named = f"in-process: {runs_as}" if runs_as != model_id else None
         model_key = self._create_model_key(runs_as, task)
         start_time = time.time()
         started = time.perf_counter()
@@ -344,7 +342,7 @@ class ModelManager:
             for attempt in (1, 2):
                 entry, loaded = await self._checkout(runs_as, task, priority=context.priority)
                 cold = cold or loaded
-                backend, revision = entry.model.backend or named, entry.model.revision
+                backend, revision = entry.model.backend, entry.model.revision
                 try:
                     # Overloaded (503) if it would wait for the model longer than MODEL_WAIT_TIMEOUT.
                     results = await entry.line.run(requests, call, context.priority, grouped)
@@ -361,7 +359,7 @@ class ModelManager:
                         # Its server died or went away: drop it, so the next request starts a new one.
                         await self.cache.discard(model_key, entry, entry.model.ended or "crashed")
             # A model server on another toolkit has heard by now where that one went on to.
-            backend = entry.model.backend or named
+            backend = entry.model.backend
         except (Exception, asyncio.CancelledError) as e:
             # A request the client got wrong (a ValueError: a bad input, an unknown model) is theirs, and so is one
             # its caller stopped waiting for (a client that left, a task cancelled); a full cache (errors.Unavailable)

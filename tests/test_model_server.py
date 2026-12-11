@@ -786,10 +786,9 @@ def test_hub_backend_runs_the_model_in_process():
             mgr = ModelManager(device="cpu")
             out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
             assert out["result"].text == "echo: hi" and out["backend"] == "in-process: org/small"
-            # Loaded as it is, under its own ID: the entry is another name for it.
-            details = mgr.get_cache_status()["model_details"]["org/small:text-generation"]
+            details = mgr.get_cache_status()["model_details"]["local/chat:text-generation"]
             assert details["kind"] == "in-process" and details["upstream"] is None
-            model = mgr.cache.get_model("org/small:text-generation")
+            model = mgr.cache.get_model("local/chat:text-generation")
             assert model.model_id == "org/small" and model.is_loaded
             await mgr.unload_model("local/chat", "text-generation")
             assert not model.is_loaded and model.unload_calls == 1
@@ -805,19 +804,13 @@ class OwnProcess(FakeModel):
 
 
 def test_names_of_one_model_load_it_once():
-    """Two hub entries for one model and the model's own ID: one load, one line in the cache, one size. A hub entry
-    with a load setting of its own loads its own."""
-    class Revisioned(OwnProcess):
-        load_settings = ("revision",)
-
-    with registered(Revisioned, task="text-classification", ids=["org/predictor"]):
+    """Two names for one model and the model's own ID: one load, one line in the cache, one size. A hub entry loads
+    its own, under the entry's ID."""
+    with registered(OwnProcess, task="text-classification", ids=["org/predictor"]):
         servers.register_specs({
-            "intent": parse_entry("intent", {"task": "text-classification", "hub": "org/predictor"}),
-            "intent-b": parse_entry("intent-b", {"task": "text-classification", "hub": "org/predictor"}),
-            "intent-v2": parse_entry("intent-v2", {"task": "text-classification", "hub": "org/predictor",
-                                                   "revision": "v2"}),
-            "intent-6gb": parse_entry("intent-6gb", {"task": "text-classification", "hub": "org/predictor",
-                                                    "memory_gb": 6}),
+            "intent": parse_entry("intent", {"task": "text-classification", "same": "org/predictor"}),
+            "intent-b": parse_entry("intent-b", {"task": "text-classification", "same": "org/predictor"}),
+            "intent-hub": parse_entry("intent-hub", {"task": "text-classification", "hub": "org/predictor"}),
         })
 
         async def scenario():
@@ -827,14 +820,10 @@ def test_names_of_one_model_load_it_once():
                 assert out["model_used"] == "org/predictor:text-classification"
             assert list(mgr.cache.entries) == ["org/predictor:text-classification"]
             model = mgr.cache.get_model("org/predictor:text-classification")
-            assert type(model) is Revisioned and model.load_calls == 1
+            assert type(model) is OwnProcess and model.load_calls == 1
             assert mgr.is_loaded("intent") and mgr.model_state("intent-b", "text-classification") == "loaded"
-            await mgr.run_inference("intent-v2", "text-classification", {"text": "hi"})
-            assert "intent-v2:text-classification" in mgr.cache.entries
-            # A hub entry that sets how much memory its model takes loads its own, counted so.
-            out = await mgr.run_inference("intent-6gb", "text-classification", {"text": "hi"})
-            assert out["backend"] == "in-process: org/predictor"
-            assert mgr.get_cache_status()["model_details"]["intent-6gb:text-classification"]["memory_usage"] == 6
+            out = await mgr.run_inference("intent-hub", "text-classification", {"text": "hi"})
+            assert (out["model_used"], out["backend"]) == ("intent-hub:text-classification", "in-process: org/predictor")
             assert mgr.get_cache_status()["model_details"]["org/predictor:text-classification"]["names"] == [
                 "intent", "intent-b"]
             # Unloading one name unloads the model every name runs on.

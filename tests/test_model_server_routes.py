@@ -483,7 +483,7 @@ def test_pointing_a_name_at_another_model_lets_the_old_one_go_unless_a_name_hold
         assert r.status_code == 200, r.text
 
     def point(name, model):
-        r = client.put(f"/admin/model-servers/models/{name}", json={"task": "text-generation", "hub": model})
+        r = client.put(f"/admin/model-servers/models/{name}", json={"task": "text-generation", "same": model})
         assert r.status_code == 200, r.text
 
     with registered(FakeModel, task="text-generation", ids=["org/a", "org/b"]):
@@ -523,10 +523,10 @@ def test_a_name_leaves_the_model_it_names_alone_unless_nothing_holds_it(client):
         r = client.put("/admin/model-servers/models/self", json={"task": "text-generation", "same": "self"})
         assert r.status_code == 400 and r.json()["detail"] == "self: same names the entry itself", r.text
         # A pin through a name is the name's: pointed elsewhere, the model it pinned goes, and the listing says so.
-        put("pinned-name", hub="org/a")
+        put("pinned-name", same="org/a")
         r = client.post("/models/load", json={"model_id": "pinned-name", "task": "text-generation", "pin": True})
         assert r.status_code == 200, r.text
-        r = client.put("/admin/model-servers/models/pinned-name", json={"task": "text-generation", "hub": "org/b"})
+        r = client.put("/admin/model-servers/models/pinned-name", json={"task": "text-generation", "same": "org/b"})
         assert "org/a was unloaded: no name names it now" in r.json()["notes"], r.text
         assert not manager.is_loaded("org/a")
 

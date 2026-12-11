@@ -58,7 +58,7 @@ The service checks both sides: a request that does not fit is refused before `pr
 | `unload()` | no | Extra cleanup, for things other than dropping attributes (closing a file or a client, for example). |
 | `estimate_bytes()` | no | The memory the model will need, asked before loading so the cache can make room. The default reads the safetensors headers of its `weights_source` and sizes them in `self.dtype`; return `None` if unknown, and the cache counts what loading took. |
 | `weights_source(model_id)` | no | A classmethod: the Hub ID or local folder the model loads its files from (`load_pretrained()` and the size estimate read it), or `None` when it loads none here. The default is the model ID; the trained classifiers answer their job's folder. |
-| `same_as(model_id)` | no | A classmethod: the model ID this one is another name for, which loads once under that ID and answers for both. The model servers say it of a `same` entry, and of a `hub` entry that sets nothing else. Asked on every request. The default is None. |
+| `same_as(model_id)` | no | A classmethod: the model ID this one is another name for, which loads once under that ID and answers for both. The model servers say it of a `same` entry. Asked on every request. The default is None. |
 | `defaults(model_id)` | no | A classmethod: input fields filled in when a request leaves them out (a model server entry's `defaults`). Asked on every request. The default is none. |
 | `operator_chose(model_id)` | no | A classmethod: True for an ID the operator chose here, which clients may then use whatever `ALLOWED_MODELS` says. The model servers say it of their entries' IDs, and the AutoGluon and trained classes of the models a job trained. The default is False. |
 

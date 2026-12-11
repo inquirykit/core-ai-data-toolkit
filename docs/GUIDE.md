@@ -2491,10 +2491,9 @@ task; the named model is never another name itself, and a name sets nothing of
 how the model runs (its memory, concurrency, timeouts): its entry does.
 Unloading or pinning a name unloads or pins the model, for every name, and a
 client key with `manage_models` given the name may do so. A saved entry other
-names point at cannot be deleted until they point elsewhere. A `hub` entry that
-sets nothing else (no `revision`, `max_length` or `memory_gb`) is such a name
-too, so two entries for one Hub model, or one and the model's own ID, load it
-once.
+names point at cannot be deleted until they point elsewhere. A `hub` entry
+loads its own copy of the model, with its own settings: two names that should
+share one load say `same`.
 
 Each model server runs up to `max_concurrency` requests at once (default 8),
 since those servers batch; in-process models run one at a time. Servers

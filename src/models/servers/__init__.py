@@ -33,8 +33,7 @@ request's own. A load itself sends the server nothing.
 
 The cache holds what runs the backend, under the entry's ID: a ServerModel,
 which talks to a server, or a hub backend's model itself. A name for another
-model (``same``, or a hub backend that sets nothing else) has nothing of its
-own there: the manager asks for the model it names (``registry.runs_as``), so
+model (``same``) has nothing of its own there: the manager asks for the model it names (``registry.runs_as``), so
 every name of a model finds the one loaded, and the request keeps its name for
 the allow-list, grants, its event and its trace. To the cache it is
 like any other model: loaded on demand, counted against MAX_MEMORY_GB by the

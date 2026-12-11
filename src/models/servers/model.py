@@ -199,10 +199,9 @@ class ServerModel(BaseModel):
 
     @classmethod
     def same_as(cls, model_id: str) -> str | None:
-        """The model the entry is another name for: its ``same``, or its hub backend's model when the backend sets
-        nothing else (``Backend.names``), so each name of a model loads it once."""
+        """The model the entry is another name for (its ``same``), so each name of a model loads it once."""
         spec = _specs.get(model_id)
-        return spec.names(_specs) if spec is not None else None
+        return spec.same if spec is not None else None
 
     @classmethod
     def defaults(cls, model_id: str) -> dict[str, Any]:

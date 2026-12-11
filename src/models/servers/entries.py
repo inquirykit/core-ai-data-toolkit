@@ -19,9 +19,7 @@ serves it (models/servers/model.py), which says where with one of:
   MODEL_SERVERS_ALLOW_COMMANDS, and only the file names engines;
 - ``same``: another model this one is a name for, loaded once under that
   one's ID: an entry (a vision model's server, say) or any model this
-  service runs. A ``hub`` backend that sets nothing else is such a name too,
-  so two entries for one model, or one and the model's own ID, load it once.
-  Each name keeps its own task, ``defaults``, description and grants, but the
+  service runs. Each name keeps its own task, ``defaults``, description and grants, but the
   model it names serves the same task, and is not itself another name.
 
 An entry's ``defaults`` are input fields filled in when a request leaves them
@@ -64,7 +62,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
-from collections.abc import Callable, Container
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -428,13 +426,6 @@ class Backend(BaseModel):
         """The load settings this backend gives, for the in-process model's options."""
         return {name: getattr(self, name) for name in LOAD_SETTINGS if getattr(self, name)}
 
-    def names(self, entries: Container[str]) -> str | None:
-        """The model this is another name for, ``entries`` being those in effect: ``same``'s, or the hub backend's
-        model when the backend sets nothing else (no load setting, no ``memory_gb``) and it is not an entry."""
-        if self.hub and self.model_fields_set & set(Backend.model_fields) == {"hub"} and self.hub not in entries:
-            return self.hub
-        return self.same
-
     @property
     def kind(self) -> Kind:
         """"cmd", "hub", "url" or "same" (a provider's backend is a url one, an engine's a cmd one)."""
@@ -725,7 +716,7 @@ def same_problem(spec: ServerSpec, models: dict[str, ServerSpec]) -> str | None:
     target = models.get(spec.same or "")
     if target is None:
         return None
-    if (further := target.names(models)) is not None:
+    if (further := target.same) is not None:
         return f"{spec.same} is another name, for {further}: point at {further}"
     if target.task != spec.task:
         return f"{spec.same} is for {target.task}, not {spec.task}"

@@ -175,7 +175,7 @@ fields.parallel = { type = "int", default = 32, min = 1, max = 1024, sets = "max
 # [models."ocr"]
 # task = "vision-language"
 # same = "qwen3-vl-4b"
-# defaults = { text = "Read all the text in this image. Reply with the text only.", do_sample = false, max_length = 2048 }
+# defaults = { text = "Read all the text in this image. Reply with the text only.", do_sample = false, max_length = 1024 }
 #
 # [models."caption"]
 # task = "vision-language"

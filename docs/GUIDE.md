@@ -2470,7 +2470,7 @@ args = { model = "~/models/qwen3-vl-4b-gguf/Qwen3VL-4B-Instruct-Q4_K_M.gguf", mm
 [models."ocr"]
 task = "vision-language"
 same = "qwen3-vl-4b"
-defaults = { text = "Read all the text in this image. Reply with the text only.", do_sample = false, max_length = 2048 }
+defaults = { text = "Read all the text in this image. Reply with the text only.", do_sample = false, max_length = 1024 }
 ```
 
 ```bash

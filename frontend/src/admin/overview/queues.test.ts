@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Stats } from "../../shared/types";
 import { IDLE_MS, liveModels, liveView, MAX_LANES, SAMPLE, Simulation, SLOW_WAIT_MS, timing, waitingCount, windowFigures, type Station } from "./queues";
 
-type Loaded = { model_id: string; task: string; in_use: number; waiting: number; estimated_wait_ms?: number | null; batch_size?: number | null };
+type Loaded = { model_id: string; task: string; in_use: number; waiting: number; estimated_wait_ms?: number | null; batch_size?: number | null; names?: string[] };
 const loaded = (m: Loaded) => ({ device: "cpu", max_concurrency: 1, avg_request_ms: 20, estimated_wait_ms: null, ...m });
 type Used = string | { model_id: string; requests: number; client_errors: number };
 const stats = (details: Loaded[], used: Used[] = []) =>
@@ -46,6 +46,18 @@ describe("liveModels", () => {
     const used = [{ model_id: "typo", requests: 4, client_errors: 4 }, { model_id: "real", requests: 4, client_errors: 1 }];
     expect(liveModels(stats([], used)).models.map((m) => m.id)).toEqual(["real"]);
     expect(liveView(stats([], used)).resting).toEqual(["real"]);
+  });
+});
+
+describe("names for a model", () => {
+  it("count as the loaded model they name, not as models resting apart", () => {
+    const s = stats([{ model_id: "trained:ab12", task: "embedding", in_use: 0, waiting: 0, names: ["intent"] }], [
+      { model_id: "intent", requests: 5, client_errors: 0 },
+      { model_id: "trained:ab12", requests: 2, client_errors: 0 },
+    ]);
+    expect(liveView(s).resting).toEqual([]);
+    expect(liveModels(s).models.map((m) => [m.id, m.loaded])).toEqual([["trained:ab12", true]]);
+    expect(windowFigures(s).get("trained:ab12")?.requests).toBe(7);
   });
 });
 

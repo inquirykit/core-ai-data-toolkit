@@ -155,6 +155,7 @@ describe("a name for another model", () => {
     const form = entryForm({ task: "text-classification", same: "trained:ab12cd34" }, "intent");
     expect(validateEntry(form, [], ["text-generation"])).toEqual([]);
     expect(validateEntry({ ...form, same: "" }, [], ["text-generation"])).toEqual(["Name the model it is another name for"]);
+    expect(validateEntry({ ...form, same: "intent" }, [], ["text-generation"])).toEqual(["It cannot be another name for itself"]);
     expect(validateEntry({ ...form, defaults: "[1]" }, [], ["text-generation"])).toHaveLength(1);
     // Defaults go with any backend.
     expect(entryFromForm({ ...entryForm(entry, "m"), defaults: '{"text": "hi"}' }).defaults).toEqual({ text: "hi" });

@@ -282,6 +282,7 @@ export function validateEntry(form: EntryForm, providers: string[], remoteTasks:
   if (!MODEL_ID_RE.test(form.model_id.trim())) errors.push("The model ID is letters, digits and ._:/@+-, up to 200");
   if (!remoteTasks.includes(form.task) && form.kind !== "hub" && form.kind !== "same") errors.push(`${form.task} runs in this process, so make it in-process (Hub) or the same as a model`);
   if (form.kind === "same" && !form.same.trim()) errors.push("Name the model it is another name for");
+  if (form.kind === "same" && form.same.trim() && form.same.trim() === form.model_id.trim()) errors.push("It cannot be another name for itself");
   if (form.kind === "provider" && !form.provider) errors.push("Pick a provider");
   if (form.kind === "provider" && form.provider && !providers.includes(form.provider)) errors.push(`There is no provider named ${form.provider}`);
   if (form.kind === "url" && !form.url.trim()) errors.push("Give the URL");

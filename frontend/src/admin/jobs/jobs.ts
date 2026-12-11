@@ -57,7 +57,7 @@ export function servable(job: Pick<Job, "status" | "result">): { model_id: strin
 }
 
 /**
- * The entry that serves ``trained`` under a name: the entry of that name pointed at it (its description and tags kept),
+ * The entry that serves ``trained`` under a name: the entry of that name pointed at it (its description, tags and defaults kept),
  * or a new one. So the next model trained can take over the name clients, workflows and grants already hold. Throws
  * when the name's entry is for another task.
  */
@@ -70,6 +70,7 @@ export function servingEntry(trained: { model_id: string; task: string }, existi
     hub: trained.model_id,
     ...(existing?.description ? { description: existing.description } : {}),
     ...(existing?.tags?.length ? { tags: existing.tags } : {}),
+    ...(existing?.defaults && Object.keys(existing.defaults).length ? { defaults: existing.defaults } : {}),
   };
 }
 

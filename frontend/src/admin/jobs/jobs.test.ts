@@ -247,6 +247,8 @@ describe("what a job made", () => {
     const existing = { model_id: "intent", task: "text-classification", hub: "trained:00ff00ff", description: "Support intents", tags: ["support"] } as ModelServerInfo;
     expect(servingEntry(trained, existing)).toEqual({ task: "text-classification", hub: "trained:ab12cd34", description: "Support intents", tags: ["support"] });
     expect(() => servingEntry(trained, { ...existing, task: "embedding" })).toThrow("intent is for embedding, not text-classification");
+    // A name's defaults stay with it, whichever model it is pointed at.
+    expect(servingEntry(trained, { ...existing, defaults: { text: "x" } }).defaults).toEqual({ text: "x" });
   });
 
   it("lists a result's plain fields", () => {

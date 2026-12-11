@@ -6789,6 +6789,11 @@ export interface components {
             /** Model Id */
             model_id: string;
             /**
+             * Names
+             * @default []
+             */
+            names?: string[];
+            /**
              * Peer
              * @default false
              */

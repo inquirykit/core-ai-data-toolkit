@@ -79,8 +79,9 @@
 #                    A string (split like a shell would) or a list.
 #   hub              a model ID run in this process: a Hub model, or one a job
 #                    trained ("trained:<job id>"), so the entry is its alias.
-#                    Without revision or max_length it is the same as same:
-#                    the model loads once, under its own ID
+#                    With nothing else of the keys below (no revision,
+#                    max_length or memory_gb) it is the same as same: the
+#                    model loads once, under its own ID
 #   engine           an [engines] name
 #   args             its fields, e.g. { model = "~/models/x.gguf", ctx = 16384 }
 #   same             the model this is another name for, which serves its task
@@ -335,8 +336,9 @@ tags = ["chat", "image", "audio", "mlx"]
 # --- A stable name for a classifier --------------------------------------------
 # Workflows, vector fields, client keys and ALLOWED_MODELS name support-intent,
 # not the job that trained it. After a retrain, point hub at the new
-# trained:<job id> (or press Serve as under the job in /admin): the next request
-# loads the new one, and the old one is evicted once idle, like any model.
+# trained:<job id> (or press Serve as under the job in /admin): the old model is
+# unloaded once its requests finish, unless another name or a pin holds it, and
+# the next request loads the new one.
 # [models."support-intent"]
 # task = "text-classification"
 # hub = "trained:3f2a9c1e"

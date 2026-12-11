@@ -211,17 +211,23 @@ interface ModelRow {
   model_id: string;
   task: string;
   loaded?: LoadedModel;
+  /** The loaded model this one is another name for (a model server entry's same) */
+  on?: string;
   stats?: ModelStats;
 }
 
 /** Loaded models and models used in the window, loaded first, then by requests. */
 function modelRows(stats: Stats): ModelRow[] {
   const rows = new Map<string, ModelRow>();
+  // A name's requests (a model server entry that is another name for a model) show beside the model it runs on.
+  const named = new Map<string, LoadedModel>();
   for (const [key, info] of Object.entries(stats.cache.model_details)) {
     rows.set(key, { key, model_id: info.model_id, task: info.task, loaded: info });
+    for (const name of info.names ?? []) named.set(`${name}:${info.task}`, info);
   }
   for (const m of stats.models) {
-    const row = rows.get(m.model_key) ?? { key: m.model_key, model_id: m.model_id, task: m.task };
+    const on = named.get(m.model_key);
+    const row = rows.get(m.model_key) ?? { key: m.model_key, model_id: m.model_id, task: m.task, ...(on ? { loaded: on, on: on.model_id } : {}) };
     rows.set(m.model_key, { ...row, stats: m });
   }
   return [...rows.values()].sort(
@@ -284,7 +290,18 @@ function ModelsCard(props: { stats: Stats; catalog: CatalogInfo }) {
   const rows = modelRows(props.stats);
 
   const columns: GridColumn<ModelRow>[] = [
-    { key: "model", label: "Model", headClassName: "pl-4", className: "pl-4 font-mono text-[13px] font-medium", render: (r) => r.model_id },
+    {
+      key: "model",
+      label: "Model",
+      headClassName: "pl-4",
+      className: "pl-4 font-mono text-[13px] font-medium",
+      render: (r) => (
+        <>
+          {r.model_id}
+          {r.on && <div className="mt-0.5 text-xs font-normal text-muted-foreground">{`runs on ${r.on}`}</div>}
+        </>
+      ),
+    },
     { key: "task", label: "Task", className: "text-muted-foreground", render: (r) => r.task },
     {
       key: "state",

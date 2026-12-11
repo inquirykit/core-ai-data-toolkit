@@ -7430,6 +7430,14 @@
             "title": "Model Id",
             "type": "string"
           },
+          "names": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
           "peer": {
             "default": false,
             "title": "Peer",

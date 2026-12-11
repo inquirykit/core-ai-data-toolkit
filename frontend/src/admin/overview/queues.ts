@@ -100,7 +100,8 @@ export function liveView(stats: Stats | null): QueueView {
       ],
     };
   });
-  const ids = new Set(loaded.map((m) => m.model_id));
+  // A name for a loaded model (a model server entry's same) is not resting either.
+  const ids = new Set([...loaded.map((m) => m.model_id), ...namesOf(stats).keys()]);
   const resting = [...new Set(used(stats).map((m) => m.model_id).filter((id) => !ids.has(id)))].sort();
   return view(lanes, resting);
 }
@@ -119,14 +120,22 @@ export interface RouteModel {
   device: string | null;
 }
 
+/** The loaded models' other names (model server entries that say same), each with the model it names. */
+export function namesOf(stats: Stats | null): Map<string, string> {
+  return new Map(Object.values(stats?.cache.model_details ?? {}).flatMap((m) => (m.names ?? []).map((name) => [name, m.model_id] as const)));
+}
+
 /** The models the routing picture draws, MAX_LANES in all, by task and then model, and how many more there are: now,
  * the loaded ones and then those the window used most; over the window (``byUse``), those it used most, a loaded one it
  * did not use last. */
 export function liveModels(stats: Stats | null, byUse = false): { models: RouteModel[]; hidden: number } {
   const all = new Map<string, RouteModel & { requests: number }>();
+  // A name's requests are the loaded model's it names.
+  const names = namesOf(stats);
   for (const m of used(stats)) {
-    const seen = all.get(m.model_id);
-    all.set(m.model_id, { id: m.model_id, task: seen?.task ?? m.task, loaded: false, via: null, peer: false, own: false, device: null, requests: (seen?.requests ?? 0) + m.requests });
+    const id = names.get(m.model_id) ?? m.model_id;
+    const seen = all.get(id);
+    all.set(id, { id, task: seen?.task ?? m.task, loaded: false, via: null, peer: false, own: false, device: null, requests: (seen?.requests ?? 0) + m.requests });
   }
   for (const m of Object.values(stats?.cache.model_details ?? {})) {
     const via = m.upstream ?? null;
@@ -151,12 +160,15 @@ export interface Figures {
   cold: number;
 }
 
-/** Each model's figures over the stats' window, by model ID (a model used for two tasks adds them up). */
+/** Each model's figures over the stats' window, by model ID (a model used for two tasks adds them up, and a name for it is it). */
 export function windowFigures(stats: Stats | null): Map<string, Figures> {
   const by = new Map<string, Figures>();
+  const names = namesOf(stats);
   for (const m of stats?.models ?? []) {
-    const seen = by.get(m.model_id) ?? { requests: 0, failed: 0, p95: null, cold: 0 };
-    by.set(m.model_id, {
+    // A name's requests are the loaded model's it names.
+    const id = names.get(m.model_id) ?? m.model_id;
+    const seen = by.get(id) ?? { requests: 0, failed: 0, p95: null, cold: 0 };
+    by.set(id, {
       requests: seen.requests + m.requests, failed: seen.failed + m.errors + m.client_errors,
       p95: Math.max(seen.p95 ?? 0, m.p95_ms ?? 0) || null, cold: seen.cold + m.cold_starts,
     });

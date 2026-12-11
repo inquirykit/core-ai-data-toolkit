@@ -2483,13 +2483,18 @@ Overview, whichever name a request uses. The reply's `model_used` is
 `qwen3-vl-4b:vision-language`; the request log, its trace, `ALLOWED_MODELS`
 and a client key's models keep `ocr`, so a key can be given `ocr` without
 `qwen3-vl-4b`. A request's own fields win over the defaults, and a chat request
-(`messages`) carries its own prompt. `same` may also name any model this
+(`messages`) carries its own prompt; what a `/v1` request leaves out, such as
+`max_tokens` or `temperature`, takes the defaults before the route's own
+values. `same` may also name any model this
 service runs, a Hub ID or `trained:<job id>`, as long as it serves the same
 task; the named model is never another name itself, and a name sets nothing of
 how the model runs (its memory, concurrency, timeouts): its entry does.
-Unloading or pinning a name unloads or pins the model, for every name. A `hub`
-entry without `revision` or `max_length` is such a name too, so two entries for
-one Hub model, or one and the model's own ID, load it once.
+Unloading or pinning a name unloads or pins the model, for every name, and a
+client key with `manage_models` given the name may do so. A saved entry other
+names point at cannot be deleted until they point elsewhere. A `hub` entry that
+sets nothing else (no `revision`, `max_length` or `memory_gb`) is such a name
+too, so two entries for one Hub model, or one and the model's own ID, load it
+once.
 
 Each model server runs up to `max_concurrency` requests at once (default 8),
 since those servers batch; in-process models run one at a time. Servers

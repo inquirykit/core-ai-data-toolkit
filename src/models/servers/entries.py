@@ -672,12 +672,16 @@ class Effective:
             **{f"saved: {k}": v for k, v in self.saved.problems.items()},
         }
         for model_id, spec in self.models.items():
-            if spec.provider and spec.provider not in self.providers:
-                self.problems[f"models.{model_id}"] = f"{model_id}: no provider named {spec.provider!r}"
-            problem = (spec.engine and engine_problem(spec, self.engines)) or (
-                spec.same and same_problem(spec, self.models))
-            if problem:
+            if problem := self.problem(spec):
                 self.problems[f"models.{model_id}"] = f"{model_id}: {problem}"
+
+    def problem(self, spec: ServerSpec) -> str | None:
+        """What stops ``spec`` serving beside the entries in effect: a provider, engine or model it names that is not
+        there or does not fit. None when nothing does."""
+        if spec.provider and spec.provider not in self.providers:
+            return f"no provider named {spec.provider!r}"
+        # An engine's program and flags are the file's; the entry chooses values, which the engine checks.
+        return (spec.engine and engine_problem(spec, self.engines)) or (spec.same and same_problem(spec, self.models))
 
     def origin(self, table: str, name: str) -> str:
         """"file", "saved", or "replaced" (saved, over the file's of the same name)."""
@@ -832,12 +836,7 @@ class ServerStore:
             raise Refused("A model ID is letters, digits and ._:/@+- (up to 200)")
         effective = self.effective()
         spec = draft(model_id, entry)
-        if spec.provider and spec.provider not in effective.providers:
-            raise Refused(f"No provider named {spec.provider}")
-        # An engine's program and flags are the file's; the entry chooses values, which the engine checks.
-        problem = (spec.engine and engine_problem(spec, effective.engines)) or (
-            spec.same and same_problem(spec, effective.models))
-        if problem:
+        if problem := effective.problem(spec):
             raise Refused(problem)
         if not self.allow_commands:
             added = new_command(spec, effective.file.models.get(model_id), effective.models.get(model_id))

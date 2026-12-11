@@ -20,6 +20,9 @@
 #   engine          a server this service starts, as cmd does, from an engine
 #                   this file sets up (below): the entry gives its fields in
 #                   args, so /admin can add one without MODEL_SERVERS_ALLOW_COMMANDS.
+#   same            another name for a model: an entry here, or any model this
+#                   service runs. It loads once, under that model's ID, for every
+#                   name; each name keeps its own task, defaults and grants.
 # A server elsewhere that stops answering drops the model; the request is
 # retried once, which loads it again. Each response names the backend that
 # answered ("backend" in the result, "toolkit.backend" in /v1 replies), and so
@@ -46,6 +49,9 @@
 #                    runs here: its backend is a hub one.
 #   description      one line the model browser in /admin shows
 #   tags             labels to filter by there, e.g. ["chat", "mlx"]
+#   defaults         input fields filled in when a request leaves them out
+#                    (GET /tasks has each task's), e.g. { text = "OCR:" } so a
+#                    client sends only the image; the request's own win
 #
 # [engines.<name>] sets up a program once, for every model that names it:
 #   cmd              its words, as a list: {name} is one of its fields, {port}
@@ -65,16 +71,21 @@
 #   env              what each server it starts gets, unless the entry sets
 #                    its own. Only this file names engines.
 #
-# Its backend's keys, beside task (exactly one of provider, url, cmd, hub, engine):
+# Its backend's keys, beside task (exactly one of provider, url, cmd, hub, engine, same):
 #   provider         a [providers] name
 #   url              the base URL of a server that already runs; never started
 #                    or stopped here, and counts as 0 GB unless memory_gb says
 #   cmd              command to start the server; {port} is replaced by a free port.
 #                    A string (split like a shell would) or a list.
 #   hub              a model ID run in this process: a Hub model, or one a job
-#                    trained ("trained:<job id>"), so the entry is its alias
+#                    trained ("trained:<job id>"), so the entry is its alias.
+#                    Without revision or max_length it is the same as same:
+#                    the model loads once, under its own ID
 #   engine           an [engines] name
 #   args             its fields, e.g. { model = "~/models/x.gguf", ctx = 16384 }
+#   same             the model this is another name for, which serves its task
+#                    and is not another name itself; it sets none of the keys
+#                    below, as the model runs as that one's entry says
 #   revision         the hub model's branch, tag or commit (default: main)
 #   max_length       tokens the hub model reads of each text or pair, the rest
 #                    cut (default: its own; embedding and rerank models)
@@ -149,6 +160,27 @@ fields.parallel = { type = "int", default = 32, min = 1, max = 1024, sets = "max
 # args = { model = "~/models/paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF.gguf", mmproj = "~/models/paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF-mmproj.gguf", ctx = 16384 }
 # description = "PaddleOCR-VL 1.8: text, tables, formulas, charts and seals from an image"
 # tags = ["image", "ocr"]
+
+# One vision model for several tasks, each a name with its own prompt: one
+# llama-server, loaded once, counted once. Qwen3-VL 4B on an M1 Max: a crop's
+# text in 6 s, a caption in 6.5 s. --parallel 2 halves the context each request
+# gets (16384 / 2): keep ctx large enough for an image.
+# hf download Qwen/Qwen3-VL-4B-Instruct-GGUF Qwen3VL-4B-Instruct-Q4_K_M.gguf mmproj-Qwen3VL-4B-Instruct-F16.gguf --local-dir ~/models/qwen3-vl-4b-gguf
+#
+# [models."qwen3-vl-4b"]
+# task = "vision-language"
+# engine = "llama.cpp"
+# args = { model = "~/models/qwen3-vl-4b-gguf/Qwen3VL-4B-Instruct-Q4_K_M.gguf", mmproj = "~/models/qwen3-vl-4b-gguf/mmproj-Qwen3VL-4B-Instruct-F16.gguf", ctx = 16384, parallel = 2 }
+#
+# [models."ocr"]
+# task = "vision-language"
+# same = "qwen3-vl-4b"
+# defaults = { text = "Read all the text in this image. Reply with the text only.", do_sample = false, max_length = 2048 }
+#
+# [models."caption"]
+# task = "vision-language"
+# same = "qwen3-vl-4b"
+# defaults = { text = "Describe this image in one or two sentences.", max_length = 200 }
 
 # --- Ollama and LM Studio -----------------------------------------------------
 # The 4B model on Ollama, which must run and have it pulled. From a container,
@@ -303,8 +335,8 @@ tags = ["chat", "image", "audio", "mlx"]
 # --- A stable name for a classifier --------------------------------------------
 # Workflows, vector fields, client keys and ALLOWED_MODELS name support-intent,
 # not the job that trained it. After a retrain, point hub at the new
-# trained:<job id> (or press Serve as under the job in /admin): the old model
-# is unloaded once its requests finish, and the next request loads the new one.
+# trained:<job id> (or press Serve as under the job in /admin): the next request
+# loads the new one, and the old one is evicted once idle, like any model.
 # [models."support-intent"]
 # task = "text-classification"
 # hub = "trained:3f2a9c1e"

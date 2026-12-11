@@ -2456,6 +2456,41 @@ safetensors. Naming the entry after the Hub ID, as here, sends every request
 for `PaddlePaddle/PaddleOCR-VL-1.8` to llama.cpp instead of running it in this
 process: on an M1 Max that took a crop's OCR from 37-57 seconds to 5.
 
+**Several names for one model.** A vision model that reads text, captions
+images and answers questions about them need not run once per job. One entry
+runs it; the others say `same = "<that entry>"` and give the `defaults` of
+their own: input fields filled in when a request leaves them out.
+
+```toml
+[models."qwen3-vl-4b"]
+task = "vision-language"
+engine = "llama.cpp"
+args = { model = "~/models/qwen3-vl-4b-gguf/Qwen3VL-4B-Instruct-Q4_K_M.gguf", mmproj = "~/models/qwen3-vl-4b-gguf/mmproj-Qwen3VL-4B-Instruct-F16.gguf", ctx = 16384, parallel = 2 }
+
+[models."ocr"]
+task = "vision-language"
+same = "qwen3-vl-4b"
+defaults = { text = "Read all the text in this image. Reply with the text only.", do_sample = false, max_length = 2048 }
+```
+
+```bash
+curl -X POST localhost:8000/inference -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model_id": "ocr", "task": "vision-language", "input": {"image": "scan.png"}}'
+```
+
+`ocr` loads `qwen3-vl-4b`: one llama-server, counted once, one queue on the
+Overview, whichever name a request uses. The reply's `model_used` is
+`qwen3-vl-4b:vision-language`; the request log, its trace, `ALLOWED_MODELS`
+and a client key's models keep `ocr`, so a key can be given `ocr` without
+`qwen3-vl-4b`. A request's own fields win over the defaults, and a chat request
+(`messages`) carries its own prompt. `same` may also name any model this
+service runs, a Hub ID or `trained:<job id>`, as long as it serves the same
+task; the named model is never another name itself, and a name sets nothing of
+how the model runs (its memory, concurrency, timeouts): its entry does.
+Unloading or pinning a name unloads or pins the model, for every name. A `hub`
+entry without `revision` or `max_length` is such a name too, so two entries for
+one Hub model, or one and the model's own ID, load it once.
+
 Each model server runs up to `max_concurrency` requests at once (default 8),
 since those servers batch; in-process models run one at a time. Servers
 given by `url` can be on other machines, which is how to spread models over

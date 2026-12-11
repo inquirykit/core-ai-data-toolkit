@@ -904,6 +904,26 @@ def test_a_name_points_at_a_model_that_serves_its_task():
     run(scenario)
 
 
+def test_a_rerank_names_top_n_default_leaves_a_db_search_every_score():
+    class Reranker(FakeModel):
+        def predict(self, request):
+            ranked = [{"index": i, "score": 1.0 / (i + 1)} for i in range(len(request.documents))]
+            return {"results": ranked[: request.top_n or None], "tokens": 1}
+
+    with registered(Reranker, task="rerank", ids=["org/rerank"]):
+        servers.register_specs({"top1": parse_entry("top1", {"task": "rerank", "same": "org/rerank",
+                                                             "defaults": {"top_n": 1}})})
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            out = await mgr.run_inference("top1", "rerank", {"query": "q", "documents": ["a", "b", "c"]})
+            assert len(out["result"].results) == 1
+            scores, _ = await mgr.rerank("top1", "q", ["a", "b", "c"])
+            assert scores == [1.0, 0.5, pytest.approx(1 / 3)]
+
+        run(scenario)
+
+
 def test_a_name_sets_nothing_of_how_its_model_runs():
     for raw, said in (
         ({"same": "m", "max_concurrency": 2}, "max_concurrency: a name for another model runs as that one does"),

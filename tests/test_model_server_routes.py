@@ -522,11 +522,13 @@ def test_a_name_leaves_the_model_it_names_alone_unless_nothing_holds_it(client):
         assert r.status_code == 409 and "short is another name for saved" in r.json()["detail"], r.text
         r = client.put("/admin/model-servers/models/self", json={"task": "text-generation", "same": "self"})
         assert r.status_code == 400 and r.json()["detail"] == "self: same names the entry itself", r.text
+        # A pin through a name is the name's: pointed elsewhere, the model it pinned goes, and the listing says so.
         put("pinned-name", hub="org/a")
         r = client.post("/models/load", json={"model_id": "pinned-name", "task": "text-generation", "pin": True})
         assert r.status_code == 200, r.text
-        put("pinned-name", hub="org/b")
-        assert manager.is_loaded("org/a")
+        r = client.put("/admin/model-servers/models/pinned-name", json={"task": "text-generation", "hub": "org/b"})
+        assert "org/a was unloaded: no name names it now" in r.json()["notes"], r.text
+        assert not manager.is_loaded("org/a")
 
 
 def test_a_names_defaults_reach_what_a_v1_request_leaves_out(client):

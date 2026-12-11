@@ -689,7 +689,7 @@ async def transcriptions(
     language: str | None = Form(None, max_length=16),
     prompt: str | None = Form(None),
     response_format: Literal["json", "text", "verbose_json", "srt", "vtt"] = Form("json"),
-    temperature: float = Form(0.0, ge=0.0, le=1.0),
+    temperature: float | None = Form(None, ge=0.0, le=1.0),
 ):
     """OpenAI's transcription endpoint. ``response_format``: json (the text), text, verbose_json (the text, the
     language, the audio's length and the timed segments), or srt and vtt subtitles, a cue per segment. The last three
@@ -703,7 +703,7 @@ async def transcriptions(
         "filename": (file.filename or "audio")[:256],
         "language": language or None,
         "prompt": prompt or None,
-        "temperature": temperature,
+        **_left_out(model, SPEECH_TASK, {"temperature": (temperature, 0.0)}),
         "timestamps": response_format in TIMED_FORMATS,
     }
     output = await manager.run_inference(model, SPEECH_TASK, speech_input)

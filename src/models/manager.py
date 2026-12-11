@@ -271,7 +271,9 @@ class ModelManager:
         tokens = 0
         for start in range(0, len(documents), Config.MAX_EMBEDDING_INPUTS):
             part = documents[start:start + Config.MAX_EMBEDDING_INPUTS]
-            output = (await self.run_inference(model_id, RERANK, {"query": query, "documents": part}))["result"]
+            # Every document scored, whatever top_n the model's defaults give.
+            request = {"query": query, "documents": part, "top_n": len(part)}
+            output = (await self.run_inference(model_id, RERANK, request))["result"]
             by_index = {r.index: r.score for r in output.results}
             if set(by_index) != set(range(len(part))):
                 raise contracts.ContractViolation(f"{model_id} scored {len(by_index)} of the {len(part)} documents it "

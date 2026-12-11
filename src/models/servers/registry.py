@@ -119,8 +119,8 @@ def load_configured() -> None:
 async def reload(cache: Any) -> list[str]:
     """Read the files again and serve what they say now. The changed models' loaded instances are unloaded
     (once their requests finish) and their sleeping servers stopped, so the next request uses the new entry. So is
-    a model that a changed name named and no name names now, unless it is an entry or pinned: a retrained
-    classifier's name pointed at the next one lets the old go."""
+    a model that a changed name named and no name names now, unless it is an entry, pinned or not (a pin through a
+    name is the name's): a retrained classifier's name pointed at the next one lets the old go."""
     named = {spec.names(_specs) for spec in _specs.values()}
     effective = ServerStore.from_config().effective()
     changed = apply(effective.providers, effective.models, effective.engines)
@@ -128,7 +128,7 @@ async def reload(cache: Any) -> list[str]:
     for model_id in changed:
         await processes.stop_sleeping(model_id)
     for key, entry in list(cache.entries.items()):
-        if entry.info.model_id in changed or (entry.info.model_id in left and not entry.pinned):
+        if entry.info.model_id in changed or entry.info.model_id in left:
             with contextlib.suppress(KeyError):  # unloaded meanwhile
                 await cache.remove_model(key, detail="reconfigured")
     return changed

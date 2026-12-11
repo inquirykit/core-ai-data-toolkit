@@ -20,6 +20,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, create_model
 
 from core.config import Config
+from core.errors import Unavailable
 from models import ModelManager, registry, contracts
 from . import deps, responses
 
@@ -86,8 +87,8 @@ def _class_name(task: str) -> str:
 def _has_defaults(model_id: str, task: str) -> bool:
     try:
         return bool(registry.request(model_id, task)[1])
-    except registry.UnsupportedModel:
-        return False
+    except (registry.UnsupportedModel, Unavailable):
+        return False  # the manager says why, to a client allowed the model
 
 
 def _by_task(variants: dict[str, type], untyped: type) -> Any:

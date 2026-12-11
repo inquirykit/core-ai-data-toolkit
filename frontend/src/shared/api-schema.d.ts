@@ -4249,11 +4249,8 @@ export interface components {
              * @enum {string}
              */
             response_format?: "json" | "text" | "verbose_json" | "srt" | "vtt";
-            /**
-             * Temperature
-             * @default 0
-             */
-            temperature?: number;
+            /** Temperature */
+            temperature?: number | null;
         };
         /**
          * BucketFile

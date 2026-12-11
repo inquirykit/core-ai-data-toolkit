@@ -386,6 +386,22 @@ def test_transcription_json_and_text(client):
         assert bad.status_code == 422
 
 
+def test_a_speech_names_temperature_reaches_a_transcription_that_leaves_it_out(client):
+    from models import servers
+    from models.servers.entries import parse_entry
+
+    SpeechModel.requests = []
+    files = {"file": ("talk.wav", b"RIFF", "audio/wav")}
+    with registered(SpeechModel, task="speech-to-text", match="stt:*"), servers.restored():
+        servers.register_specs({"warm": parse_entry("warm", {"task": "speech-to-text", "same": "stt:m",
+                                                             "defaults": {"temperature": 0.4}})})
+        for data, temperature in (({"model": "warm"}, 0.4), ({"model": "warm", "temperature": "0.2"}, 0.2),
+                                  ({"model": "stt:m"}, 0.0)):
+            r = client.post("/v1/audio/transcriptions", data=data, files=files)
+            assert r.status_code == 200, r.text
+            assert SpeechModel.requests[-1].temperature == temperature
+
+
 class TimedSpeechModel(FakeModel):
     async def predict(self, request):
         segments = [{"start": 0.0, "end": 1.25, "text": "hello"}, {"start": 61.5, "end": 3725.004, "text": "a\nb"}]

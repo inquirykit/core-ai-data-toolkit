@@ -216,3 +216,18 @@ def test_a_key_runs_a_tables_actions_only_when_granted_act(client, keys):
     r = client.post("/db/acts/posts/p1/_actions/view", headers=actor)
     assert r.status_code == 200 and r.json()["views"] == 1
     assert client.patch("/db/acts/posts/p1", json={"views": 9}, headers=actor).status_code == 403
+
+
+def test_a_key_not_given_a_broken_name_learns_nothing_of_what_it_names(client, keys):
+    """A name that cannot run (another name's name) is the 503 of those allowed it; a key that is not gets its 403."""
+    from models import servers
+    from models.servers.entries import parse_entry
+
+    with servers.restored():
+        servers.register_specs({name: parse_entry(name, {"task": "text-generation", "same": same, "defaults": {"text": "hi"}})
+                                for name, same in (("t", "org/secret-model"), ("n", "t"))})
+        body = {"model_id": "n", "task": "text-generation", "input": {"text": "hello"}}
+        r = client.post("/inference", json=body, headers=key(keys, models=["something/else"]))
+        assert r.status_code == 403 and "secret" not in r.text, r.text
+        r = client.post("/inference", json=body, headers=ADMIN)
+        assert r.status_code == 503 and "point n at org/secret-model" in r.text, r.text

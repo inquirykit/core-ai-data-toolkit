@@ -337,8 +337,8 @@ tags = ["chat", "image", "audio", "mlx"]
 # Workflows, vector fields, client keys and ALLOWED_MODELS name support-intent,
 # not the job that trained it. After a retrain, point hub at the new
 # trained:<job id> (or press Serve as under the job in /admin): the old model is
-# unloaded once its requests finish, unless another name or a pin holds it, and
-# the next request loads the new one.
+# unloaded once its requests finish, unless another name names it (a pin made
+# through this name goes with it), and the next request loads the new one.
 # [models."support-intent"]
 # task = "text-classification"
 # hub = "trained:3f2a9c1e"

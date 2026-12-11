@@ -99,6 +99,9 @@ async def _applied(manager: ModelManager, store: ServerStore) -> dict[str, Any]:
     loaded = {e.info.model_id for e in manager.cache.entries.values()}
     changed = await servers.reload(manager.cache)
     notes = [f"{m} was unloaded; its next request loads it from the new entry" for m in changed if m in loaded]
+    # A model a name named, which nothing names now.
+    still = {e.info.model_id for e in manager.cache.entries.values()}
+    notes += [f"{m} was unloaded: no name names it now" for m in sorted(loaded - still - set(changed))]
     return await _listing(manager, store, notes)
 
 

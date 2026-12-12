@@ -212,6 +212,8 @@ def test_ranking_metrics_read_the_relevant_documents_from_the_reference():
     assert score("ndcg_at_10", ranked([0, 1, 2], [0, 1])) == 1.0
     # The one relevant document second: 1 / log2(3) of the best.
     assert score("ndcg_at_10", ranked([1, 0, 2], [0])) == pytest.approx(0.6309, abs=1e-4)
+    # A document ranked twice counts once, at its first place.
+    assert score("ndcg_at_10", ranked([0, 0, 0], [0])) == 1.0
     # No relevant documents named, or no ranking: no score.
     assert score("mrr", ranked([0], [])) is None
     assert score("ndcg_at_10", {**ranked([0], [0]), "output": {"text": "not a ranking"}}) is None
@@ -237,6 +239,8 @@ def test_classification_report_counts_labels_against_references(evals_store):
     # A row per reference label, a column per predicted one.
     assert report["confusion"] == [[1, 1], [1, 2]]
     assert scoring.classification_report([]) is None
+    # Labels that are only punctuation are not one label.
+    assert scoring.classification_report([("?", "!", 1)])["accuracy"] == 0
 
 
 def _entities(*spans):

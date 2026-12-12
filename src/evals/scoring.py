@@ -37,7 +37,9 @@ def item_failed(item: dict[str, Any]) -> bool:
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().casefold().strip(".!?\"' ")
+    text = re.sub(r"\s+", " ", text).strip().casefold()
+    # Without the punctuation around it, unless it is all punctuation ("?" is no "!").
+    return text.strip(".!?\"' ") or text
 
 
 # A metric's score for one item, from its output as text, its reference as text (None without one) and the item
@@ -88,7 +90,8 @@ def word_error_rate(output: str, reference: str | None, item: dict[str, Any]) ->
 
 def _ranking(item: dict[str, Any]) -> tuple[list[Any], set] | None:
     """The documents a rerank output put first (their indexes, best first) and the relevant ones the reference names
-    (a list of indexes, or {"relevant": [...]}); None for an output that is no ranking or a reference that names none."""
+    (a list of indexes, or {"relevant": [...]}); None for an output that is no ranking or a reference that names none.
+    A document ranked twice counts at its first place."""
     result, relevant = item.get("output"), item.get("reference")
     if isinstance(relevant, dict):
         relevant = relevant.get("relevant")
@@ -96,7 +99,7 @@ def _ranking(item: dict[str, Any]) -> tuple[list[Any], set] | None:
     relevant = {i for i in relevant if type(i) is int} if isinstance(relevant, list) else None
     if not isinstance(results, list) or not relevant:
         return None
-    return [r.get("index") for r in results if isinstance(r, dict)], relevant
+    return list(dict.fromkeys(r.get("index") for r in results if isinstance(r, dict))), relevant
 
 
 def reciprocal_rank(output: str, reference: str | None, item: dict[str, Any]) -> float | None:

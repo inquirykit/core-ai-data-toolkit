@@ -834,10 +834,14 @@ class Rows(Workspaces):
         await self.transaction(workspace, puts={table: rows}, owner=owner)
 
     async def put_fitting(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
-                          owner: str | None = None, merge: bool = False) -> builtins.list[tuple[int, str]]:
+                          owner: str | None = None, merge: bool = False,
+                          dry: bool = False) -> builtins.list[tuple[int, str]]:
         """``bulk_put`` (``bulk_merge`` with ``merge``) of the rows the table takes, their vectors embedded once for
         all of them: the index of each it refuses (a rule broken, a unique value taken, a ref to no row) and why, found
-        by halving the write."""
+        by halving the write. With ``dry`` nothing is written or embedded: the rows are checked against the table's
+        schema alone, as they would be merged (a unique value taken or a ref to no row only a write finds)."""
+        if dry:
+            return await self._run(functools.partial(self._misfits, workspace, table, rows, merge))
         refused: builtins.list[tuple[int, str]] = []
         embedded = (await self._embedded(workspace, {table: rows}, owner, patch=merge, refused=refused))[table]
 
@@ -856,6 +860,24 @@ class Rows(Workspaces):
         if kept:
             await write(kept)
         return sorted(refused)
+
+    def _misfits(self, workspace: str, table: str, rows: builtins.list[Row],
+                 merge: bool) -> builtins.list[tuple[int, str]]:
+        there = self._has(workspace, table)
+        schema = self._schema(workspace, table)  # EMPTY for one the first write makes, which still checks ids
+        stored = {r["id"]: r for r in self._read_rows(workspace, table, " WHERE id = ANY($ids)",
+                                                      {"ids": [row["id"] for row in rows]})} if merge and there else {}
+        refused: builtins.list[tuple[int, str]] = []
+        for i, row in enumerate(rows):
+            whole = {**stored.get(row["id"], {}), **row}
+            try:
+                check_row(whole, schema)
+            except Refused as e:
+                refused.append((i, str(e)))
+                continue
+            if merge:
+                stored[row["id"]] = whole
+        return refused
 
     async def bulk_merge(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
                          owner: str | None = None) -> None:

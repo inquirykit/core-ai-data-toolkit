@@ -745,7 +745,8 @@ class TableWrite(Settings):
     fields: dict[str, str] = Field(default_factory=dict, description="The fields to write, each from a JMESPath; none: "
                                                                      "every field of the row not starting with _")
     stamp: bool = Field(True, description="Each row a run writes says which run wrote it, in _run: the run keeps the "
-                                          "spec it ran and its models' revisions (GET /workflows/runs/{run})")
+                                          "spec it ran and its models' revisions (GET /workflows/runs/{run}). Off for "
+                                          "a strict table that does not declare _run")
 
 
 async def _write(step: Step, items: list[Row]) -> Outputs:
@@ -755,10 +756,12 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
     s = step.settings
     docs, failed = await asyncio.to_thread(_docs, step, items)
     refused: list[tuple[int, str]] = []
-    if step.write and docs:
+    if docs and (step.write or not step.client):
         try:
-            # Merged, not replaced: a run has the rows without their vectors, and writes only the fields it says.
-            refused = await step.runner.tables.put_fitting(s.workspace, s.table, [doc for _, doc in docs], merge=True)
+            # Merged, not replaced: a run has the rows without their vectors, and writes only the fields it says. A dry
+            # run only checks them against the table's schema; an invoke writes nothing and checks nothing.
+            refused = await step.runner.tables.put_fitting(s.workspace, s.table, [doc for _, doc in docs], merge=True,
+                                                           dry=not step.write)
         except (ValueError, NotFound, Forbidden) as e:
             raise NodeFailed(step.id, described(e)) from e
     for i, why in refused:
@@ -773,10 +776,12 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
 
 async def _check_write(step: Step) -> None:
     """Refused for a write the table store would refuse whole: a bad name, a workspace the service keeps, a kept table
-    or a bucket. A table not there yet passes: the first write makes it."""
+    or a bucket, or fields a strict table does not declare (a run's stamp, _run, among them). A table not there yet
+    passes: the first write makes it."""
+    s = step.settings
     await _workspace_there(step)
     try:
-        await step.runner.tables.check_writable(step.settings.workspace, step.settings.table)
+        await step.runner.tables.check_writable(s.workspace, s.table, fields=[*s.fields, *(["_run"] if s.stamp else [])])
     except (Refused, Forbidden) as e:
         raise Refused(f"Node {step.id!r}: {e}") from None
 

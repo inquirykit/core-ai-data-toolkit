@@ -1261,3 +1261,33 @@ def test_an_expression_that_fails_on_a_row_fails_its_node_and_the_run_at_once(cl
     run = finished(client, run_id)
     assert run["status"] == "failed" and "Node 'I': JMESPathTypeError" in run["error"]
 
+
+def test_a_table_write_to_a_strict_table_is_checked_as_it_is_saved_and_in_a_dry_run(client, tickets):
+    """A strict table has no _run, the stamp a run writes: the save is refused. With the stamp off, a dry run tells
+    of the rows the table would refuse, as the run would meet them."""
+    r = client.post("/db/wf", json={"name": "strict_out", "strict": True,
+                                    "fields": [{"name": "label", "type": "string"}]})
+    assert r.status_code == 201, r.text
+    stamped = spec([read(), write("K", "strict_out", fields={"label": "body"})], [edge("A", "K")])
+    saved = client.post("/workflows", json=stamped)
+    assert saved.status_code == 400 and "_run" in saved.json()["detail"], saved.text
+    whole = spec([read(), write("K", "strict_out", stamp=False)], [edge("A", "K")])
+    node = client.post("/workflows/dry-run", json={"spec": whole}).json()["nodes"]["K"]
+    assert node["written"] == 0 and node["failed"] == node["rows_in"] > 0 and "strict" in node["error"]
+    fitting = spec([read(), write("K", "strict_out", fields={"label": "body"}, stamp=False)], [edge("A", "K")])
+    node = client.post("/workflows/dry-run", json={"spec": fitting}).json()["nodes"]["K"]
+    assert node["written"] == node["rows_in"] > 0 and node["failed"] == 0
+    # An invoke writes nothing, so it checks nothing: its rows go back to its client as they are.
+    invoked = client.post("/workflows", json={**whole, "name": "Invoked", "invokable": True}).json()
+    answer = client.post(f"/workflows/{invoked['id']}/invoke", json={"rows": [{"id": "x", "body": "hello"}]}).json()
+    assert answer["rows"] == [{"id": "x", "body": "hello"}] and answer["nodes"]["K"]["failed"] == 0
+
+
+def test_a_dry_run_into_a_table_not_there_yet_checks_its_rows_as_the_first_write_would(client, tickets):
+    """A new table takes any field, but not any id: an id with a / is refused by the run, and by its dry run."""
+    slashed = write("K", "new_out")
+    slashed["settings"]["id"] = "join('/', [domain, id])"
+    body = spec([read(), slashed], [edge("A", "K")])
+    node = client.post("/workflows/dry-run", json={"spec": body}).json()["nodes"]["K"]
+    assert node["written"] == 0 and node["failed"] == node["rows_in"] > 0 and "id" in node["error"]
+

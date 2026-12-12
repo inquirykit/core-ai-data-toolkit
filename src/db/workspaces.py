@@ -234,15 +234,21 @@ class Workspaces(Store):
                 raise NotFound(f"No bucket {name!r} in {workspace!r}")
 
     @on_pool
-    def check_writable(self, workspace: str, table: str, *, owner: str | None = None) -> None:
+    def check_writable(self, workspace: str, table: str, *, owner: str | None = None,
+                       fields: Iterable[str] = ()) -> None:
         """Refuse, before anything is read for it, a write of rows into the table that ``owner`` (None: a client's
         or the admin's) may not make, as the write itself would (``_check_owner``): NotFound for a workspace that is
-        not there, TableError for a bad name, Forbidden for the service's own workspace, a kept table or a bucket. A
-        table that is not there yet passes: the write makes it. For what checks before it does its work (an import,
-        before it keeps its file)."""
+        not there, TableError for a bad name or for ``fields`` it will set that a strict table does not declare,
+        Forbidden for the service's own workspace, a kept table or a bucket. A table that is not there yet passes: the
+        write makes it. For what checks before it does its work (an import, before it keeps its file; a workflow's
+        Table write, as it is saved)."""
         check_name("table", table)
         self._tables(workspace)
         self._check_owner(workspace, [table], owner)
+        schema = self._schema(workspace, table)
+        extra = [f for f in fields if f != "id" and f not in schema.fields] if schema.strict else []
+        if extra:
+            raise TableError(f"Not fields of {workspace}/{table}, whose schema is strict: {', '.join(extra)}")
 
     def _is_bucket(self, workspace: str, table: str) -> bool:
         """Whether the workspace has a bucket of that name (no NotFound for a workspace that is not there)."""

@@ -86,6 +86,8 @@ class Entry:
     idle_since: float = 0.0
     # Taken by a load that outranks its work: new requests wait, and it is evicted once idle.
     draining: bool = False
+    # Being unloaded (remove_model): it stays draining when the load that drained it stops waiting.
+    removing: bool = False
 
     @property
     def pool(self) -> str:
@@ -331,7 +333,7 @@ class ModelCache:
         """A load stops waiting for room (it has it, or gave up): the next may go, and the model it drained, if still
         loaded, takes requests again."""
         self._waiting.pop(me, None)
-        if drained is not None and self.entries.get(drained[0]) is drained[1]:
+        if drained is not None and self.entries.get(drained[0]) is drained[1] and not drained[1].removing:
             drained[1].draining = False
         await self._notify()
 
@@ -398,17 +400,21 @@ class ModelCache:
             await self._changed.wait_for(lambda: key not in self.entries or self.entries[key].inflight == 0)
 
     async def remove_model(self, key: str, kind: str = "unload", detail: str = "manual") -> None:
-        """Unload ``key`` once its requests have finished. KeyError if it is not loaded."""
-        if key not in self.entries:
+        """Unload ``key`` once its requests have finished. It drains meanwhile, so steady requests cannot hold it off:
+        new ones wait, then load it anew. KeyError if it is not loaded."""
+        entry = self.entries.get(key)
+        if entry is None:
             raise KeyError(f"Model {key} not found in cache")
-        while True:
+        entry.draining = entry.removing = True
+        try:
             await self._wait_idle(key)
             async with self._load_lock:
-                entry = self.entries.get(key)
-                # A request may have checked it out again while we waited for the lock.
-                if entry is None or entry.inflight == 0:
+                if self.entries.get(key) is entry:
                     await self._unload(key, kind, detail)
-                    return
+        finally:
+            if self.entries.get(key) is entry:  # cancelled: it takes requests again
+                entry.draining = entry.removing = False
+                await self._notify()
 
     def set_pinned(self, key: str, pinned: bool) -> None:
         """Keep ``key`` loaded until it is unloaded explicitly (or let it be evicted again). KeyError if not loaded."""

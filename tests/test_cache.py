@@ -157,6 +157,40 @@ def test_remove_waits_for_requests_and_clear_unloads_all():
     run(scenario())
 
 
+def test_an_unload_is_not_held_off_by_steady_requests():
+    async def scenario():
+        cache = ModelCache()
+        first, _ = await cache.checkout("a", maker("a"))
+        removal = asyncio.create_task(cache.remove_model("a"))
+        await asyncio.sleep(0)
+        # A request that comes while the unload waits waits too, then loads the model anew.
+        later = asyncio.create_task(cache.checkout("a", maker("a")))
+        await asyncio.sleep(0.05)
+        assert not later.done()
+        await cache.checkin(first)
+        await asyncio.wait_for(removal, timeout=1)
+        entry, loaded = await asyncio.wait_for(later, timeout=1)
+        assert loaded and entry is not first and first.model.unload_calls == 1
+        await cache.checkin(entry)
+
+    run(scenario())
+
+
+def test_a_cancelled_unload_leaves_the_model_taking_requests():
+    async def scenario():
+        cache = ModelCache()
+        first, _ = await cache.checkout("a", maker("a"))
+        removal = asyncio.create_task(cache.remove_model("a"))
+        await asyncio.sleep(0.01)
+        removal.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await removal
+        entry, loaded = await asyncio.wait_for(cache.checkout("a", maker("a")), timeout=1)
+        assert entry is first and not loaded
+
+    run(scenario())
+
+
 def test_idle_models_are_unloaded():
     async def scenario():
         cache = ModelCache()

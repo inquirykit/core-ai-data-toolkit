@@ -133,14 +133,16 @@ class Rows(Workspaces):
     """TableStore's reads and writes of rows (a part of TableStore: tables.py)."""
 
     @contextmanager
-    def _writing(self, workspace: str = "", tables: Iterable[str] = ()) -> Iterator[Conn]:
+    def _writing(self, workspace: str = "", tables: Iterable[str] = (), deleting: Iterable[str] = ()) -> Iterator[Conn]:
         """A transaction whose unique-key clashes (within it, or with a concurrent writer) are Conflicts. It holds
         the gates of the tables whose rows it writes (``tables``), so their schemas do not change meanwhile (ddl.py);
         it waits for a change under way, after which the rows are checked again (``_fits``). One that writes a joined
         table also holds the workspace's ref lock and the gates of all its joined tables, which its refs' checks and
-        cascades read and write (refs.py)."""
+        cascades read and write (refs.py). The gate of a graph table it deletes rows of (``deleting``) it holds
+        alone: an edge put at a row as the row is deleted sees the row, the delete does not see the edge, and DuckDB
+        finds no clash between them."""
         db = self._db()
-        tables = set(tables)
+        tables, deleting = set(tables), set(deleting)
         joined = bool(tables & self._joined(workspace))
         with ExitStack() as gates:
             if joined:
@@ -148,7 +150,9 @@ class Rows(Workspaces):
                 # Stable now: what is joined changes only under the lock.
                 tables |= self._joined(workspace)
             for table in sorted(tables):
-                gates.enter_context(self._gate(workspace, table).shared())
+                gate = self._gate(workspace, table)
+                alone = table in deleting and self._schema(workspace, table).graph
+                gates.enter_context(gate.alone() if alone else gate.shared())
             if not joined and tables & self._joined(workspace):
                 raise Clash("A ref to a table this write touches was declared meanwhile; send it again")
             try:
@@ -785,7 +789,7 @@ class Rows(Workspaces):
         with self._making(workspace, [t for t, rows in puts.items() if rows], [ref.type for ref, _ in checked_edges],
                           owner):
             gated = {t for t in {*puts, *deletes, *ends} if t in self._tables(workspace)}
-            with self._writing(workspace, list(gated)) as db:
+            with self._writing(workspace, list(gated), [t for t, ids in deletes.items() if ids]) as db:
                 # A drop it waited for may have taken one of them meanwhile: that one deletes nothing.
                 deleting = {t: ids for t, ids in deletes.items() if ids and t in gated and self._has(workspace, t)}
                 self._fits(workspace, puts, checked, merge)

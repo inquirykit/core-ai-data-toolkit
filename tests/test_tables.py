@@ -932,10 +932,10 @@ def test_a_failed_first_write_keeps_a_table_whose_schema_was_declared_meanwhile(
     store._create_workspace("w")
     real, declared = store._writing, make_schema([Field("name", "string", required=True)])
 
-    def writing(workspace="", tables=()):
+    def writing(workspace="", tables=(), deleting=()):
         if "t" in tables and store._schema("w", "t") != declared:
             store._set_schema("w", "t", declared)  # after the write made t, before it takes its gate
-        return real(workspace, tables)
+        return real(workspace, tables, deleting)
 
     monkeypatch.setattr(store, "_writing", writing)
     row = {"id": "a"}  # it fits the table the write made, not the schema declared meanwhile
@@ -960,14 +960,14 @@ def test_a_write_whose_table_a_failed_write_dropped_meanwhile_makes_it_again(own
     real = store._writing
     made, past_making, failed = threading.Event(), threading.Event(), threading.Event()
 
-    def writing(workspace="", tables=()):
+    def writing(workspace="", tables=(), deleting=()):
         if threading.current_thread().name == "failing":
             made.set()
             past_making.wait(5)  # the other write has found t there
         else:
             past_making.set()
             failed.wait(5)  # the failing write has dropped t
-        return real(workspace, tables)
+        return real(workspace, tables, deleting)
 
     monkeypatch.setattr(store, "_writing", writing)
 

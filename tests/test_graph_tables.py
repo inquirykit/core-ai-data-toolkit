@@ -452,16 +452,49 @@ def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, m
     store._upsert("w", "s", {"id": "1"})
     writing, made = store._writing, []
 
-    def late(workspace, tables=()):
+    def late(workspace, tables=(), deleting=()):
         if not made:  # another write makes t meanwhile, once (it writes through here too)
             made.append(True)
             store._upsert("w", "t", {"id": "a"})
-        return writing(workspace, tables)
+        return writing(workspace, tables, deleting)
 
     monkeypatch.setattr(store, "_writing", late)
     e = edge("knows", "s/1", "t/a")
     with pytest.raises(TableError, match="No table 't'"):
         store._transaction("w", edges=[e])
+    assert own_db.open().rows("SELECT * FROM w._edges") == []
+
+
+def test_an_edge_put_at_a_row_as_it_is_deleted_waits_and_is_refused(store, monkeypatch, own_db):
+    """The delete removes the edges it sees, the edge put sees the row, and DuckDB finds no clash between them: the
+    delete holds the table's gate alone, so the put waits for it and then finds no row."""
+    import threading
+
+    from db.tables import TableError
+
+    store._upsert("w", "people", {"id": "a"})
+    store._upsert("w", "people", {"id": "hub"})
+    inside, go, out = threading.Event(), threading.Event(), []
+
+    def put():
+        try:
+            store._transaction("w", edges=[edge("knows", "people/a", "people/hub")])
+            out.append("stored")
+        except TableError:
+            out.append("refused")
+
+    monkeypatch.setattr(store, "_delete_ids", _paused(store._delete_ids, inside, go))
+    deleting = threading.Thread(target=store._transaction, args=("w",), kwargs={"deletes": {"people": ["a"]}})
+    deleting.start()
+    assert inside.wait(5)  # the delete's transaction is open
+    putting = threading.Thread(target=put)
+    putting.start()
+    putting.join(0.3)
+    assert putting.is_alive(), "the edge put waits for the delete"
+    go.set()
+    deleting.join(5)
+    putting.join(5)
+    assert out == ["refused"]
     assert own_db.open().rows("SELECT * FROM w._edges") == []
 
 

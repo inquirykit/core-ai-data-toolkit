@@ -283,7 +283,7 @@ def _with_id(row: Row, row_id: str) -> Row:
 @router.get("", **responses.answering(responses.Workspaces))
 async def list_workspaces(
     store: deps.Tables, request: Request,
-    everything: bool = Query(False, alias="all", description="Add the service's own data (evals, jobs, enrichers, "
+    everything: bool = Query(False, alias="all", description="Add the service's own data (evals, tasks, enrichers, "
                                                               "the playground): needs the admin key"),
     limit: int = Query(MAX_LIMIT, alias="_limit", ge=1, le=MAX_LIMIT, description="Workspaces per page"),
     cursor: str | None = Query(None, alias="_cursor", description="The previous page's 'next'"),

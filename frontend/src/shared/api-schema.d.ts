@@ -14346,7 +14346,7 @@ export interface operations {
     list_workspaces_db_get: {
         parameters: {
             query?: {
-                /** @description Add the service's own data (evals, jobs, enrichers, the playground): needs the admin key */
+                /** @description Add the service's own data (evals, tasks, enrichers, the playground): needs the admin key */
                 all?: boolean;
                 /** @description Workspaces per page */
                 _limit?: number;

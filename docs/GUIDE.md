@@ -62,7 +62,7 @@ docker run -d -p 8000:8000 --name core-ai-data-toolkit \
 Needs [uv](https://docs.astral.sh/uv/) and, for the browser pages, Node 22.12+.
 
 ```bash
-make install    # uv sync (Python deps from uv.lock into .venv) + build the pages into api/static
+make install    # uv sync (Python deps from uv.lock into .venv) + build the pages into src/api/static
 make run        # python main.py; then open the setup link it logs
 make dev        # the same with auto-reload
 make test       # unit tests, Python and frontend (no model downloads, no torch needed)
@@ -92,8 +92,8 @@ The pages are a React + TypeScript app in `frontend/`, built with Vite into
 `src/api/static` (not committed). The UI is Tailwind CSS v4 with
 [shadcn/ui](https://ui.shadcn.com) components (Radix primitives, copied into
 `frontend/src/components/ui/`), lucide icons and `motion` for animations. The
-theme (light, dark, or the system's) is chosen in the sidebar and kept per
-browser.
+theme (light, dark, or the system's) and the style (modern, terminal, metro)
+are chosen in Settings, under Appearance, and kept per browser.
 
 ```bash
 cd frontend
@@ -101,7 +101,7 @@ npm run dev        # http://localhost:5173/admin and /admin/setup with hot reloa
                    # API calls go to the server on :8000 (AI_TOOLKIT_URL to change it)
 npm test           # unit tests
 npm run test:e2e   # build, then open every page, section and tab in a browser (npx playwright install chromium once)
-npm run build      # typecheck, then build into api/static
+npm run build      # typecheck, then build into src/api/static
 npm run gen:api    # after an API change: refresh openapi.json and the generated types
 ```
 
@@ -177,8 +177,8 @@ limit; only unloading it (or `DELETE /models/clear`) removes it, and
 button of `/admin#/running` does. Besides the loaded models and memory use,
 `GET /models/status` gives `loads_pending` and, per model, `in_use`, `queued`
 (requests waiting for a slot), `avg_request_ms` and `estimated_wait_ms` (what
-the next request would wait), so a client can pick the model with the shortest
-line.
+the next request would wait), so a caller with the admin key can pick the model
+with the shortest line.
 
 `GET /models/catalog` lists each task's models with their description, tags,
 status and whether they are on disk, as the Models section of `/admin` and the
@@ -275,7 +275,7 @@ models were not fitted on. Every quality downloads small pretrained models
 (Chronos-2, Toto-2) from the Hugging Face Hub on its first training.
 
 **Queued work and priority.** Jobs, eval runs and judging wait in one queue
-(`tasks/runner.py`), each kind with a limit of its own: `MAX_RUNNING_JOBS`
+(`src/tasks/runner.py`), each kind with a limit of its own: `MAX_RUNNING_JOBS`
 jobs at once, one eval run, two judges, so a long training job never holds up
 a run. `POST /jobs`, `POST /jobs/schedules`, `POST /admin/runs` and
 `POST /admin/runs/{id}/judge` take a `"priority"` of `"high"`, `"normal"` (the
@@ -327,8 +327,8 @@ does not start at noon after a long downtime. A schedule keeps the last
 `keep_last` jobs it made that ended (100 unless it says; `null` keeps every
 one): when one ends, the older ones are deleted with their folders, but a job
 that trained a model, which is served from its folder.
-A schedule is changed with `PUT` (its next run is recomputed; `"enabled": false`
-pauses it) and run at once with `POST /jobs/schedules/{id}/run`. The dashboard's
+A schedule is changed with `PUT` (its next run is recomputed when its cadence
+changed or it was switched on or off; `"enabled": false` pauses it) and run at once with `POST /jobs/schedules/{id}/run`. The dashboard's
 **Jobs** section (`/admin#/jobs`) edits schedules, submits jobs, follows their
 progress and logs, and tests webhooks (`POST /queue/webhooks/test` sends a test
 event to a receiver and reports its answer).
@@ -409,7 +409,7 @@ delivery that fails for good leaves a warning in the log.
 
 ### The queue: background work of every kind
 
-Jobs, eval runs and their judging, webhook deliveries, bucket copies and workflow runs are all tasks on
+Jobs, eval runs and their judging, webhook deliveries, bucket copies, imports, vector fills, backups and workflow runs are all tasks on
 one queue, each kind with its own limit. `GET /queue` (admin) lists them in one shape, newest first, and the Running
 section of `/admin` shows the newest:
 
@@ -468,7 +468,7 @@ while `ADMIN_API_KEY` is not set.
 #### What a key may reach: grants
 A key made without grants reaches every table and model a client key does. Its `grants` narrow that: `tables`
 maps `workspace.table`, `workspace.*` or `*.*` to the actions it may take there (`read`, `write`, `delete`, and
-`act`, to run a table's actions), `models` lists the only models it may run, and `manage_models` lets it load,
+`act`, to run a table's actions, or `act:<name>` to run only that one), `models` lists the only models it may run, and `manage_models` lets it load,
 unload and pin those models. A field left out (null) leaves that alone.
 
 ```bash
@@ -557,9 +557,10 @@ status, how long it took, the key it carried (`actor`: `admin`, `client`,
 or `open` while no key is set; `key_id` names a client key, live or not), the client's address,
 `X-Forwarded-For` and the User-Agent. Request bodies are never kept, so no
 key an admin saves lands in it. The admin POSTs that only read or try
-something are left out: `/db/{ws}/_query`, the model server probe, an
-enricher's test and the webhook test (marked `@audit.reads` where each is
-declared, `api/audit.py`). Entries are
+something are left out, such as `/db/{ws}/_query`, a view's try, a
+workflow's dry run, the model server probe, an enricher's, a remote's and the
+webhook test, and an alert's check (each marked `@audit.reads` where it is
+declared, `src/api/audit.py`). Entries are
 kept `AUDIT_RETENTION_DAYS` (default 365; 0 keeps none) in the
 database. The **Audit log** tab of the dashboard's Settings (`/admin#/audit`) lists them
 with the same filters. It needs the admin key.
@@ -638,7 +639,7 @@ wizard at `/admin/setup` write the keys. `GET /admin/config` (admin key) shows t
 whether they are set, and the dashboard's Settings section shows the same with the warnings.
 
 Most settings can be changed from `/admin` too (Settings, Service settings), which saves them to the `.env` file. A few
-take effect at once (`ALLOWED_MODELS`, `MAX_MEMORY_GB`, `JUDGE_MODEL`, the evidence ones); the rest when the service
+take effect at once (`ALLOWED_MODELS`, `MAX_MEMORY_GB`, `JUDGE_MODEL`, the evidence ones but `EVIDENCE_TSA_URL`); the rest when the service
 restarts, and the card offers the restart once one waits for it. The keys, the folders, the address and port, and the
 guards that keep the admin key from running code on the host or reaching its network (`MODEL_SERVERS_ALLOW_COMMANDS`,
 `WORKFLOW_SCRIPTS`, `TRUST_REMOTE_CODE*`, `ENRICH_ALLOW_PRIVATE`, `WEBHOOK_ALLOW_PRIVATE`, `WEBHOOK_URLS`, `DEBUG`) are set on the host only, and so is any setting a real environment
@@ -1091,14 +1092,14 @@ curl 'localhost:8000/db?all=true'
 | `POST /db/{ws}/{table}/_bulk-get` | `{ids}` | `{rows}` in the order asked; missing ids left out |
 | `PUT /db/{ws}/{table}/_bulk` | `{rows}` | `204`; upserts, all or none |
 | `POST /db/{ws}/{table}/_bulk-delete` | `{ids}` | `204`; all or none |
-| `POST /db/{ws}/{table}/_search` | `{vector \| text, k?, filters?, q?}` | `{results: [{row, distance}], tokens?}`: the rows nearest, for a table with a vector field (below) |
+| `POST /db/{ws}/{table}/_search` | `{vector \| text, k?, filters?, q?, hybrid?, rerank?}` | `{results: [{row, distance?, score?}], tokens?}`: the rows nearest, for a table with a vector field (below) |
 | `GET /db/{ws}/{table}/{id}` | | the row, or `404` |
 | `PUT /db/{ws}/{table}/{id}` | row | `201` created or `200` replaced, + the row |
 | `PATCH /db/{ws}/{table}/{id}` | partial row | `200` + the merged row, or `404` |
 | `DELETE /db/{ws}/{table}/{id}` | | `204`, also when there was no row |
 
 Everything without "(admin)" takes the client key, except in the
-service's own data (`evals`, `jobs`, `enrichers`, `playground`). Those
+service's own data (`evals`, `tasks`, `enrichers`, `playground`). Those
 are not workspaces:
 `GET /db` lists them only with `?all=true`, which takes the admin key, with
 `managed` naming what keeps each (it is `null` for a workspace). They need
@@ -1647,7 +1648,7 @@ since the copies would be written over the files they copy.
 | `PUT /remotes/{name}` (admin) | `{name, scheme, options?, secrets?, label?}` | the remote; `400` for a secret in `options`, or a folder over `DATA_DIR/files`; `409` to change where its copies are while a bucket names it |
 | `DELETE /remotes/{name}` (admin) | | `204`; `409` while a bucket names it |
 | `POST /remotes/{name}/test` (admin) | | `{name, scheme, steps}`; `503` with the remote's error, or a variable not set |
-| `GET /db/{ws}/{bucket}/_remote` (admin) | | `{remote, count, copied, waiting, task}` |
+| `GET /db/{ws}/{bucket}/_remote` (admin) | | `{remote, count, copied, waiting, missing, task}` (`missing`: the waiting files with no bytes on disk, once a copy skipped some) |
 | `PUT /db/{ws}/{bucket}/_remote` (admin) | `{remote}` | the same; `null` names none; the one it names already: copy now what is behind; `404` for no such remote |
 
 Each file goes to `<workspace>/<bucket>/<file id>` under the remote's
@@ -1655,7 +1656,9 @@ Each file goes to `<workspace>/<bucket>/<file id>` under the remote's
 one for a bucket at a time (a change while it runs queues one more, which waits for it):
 it is queued after each upload and each delete in a bucket with a remote,
 when the bucket's remote is set, and when the service starts and then every
-hour, for each bucket with files waiting or whose last copy failed. It
+hour, for each bucket with files waiting whose bytes are on disk, or whose
+last copy failed or was cancelled (a file whose bytes are missing is skipped,
+and stays waiting). It
 streams each file not yet copied from disk to the remote, in parts, and
 marks it `copied`, then deletes there the copies of files deleted here. A
 remote that fails (down, a wrong key, a variable not set) fails the copy
@@ -1902,8 +1905,8 @@ curl -X POST localhost:8000/db/shop/_views/sales_by_region -H "X-API-Key: $CLIEN
 
 A parameter the view does not declare, a required one left out or one of
 the wrong type is refused (`400`, naming it), and a missing one takes its
-default. Each run is held to a time limit, `VIEW_TIME_LIMIT_MS` (a view's
-`time_limit_ms` may ask for less), past which its query is stopped, so no
+default. Each run of a SQL view is held to a time limit, `VIEW_TIME_LIMIT_MS`
+(its source's `time_limit_ms` may ask for less), past which its query is stopped, so no
 text in the SQL gets past it: a view that takes longer is stopped and answers
 `503`. It reads at most `VIEW_MAX_ROWS` rows (`max_rows` may ask for fewer);
 `truncated` says when that cut them. Its answer is kept for the view's
@@ -2349,7 +2352,7 @@ curl -X POST localhost:8000/admin/datasets/$DATASET/to-label/accept -H "X-API-Ke
 # {"accepted": 318}
 ```
 
-To measure a model on examples it did not learn from, hold some out: set the dataset's Test share (in its Label tab) to 0.2, and a fifth of its examples are its test side, each by a hash of its id, so an example keeps its side and one added later takes its own. The training file then takes the train side only, and a run answers the test side unless you pick the train side or all. Accepting a model's labels for the train side only (`"split": "train"`) keeps the test side's references your own.
+To measure a model on examples it did not learn from, hold some out: set the dataset's Test share (in its Label tab) to 20% (`test_share: 0.2` through the API; half at most), and a fifth of its examples are its test side, each by a hash of its id, so an example keeps its side and one added later takes its own. The training file then takes the train side only, and a run answers the test side unless you pick the train side or all. Accepting a model's labels for the train side only (`"split": "train"`) keeps the test side's references your own.
 
 ```bash
 curl -X PATCH localhost:8000/admin/datasets/$DATASET -H "X-API-Key: $ADMIN_API_KEY" \
@@ -2368,18 +2371,18 @@ curl -X POST localhost:8000/jobs -H "X-API-Key: $ADMIN_API_KEY" -H 'Content-Type
 
 Each training gives a new model ID, but what names a classifier (a workflow's Task node, a vector field, a client key's
 models, `ALLOWED_MODELS`) should not change with every retrain. So serve it under a name of your own: a
-[model server](#model-servers) entry whose in-process backend is the trained model. Under the job in the Jobs section,
+[model server](#model-servers) entry that is another name for the trained model (`same`). Under the job in the Jobs section,
 type a name and press Serve as; or PUT the entry. When the next training is better, point the same name at it: the old
 model unloads once its requests finish, and the next request loads the new one under the name everything already holds.
 
 ```bash
 curl -X PUT localhost:8000/admin/model-servers/models/support-intent -H "X-API-Key: $ADMIN_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"task": "text-classification", "hub": "trained:3f2a9c1e"}'
+  -d '{"task": "text-classification", "same": "trained:3f2a9c1e"}'
 curl -X POST localhost:8000/inference -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
   -d '{"model_id": "support-intent", "task": "text-classification", "input": {"text": "my card was charged twice"}}'
-# ... "backend": "in-process: trained:3f2a9c1e" ...
-# Retrained as job 7b01d4aa and it measured better: the same PUT with "hub": "trained:7b01d4aa".
+# ... "model_used": "trained:3f2a9c1e:text-classification" ...
+# Retrained as job 7b01d4aa and it measured better: the same PUT with "same": "trained:7b01d4aa".
 ```
 
 Entities go round the same loop. Save traces of a token classifier (or add texts with `"task": "token-classification"`) to a dataset; its Label tab then shows each text with the entities the model found marked in it. Select text and press a label's number (or type a new label) to mark an entity, take one away with its ×, and press Enter to save: an empty list is a label too, for a text with none. A reference is the task's own output shape, so a trace's output is one as it is. Train, and the Train button offers an entity tagger, the `token-classifier` job; its model is `trained:<job id>` for `token-classification`. Then measure it:
@@ -2612,8 +2615,9 @@ read from `/app/data/model_servers.toml` and edits are saved to
 The cache budgets loaded models by their size, not by a process-wide figure.
 Before a model loads, its size is estimated from its safetensors headers (no
 download, nothing allocated), in the dtype it will load in, plus 20% for
-inference. A model server counts its `memory_gb`, and one running elsewhere
-counts nothing. A model with no estimate counts what loading actually took.
+inference. A started model server counts its `memory_gb`, or without one the
+weight files its command names (else its upstream model's); one running
+elsewhere counts nothing. A model with no estimate counts what loading actually took.
 There is no limit on how many models are loaded, only on their memory.
 
 A CUDA GPU has memory of its own, so beside one the models on it and the

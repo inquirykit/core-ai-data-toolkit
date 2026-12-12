@@ -23825,13 +23825,13 @@
         "operationId": "list_workspaces_db_get",
         "parameters": [
           {
-            "description": "Add the service's own data (evals, jobs, enrichers, the playground): needs the admin key",
+            "description": "Add the service's own data (evals, tasks, enrichers, the playground): needs the admin key",
             "in": "query",
             "name": "all",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Add the service's own data (evals, jobs, enrichers, the playground): needs the admin key",
+              "description": "Add the service's own data (evals, tasks, enrichers, the playground): needs the admin key",
               "title": "All",
               "type": "boolean"
             }

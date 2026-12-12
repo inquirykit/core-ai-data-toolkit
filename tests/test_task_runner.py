@@ -207,6 +207,23 @@ def test_a_one_per_ref_task_asked_for_while_its_retry_waits_does_the_new_ask(sto
     assert again["state"] is None and again["priority"] == "high" and seen == [None, None]
 
 
+def test_a_schedules_ask_that_joins_a_task_makes_it_the_schedules(store):
+    """A schedule whose ask joined a queued task (one asked for by hand, waiting for its retry) sees it as its own
+    still going, so its next tick leaves it alone rather than drop the task's state again: a task whose state each
+    tick dropped would redo the same pages, each a checkpoint of work done, and never run out of retries."""
+    async def scenario():
+        tasks = TaskRunner(store)
+        tasks.add(Kind("fill", run=lambda task: asyncio.sleep(0), one_per_ref=True))
+        first = await tasks.submit("fill", ref="a")
+        again = await tasks.submit("fill", ref="a", schedule_id="s1")
+        later = await tasks.submit("fill", ref="a", schedule_id="s2")
+        return first, again, later, await store.active_for_schedule("s1")
+
+    first, again, later, active = asyncio.run(scenario())
+    assert again["id"] == first["id"] and again["schedule_id"] == "s1" and [t["id"] for t in active] == [first["id"]]
+    assert later["schedule_id"] == "s1"  # a task already a schedule's stays that one's
+
+
 def test_a_one_per_ref_task_the_service_stops_under_is_not_queued_again_behind_a_newer_one(store):
     """Stopped under, a resumable task goes back in the queue, but not when a newer one of its ref waits there: that one
     does its work, and the older, going after it, would write what it read before over it."""

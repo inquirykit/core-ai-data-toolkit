@@ -42,7 +42,7 @@ class Task(Out):
     retry_delay_s: float
     # Seconds a run may take, null for no limit
     timeout_s: float | None
-    # Retries so far; a queued retry waits until not_before
+    # Retries in a row, since the last checkpoint of work done; a queued retry waits until not_before
     retried: int
     not_before: float | None
 

@@ -50,7 +50,7 @@ TABLES: dict[str, TableSchema] = {
         "retries:integer",       # times it is retried after failing (tasks/runner.py), and the wait before the first
         "retry_delay_s:number",
         "timeout_s:number",      # longest it may run, null for no limit
-        "retried:integer",       # times it has been retried so far
+        "retried:integer",       # times it has been retried in a row: a checkpoint of work done starts it again
         "not_before:number",     # a retry waits in the queue until then
         "state:object",          # how far a run got, as its kind keeps it (checkpoint): it goes on from there
     ),
@@ -195,7 +195,9 @@ class TaskStore(DocumentStore):
         one, is the task instead, and it does the work as asked now: what an earlier run of it kept (``state``) is
         dropped, since that run read an older input, and it goes at the more urgent of the two priorities. Its wait
         for a retry and the retries it spent stay, so asks that keep coming (a bucket's changes) do not undo the
-        backoff. Looked for and written in one transaction under the write lock, as ``settle`` decides a retry: no two
+        backoff. A schedule's ask makes a task that was no schedule's its own, so the schedule's next tick sees it
+        still going and leaves it alone: a task whose state each tick dropped would redo the same pages, each a
+        checkpoint of work done (``progressed``), and never run out of retries. Looked for and written in one transaction under the write lock, as ``settle`` decides a retry: no two
         of a ref ever wait."""
         doc = {"id": id, "kind": kind, "priority": priority, "ref": ref, "model_id": model_id, "job": job,
                "status": QUEUED, "params": params, "created": time.time(), "cancel": False, "schedule_id": schedule_id,
@@ -209,8 +211,9 @@ class TaskStore(DocumentStore):
                                    "AND status = $queued", {"kind": kind, "ref": ref, "queued": QUEUED})
                 if queued is not None:
                     urgent = max(priority, queued["priority"], key=PRIORITIES.__getitem__)
-                    db.execute(f"UPDATE {TASK} SET state = NULL, priority = $priority WHERE id = $id",
-                               {"priority": urgent, "id": queued["id"]})
+                    db.execute(f"UPDATE {TASK} SET state = NULL, priority = $priority, "
+                               "schedule_id = coalesce(schedule_id, $schedule) WHERE id = $id",
+                               {"priority": urgent, "schedule": schedule_id, "id": queued["id"]})
                     return queued["id"]
             self._t.write_row(db, WORKSPACE, "tasks", doc)
             return id

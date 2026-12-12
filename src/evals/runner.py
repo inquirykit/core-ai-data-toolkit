@@ -391,23 +391,14 @@ class RunExecutor:
         await self.store.start_run(run_id, total)
         # A resumed run keeps its items and goes on from there: the examples it has none for, RUN_PAGE at a time (the
         # last of one read going with the first of the next, so a batch stays full).
-        # Each page answered is checkpointed, which gives the run its retries back (tasks/runner.py).
-        answered = (task.get("state") or {}).get("answered", 0)
-
-        async def answer(examples: list[dict[str, Any]]) -> None:
-            nonlocal answered
-            await self._answer_page(task, run, examples)
-            answered += len(examples)
-            await self.tasks.checkpoint(task["id"], {"answered": answered}, progressed=True)
-
         page: list[dict[str, Any]] = []
         async for examples in self.store.every_example(run["dataset_id"], unanswered_by=run_id, split=side, share=share):
             page += examples
             while len(page) >= RUN_PAGE:
-                await answer(page[:RUN_PAGE])
+                await self._answer_page(task, run, page[:RUN_PAGE])
                 page = page[RUN_PAGE:]
         if page:
-            await answer(page)
+            await self._answer_page(task, run, page)
         if run.get("threshold"):
             await self.tasks.stoppable(task, self._check(run_id, run["threshold"]))
 
@@ -425,7 +416,9 @@ class RunExecutor:
         await self.store.set_verdict(run_id, measured, scoring.passes(threshold, measured, failed))
 
     async def _answer_page(self, task: dict[str, Any], run: dict[str, Any], page: list[dict[str, Any]]) -> None:
-        """Send a page of examples at once and record their answers.
+        """Send a page of examples at once and record their answers. Answers kept, of a page cut short too, are progress,
+        which gives the run its retries back (tasks/runner.py): a rate limit that lets a few through each try does not
+        end it.
 
         A cancel drops the requests still waiting (a resume asks them again), records the answers already in, and
         raises TaskCancelled; the service stopping records them too, then stops.
@@ -446,14 +439,17 @@ class RunExecutor:
         finally:
             for request in requests:
                 request.cancel()
-            await asyncio.shield(self._record(run_id, page, requests))
+            kept = await asyncio.shield(self._record(run_id, page, requests))
+            if kept:
+                task["state"] = {"answered": (task.get("state") or {}).get("answered", 0) + kept}
+                await asyncio.shield(self.tasks.checkpoint(task["id"], task["state"], progressed=True))
         refused = next((r.exception() for r in requests if r.done() and not r.cancelled() and r.exception()), None)
         if refused is not None:
             raise refused
 
-    async def _record(self, run_id: str, page: list[dict[str, Any]], requests: list[asyncio.Task]) -> None:
+    async def _record(self, run_id: str, page: list[dict[str, Any]], requests: list[asyncio.Task]) -> int:
         """The page's answers stored as items, in one transaction; those dropped, refused or still waiting are left
-        out, for a resume to ask again."""
+        out, for a resume to ask again. How many it stored."""
         items = []
         for example, request in zip(page, requests):
             if not request.done() or request.cancelled() or request.exception() is not None:
@@ -462,6 +458,7 @@ class RunExecutor:
             items.append({"example_id": example["id"], "output": answer["output"], "status": answer["status"],
                           "duration_ms": answer["ms"], "cold": answer["cold"], "error": answer["error"]})
         await self.store.add_items(run_id, items)
+        return len(items)
 
     async def _answer(self, run: dict[str, Any], example: dict[str, Any]) -> dict[str, Any]:
         """One example sent to the run's model: its output, or its error, and how long it took (its batch's time).

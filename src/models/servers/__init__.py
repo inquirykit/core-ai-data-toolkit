@@ -21,6 +21,10 @@ that cannot work is refused at once, as NoBackend (503) saying why:
 - a hub backend needs a model file that serves its ID for the task;
 - a name for another model, that model's backend (or model file).
 
+What a slow probe found unavailable (a server that does not answer) is the
+answer for the next few seconds (``UNANSWERED_S``), so the requests that
+waited behind it get it at once, not a probe each.
+
 A cmd server that fails to start, or a hub model that fails to load, fails
 the load (LoadFailed). A server that stops answering marks the model dead: the
 cache drops it, and the request is retried once, which loads the entry again

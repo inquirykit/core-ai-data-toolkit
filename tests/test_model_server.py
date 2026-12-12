@@ -1392,3 +1392,32 @@ def test_a_started_server_s_program_is_looked_for_on_the_path_its_entry_gives(tm
     servers.register_specs({"m": spec})
     found = asyncio.run(servers.probe(spec))
     assert (found.state, found.detail) == ("ok", f"{program} is installed; it starts when the model loads")
+
+
+def test_a_server_that_did_not_answer_is_not_probed_again_for_a_while(monkeypatch):
+    probed = []
+
+    async def silent(backend, name, probe):
+        probed.append(name)
+        await asyncio.sleep(0.2)  # stands for PROBE_TIMEOUT
+        probe.detail = "nothing answers"
+        return probe
+
+    monkeypatch.setattr(servers.model, "_probe_url", silent)
+    monkeypatch.setattr(servers.model, "SLOW_PROBE_S", 0.1)
+    serve(**{"m": {"url": "http://127.0.0.1:9"}})
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")
+        started = time.monotonic()
+        asks = [mgr.run_inference("m", "text-generation", chat("hi")) for _ in range(5)]
+        results = await asyncio.gather(*asks, return_exceptions=True)
+        assert all(isinstance(r, servers.NoBackend) and "nothing answers" in str(r) for r in results)
+        # The requests that waited behind the first got its answer, not a probe each.
+        assert len(probed) == 1 and time.monotonic() - started < 0.5
+        monkeypatch.setattr(servers.model, "UNANSWERED_S", 0)
+        with pytest.raises(servers.NoBackend):
+            await mgr.run_inference("m", "text-generation", chat("hi"))
+        assert len(probed) == 2
+
+    run(scenario)

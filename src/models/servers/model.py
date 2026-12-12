@@ -8,6 +8,7 @@ the in-process model itself. probe() for the /admin page too.
 import asyncio
 import contextlib
 import logging
+import time
 from dataclasses import asdict, dataclass
 from typing import Any
 from collections.abc import Callable
@@ -28,6 +29,13 @@ logger = logging.getLogger(__name__)
 PROBE_TIMEOUT = 5.0
 # Seconds a client is told to wait before asking again for a model its backend cannot serve now.
 RETRY_AFTER = 30.0
+# Seconds an entry whose backend a slow probe found unavailable (a server that does not answer, up to PROBE_TIMEOUT)
+# is refused for that without a probe: the requests that waited behind the probe get its answer, not a probe each.
+# A quick answer (a refused key, an unknown model) is not kept: a key saved then counts at once.
+UNANSWERED_S = PROBE_TIMEOUT
+SLOW_PROBE_S = 1.0
+# Entry ID -> (when a slow probe found it unavailable, the entry as it was, what was found).
+_unavailable: dict[str, tuple[float, ServerSpec, Probe]] = {}
 
 
 class NoBackend(CapacityError):
@@ -164,6 +172,20 @@ async def _probe_same(spec: ServerSpec, checked: Probe, engines: dict[str, Engin
     return checked
 
 
+async def _probe_once(spec: ServerSpec) -> Probe:
+    """``probe(spec)``, or what a slow one found unavailable less than UNANSWERED_S ago, the entry unchanged."""
+    seen = _unavailable.get(spec.model_id)
+    if seen is not None and seen[1] == spec and time.monotonic() - seen[0] < UNANSWERED_S:
+        return seen[2]
+    started = time.monotonic()
+    found = await probe(spec)
+    if found.state == "unavailable" and time.monotonic() - started >= SLOW_PROBE_S:
+        _unavailable[spec.model_id] = (time.monotonic(), spec, found)
+    else:
+        _unavailable.pop(spec.model_id, None)
+    return found
+
+
 async def probe(spec: ServerSpec, engines: dict[str, Engine] | None = None) -> Probe:
     """Whether the entry's backend can serve it now, the way a load finds out. Nothing starts. ``engines``: those to
     make its command with, when not the ones in effect (/admin's Test reads the file as it is now)."""
@@ -212,7 +234,7 @@ class ServerModel(BaseModel):
         """What runs the entry's backend and its size: a ServerModel for a server, the in-process model itself for a
         hub backend. NoBackend when the backend cannot serve it now (see the package's docstring)."""
         spec = _specs[model_id]
-        found = await probe(spec)
+        found = await _probe_once(spec)
         if found.state == "unavailable":
             raise NoBackend(f"{model_id}: {found.label} cannot serve it now ({found.detail})", RETRY_AFTER)
         backend = filled(spec, _providers, _engines)

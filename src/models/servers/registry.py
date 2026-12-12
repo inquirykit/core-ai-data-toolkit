@@ -90,12 +90,15 @@ def apply(providers: dict[str, Provider], specs: dict[str, ServerSpec], engines:
 
 @contextmanager
 def restored() -> Iterator[None]:
-    """When the block ends, the entries and providers in effect are those of when it began, served again: tests serve
-    their own entries this way."""
+    """When the block ends, the entries and providers in effect are those of when it began, served again, and no probe
+    is remembered: tests serve their own entries this way."""
+    from .model import _unavailable
+
     saved_specs, saved_providers, saved_engines = dict(_specs), dict(_providers), dict(_engines)
     try:
         yield
     finally:
+        _unavailable.clear()
         _specs.clear()
         _specs.update(saved_specs)
         _providers.clear()

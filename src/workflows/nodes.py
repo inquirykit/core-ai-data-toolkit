@@ -37,7 +37,6 @@ from core.text import file_text
 from db.tables import MAX_K
 from models import contracts, registry
 
-from .scripts import ScriptFailed
 
 logger = logging.getLogger(__name__)
 
@@ -569,10 +568,7 @@ async def _check_search(step: Step) -> None:
 
 async def _nearest(step: Step, items: list[Row]) -> Outputs:
     s, tables = step.settings, step.runner.tables
-    try:  # the table may have changed since the run started
-        model = await _searched_model(step)
-    except (Refused, NotFound) as e:
-        raise NodeFailed(step.id, str(e)) from None
+    model = await _searched_model(step)  # the table may have changed since the run started
     # As many texts at once as the model takes, so the batcher embeds them in full batches.
     width = step.runner.manager.width(model, "embedding")
 
@@ -722,11 +718,8 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
     keep = s.mode == "page"
     sent = [{**({f: row.get(f) for f in s.fields} if s.fields else fields_of(row)),
              **({"_row": row["_row"]} if keep else {})} for row in items]
-    try:
-        harness = await step.scope.keep(step.id, lambda: host.start(s.code, s.env, s.timeout_s))
-        out = await harness.page(sent, s.timeout_s)
-    except ScriptFailed as e:
-        raise NodeFailed(step.id, str(e)) from None
+    harness = await step.scope.keep(step.id, lambda: host.start(s.code, s.env, s.timeout_s))
+    out = await harness.page(sent, s.timeout_s)
     if s.mode == "map":
         if not isinstance(out, list) or len(out) != len(items):
             given = f"{len(out)} results" if isinstance(out, list) else type(out).__name__

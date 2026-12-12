@@ -1247,3 +1247,17 @@ def test_a_trigger_too_long_for_a_schedule_is_refused_before_anything_is_saved(c
                                             trigger={"cron": every_minute}))
     assert r.status_code == 422 and len(every_minute) > 120
     assert name not in {w["name"] for w in client.get("/workflows").json()["workflows"]}
+
+
+def test_an_expression_that_fails_on_a_row_fails_its_node_and_the_run_at_once(client, tickets):
+    """length() of a field a row lacks: a dry run answers 400 naming the node, and a run fails, not tried again on
+    its retries, which would meet the same row."""
+    assert client.put("/db/wf/tickets/9", json={"domain": "nobody.example"}).status_code == 201  # no body
+    body = spec([read(), {"id": "I", "type": "if", "settings": {"condition": "length(body) > `3`"}},
+                 write("K", "long")], [edge("A", "I"), edge("I", "K", "true")])
+    dry = client.post("/workflows/dry-run", json={"spec": body})
+    assert dry.status_code == 400 and dry.json()["detail"].startswith("Node 'I': JMESPathTypeError"), dry.text
+    run_id = client.post(f"/workflows/{client.post('/workflows', json=body).json()['id']}/run", json={}).json()["id"]
+    run = finished(client, run_id)
+    assert run["status"] == "failed" and "Node 'I': JMESPathTypeError" in run["error"]
+

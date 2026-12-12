@@ -51,14 +51,14 @@ import logging
 from typing import Any
 from collections.abc import Awaitable, Callable
 
-from core.errors import Conflict, Forbidden, NotFound, Unavailable
+from core.errors import Conflict, Forbidden, NotFound, ServiceError, Unavailable
 from db.graph import GraphStore
 from models import ModelManager
 from models.events import on_behalf
 from tasks.runner import ON_BUSY, QUEUED, Kind, TaskFailed, TaskRunner
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
-from .nodes import NODE_TYPES, NodeFailed, Scope, Step
+from .nodes import NODE_TYPES, NodeFailed, Scope, Step, described
 from .scripts import ScriptHost
 from .spec import Graph, WorkflowSpec
 from .store import WorkflowStore
@@ -375,7 +375,16 @@ class WorkflowRunner:
         for id in graph.order:
             items = inbox[id]
             step = Step(id, graph.settings[id], graph, self, write, run=run, client=client, scope=scope)
-            outputs = await NODE_TYPES[graph.nodes[id].type].run(step, items)
+            try:
+                outputs = await NODE_TYPES[graph.nodes[id].type].run(step, items)
+            except (NodeFailed, Unavailable, Forbidden, Conflict):
+                raise
+            except (ServiceError, ValueError) as e:
+                # Whose an error is, in one place: a row's the node catches (nodes.each); a busy service, a refused
+                # model and a "not now" are the run's; any other refusal, or a value an expression could not use, is
+                # the node's.
+                said = str(e) if isinstance(e, ServiceError) else described(e)
+                raise NodeFailed(id, said.removeprefix(f"Node {id!r}: ")) from e
             failed = outputs.get("error", [])
             stats = {"rows_in": len(items), "rows_out": sum(len(v) for k, v in outputs.items() if k != "error"),
                      "failed": len(failed), "error": failed[0]["_error"]["message"] if failed else None}

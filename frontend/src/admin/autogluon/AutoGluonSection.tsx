@@ -22,7 +22,7 @@ import { DetailSkeleton, LoadedCard, Pager, useCursorPages } from "../layout";
 import { autogluonFromHash, autogluonHref, ENV, headlineScore, KIND_LABEL, newHref, predictorOf, scoreText, SETUP_JOB, TRAIN_JOB, type Predictor } from "./autogluon";
 import { NewPredictor } from "./AutoGluonNew";
 import { PredictorPage } from "./AutoGluonPredictor";
-import { isActive, pollInterval } from "../../shared/tasks";
+import { isActive, POLL_ACTIVE_MS, pollInterval } from "../../shared/tasks";
 import { JOB_CHANGES } from "../../shared/keys";
 
 export function AutoGluonSection() {
@@ -46,9 +46,6 @@ export function AutoGluonSection() {
 }
 
 // ------------------------------------------------------------------ setup
-/** How often the install is looked at while it runs. */
-const SETUP_POLL_MS = 2000;
-
 /**
  * AutoGluon's environment, installed (or updated) by the setup-env job: a button that queues it, then the job's
  * progress and log until it ends. Nothing installs unless the button is clicked.
@@ -57,7 +54,7 @@ function EnvSetup(props: { update: boolean; onReady(): void }) {
   const client = useApi();
   const latest = client.useQuery("get", "/jobs", { params: { query: { job: [SETUP_JOB], limit: 5 } } }, {
     select: (d) => d.jobs.find((j) => j.params.name === ENV) ?? null,
-    ...poll((d?: { jobs: Job[] }) => (d?.jobs.some((j) => j.params.name === ENV && isActive(j)) ? SETUP_POLL_MS : 0)),
+    ...poll((d?: { jobs: Job[] }) => (d?.jobs.some((j) => j.params.name === ENV && isActive(j)) ? POLL_ACTIVE_MS : 0)),
   });
   const job = latest.data ?? null;
   const running = Boolean(job && isActive(job));
@@ -65,7 +62,7 @@ function EnvSetup(props: { update: boolean; onReady(): void }) {
   useReloadOn(running, props.onReady);
   const log = client.useQuery("get", "/jobs/{id}/log", { params: { path: { id: job?.id ?? "" }, query: { tail: 4000 } }, parseAs: "text" }, {
     enabled: running,
-    ...poll(running ? SETUP_POLL_MS : 0),
+    ...poll(running ? POLL_ACTIVE_MS : 0),
   });
 
   const start = useAction(

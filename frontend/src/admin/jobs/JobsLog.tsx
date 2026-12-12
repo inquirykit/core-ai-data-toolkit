@@ -8,10 +8,7 @@ import { useApi } from "../../shared/api";
 import { CodeBlock, Notice, StatusBadge } from "../../shared/components";
 import { errorText, poll, useReloadOn } from "../../shared/query";
 import type { Job } from "../../shared/types";
-import { isActive } from "../../shared/tasks";
-
-/** A running job's log is fetched again this often while its dialog is open. */
-const LOG_POLL_MS = 2000;
+import { isActive, POLL_ACTIVE_MS } from "../../shared/tasks";
 
 /** A job's log, fetched again every few seconds while it runs. ``job`` is the row from the list, when it is in it. */
 export function LogDialog(props: { id: string; job: Job | undefined; onClose(): void }) {
@@ -24,7 +21,7 @@ export function LogDialog(props: { id: string; job: Job | undefined; onClose(): 
   const live = job ? isActive(job) : true;
 
   // Plain text, not JSON; polled while the job runs, and read once more when it ends.
-  const log = client.useQuery("get", "/jobs/{id}/log", { params: { path: { id } }, parseAs: "text" }, poll(live ? LOG_POLL_MS : 0));
+  const log = client.useQuery("get", "/jobs/{id}/log", { params: { path: { id } }, parseAs: "text" }, poll(live ? POLL_ACTIVE_MS : 0));
   useReloadOn(live, log.refetch);
   const text = log.data ?? null;
   const error = errorText(fetched.error) || errorText(log.error);

@@ -38,14 +38,13 @@ import {
 } from "./autogluon";
 import { ForecastChart, ImportanceChart, LeaderboardChart } from "./AutoGluonCharts";
 import { DataPicker } from "./AutoGluonData";
-import { isActive } from "../../shared/tasks";
+import { isActive, POLL_ACTIVE_MS } from "../../shared/tasks";
 import { JOB_CHANGES } from "../../shared/keys";
 
-const LIVE_MS = 2000;
 
 export function PredictorPage({ id }: { id: string }) {
   const client = useApi();
-  const job = client.useQuery("get", "/jobs/{id}", { params: { path: { id } } }, poll((d?: Job) => (d && isActive(d) ? LIVE_MS : 0)));
+  const job = client.useQuery("get", "/jobs/{id}", { params: { path: { id } } }, poll((d?: Job) => (d && isActive(d) ? POLL_ACTIVE_MS : 0)));
   if (job.error) return <Notice notice={{ text: errorText(job.error), kind: "error" }} />;
   if (!job.data) return <DetailSkeleton />;
   const predictor = predictorOf(job.data);
@@ -117,7 +116,7 @@ function HeaderCard({ predictor }: { predictor: Predictor }) {
 function useLog(job: Job) {
   const client = useApi();
   const live = isActive(job);
-  const log = client.useQuery("get", "/jobs/{id}/log", { params: { path: { id: job.id }, query: { tail: 20000 } }, parseAs: "text" }, poll(live ? LIVE_MS : 0));
+  const log = client.useQuery("get", "/jobs/{id}/log", { params: { path: { id: job.id }, query: { tail: 20000 } }, parseAs: "text" }, poll(live ? POLL_ACTIVE_MS : 0));
   useReloadOn(live, log.refetch);
   return log.data ?? "";
 }
@@ -322,7 +321,7 @@ function PredictFileCard({ predictor }: { predictor: Predictor }) {
   // This predictor's own (its job ID is their ref), the newest first.
   const jobs = client.useQuery("get", "/jobs", { params: { query: { job: [PREDICT_JOB], ref: predictor.id, limit: PREDICT_LIMIT } } }, {
     select: (d) => d.jobs,
-    ...poll((d?: { jobs: Job[] }) => (d?.jobs.some(isActive) ? LIVE_MS : 0)),
+    ...poll((d?: { jobs: Job[] }) => (d?.jobs.some(isActive) ? POLL_ACTIVE_MS : 0)),
   });
   const run = useAction(
     async () => {

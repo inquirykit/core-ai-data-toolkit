@@ -3,6 +3,7 @@
 
 import type { Schemas } from "../../../shared/api";
 import { fmtInt } from "../../../shared/format";
+import { isActive } from "../../../shared/tasks";
 import type { Status } from "../../../shared/types";
 import type { FieldInfo } from "../data";
 
@@ -62,8 +63,7 @@ export function distanceMeaning(similarity: string | null | undefined): string {
 export type VectorFillState = Schemas["VectorFillState"];
 
 /** A fill queued or running: its table's schema page asks again until it ends. */
-export const filling = (state: Pick<VectorFillState, "task"> | undefined): boolean =>
-  state?.task?.status === "queued" || state?.task?.status === "running";
+export const filling = (state: Pick<VectorFillState, "task"> | undefined): boolean => Boolean(state?.task && isActive(state.task));
 
 /** How a table's vectors stand: its fill under way or failed, else how many rows still have none. */
 export function fillStatus(state: Pick<VectorFillState, "missing" | "task">): Status {

@@ -1,6 +1,7 @@
 // What a bucket's page (DataBucket.tsx) says of its files and of their copies at its remote.
 
 import type { Schemas } from "../../../shared/api";
+import { isActive } from "../../../shared/tasks";
 import type { Status } from "../../../shared/types";
 
 /** A file of a bucket: its row (id, name, size, sha256, content_type, created, copied); its bytes are downloaded. */
@@ -42,7 +43,7 @@ export function copyBehind(state: Pick<BucketRemote, "remote" | "waiting" | "tas
 }
 
 /** A copy that is queued or running: the bucket's page asks again until it ends. */
-export const copying = (state: Pick<BucketRemote, "task"> | undefined): boolean => state?.task?.status === "queued" || state?.task?.status === "running";
+export const copying = (state: Pick<BucketRemote, "task"> | undefined): boolean => Boolean(state?.task && isActive(state.task));
 
 /** A file's Copied cell: when it reached the remote, "waiting" until then, "–" in a bucket without a remote. */
 export function copiedCell(file: Pick<BucketFile, "copied">, remote: string | null, ago: (ts: number) => string): string {

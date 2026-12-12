@@ -6,12 +6,15 @@
 // null]) to X, keeping the outer title, description and default; a default of
 // null is dropped, since a field left unset is left out of what the form sends
 // and the server fills in its default. An array of choices (items with an
-// enum) is a set, so it gets uniqueItems, which the form edits as checkboxes.
+// enum) is a set, so it gets uniqueItems, which the form edits as checkboxes. A
+// field of any value ({}) gets its name as its title, since RJSF draws none.
 //
 // uiDefaults gives every field of a schema its editor by its shape, so a field
 // added to a Pydantic model shows up in its form with nothing else to write: a
 // dict of strings is rows of key and value, any other object without declared
-// properties is JSON, a set of choices is checkboxes, a constant is hidden.
+// properties is JSON, and so is a value of any type or of several (a table
+// action's parameter for a field of no one type), a set of choices is
+// checkboxes, a constant is hidden.
 import type { RJSFSchema, UiSchema } from "@rjsf/utils";
 
 /** The node ``ref`` ("#/components/schemas/X", "#/$defs/X") points at in ``root``. */
@@ -52,7 +55,8 @@ export function formSchema(schema: RJSFSchema, root: RJSFSchema = schema, depth 
   delete out.$defs;
   if (isSchema(out.properties)) {
     out.properties = Object.fromEntries(
-      Object.entries(out.properties).map(([name, p]) => [name, isSchema(p) ? formSchema(p, root, depth + 1) : p]),
+      // A field of any value ({}) gets its name as its title: RJSF draws no field for a schema with no keys.
+      Object.entries(out.properties).map(([name, p]) => [name, !isSchema(p) ? p : Object.keys(p).length ? formSchema(p, root, depth + 1) : { title: name }]),
     );
   }
   if (isSchema(out.items)) {
@@ -69,12 +73,18 @@ export function formSchema(schema: RJSFSchema, root: RJSFSchema = schema, depth 
 
 const isDict = (s: RJSFSchema) => s.type === "object" && !isSchema(s.properties);
 
+/** A value of any type ({}) or of several (type: [...]), which no other editor takes. */
+const isAnyValue = (s: RJSFSchema) =>
+  Array.isArray(s.type) ||
+  (s.type === undefined && s.enum === undefined && !isSchema(s.properties) && !["anyOf", "oneOf", "allOf", "$ref"].some((k) => k in s));
+
 /** The editor of each field of ``schema`` (made plain by formSchema) that its shape calls for. */
 export function uiDefaults(schema: RJSFSchema): UiSchema {
   if (schema.const !== undefined) return { "ui:widget": "hidden" };
   // Python (a Script node's code): the code editor. Text of another kind of its own (a SQL query): a box of lines.
   if (schema.type === "string" && schema.contentMediaType === "text/x-python") return { "ui:field": "code", "ui:options": { language: "python" } };
   if (schema.type === "string" && typeof schema.contentMediaType === "string") return { "ui:widget": "textarea", "ui:options": { rows: 6 } };
+  if (isAnyValue(schema)) return { "ui:field": "json" };
   if (isDict(schema)) {
     const values = schema.additionalProperties;
     return isSchema(values) && values.type === "string" ? { "ui:field": "keyValue" } : { "ui:field": "json" };

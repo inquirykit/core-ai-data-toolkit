@@ -56,7 +56,7 @@ export function GrantsEditor({ form, onChange }: { form: GrantsForm; onChange(fo
               A table (<code>docs.notes</code>), a workspace (<code>docs.*</code>) or every one (<code>*.*</code>); entries add up, and a table no
               entry names is shut. Listing a workspace, transactions, edges and the graph, views and <code>_expand</code> take the workspace's
               entry. <code>docs._evidence</code> is the workspace's evidence. Act runs the table's actions: all of them, or those named
-              beside it.
+              beside it; one on a row answers the row, so it takes Read too, and one that makes a row takes Act alone.
             </p>
           </>
         )}

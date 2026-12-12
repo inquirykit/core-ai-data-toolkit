@@ -53,7 +53,7 @@ describe("formSchema", () => {
 });
 
 describe("uiDefaults", () => {
-  it("edits each field by its shape: dicts of strings as rows, other dicts as JSON, sets as checkboxes, constants hidden, a kind of text as lines, Python in the code editor", () => {
+  it("edits each field by its shape: dicts of strings as rows, other dicts and values of any type as JSON, sets as checkboxes, constants hidden, a kind of text as lines, Python in the code editor", () => {
     const schema = formSchema({
       type: "object",
       properties: {
@@ -67,9 +67,13 @@ describe("uiDefaults", () => {
         name: { type: "string" },
         query: { type: "string", contentMediaType: "application/sql" },
         code: { type: "string", contentMediaType: "text/x-python" },
+        anything: {},
+        named: { title: "Named" },
+        scalar: { type: ["string", "number", "boolean", "null"] },
       },
     });
     expect(schema.properties!.inputs).toMatchObject({ uniqueItems: true });
+    expect(schema.properties!.anything).toEqual({ title: "anything" }); // RJSF draws no field of {}
     expect(uiDefaults(schema)).toEqual({
       kind: { "ui:widget": "hidden" },
       headers: { "ui:field": "keyValue" },
@@ -79,6 +83,9 @@ describe("uiDefaults", () => {
       backends: { items: { env: { "ui:field": "keyValue" } } },
       query: { "ui:widget": "textarea", "ui:options": { rows: 6 } },
       code: { "ui:field": "code", "ui:options": { language: "python" } },
+      anything: { "ui:field": "json" },
+      named: { "ui:field": "json" },
+      scalar: { "ui:field": "json" },
     });
   });
 });

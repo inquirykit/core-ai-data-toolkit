@@ -337,14 +337,17 @@ test("a table's action is saved on its Actions page and run on a row", async ({ 
   });
   await opens(seen, "Make a row by a create action", async () => {
     await page.goto(`/admin${dataHash({ workspace: "smoke_actions", table: "posts", view: "actions" })}`);
-    await page.getByLabel("Actions", { exact: true }).fill('{"view": {"inc": {"views": 1}}, "add": {"create": true, "set": {"id": "made", "views": 0}}}');
+    await page.getByLabel("Actions", { exact: true }).fill('{"view": {"inc": {"views": 1}}, "add": {"create": true, "set": {"id": "made", "views": 0, "title": {"$param": "title"}}}}');
     await page.getByRole("button", { name: "Save actions" }).click();
     await expect(page.getByText("Saved the actions of posts.")).toBeVisible();
     await page.getByRole("combobox", { name: "Action" }).click();
     await page.getByRole("option", { name: "add" }).click();
     await expect(page.getByLabel("Row id")).toHaveCount(0);
+    // title is no declared field, so its parameter takes any value: text not JSON is that text.
+    await page.getByLabel("title", { exact: true }).fill("Hello");
     await page.getByRole("button", { name: "Make a row" }).click();
     await expect(page.getByText('"id": "made"')).toBeVisible();
+    await expect(page.getByText('"title": "Hello"')).toBeVisible();
   });
 });
 

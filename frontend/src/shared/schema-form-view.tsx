@@ -127,8 +127,9 @@ function KeyValueField({ formData, onChange, fieldPathId, schema, uiSchema, name
 const jsonText = (value: unknown) => (value === undefined || value === null ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2));
 
 /**
- * JSON in the code editor, for an object without declared fields. Text that is not JSON goes to the form as it is,
- * so the schema (which wants an object) refuses it and the form cannot be sent with it; blank is unset.
+ * JSON in the code editor, for an object without declared fields or a value of any type. Text that is not JSON goes
+ * to the form as it is: a text, where any value is taken; where an object is wanted the schema refuses it, and the
+ * form cannot be sent with it. Blank is unset.
  */
 function JsonField({ formData, onChange, fieldPathId, schema, uiSchema, name, readonly, disabled, rawErrors }: FieldProps) {
   const options = getUiOptions(uiSchema);

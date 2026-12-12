@@ -21,7 +21,7 @@ take no gate: their tables change only as the store declares them
 import functools
 import json
 import logging
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from typing import Any
 from collections.abc import Iterator, Sequence
@@ -34,7 +34,7 @@ from .actions import ActionSpec, check_actions, check_adds, described, saved
 from .engine import Clash, Conn, Gate, conflicted, db_message, on_pool, quote, retried
 from .workspaces import Workspaces
 from .schema import (column_type, edges_of, fts_schema, row_type, row_type_name,
-    BUCKET, check_name, Conflict, EMPTY, INDEXABLE, NotFound, observe, TableError, TABLES, TableSchema)
+    BUCKET, check_name, Conflict, EMPTY, INDEXABLE, NotFound, observe, REF, TableError, TABLES, TableSchema)
 
 logger = logging.getLogger(__name__)
 
@@ -378,9 +378,13 @@ class Ddl(Workspaces):
         options never change: it is removed (its vectors with it) and added again. A bucket's schema never changes
         (TableError); a table becomes one only as ``_create_table`` makes it. It holds the table's gate alone from
         the rows' check to the commit, so no write slips between them, and the workspace's ref lock, as what is
-        joined may change (refs.py)."""
+        joined may change (refs.py). The gates of the tables a new ref names, whose writes take no ref lock while no
+        ref joins them, it holds alone too: a row deleted there meanwhile would be missed by the check of the refs."""
         self._check_owner(workspace, [table], owner, rows=False)
-        with self._schema_lock, self._ref_lock(workspace), self._gate(workspace, table).alone():
+        with self._schema_lock, self._ref_lock(workspace), ExitStack() as gates:
+            named = {f.to for f in new.fields.values() if f.type == REF and self._has(workspace, f.to)}
+            for name in sorted({table} | (named - self._joined(workspace))):
+                gates.enter_context(self._gate(workspace, name).alone())
             if self._has(workspace, table) and self._schema(workspace, table).bucket:
                 raise TableError(f"{workspace}/{table} is a bucket: its fields are fixed "
                                  f"({', '.join(BUCKET.fields)}), and only its file routes write its rows")

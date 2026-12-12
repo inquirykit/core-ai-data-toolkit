@@ -237,6 +237,48 @@ def test_a_delete_and_a_write_naming_its_row_never_both_commit(own_db):
     assert len(orders) + (20 - len(customers)) == 20
 
 
+def test_a_ref_declared_as_a_row_it_names_is_deleted_waits_and_is_refused(own_db, monkeypatch):
+    """The new ref's check of the rows would read before the delete commits, and writes of a table no ref joins yet
+    take no ref lock: the schema change holds that table's gate alone, so it waits for the delete, then finds the
+    row gone."""
+    import threading
+
+    from db.graph import GraphStore
+    from db.tables import Field, TableError, make_schema
+
+    store = GraphStore(own_db)
+    store._create_workspace("w")
+    store._insert("w", "customers", {"id": "c"})
+    store._insert("w", "orders", {"id": "o", "customer": "c"})
+    inside, go, out = threading.Event(), threading.Event(), []
+    delete_ids = store._delete_ids
+
+    def paused(*args):
+        inside.set()
+        go.wait(5)
+        return delete_ids(*args)
+
+    def declare():
+        try:
+            store._set_schema("w", "orders", make_schema([Field("customer", "ref", to="customers")]))
+            out.append("declared")
+        except TableError:
+            out.append("refused")
+
+    monkeypatch.setattr(store, "_delete_ids", paused)
+    deleting = threading.Thread(target=store._transaction, args=("w",), kwargs={"deletes": {"customers": ["c"]}})
+    deleting.start()
+    assert inside.wait(5)  # the delete's transaction is open
+    declaring = threading.Thread(target=declare)
+    declaring.start()
+    declaring.join(0.3)
+    assert declaring.is_alive(), "the schema change waits for the delete"
+    go.set()
+    deleting.join(5)
+    declaring.join(5)
+    assert out == ["refused"]
+
+
 def test_a_workspace_with_refs_is_dropped_whole(client):
     assert client.post("/db", json={"name": "refs_drop"}).status_code == 201
     assert client.post("/db/refs_drop", json={"name": "a"}).status_code == 201

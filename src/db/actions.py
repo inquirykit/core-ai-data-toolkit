@@ -120,12 +120,13 @@ def resolved(action: ActionSpec, given: dict[str, Any],
         if isinstance(value, dict):
             return {k: timed(v) for k, v in value.items()}
         if isinstance(value, list):
-            return [timed(v) for v in value]
+            # A list field's items are of its type.
+            return [timed(v, whole) for v in value]
         return value
 
     def integer(key: str) -> bool:
         f = schema.fields.get(key.split(":")[0])
-        return f is not None and f.type == "integer" and not f.list
+        return f is not None and f.type == "integer"
 
     when = {k: timed(v, integer(k)) for k, v in substitute(action.if_, params).items()}
     patch = {k: timed(v, integer(k)) for k, v in substitute(action.set, params).items()}

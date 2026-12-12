@@ -18,7 +18,7 @@ ACTIONS = {
                "set": {"title": {"$param": "title"}}},
     "rate": {"params": {"type": "object", "properties": {"by": {"type": "number"}}},
              "if": {"status:ne": "archived"}, "inc": {"score": {"$param": "by"}}},
-    "close": {"if": {"due:lte": {"$now": True}}, "set": {"closed_at": {"$now": True}}},
+    "close": {"if": {"due:lte": {"$now": True}}, "set": {"closed_at": {"$now": True}, "stamps": [{"$now": True}]}},
 }
 
 
@@ -29,7 +29,8 @@ def client():
         fields = [{"name": "title", "type": "string"}, {"name": "status", "type": "string"},
                   {"name": "views", "type": "integer"}, {"name": "likes", "type": "integer"},
                   {"name": "score", "type": "number"}, {"name": "published_at", "type": "number"},
-                  {"name": "due", "type": "integer"}, {"name": "closed_at", "type": "integer"}]
+                  {"name": "due", "type": "integer"}, {"name": "closed_at", "type": "integer"},
+                  {"name": "stamps", "type": "integer", "list": True}]
         assert c.post(f"/db/{WS}", json={"name": "posts", "fields": fields}).status_code == 201
         r = c.put(f"/db/{WS}/posts/_actions", json={"actions": ACTIONS})
         assert r.status_code == 200, r.text
@@ -120,6 +121,7 @@ def test_the_time_is_whole_seconds_for_an_integer_field(client):
     r = act(client, "p11", "close")
     assert r.status_code == 200, r.text
     assert isinstance(r.json()["closed_at"], int) and abs(r.json()["closed_at"] - time.time()) < 60
+    assert r.json()["stamps"] == [r.json()["closed_at"]]
     post(client, "p12", due=int(time.time()) + 3600)
     assert act(client, "p12", "close").status_code == 409
 

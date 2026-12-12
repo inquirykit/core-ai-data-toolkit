@@ -630,24 +630,25 @@ class EvalStore(DocumentStore):
             "status": status, "error": error, "duration_ms": float(duration_ms), "cold": bool(cold),
         }
 
-    async def add_items(self, run_id: str, items: list[dict[str, Any]]) -> None:
+    async def add_items(self, run_id: str, items: list[dict[str, Any]]) -> int:
         """Store a page of the run's answers in one transaction (about 25 times faster than one each), which is all
         a page's recording takes: the run's counts are its items' (``_counted``). Not those of examples deleted
         meanwhile: an example's items go with it (``delete_example``). Each item is ``example_id``, ``output``,
-        ``status``, ``duration_ms``, ``cold`` and ``error``."""
-        if items:
-            await self._run(self._add_items, run_id, items)
+        ``status``, ``duration_ms``, ``cold`` and ``error``. How many it stored."""
+        return await self._run(self._add_items, run_id, items) if items else 0
 
-    def _add_items(self, run_id: str, items: list[dict[str, Any]]) -> None:
+    def _add_items(self, run_id: str, items: list[dict[str, Any]]) -> int:
         db = self._db()
         docs = [self._item(run_id, **item) for item in items]
 
-        def work() -> None:
+        def work() -> int:
             kept = {r["id"] for r in db.rows(f"SELECT id FROM {EXAMPLE} WHERE id = ANY($ids)",
                                              {"ids": [d["example_id"] for d in docs]})}
-            self._t.write_rows(db, WORKSPACE, "items", [d for d in docs if d["example_id"] in kept])
+            stored = [d for d in docs if d["example_id"] in kept]
+            self._t.write_rows(db, WORKSPACE, "items", stored)
+            return len(stored)
 
-        self._commit(db, work)
+        return self._commit(db, work)
 
     def _items(self, run_id: str, examples: list[str] | None = None, limit: int | None = None,
                after: tuple | None = None) -> tuple[list[dict[str, Any]], tuple | None]:

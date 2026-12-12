@@ -216,12 +216,14 @@ def test_a_schedules_ask_that_joins_a_task_makes_it_the_schedules(store):
         tasks.add(Kind("fill", run=lambda task: asyncio.sleep(0), one_per_ref=True))
         first = await tasks.submit("fill", ref="a")
         again = await tasks.submit("fill", ref="a", schedule_id="s1")
+        active = await store.active_for_schedule("s1")
         later = await tasks.submit("fill", ref="a", schedule_id="s2")
-        return first, again, later, await store.active_for_schedule("s1")
+        return first, again, later, active, await store.active_for_schedule("s2")
 
-    first, again, later, active = asyncio.run(scenario())
+    first, again, later, active, newer = asyncio.run(scenario())
     assert again["id"] == first["id"] and again["schedule_id"] == "s1" and [t["id"] for t in active] == [first["id"]]
-    assert later["schedule_id"] == "s1"  # a task already a schedule's stays that one's
+    # Another schedule's ask (the trigger removed and made again, its old schedule gone) makes it that one's.
+    assert later["schedule_id"] == "s2" and [t["id"] for t in newer] == [first["id"]]
 
 
 def test_a_one_per_ref_task_the_service_stops_under_is_not_queued_again_behind_a_newer_one(store):

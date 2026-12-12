@@ -195,8 +195,8 @@ class TaskStore(DocumentStore):
         one, is the task instead, and it does the work as asked now: what an earlier run of it kept (``state``) is
         dropped, since that run read an older input, and it goes at the more urgent of the two priorities. Its wait
         for a retry and the retries it spent stay, so asks that keep coming (a bucket's changes) do not undo the
-        backoff. A schedule's ask makes a task that was no schedule's its own, so the schedule's next tick sees it
-        still going and leaves it alone: a task whose state each tick dropped would redo the same pages, each a
+        backoff. A schedule's ask makes the task its own, so the schedule's next tick sees it still going and leaves it
+        alone: a task whose state each tick dropped would redo the same pages, each a
         checkpoint of work done (``progressed``), and never run out of retries. Looked for and written in one transaction under the write lock, as ``settle`` decides a retry: no two
         of a ref ever wait."""
         doc = {"id": id, "kind": kind, "priority": priority, "ref": ref, "model_id": model_id, "job": job,
@@ -212,7 +212,7 @@ class TaskStore(DocumentStore):
                 if queued is not None:
                     urgent = max(priority, queued["priority"], key=PRIORITIES.__getitem__)
                     db.execute(f"UPDATE {TASK} SET state = NULL, priority = $priority, "
-                               "schedule_id = coalesce(schedule_id, $schedule) WHERE id = $id",
+                               "schedule_id = coalesce($schedule, schedule_id) WHERE id = $id",
                                {"priority": urgent, "schedule": schedule_id, "id": queued["id"]})
                     return queued["id"]
             self._t.write_row(db, WORKSPACE, "tasks", doc)

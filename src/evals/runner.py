@@ -457,8 +457,7 @@ class RunExecutor:
             answer = request.result()
             items.append({"example_id": example["id"], "output": answer["output"], "status": answer["status"],
                           "duration_ms": answer["ms"], "cold": answer["cold"], "error": answer["error"]})
-        await self.store.add_items(run_id, items)
-        return len(items)
+        return await self.store.add_items(run_id, items)
 
     async def _answer(self, run: dict[str, Any], example: dict[str, Any]) -> dict[str, Any]:
         """One example sent to the run's model: its output, or its error, and how long it took (its batch's time).

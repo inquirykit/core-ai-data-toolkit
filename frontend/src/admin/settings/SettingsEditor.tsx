@@ -13,8 +13,10 @@ import { ConfirmButton, SubmitButton } from "../../shared/components";
 import { LoadedCard } from "../layout";
 import { editableRows, inputText, parsed, waiting, type SettingRow, type SettingValue } from "./settings";
 import { key } from "../../shared/api";
+import { CATALOG, MODELS_LIST } from "../../shared/keys";
 
-const CHANGES = [key("/admin/config"), ["admin", "start"], key("/admin/stats")] as const;
+// ALLOWED_MODELS changes the models listed.
+const CHANGES = [key("/admin/config"), ["admin", "start"], key("/admin/stats"), CATALOG, MODELS_LIST] as const;
 // How long a restart may take before the page stops waiting for it.
 const RESTART_WAIT_MS = 180_000;
 

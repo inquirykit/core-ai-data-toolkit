@@ -14,7 +14,7 @@ import type { ModelServerProbe, ModelServers } from "./servers";
 import { entryForm, entryFromForm, formKey, ORIGIN, serversHash, validateEntry, type EntryForm } from "./servers";
 import { BackendEditor } from "./ServersBackendEditor";
 import { CodeEditor } from "../../shared/code-editor";
-import { MODEL_SERVERS } from "../../shared/keys";
+import { ENTRY_CHANGES } from "../../shared/keys";
 import type { SchemaFormHandle } from "../../shared/schema-form";
 
 /**
@@ -68,7 +68,7 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
       if (saved) setForm(entryForm(saved, id));
       return id;
     },
-    { notice: true, invalidates: [MODEL_SERVERS] },
+    { notice: true, invalidates: ENTRY_CHANGES },
   );
   // A new one is shown from the list, so it opens once the list has loaded again.
   const submit = async (event: FormEvent) => {
@@ -85,7 +85,7 @@ export function EntryEditor(props: { data: ModelServers; loaded: ModelServerInfo
       if (revert) setForm(entryForm(loaded.file_entry!, loaded.model_id));
       else location.hash = serversHash({ view: "overview" });
     },
-    { failed: () => `Could not ${loaded?.origin === "replaced" ? "revert" : "delete"} ${loaded?.model_id}`, invalidates: [MODEL_SERVERS] },
+    { failed: () => `Could not ${loaded?.origin === "replaced" ? "revert" : "delete"} ${loaded?.model_id}`, invalidates: ENTRY_CHANGES },
   );
 
   // A task no server elsewhere answers (a classifier) runs here: its backend is an in-process one.

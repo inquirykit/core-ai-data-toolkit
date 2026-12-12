@@ -68,7 +68,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
             "completion_tokens": "INTEGER",
             "tags": "VARCHAR[]",           # X-Trace-Tag, X-Session-Id (models/events.py)
             "session": "VARCHAR",
-            "backend": "VARCHAR",          # the backend of a model server entry that answered
+            "backend": "VARCHAR",          # what served a model server entry
             "source": "VARCHAR",           # where it came from: api, admin, data, workflow, eval (models/events.py)
             "key_id": "VARCHAR",           # the client key that sent it (access/keys.py), when one did
             "inputs": "INTEGER",           # what its model worked through: an embedding's texts, a batch's inputs

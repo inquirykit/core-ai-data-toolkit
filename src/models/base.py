@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 _MISSING = object()
 
 
-class TryNextBackend(RuntimeError):
+class LoadAgain(RuntimeError):
     """This instance of the model cannot serve the request, but a fresh one may: a model server that went away before
     the request reached it, or whose entry changed meanwhile, or a predictor process that stopped. The manager drops
     the instance and tries the request once more with a fresh one (see models/servers/model.py)."""

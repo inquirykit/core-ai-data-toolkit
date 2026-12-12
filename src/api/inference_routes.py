@@ -57,7 +57,7 @@ class InferenceResponse[T](BaseModel):
     model_used: str
     processing_time: float
     cold_start: bool = Field(False, description="True when this request had to load the model first")
-    backend: str | None = Field(None, description="Which backend of a model server answered, e.g. \"ollama: qwen3.5:4b\"")
+    backend: str | None = Field(None, description="What served a model server entry, e.g. \"ollama: qwen3.5:4b\"")
     revision: str | None = Field(None, description="The Hub commit of the weights that answered; null when they "
                                                       "are not from the Hub cache")
     trace_id: str | None = Field(None, description="This request's trace (GET /admin/traces/{id}), when tracing is on")
@@ -71,7 +71,7 @@ class BatchInferenceResponse[T](BaseModel):
     model_used: str
     processing_time: float
     cold_start: bool = Field(False, description="True when this request had to load the model first")
-    backend: str | None = Field(None, description="Which backend of a model server answered, e.g. \"ollama: qwen3.5:4b\"")
+    backend: str | None = Field(None, description="What served a model server entry, e.g. \"ollama: qwen3.5:4b\"")
     revision: str | None = Field(None, description="The Hub commit of the weights that answered; null when they "
                                                       "are not from the Hub cache")
     trace_ids: list[str] = Field(

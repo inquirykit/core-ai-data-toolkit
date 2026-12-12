@@ -15,7 +15,7 @@ from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from .. import memory
-from ..base import BaseModel, Resolved, TryNextBackend
+from ..base import BaseModel, Resolved, LoadAgain
 from ..cache import CapacityError
 from . import processes
 from .entries import Backend, Engine, Kind, ServerSpec, filled, provider_key, same_problem, without_credentials
@@ -399,12 +399,12 @@ class ServerModel(BaseModel):
             # Nothing reached the server: it went away (Ollama quit, say). The cache drops this instance and the
             # manager retries the request once, which loads the entry again (and finds it gone, or back).
             self.ended = "gone"
-            raise TryNextBackend(f"{self.model_id}: {self.server.label()} stopped answering ({e})") from e
+            raise LoadAgain(f"{self.model_id}: {self.server.label()} stopped answering ({e})") from e
         except (httpx.RemoteProtocolError, httpx.ReadError) as e:
             if self.ended or not self.is_loaded:
                 # Another request found the server gone or the entry changed, and the cache dropped this instance, closing its
                 # connections under this one (``ended`` is put back once it is unloaded): on, as that one went.
-                raise TryNextBackend(f"{self.model_id}: {self.server.label()} was dropped meanwhile") from e
+                raise LoadAgain(f"{self.model_id}: {self.server.label()} was dropped meanwhile") from e
             await self._seen_ending()
             raise
         except CannotServe as e:
@@ -423,11 +423,11 @@ class ServerModel(BaseModel):
         model it does not have), but it may be this request's own (a moderation 403, an image it cannot find). So
         nothing is ended, and one request cannot take the model from every client: this one is refused as NoBackend
         (503), naming what the server answered, which stops an eval run or a workflow's page rather than fail each
-        row. Unless the entry was edited meanwhile: then the request goes to it as it is now (``TryNextBackend``)."""
+        row. Unless the entry was edited meanwhile: then the request goes to it as it is now (``LoadAgain``)."""
         said = f"{self.model_id}: {self.server.label()} cannot serve it ({e})"
         if not self._as_loaded():
             self.ended = "reconfigured"
-            return TryNextBackend(f"{said}; the entry has changed since")
+            return LoadAgain(f"{said}; the entry has changed since")
         return NoBackend(said, RETRY_AFTER)
 
     def _as_loaded(self) -> bool:

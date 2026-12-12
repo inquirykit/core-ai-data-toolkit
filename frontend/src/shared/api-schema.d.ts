@@ -4934,7 +4934,7 @@ export interface components {
         CustomBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -4986,7 +4986,7 @@ export interface components {
         CustomInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -5201,7 +5201,7 @@ export interface components {
         DecisionBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -5253,7 +5253,7 @@ export interface components {
         DecisionInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -5472,7 +5472,7 @@ export interface components {
         EmbeddingBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -5524,7 +5524,7 @@ export interface components {
         EmbeddingInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -7785,7 +7785,7 @@ export interface components {
         QuestionAnsweringBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -7837,7 +7837,7 @@ export interface components {
         QuestionAnsweringInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -8193,7 +8193,7 @@ export interface components {
         RerankBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -8245,7 +8245,7 @@ export interface components {
         RerankInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -9256,7 +9256,7 @@ export interface components {
         SpeechToTextBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -9308,7 +9308,7 @@ export interface components {
         SpeechToTextInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -9590,7 +9590,7 @@ export interface components {
         TabularPredictionBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -9642,7 +9642,7 @@ export interface components {
         TabularPredictionInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -9823,7 +9823,7 @@ export interface components {
         TextClassificationBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -9875,7 +9875,7 @@ export interface components {
         TextClassificationInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -9949,7 +9949,7 @@ export interface components {
         TextGenerationBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -10001,7 +10001,7 @@ export interface components {
         TextGenerationInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -10186,7 +10186,7 @@ export interface components {
         TimeseriesForecastBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -10238,7 +10238,7 @@ export interface components {
         TimeseriesForecastInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -10335,7 +10335,7 @@ export interface components {
         TokenClassificationBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -10387,7 +10387,7 @@ export interface components {
         TokenClassificationInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -10715,7 +10715,7 @@ export interface components {
         UntypedBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -10759,7 +10759,7 @@ export interface components {
         UntypedInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -11062,7 +11062,7 @@ export interface components {
         VisionLanguageBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -11114,7 +11114,7 @@ export interface components {
         VisionLanguageInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -11570,7 +11570,7 @@ export interface components {
         ZeroShotClassificationBatchInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**
@@ -11622,7 +11622,7 @@ export interface components {
         ZeroShotClassificationInferenceResponse: {
             /**
              * Backend
-             * @description Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
              */
             backend?: string | null;
             /**

@@ -25,7 +25,7 @@ from core.config import Config
 from core import PROJECT_ROOT
 from core.errors import Refused, Unavailable
 from models import BaseModel, ModelCard, register, trained
-from models.base import TryNextBackend
+from models.base import LoadAgain
 from models.contracts import TaskInput, TaskOutput, define_task
 
 # The model ID the AutoGluon jobs write in their result (jobs/autogluon/_common.py; tests/test_trained_models.py ties
@@ -152,7 +152,7 @@ class AutoGluonPredictor(BaseModel):
         if self.out_of_step or self.process.returncode is not None:
             # Stopped while this request waited its turn (the one before it was cancelled), or crashed: the manager
             # drops it and serves this request with a new one.
-            raise TryNextBackend(f"{self.model_id}: its process has stopped; starting another")
+            raise LoadAgain(f"{self.model_id}: its process has stopped; starting another")
         payload = request.model_dump(mode="json")
         try:
             self.process.stdin.write(json.dumps(payload).encode() + b"\n")

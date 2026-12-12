@@ -87,7 +87,7 @@ class LoadedModel(Out):
     pinned: bool
     # "in-process", or "server" for a model with its own server process
     kind: str
-    # Which backend of a model server answers, e.g. "ollama: qwen3.5:4b"; None for other models
+    # What serves a model server entry, e.g. "ollama: qwen3.5:4b"; None for other models
     backend: str | None = None
     # The server elsewhere that answers it, e.g. "ollama" or "gpu-box:8000"; None when it runs on this machine
     upstream: str | None = None
@@ -218,7 +218,7 @@ class RequestRow(Out):
     trace_id: str | None
     tags: list[str]
     session: str | None
-    # Which backend of a model server answered, e.g. "ollama: qwen3.5:4b"
+    # What served a model server entry, e.g. "ollama: qwen3.5:4b"
     backend: str | None
     # Where it came from: api (an app), admin (the playground, /admin), data (a /db table), workflow, eval
     source: str | None = None

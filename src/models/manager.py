@@ -16,7 +16,7 @@ from core.config import Config
 from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
 from core.priorities import HIGH
 from . import device as devices, hub, memory, registry, contracts
-from .base import BaseModel, NullMonitor, Resolved, TryNextBackend
+from .base import BaseModel, NullMonitor, Resolved, LoadAgain
 from .cache import CapacityError, Entry, ModelCache
 from .events import Call, ClientLeft, ModelState, RequestContext, RequestEvent, Sink, request_context
 
@@ -338,7 +338,7 @@ class ModelManager:
                     # Overloaded (503) if it would wait for the model longer than MODEL_WAIT_TIMEOUT.
                     results = await entry.line.run(requests, call, context.priority, grouped)
                     break
-                except TryNextBackend as e:
+                except LoadAgain as e:
                     # Its server went away before the request reached it, or its entry changed meanwhile: once more,
                     # on an instance loaded anew. Twice is the service's, not this request's (503).
                     if attempt == 2:
@@ -374,7 +374,7 @@ class ModelManager:
             "processing_time": time.time() - start_time,
             # True when this request had to load the model first.
             "cold_start": cold,
-            # Which backend of a model server answered; None for other models.
+            # What served a model server entry; None for other models.
             "backend": backend,
             # The Hub commit of the weights that answered; None when they are not from the Hub cache.
             "revision": revision,

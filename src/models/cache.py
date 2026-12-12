@@ -228,7 +228,7 @@ class ModelCache:
 
         ``create`` resolves the unloaded model: what runs it and the memory it
         will need (``BaseModel.resolve``). It may raise (an unsupported model,
-        a model server entry no backend can serve now) before anything is
+        a model server entry whose server cannot serve it now) before anything is
         evicted. The caller must ``checkin`` the entry when done.
         ``on_load(model, seconds)`` is told about each load. ``priority``
         (models/events.py) is how urgent the request is when it has to wait

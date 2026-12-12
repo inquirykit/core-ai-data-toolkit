@@ -1374,9 +1374,10 @@ curl -X POST localhost:8000/db/blog/posts/p1/_actions/publish
   what holds it, so a parameter an `if` takes must be required or have a
   default. `{"$now": true}` is the time of the run, in seconds (whole ones
   for an integer field).
-- An action that only adds is one update in place: the row keeps its write
-  number, so a workflow that reads only new rows does not take a counted row
-  again. A table's actions run one at a time, so no count is lost.
+- An action that only adds leaves the row its write number, so a workflow
+  that reads only new rows does not take a counted row again. A table's
+  actions run one at a time, and one that meets another write of its row
+  runs again, so no count is lost.
 - A client key runs them when granted `act` on the table (and `read`, as the
   row is answered): a key may count views without being able to write the
   rows. `GET .../_actions` lists them. A schema put keeps them, and is refused

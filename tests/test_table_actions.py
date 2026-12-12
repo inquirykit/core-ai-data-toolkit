@@ -86,6 +86,35 @@ def test_counts_at_once_are_all_kept(client):
     assert (row["views"], row["likes"]) == (150, 150)
 
 
+def test_counts_are_kept_while_the_row_is_written_otherwise(client):
+    # A table with an index: DuckDB does not see an UPDATE in place clash with a write of the whole row there, and
+    # counts were lost (about one in fifteen) while the row was patched or merged.
+    fields = [{"name": "title", "type": "string", "indexed": True}, {"name": "views", "type": "integer"}]
+    assert client.post(f"/db/{WS}", json={"name": "ranked", "fields": fields}).status_code == 201
+    assert client.put(f"/db/{WS}/ranked/_actions", json={"actions": {"view": ACTIONS["view"]}}).status_code == 200
+    assert client.put(f"/db/{WS}/ranked/r1", json={"title": "t"}).status_code in (200, 201)
+    counted, patched = [], []
+
+    def run(i):
+        for n in range(30):
+            if i % 2:
+                r = client.post(f"/db/{WS}/ranked/r1/_actions/view")
+                counted.append(r.status_code)
+            else:
+                r = client.patch(f"/db/{WS}/ranked/r1", json={"title": f"t{i}-{n}", f"f{i}_{n}": n})
+                patched.append((r.status_code, f"f{i}_{n}"))
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    row = client.get(f"/db/{WS}/ranked/r1").json()
+    # A clash past its retries is a 409, said; what was answered 200 is all there.
+    assert row["views"] == counted.count(200) > 0
+    assert all(field in row for status, field in patched if status == 200)
+
+
 def test_the_time_is_whole_seconds_for_an_integer_field(client):
     post(client, "p11", due=int(time.time()) - 10)
     r = act(client, "p11", "close")

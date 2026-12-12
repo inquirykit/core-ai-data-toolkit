@@ -229,18 +229,19 @@ class Rows(Workspaces):
         params["rest"] = rests
         return f"INSERT INTO {row_type(workspace, table)} ({', '.join(names)}) SELECT {', '.join(columns)}", names, params
 
-    def _put(self, db: Conn, workspace: str, table: str, rows: Sequence[Row]) -> None:
+    def _put(self, db: Conn, workspace: str, table: str, rows: Sequence[Row], renumber: bool = True) -> None:
         """Store the rows whole, each replacing any with its id: of rows sharing an id the last, at its place (a
         statement may not change a row twice), so it ends as one write after another would leave it. A unique value
         is checked once the whole statement is in, not row by row: rows handing values on among themselves (a takes
-        b's, b a new one) are stored, where one write after another would have refused the first."""
+        b's, b a new one) are stored, where one write after another would have refused the first. A row replaced
+        keeps its write number (``_seq``) without ``renumber``: an action's count, which is no new row."""
         last: dict[str, Row] = {}
         for row in reversed(rows):
             last.setdefault(row["id"], row)
         if not last:
             return
         insert, names, params = self._encoded(workspace, table, list(reversed(last.values())))
-        updates = ", ".join(f"{n} = excluded.{n}" for n in names if n != "id")
+        updates = ", ".join(f"{n} = excluded.{n}" for n in names if n != "id" and (renumber or n != "_seq"))
         db.execute(f"{insert} ON CONFLICT (id) DO UPDATE SET {updates}", params)
 
     def _add(self, db: Conn, workspace: str, table: str, row: Row) -> None:
@@ -684,10 +685,10 @@ class Rows(Workspaces):
 
     async def act(self, workspace: str, table: str, row_id: str, name: str, given: dict[str, Any]) -> dict[str, Any]:
         """Run the table's action ``name`` on the row, with the parameters ``given``, and return the row: NotFound
-        for no row or action, Conflict when the row does not meet its ``if``. One that only adds (``inc``) is one
-        UPDATE in place, which keeps the row's write number, so a counter is no change to a workflow reading new
-        rows or to the full-text index; one that sets fields writes the row as a patch does. A table's actions run
-        one at a time, so none undoes another's count."""
+        for no row or action, Conflict when the row does not meet its ``if``. The row is written as a patch writes
+        it; one that only adds (``inc``) keeps the row's write number, so a counter is no change to a workflow
+        reading new rows or to the full-text index. A table's actions run one at a time, so none undoes another's
+        count; a write of the row some other way meanwhile is a clash, and the action runs again (``retried``)."""
         await self._loaded_now()
         schema = self._schema(workspace, table)
         action = schema.actions.get(name) if self._has(workspace, table) else None
@@ -725,13 +726,13 @@ class Rows(Workspaces):
             row = merge_patch(current, patch)
             row.update({f: (row.get(f) or 0) + v for f, v in inc.items()})
             row = check_row({**row, "id": row_id}, schema)
+            # Written whole, as any write is, even for counts alone: DuckDB does not see an UPDATE in place of a row
+            # clash with another write's upsert of it when the table has an index, and one of the two was lost
+            # (a count, or a PATCH's fields). Counts alone keep the row's write number: no new row to a workflow
+            # reading new ones, nor to the full-text index.
+            self._put(db, workspace, table, [row], renumber=bool(patch))
             if patch:
-                self._put(db, workspace, table, [row])
                 self._settle_refs(db, workspace, {table: [row_id]}, {})
-            elif inc:
-                # Only counts: their columns updated in place, so the row keeps its write number, and its vector.
-                db.execute(f"UPDATE {t} SET {', '.join(f'{quote(f)} = $i{n}' for n, f in enumerate(inc))} WHERE id = $id",
-                           {**{f"i{n}": row[f] for n, f in enumerate(inc)}, "id": row_id})
         return ordered(row)
 
     @retried

@@ -1385,8 +1385,11 @@ curl -X POST localhost:8000/db/blog/posts/0193…/_actions/publish
   for an integer field).
 - An action is checked against the table when it is saved, and `400` names
   one that could never run: a value that does not fit its field, a field a
-  strict table lacks, a create that leaves out a required field. A schema
-  put keeps the actions, and is refused while one would no longer fit.
+  strict table lacks, a create that leaves out a required field, a parameter
+  used where values of two types go. A schema put keeps the actions and is
+  refused only while an `inc` would add to a field no longer a number, so a
+  field can be added, made required or renamed first, and the actions
+  changed after (a run of one left behind is a `400` naming what is wrong).
 - An action that only adds leaves the row its write number, so a workflow
   that reads only new rows does not take a counted row again. A table's
   actions run one at a time, and one that meets another write of its row

@@ -30,7 +30,7 @@ import duckdb
 
 from core.errors import TooLarge, Unavailable
 
-from .actions import ActionSpec, check_actions, described, saved
+from .actions import ActionSpec, check_actions, check_adds, described, saved
 from .engine import Clash, Conn, Gate, conflicted, db_message, on_pool, quote, retried
 from .workspaces import Workspaces
 from .schema import (column_type, edges_of, fts_schema, row_type, row_type_name,
@@ -389,7 +389,7 @@ class Ddl(Workspaces):
             old = self._schema(workspace, table)
             # Whether a table is a graph table is settled when it is made; its actions change on their own.
             new = replace(new, graph=old.graph, actions=old.actions)
-            check_actions(new.actions, new)
+            check_adds(new.actions, new)
             if new.bucket and not old.bucket and (old != replace(EMPTY, graph=old.graph)
                                                   or self._count(workspace, table)):
                 raise TableError(f"{workspace}/{table} is a table already: only a new table is made a bucket")

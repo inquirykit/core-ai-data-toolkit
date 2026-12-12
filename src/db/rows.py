@@ -614,13 +614,17 @@ class Rows(Workspaces):
 
     # ----------------------------------------------------------------- writes
     @retried
-    def _insert(self, workspace: str, table: str, row: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
+    def _insert(self, workspace: str, table: str, row: dict[str, Any], *, owner: str | None = None,
+                action: str | None = None) -> dict[str, Any]:
         """Add a new row; Conflict if its id (or a unique field's value) is taken. Its table is made if missing, and
-        dropped again if the write fails (``_making``)."""
+        dropped again if the write fails (``_making``). One a create ``action`` makes is refused when the table no
+        longer has it: it was dropped (and made again here) or changed while the run waited."""
         self._check_owner(workspace, [table], owner)
         schema = self._schema(workspace, table) if self._has(workspace, table) else EMPTY
         check_row(row, schema)
         with self._making(workspace, [table], [], owner), self._writing(workspace, [table]) as db:
+            if action is not None and not getattr(self._schema(workspace, table).actions.get(action), "create", False):
+                raise NotFound(f"{workspace}/{table} has no action {action!r}: it was dropped or changed meanwhile")
             self._fits(workspace, {table: [row]}, {table: schema})
             if self._get(workspace, table, row["id"], db) is not None:
                 raise Conflict(f"Row {row['id']!r} already exists in {workspace}/{table}; PUT replaces it")
@@ -630,9 +634,9 @@ class Rows(Workspaces):
         return ordered(row)
 
     async def insert(self, workspace: str, table: str, row: dict[str, Any], *,
-                     owner: str | None = None) -> dict[str, Any]:
+                     owner: str | None = None, action: str | None = None) -> dict[str, Any]:
         row = (await self._embedded(workspace, {table: [row]}, owner))[table][0]
-        return await self._run(functools.partial(self._insert, workspace, table, row, owner=owner))
+        return await self._run(functools.partial(self._insert, workspace, table, row, owner=owner, action=action))
 
     @retried
     def _upsert(self, workspace: str, table: str, row: dict[str, Any], *, owner: str | None = None) -> bool:
@@ -703,7 +707,7 @@ class Rows(Workspaces):
         await self._loaded_now()
         action, schema = self._action(workspace, table, name, create=True)
         _, row, _ = resolved(action, given, schema)
-        return await self.insert(workspace, table, {"id": new_id, **row})
+        return await self.insert(workspace, table, {"id": new_id, **row}, action=name)
 
     async def act(self, workspace: str, table: str, row_id: str, name: str, given: dict[str, Any]) -> dict[str, Any]:
         """Run the table's action ``name`` on the row, with the parameters ``given``, and return the row: NotFound

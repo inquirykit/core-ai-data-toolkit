@@ -224,6 +224,10 @@ def test_a_condition_takes_only_a_parameter_it_always_has():
     ActionSpec.model_validate({**spec(), "params": {**spec()["params"], "required": ["owner"]}})
     with pytest.raises(ValidationError):
         ActionSpec.model_validate({"inc": {"views": {"$param": 5}}})
+    with pytest.raises(ValidationError, match="required"):  # a property schema of true
+        ActionSpec.model_validate({**spec(), "params": {"type": "object", "properties": {"owner": True}}})
+    with pytest.raises(ValidationError, match="param"):  # a $param naming no parameter, where it could be a value
+        ActionSpec.model_validate({"set": {"meta": {"$param": ["a"]}}})
 
 
 def test_a_refused_put_makes_no_table(client):
@@ -269,12 +273,42 @@ def test_a_param_not_declared_is_required_and_of_its_fields_type(client):
     assert run("finish").json()["done"] is True
 
 
+def test_a_param_of_a_field_of_no_one_type(client):
+    from db.actions import SCALAR
+    actions = {"note": {"if": {"meta": {"$param": "kind"}}, "set": {"extra": {"$param": "extra"}}},
+               "needs": {"params": {"type": "object", "required": ["title"]}, "set": {"title": {"$param": "title"}}}}
+    r = client.put(f"/db/{WS}/notes/_actions", json={"actions": actions})
+    assert r.status_code == 200, r.text
+    params = r.json()["params"]
+    # A condition compares a filter's value; an undeclared field takes any value; required names one once.
+    assert params["note"]["properties"] == {"kind": SCALAR, "extra": {}}
+    assert params["needs"]["required"] == ["title"]
+
+
+def test_a_create_action_dropped_while_it_waited_makes_no_table(client, monkeypatch):
+    tables = app_module.app.state.tables
+    actions = {"add": {"create": True, "set": {"title": {"$param": "title"}}}}
+    assert client.put(f"/db/{WS}/gone/_actions", json={"actions": actions}).status_code == 200
+    embedded = tables._embedded
+
+    async def dropping(workspace, puts, owner, **kw):
+        await tables.drop_table(WS, "gone")
+        return await embedded(workspace, puts, owner, **kw)
+
+    monkeypatch.setattr(tables, "_embedded", dropping)
+    r = client.post(f"/db/{WS}/gone/_actions/add", json={"params": {"title": "x"}})
+    assert r.status_code == 404, r.text
+    assert "gone" not in [t["name"] for t in client.get(f"/db/{WS}").json()["tables"]]
+
+
 # ------------------------------------------------------------ checked when saved
 @pytest.mark.parametrize("action, says", [
     ({"set": {"views": "many"}}, "views"),                       # a value not of its field's type
     ({"set": {"title": {"$now": True}}}, "time"),                # the time in a text field
     ({"set": {"title": None, "x": 1}, "if": {"views": "x"}}, "views"),  # a condition not of its field's type
     ({"set": {"published_at": [1]}}, "published_at"),           # a list in a number field
+    ({"set": {"status": {"$param": "v"}, "views": {"$param": "v"}}}, "$param v"),  # one parameter, two types
+    ({"if": {"stamps": {"$param": "v"}}, "set": {"stamps": {"$param": "v"}}}, "$param v"),  # an item and a list
 ])
 def test_an_action_that_could_never_run_is_refused_when_saved(client, action, says):
     r = client.put(f"/db/{WS}/posts/_actions", json={"actions": {**ACTIONS, "bad": action}})
@@ -291,9 +325,15 @@ def test_a_strict_table_refuses_an_action_on_a_field_it_lacks(client):
         assert r.status_code == 400, (action, r.text)
     good = {"create": True, "set": {"title": {"$param": "title"}, "status": "new"}}
     assert client.put(f"/db/{WS}/strict/_actions", json={"actions": {"add": good}}).status_code == 200
-    # A schema change the action no longer fits is refused.
-    r = client.put(f"/db/{WS}/strict/_schema", json={"strict": True, "fields": [fields[0]]})
-    assert r.status_code == 400 and "add" in r.json()["detail"]
+    # A field is made required before the action sets it: a run meanwhile says what is missing.
+    owner = {"name": "owner", "type": "string", "required": True}
+    r = client.put(f"/db/{WS}/strict/_schema", json={"strict": True, "fields": [*fields, owner]})
+    assert r.status_code == 200, r.text
+    r = client.post(f"/db/{WS}/strict/_actions/add", json={"params": {"title": "x"}})
+    assert r.status_code == 400 and "owner" in r.json()["detail"]
+    good["set"]["owner"] = {"$param": "owner"}
+    assert client.put(f"/db/{WS}/strict/_actions", json={"actions": {"add": good}}).status_code == 200
+    assert client.post(f"/db/{WS}/strict/_actions/add", json={"params": {"title": "x", "owner": "o"}}).status_code == 201
 
 
 # ------------------------------------------------------------ create actions

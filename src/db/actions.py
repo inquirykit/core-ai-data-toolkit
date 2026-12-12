@@ -12,7 +12,9 @@ number fields, a field with no value counting as 0), and ``if`` (filters as the 
 A run's parameters are those ``$param`` names: each is required, of the type of the field it goes into
 (``params_of``). ``params``, a JSON Schema of an object as views take (core/params.py), is needed only to say more of
 one: its bounds, its default, its values, or that it may be left out. What can be checked of an action against the
-table is checked when it is saved (``check_actions``), and again when the table's schema changes. rows.py runs them.
+table is checked when it is saved (``check_actions``); a change of the table's schema is checked only against what
+``inc`` adds to (``check_adds``), so a field can be added, made required or renamed before the actions name it, and
+an action it leaves behind is refused as it runs. rows.py runs them.
 """
 
 import copy
@@ -26,7 +28,7 @@ from core.bodies import NoExtra
 from core.errors import Refused
 from core.params import EMPTY_PARAMS, check_params_schema, declared, param_refs, substitute, values
 
-from .schema import FIELD, FILTER, MAX_NAME, NAME, REF, TableError, TableSchema, check_id, filter_by
+from .schema import FIELD, FILTER, MAX_NAME, NAME, REF, VECTOR, TableError, TableSchema, check_id, filter_by
 from .schema import Field as Column
 
 MAX_ACTIONS = 50
@@ -37,6 +39,8 @@ ID = Column("id", "string")
 PARAM_TYPES: dict[str, dict[str, Any]] = {"string": {"type": "string"}, REF: {"type": "string", "minLength": 1},
                                           "integer": {"type": "integer"}, "number": {"type": "number"},
                                           "boolean": {"type": "boolean"}, "object": {"type": "object"}}
+# What a condition compares a field of no one type with (an undeclared, any or object field's): a filter's value.
+SCALAR = {"type": ["string", "number", "boolean", "null"]}
 
 FieldName = Annotated[str, Field(pattern=FIELD.pattern)]
 ActionName = Annotated[str, Field(min_length=1, max_length=MAX_NAME, pattern=NAME.pattern)]
@@ -48,6 +52,13 @@ def _number(value: Any) -> bool:
 
 def _param(value: Any) -> bool:
     return isinstance(value, dict) and set(value) == {"$param"} and isinstance(value["$param"], str)
+
+
+def _bad_param(value: Any) -> bool:
+    """Whether ``value`` holds a ``$param`` that names no parameter (``{"$param": 1}``)."""
+    if isinstance(value, dict):
+        return "$param" in value and not _param(value) or any(_bad_param(v) for v in value.values())
+    return isinstance(value, list) and any(_bad_param(v) for v in value)
 
 
 class ActionSpec(NoExtra):
@@ -81,6 +92,8 @@ class ActionSpec(NoExtra):
             raise ValueError("An action never changes a row's id")
         if "id" in self.inc:
             raise ValueError("An action never changes a row's id")
+        if _bad_param([self.if_, self.set, self.inc]):
+            raise ValueError('A parameter is {"$param": "<name>"}, a name of letters, digits and _')
         both = sorted(set(self.set) & set(self.inc))
         if both:
             raise ValueError(f"{both[0]} is both set and added to")
@@ -93,8 +106,8 @@ class ActionSpec(NoExtra):
         # A condition left out when its parameter is not given would let a run past it. One params does not declare
         # is required.
         properties, required = self.params.get("properties", {}), self.params.get("required", [])
-        optional = [p for p in param_refs(self.if_)
-                    if p in properties and p not in required and "default" not in properties[p]]
+        optional = [p for p in param_refs(self.if_) if p in properties and p not in required
+                    and not (isinstance(properties[p], dict) and "default" in properties[p])]
         if optional:
             raise ValueError(f"if takes {optional[0]!r}: make it required, or give it a default")
         return self
@@ -106,25 +119,30 @@ def _item(schema: TableSchema, name: str) -> dict[str, Any]:
     return copy.deepcopy(PARAM_TYPES.get(f.type, {})) if f is not None else {}
 
 
+def _compared(schema: TableSchema, name: str) -> dict[str, Any]:
+    """What a condition on the field compares it with: an item's value, or a filter's for a field of no one type."""
+    kind = _item(schema, name)
+    return kind if kind.get("type") not in (None, "object") else copy.deepcopy(SCALAR)
+
+
 def _value(schema: TableSchema, name: str) -> dict[str, Any]:
-    """What the field holds (a list of items, for a list field), as a JSON Schema."""
+    """What the field holds (a list of items, for a list field; numbers, for a vector), as a JSON Schema."""
     f = schema.fields.get(name)
-    if f is not None and f.list:
-        return {"type": "array", "items": _item(schema, name)}
+    if f is not None and (f.list or f.type == VECTOR):
+        return {"type": "array", "items": {"type": "number"} if f.type == VECTOR else _item(schema, name)}
     return _item(schema, name)
 
 
-def params_of(action: ActionSpec, schema: TableSchema) -> dict[str, Any]:
-    """The parameters a run of the action takes: its ``params``, and each ``$param`` they do not declare, required
-    and of the type of what it goes into (the field it sets, the field a condition compares, a number for ``inc``;
-    any value within an object)."""
+def _implied(action: ActionSpec, schema: TableSchema) -> dict[str, list[dict[str, Any]]]:
+    """Each ``$param`` that ``params`` does not declare, with what each place it goes into takes, in order (``if``,
+    ``set``, ``inc``): a field's type, a filter's value, a number for ``inc``, any value within an object."""
     names = set(declared(action.params))
-    implied: dict[str, dict[str, Any]] = {}
+    implied: dict[str, list[dict[str, Any]]] = {}
 
     def imply(value: Any, kind: dict[str, Any]) -> None:
         if _param(value):
             if value["$param"] not in names:
-                implied.setdefault(value["$param"], kind)
+                implied.setdefault(value["$param"], []).append(kind)
         elif isinstance(value, list):
             for v in value:
                 imply(v, kind.get("items", {}) if kind.get("type") == "array" else {})
@@ -133,22 +151,39 @@ def params_of(action: ActionSpec, schema: TableSchema) -> dict[str, Any]:
                 imply(v, {})
 
     for key, v in action.if_.items():
-        imply(v, _item(schema, key.split(":")[0]))
+        imply(v, _compared(schema, key.split(":")[0]))
     for name, v in action.set.items():
         imply(v, _value(schema, name))
     for name, v in action.inc.items():
         imply(v, _item(schema, name) or {"type": "number"})
+    return implied
+
+
+def _shape(kind: dict[str, Any]) -> str:
+    """What a value ``kind`` takes is, in words: ``integer``, ``list of string``, ``string or number``."""
+    t = kind.get("type")
+    if t == "array":
+        return f"list of {_shape(kind.get('items') or {})}"
+    return " or ".join(t) if isinstance(t, list) else str(t or "any")
+
+
+def params_of(action: ActionSpec, schema: TableSchema) -> dict[str, Any]:
+    """The parameters a run of the action takes: its ``params``, and each ``$param`` they do not declare, required
+    and of the type of what it goes into (``_implied``: the first place's that says one)."""
+    implied = {name: next((k for k in kinds if k), {}) for name, kinds in _implied(action, schema).items()}
     if not implied:
         return action.params
+    required = action.params.get("required", [])
     return {**action.params, "properties": {**action.params.get("properties", {}), **implied},
-            "required": [*action.params.get("required", []), *implied]}
+            "required": [*required, *(name for name in implied if name not in required)]}
 
 
 def check_actions(actions: dict[str, ActionSpec], schema: TableSchema) -> None:
     """TableError, naming the action, unless every action fits the table, so none is saved that fails every run:
     ``inc`` adds to declared integer or number fields (a whole number to an integer one); a value ``set`` or ``if``
     gives fits its declared field; a strict table has every field either names; a create sets every required field;
-    and its parameters are a valid params schema."""
+    a ``$param`` params does not declare goes where values of one type go; and its parameters are a valid params
+    schema."""
     if len(actions) > MAX_ACTIONS:
         raise TableError(f"At most {MAX_ACTIONS} actions a table")
     for name, action in actions.items():
@@ -156,8 +191,23 @@ def check_actions(actions: dict[str, ActionSpec], schema: TableSchema) -> None:
             check_inc(schema, action.inc)
             _check_set(schema, action)
             _check_if(schema, action.if_)
+            for param, kinds in _implied(action, schema).items():
+                shapes = list(dict.fromkeys(_shape(k) for k in kinds if k))
+                if len(shapes) > 1:
+                    raise TableError(f"$param {param} goes where values differ ({shapes[0]}, {shapes[1]}): "
+                                     "use two parameters, or declare it in params")
             check_params_schema(params_of(action, schema))
         except (TableError, ValueError) as e:
+            raise TableError(f"Action {name}: {e}") from None
+
+
+def check_adds(actions: dict[str, ActionSpec], schema: TableSchema) -> None:
+    """TableError, naming the action, unless what each ``inc`` adds to is a declared integer or number field of
+    ``schema``: what a change of the table's schema is checked against."""
+    for name, action in actions.items():
+        try:
+            check_inc(schema, action.inc)
+        except TableError as e:
             raise TableError(f"Action {name}: {e}") from None
 
 
@@ -216,8 +266,8 @@ def _check_if(schema: TableSchema, conditions: dict[str, Any]) -> None:
             if schema.strict:
                 raise TableError(f"if {key}: not a field of this table, whose schema is strict")
             continue
-        if not _param(value):
-            filter_by(name, f, 0 if value == NOW else value)
+        # A parameter's value is checked as it runs; a field no filter takes (a vector) is refused now.
+        filter_by(name, f, None if _param(value) else 0 if value == NOW else value)
 
 
 def saved(actions: dict[str, ActionSpec]) -> dict[str, dict[str, Any]]:

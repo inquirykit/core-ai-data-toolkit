@@ -792,7 +792,7 @@ def test_a_fill_that_meets_a_busy_model_is_tried_again(client, docs, monkeypatch
     fields.append({"name": "v", "type": "vector", "model": "kw:embed", "from": "text"})
     assert client.put("/db/vectors/busy/_schema", json={"fields": fields}).status_code == 200
     state = fill_ended(client, "busy")
-    assert refused and state["task"]["status"] == "succeeded" and state["task"]["retried"] == 1
+    assert refused and state["task"]["status"] == "succeeded" and state["task"]["retried"] == 0
     assert state["task"]["result"] == {"filled": 2, "too_long": 0}
 
 

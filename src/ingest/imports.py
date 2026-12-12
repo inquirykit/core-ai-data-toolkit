@@ -240,7 +240,8 @@ class Imports:
                     _note(errors, line)
                 done += len(batch)
                 await self.tasks.checkpoint(task["id"], {"done": done, **counts, "errors": errors}, reader.fraction(),
-                                            f"{counts['written']} rows written, {counts['skipped']} skipped")
+                                            f"{counts['written']} rows written, {counts['skipped']} skipped",
+                                            progressed=True)
         except ServiceError as e:
             written = f"{e} ({counts['written']} rows written before)"
             raise TaskFailed(written, retry=isinstance(e, (Unavailable, Conflict))) from None

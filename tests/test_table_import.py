@@ -247,7 +247,7 @@ class Tasks:
     async def stoppable(self, task, work):
         return await work
 
-    async def checkpoint(self, id, state, fraction=None, message=None):
+    async def checkpoint(self, id, state, fraction=None, message=None, progressed=False):
         self.checkpoints += 1
         if self.checkpoints == self.fail_at:
             raise RuntimeError("the service stopped")
@@ -316,7 +316,8 @@ def test_an_import_that_meets_a_busy_model_goes_on_from_its_last_batch(own_db, t
         return done, await tables.count("default", "busy")
 
     done, count = asyncio.run(scenario())
-    assert done["status"] == "succeeded" and done["retried"] == 1 and count == 5
+    # Tried again, and its batches after gave it its retries back.
+    assert done["status"] == "succeeded" and done["retried"] == 0 and count == 5
 
 
 async def _ended(tasks, id):

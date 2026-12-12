@@ -302,7 +302,7 @@ class WorkflowRunner:
                                      "rows") from e
                 _add_counts(state, counts)
                 state.update(cursor=last, rows=state["rows"] + len(rows), pages=state["pages"] + 1)
-                await self.tasks.checkpoint(run_id, state, None, f"{state['rows']} rows")
+                await self.tasks.checkpoint(run_id, state, None, f"{state['rows']} rows", progressed=True)
         except Exception:
             # Failed or cancelled: the pages it did are written, so the next run (or a retry) goes on after them.
             if source.only_new and await self.store.advance(workflow_id, state["cursor"], state["found"]):

@@ -79,5 +79,5 @@ class VectorFill:
                     "too_long": done["too_long"] + page["too_long"]}
             read = done["filled"] + done["too_long"]
             await self.tasks.checkpoint(task["id"], done, min(read / total, 1.0) if total else None,
-                                        f"{done['filled']} rows embedded")
+                                        f"{done['filled']} rows embedded", progressed=True)
         return {"filled": done["filled"], "too_long": done["too_long"]}

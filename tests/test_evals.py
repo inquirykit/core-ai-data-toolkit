@@ -1505,6 +1505,50 @@ def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_is_trie
     assert resumed["status"] == "succeeded" and items == [(f"q{i}", "ok") for i in range(5)]
 
 
+def test_a_run_a_busy_model_stops_at_every_page_ends_while_each_try_answers_one(own_db, monkeypatch):
+    """A rate limit that lets a page through between refusals: each try answers a page and checkpoints it, which gives
+    the run its retries back, so it gets to the end with more tries than ON_BUSY's retries."""
+    from evals import runner as runner_module
+    from evals.runner import RunExecutor
+    from models.cache import CapacityError
+    from tasks import store as tasks_store
+    from tasks.runner import ON_BUSY
+
+    monkeypatch.setattr(runner_module, "RUN_PAGE", 2)
+    monkeypatch.setattr(tasks_store, "retry_delay", lambda row: 0.01)
+
+    class Manager:
+        width = ModelManager.width
+
+        def __init__(self):
+            self.asked = set()
+
+        def parallelism(self, model_id, task):
+            return 2
+
+        async def run_inference(self, model_id, task, request):
+            if request["text"] not in self.asked:  # each example refused the first time it is asked
+                self.asked.add(request["text"])
+                raise CapacityError("busy")
+            return {"result": {"text": "ok"}}
+
+    pages = ON_BUSY["retries"] + 1
+
+    async def scenario():
+        store = eval_store(own_db)
+        run = await a_run(store, 2 * pages)
+        tasks = task_runner(own_db)
+        runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks))
+        await runner.submit(run["id"])
+        await tasks.start()
+        await until_async(lambda: run_is(tasks, "succeeded", "failed", run_id=run["id"]), 10, "the run never ended")
+        await tasks.stop()
+        return await runner.run(run["id"]), await answers(store, run["id"])
+
+    ended, items = asyncio.run(scenario())
+    assert ended["status"] == "succeeded" and len(items) == 2 * pages
+
+
 def test_a_run_of_an_empty_dataset_fails_and_is_not_tried_again(own_db):
     """As a run of an empty side does: a run that answered nothing measured nothing."""
     from evals.runner import RunExecutor

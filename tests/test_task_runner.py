@@ -804,6 +804,31 @@ def test_retries_run_out_and_the_delay_never_passes_an_hour(store, monkeypatch):
     assert store_module.retry_delay({"retry_delay_s": 30, "retried": 9}) == store_module.MAX_RETRY_DELAY_S
 
 
+def test_a_checkpoint_of_work_done_gives_the_task_its_retries_again(store, monkeypatch):
+    """Retries count failures in a row: a long run a busy model stops now and then is not ended while each try gets
+    further. A checkpoint that is not of work done (a backup's name for its archive) does not count."""
+    monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.01)
+
+    async def scenario():
+        pages = [True, True, True, False, False]
+
+        async def run(task):
+            await tasks.checkpoint(task["id"], {"try": len(pages)}, progressed=pages.pop(0))
+            raise TaskFailed("busy")
+
+        tasks = TaskRunner(store)
+        tasks.add(Kind("thing", run=run))
+        await tasks.start()
+        task = await tasks.submit("thing", ref="x", retries=1)
+        await until_async(lambda: _status(store, task["id"], FAILED))
+        await tasks.stop()
+        return pages, await tasks.get(task["id"])
+
+    pages, failed = asyncio.run(scenario())
+    # Three tries each got further; the fourth did not, the second failure in a row, past its one retry.
+    assert pages == [False] and failed["retried"] == 1
+
+
 def test_a_retry_is_queued_without_a_word_to_the_kind_which_hears_only_the_last_outcome(store, monkeypatch):
     monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.3)  # long enough to see it queued
 

@@ -28,8 +28,10 @@ start.
 ``submit`` takes ``timeout_s``, ``retries`` and ``retry_delay_s``. A task that
 runs past ``timeout_s`` is stopped and fails. A task that fails, by a timeout
 or otherwise, goes back in the queue until it has been retried ``retries``
-times. The first retry waits ``retry_delay_s``, and each next one twice as long
-as the last, up to MAX_RETRY_DELAY_S (``not_before`` on its row). A cancel is
+times in a row. The first retry waits ``retry_delay_s``, and each next one twice
+as long as the last, up to MAX_RETRY_DELAY_S (``not_before`` on its row). A
+checkpoint of work done (``progressed``) starts the count again, so a long run
+that a busy model stops now and then is not ended while each try gets further. A cancel is
 not retried, nor a stop of the service, nor a failure the run says a retry
 cannot fix (``TaskFailed(retry=False)``). The kind hears only of the last
 outcome (``finished``).
@@ -97,7 +99,7 @@ DUE_ROWS = 256
 # The most retries a task can be given (the longest wait before one is the store's MAX_RETRY_DELAY_S).
 MAX_RETRIES = 10
 # What the kinds whose work asks a model give their tasks, so one a busy model stopped (Unavailable) is tried again:
-# after a minute, then two, then four.
+# after a minute, then two, then four, counted again from each checkpoint of work done.
 ON_BUSY = {"retries": 3, "retry_delay_s": 60.0}
 
 
@@ -303,12 +305,14 @@ class TaskRunner:
         """Note how far a running task has got: ``fraction`` 0..1 or None, and what it is doing."""
         await self.store.progress(id, fraction, message)
 
-    async def checkpoint(self, id: str, state: Any, fraction: float | None = None, message: str | None = None) -> None:
+    async def checkpoint(self, id: str, state: Any, fraction: float | None = None, message: str | None = None,
+                         progressed: bool = False) -> None:
         """Keep a task's ``state`` (any JSON) on its row, which its run reads again as ``task["state"]`` when it
         resumes or is retried: how far it got, so it goes on from there. Kept as long as the task, but for a task of a
         one_per_ref kind that a new ask joins while it waits (it then starts afresh). With ``message``, also note how
-        far it has got, as ``progress`` does, in the same write."""
-        await self.store.checkpoint(id, state, fraction, message)
+        far it has got, as ``progress`` does, in the same write. ``progressed``: the state follows work done and kept
+        (a page written), which gives the task its retries back."""
+        await self.store.checkpoint(id, state, fraction, message, progressed)
 
     async def delete(self, id: str) -> None:
         """Forget a task: the owner says when (a job deleted)."""

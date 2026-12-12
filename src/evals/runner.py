@@ -391,14 +391,23 @@ class RunExecutor:
         await self.store.start_run(run_id, total)
         # A resumed run keeps its items and goes on from there: the examples it has none for, RUN_PAGE at a time (the
         # last of one read going with the first of the next, so a batch stays full).
+        # Each page answered is checkpointed, which gives the run its retries back (tasks/runner.py).
+        answered = (task.get("state") or {}).get("answered", 0)
+
+        async def answer(examples: list[dict[str, Any]]) -> None:
+            nonlocal answered
+            await self._answer_page(task, run, examples)
+            answered += len(examples)
+            await self.tasks.checkpoint(task["id"], {"answered": answered}, progressed=True)
+
         page: list[dict[str, Any]] = []
         async for examples in self.store.every_example(run["dataset_id"], unanswered_by=run_id, split=side, share=share):
             page += examples
             while len(page) >= RUN_PAGE:
-                await self._answer_page(task, run, page[:RUN_PAGE])
+                await answer(page[:RUN_PAGE])
                 page = page[RUN_PAGE:]
         if page:
-            await self._answer_page(task, run, page)
+            await answer(page)
         if run.get("threshold"):
             await self.tasks.stoppable(task, self._check(run_id, run["threshold"]))
 
@@ -547,7 +556,7 @@ class RunExecutor:
                     await self.store.rescore(run_id, metric, [i["id"] for i in chunk], rows)
                     before += len(chunk)
                     await self.tasks.checkpoint(task["id"], {"judged": before, "of": total}, min(before / total, 1.0),
-                                                "judging")
+                                                "judging", progressed=True)
         except Exception as e:
             logger.exception("Judging run %s failed", run_id)
             return f"{type(e).__name__}: {str(e)[:300]}"

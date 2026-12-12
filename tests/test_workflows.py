@@ -164,7 +164,8 @@ def test_a_run_a_busy_model_stopped_is_tried_again_from_its_last_page(client, ti
     run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
     done = finished(client, run["id"])
     assert done["status"] == "succeeded", done
-    assert client.portal.call(client.app.state.tasks.lookup, run["id"])["retried"] == 1
+    # Tried again (one call more than the tickets), and its pages after gave it its retries back.
+    assert client.portal.call(client.app.state.tasks.lookup, run["id"])["retried"] == 0
     assert len(calls) == len(TICKETS) + 1  # the pages before the busy one are not asked again
     assert len(client.get("/db/wf/busy").json()["rows"]) == len(TICKETS)
 
@@ -280,7 +281,7 @@ def test_a_model_that_cannot_load_stops_the_run_rather_than_fail_each_row(client
     run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
     done = finished(client, run["id"])
     assert done["status"] == "succeeded", done
-    assert client.portal.call(client.app.state.tasks.lookup, run["id"])["retried"] == 1
+    assert client.portal.call(client.app.state.tasks.lookup, run["id"])["retried"] == 0  # tried again, and went on
     # Only the row the model cannot do went the error way.
     assert [r["id"] for r in client.get("/db/wf/failed").json()["rows"]] == ["2"]
     assert len(client.get("/db/wf/tagged").json()["rows"]) == len(TICKETS) - 1

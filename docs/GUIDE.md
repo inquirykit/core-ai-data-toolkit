@@ -2152,7 +2152,9 @@ takes, so the rows share batches and a row that fails fails alone, to the
 node's `error` output with `_error` saying why. With nothing on that output
 the run fails, after the pages it finished. A model with no room, or one that
 does not load, is no row's fault: the run stops after the pages it finished
-and is tried again later, a minute on, then two, then four. The run's
+and is tried again later, a minute on, then two, then four. Those are three
+failures in a row: a try that finishes a page starts the count again, so a
+rate limit that lets some pages through does not end a long run. The run's
 requests are low priority: a client's request for the same model goes first.
 After each page the run stores how far it read, so a run the service stopped
 under goes on from there. A page cut short is done again whole: a Table write into the table
@@ -2656,7 +2658,7 @@ the compose files therefore leave it empty unless the host sets it.
 ### Model Loading Failures
 - A load that fails answers 503, "`<model>` could not be loaded for `<task>`", naming the error by its type (its text
   too with `DEBUG`); its traceback is in the log. A workflow run, an eval run, an import or a vector fill it stopped
-  is tried again later, going on from where it stopped
+  is tried again later, going on from where it stopped; its three retries are counted again from each page it finishes
 - Check internet connection for model downloads
 - Verify model IDs are correct
 - Check available disk space

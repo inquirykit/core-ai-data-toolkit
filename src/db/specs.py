@@ -2,8 +2,8 @@
 SpecStore: what an admin saves as a JSON spec (a view, a dashboard, a workflow, a remote), one row each.
 
 A store of specs declares its ``TABLE`` (a ``tk_`` name) and, if it keeps
-more of a spec than the spec itself, the ``EXTRA`` columns (a workflow's
-schedule and how far its runs read). A row is a spec's ``scope`` (a
+more of a spec than the spec itself, the ``EXTRA`` columns (how far a
+workflow's runs read). A row is a spec's ``scope`` (a
 workspace, or "" for the service's own), its ``name`` (the key: a view's
 name, a workflow's id), the ``spec`` as JSON, when it was made and changed,
 and the extras. Replacing a spec keeps when it was made and its extras.

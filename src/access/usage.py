@@ -19,7 +19,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
     TABLE: {
         "props": {
             "hour": "BIGINT",       # Unix time the hour starts at
-            "key_id": "VARCHAR",    # a client key's id, API_KEY or UNKNOWN
+            "key_id": "VARCHAR",    # a client key's id, API_KEY, UNKNOWN or NO_KEY
             "route": "VARCHAR",     # "GET /db/{workspace}/{table}", or NO_ROUTE
             "ok": "INTEGER", "refused": "INTEGER", "throttled": "INTEGER", "failed": "INTEGER",
             "duration_ms": "DOUBLE",

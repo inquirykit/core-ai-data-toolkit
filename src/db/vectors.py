@@ -7,7 +7,7 @@ with a model has its dimensions found when it is made, by embedding a probe
 text (``_probed``).
 
 A field with a model is embedded from its text by the async writes, one batch
-per write, before their blocking part (``_embedded``). That comes after the
+per model, before their blocking part (``_embedded``). That comes after the
 owner, the rows and the table's room are checked, so a write refused for any of
 them spends no model time. The model runs through ``embed``, which api/app.py
 builds on the model manager, since db/ cannot import models/ (``prompts`` and

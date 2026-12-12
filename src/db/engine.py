@@ -592,7 +592,7 @@ class Store:
 
 
 class DocumentStore(Store):
-    """A store of its own tables in the shared database (evals, jobs, the evidence ledger, monitoring...).
+    """A store of its own tables in the shared database (evals, tasks, the evidence ledger, monitoring...).
 
     ``SCHEMA`` maps each table (in DuckDB's ``main`` schema, a ``tk_`` name) to its ``props`` (column -> DuckDB type:
     VARCHAR, BIGINT, DOUBLE, BOOLEAN, JSON, VARCHAR[]...) and ``indexes`` ((columns, unique) pairs; one column, or

@@ -22,7 +22,7 @@ class EnricherInfo(EnricherSpec):
 
     # Shipped with the service
     builtin: bool
-    # A saved file replaces the built-in version
+    # A spec saved from /admin replaces the built-in version
     overridden: bool
     # The env var has a value
     secret_set: bool

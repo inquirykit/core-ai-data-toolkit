@@ -100,8 +100,8 @@ def _restarter(request: Request):
 @router.post("/restart", status_code=202, **responses.answering(responses.Restarting))
 async def restart(request: Request):
     """Restart the service, so the settings saved for a restart take effect: it stops as it does on Ctrl-C (running
-    tasks resume after, models unload, the database closes) and starts again in the same process, the pages reconnect
-    when it is back. 409 when it was not started by main.py without RELOAD: restart it the way it was started."""
+    tasks resume after, but a job, which fails as interrupted; models unload, the database closes) and starts again in
+    the same process, the pages reconnect when it is back. 409 when it was not started by main.py without RELOAD: restart it the way it was started."""
     stop = _restarter(request)
     if stop is None:
         raise Conflict("This service cannot restart itself (it was not started by main.py, or RELOAD is on): restart "

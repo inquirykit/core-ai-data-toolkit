@@ -505,7 +505,8 @@ async def put_actions(store: deps.Tables, workspace: str, table: str, body: Acti
     run gives, required and of its field's type unless ``params`` (a JSON Schema of an object, as a view's) says more;
     ``{"$now": true}`` is the time of the run in seconds. 400, naming the action, for one that could not run against
     the table: a value that does not fit its field, a field a strict table lacks, a create that leaves out a required
-    field. A schema put keeps them, and is refused (400) when an action would no longer fit. A bucket has none (400)."""
+    field. A schema put keeps them, and is refused (400) when a field an action adds to (``inc``) would no longer be a
+    number; an action it otherwise leaves behind is refused as it runs. A bucket has none (400)."""
     return await store.set_actions(workspace, table, body.actions)
 
 

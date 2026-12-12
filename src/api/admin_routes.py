@@ -88,7 +88,7 @@ async def events(
     since: float | None = Query(None, description="Only events at or after this Unix time"),
     until: float | None = Query(None, description="Only events at or before this Unix time"),
 ):
-    """Model loads, failed loads, unloads and evictions, newest first."""
+    """Model loads, failed loads, unloads, evictions, pins and changes of the limits, newest first."""
     if store is None:
         return {"events": []}
     return {"events": await store.events(after_id, limit, since, until)}

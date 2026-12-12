@@ -1,5 +1,5 @@
 """
-Periodic background work: ``every`` runs something on a cadence (the job
+Periodic background work: ``every`` runs something on a cadence (the
 scheduler's tick, trace pruning, time stamp retries, unloading idle models).
 Queued work (jobs, eval runs) is the task runner's (tasks/runner.py).
 ``to_its_end`` and ``through_cancels`` await work that a cancel must not cut

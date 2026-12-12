@@ -33,7 +33,6 @@ class FieldInfo(Out):
     dimensions: int | None = None
     # A vector field's: how a search compares vectors
     similarity: Literal[SIMILARITIES] | None = None
-    # A vector field's storage: NONE, its numbers as 4-byte floats
     # A vector field's embedding model, which embeds the text of ``from`` on every write that sets it
     model: str | None = None
     # "from" is a Python keyword: the field is read from and written as "from".

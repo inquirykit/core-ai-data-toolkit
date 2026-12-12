@@ -288,8 +288,8 @@ class Workspaces(Store):
         return [n for n in sorted(self._load()) if self.owner_of(n) is None]
 
     def records(self, managed: bool = False) -> list[dict[str, Any]]:
-        """Each workspace's name, label and created time (Unix), by name, without its tables (``workspaces``
-        describes them); with ``managed``, the service's own workspaces too. Blocking."""
+        """Each workspace's name, label and created time (Unix), by name, without its tables (``listing``
+        names them); with ``managed``, the service's own workspaces too. Blocking."""
         known = self._load()
         rows = {r["name"]: r for r in self._query(f"SELECT name, created, label FROM {WORKSPACES}")}
         return [{"name": n, "label": rows.get(n, {}).get("label"), "created": rows.get(n, {}).get("created")}

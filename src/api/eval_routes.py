@@ -227,9 +227,8 @@ class JudgeRequest(NoExtra):
 
 
 @router.get("/evals/metrics", **responses.answering(responses.MetricsInfo))
-async def list_metrics(store: deps.Evals):
+async def list_metrics():
     """The metrics POST /admin/runs/{id}/score takes, and the judge's defaults."""
-    # The store goes unused, but this answers 503 with evals off, as the rest do.
     return {
         "metrics": [{"name": name, "description": desc} for name, (desc, _) in METRICS.items()],
         "judge": {"model": Config.JUDGE_MODEL, "rubric": DEFAULT_RUBRIC},

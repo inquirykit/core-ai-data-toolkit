@@ -199,7 +199,7 @@ class AuditEntry(Out):
 class AuditEntries(Out):
     entries: list[AuditEntry]
     next: str | None = None
-    # Whether the audit log is on (AUDIT_RETENTION_DAYS above 0, and the database)
+    # Whether the audit log is on (AUDIT_RETENTION_DAYS above 0)
     on: bool
     retention_days: float
 

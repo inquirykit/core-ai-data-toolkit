@@ -183,8 +183,8 @@ async def run_inference(manager: deps.Manager, request: InferenceRequest):
 @router.post("/inference/batch", response_model=BatchInferenceResult)
 async def run_batch_inference(manager: deps.Manager, request: BatchInferenceRequest):
     """Run a model on several inputs at once. Each of ``inputs`` and ``results`` follows the task's contract, in the
-    same order. Models that can run several to a forward pass (the generic classifiers and question-answering
-    models) do; others answer them one by one."""
+    same order. Models that can run several to a forward pass (the generic classifiers, question-answering,
+    embedding and rerank models) do; others answer them one by one."""
     output = await manager.run_batch(request.model_id, request.task, request.inputs)
     return {"task": request.task, **output}
 

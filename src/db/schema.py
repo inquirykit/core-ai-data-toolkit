@@ -157,7 +157,7 @@ class Field:
     unique: bool = False
     # Its words are searchable (_search): a string field in the table's full-text index.
     fulltext: bool = False
-    # A vector field's options (only its): how many numbers, how its index compares them, and the embedding model
+    # A vector field's options (only its): how many numbers, how a search compares them, and the embedding model
     # that makes them from the string field ``from_`` (the API's "from") on every write.
     dimensions: int | None = None
     similarity: str | None = None
@@ -174,7 +174,7 @@ class Field:
 
     @property
     def vector_options(self) -> tuple[Any, ...]:
-        """What a vector field's index and values depend on, so none of it changes once the field is made (the
+        """What a vector field's values depend on, so none of it changes once the field is made (the
         query prompt is not among them: only searches use it)."""
         return (self.type, self.dimensions, self.similarity, self.model, self.from_, self.document_prompt)
 
@@ -251,7 +251,7 @@ class Field:
 class TableSchema:
     fields: dict[str, Field] = field(default_factory=dict)
     strict: bool = False
-    # A vertex type, whose rows can be linked by edges; set when the table is made.
+    # A graph table, whose rows edges can join; set when the table is made.
     graph: bool = False
     # A bucket: a table of files, its fields BUCKET's; set when the table is made.
     bucket: bool = False
@@ -358,8 +358,8 @@ def _check_vector_spec(f: Field) -> Field:
     """A vector field's spec, with its similarity filled in (COSINE unless given). Its dimensions may be
     left out when it has a model, until the table store finds them by embedding a probe text."""
     if f.list or f.indexed or f.unique or f.fulltext:
-        raise TableError(f"{f.name}: a vector field is never a list, indexed, unique or full-text: its own index "
-                         "finds the nearest rows")
+        raise TableError(f"{f.name}: a vector field is never a list, indexed, unique or full-text: a search "
+                         "compares every row")
     if f.dimensions is not None and (isinstance(f.dimensions, bool) or not isinstance(f.dimensions, int)
                                      or not 1 <= f.dimensions <= MAX_DIMENSIONS):
         raise TableError(f"{f.name}: dimensions is 1 to {MAX_DIMENSIONS}")
@@ -750,7 +750,7 @@ def observe(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def row_type_name(workspace: str, table: str) -> str:
-    """The table as the catalog (``TABLES``) and messages name it: ``workspace.table``."""
+    """The table as messages name it: ``workspace.table``."""
     return f"{workspace}.{table}"
 
 
@@ -759,7 +759,7 @@ def row_type(workspace: str, table: str) -> str:
     return f"{quote(workspace)}.{quote(table)}"
 
 
-# A table in SQL, for stores that keep their data in /db tables (evals/, evidence/, jobs/, enrichers/).
+# A table in SQL, for stores that keep their data in /db tables (evals/, evidence/, tasks/, enrichers/, playground/, buckets/).
 table_type = row_type
 
 

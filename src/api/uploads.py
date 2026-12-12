@@ -1,6 +1,6 @@
 """
 A request's body taken as a file as it arrives, for the routes that keep one (a bucket's file, a file of rows to
-import), never read whole into memory.
+import, a job's data file), never read whole into memory.
 """
 
 from collections.abc import AsyncIterator

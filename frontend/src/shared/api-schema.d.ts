@@ -492,7 +492,7 @@ export interface paths {
         };
         /**
          * Events
-         * @description Model loads, failed loads, unloads and evictions, newest first.
+         * @description Model loads, failed loads, unloads, evictions, pins and changes of the limits, newest first.
          */
         get: operations["events_admin_events_get"];
         put?: never;
@@ -542,8 +542,8 @@ export interface paths {
          * Key Usage
          * @description How many requests each client key sent to each route, and how they went: ok, refused (4xx), throttled (429)
          *     or failed (5xx), with their time. Counted by the hour and written each minute, so the last minute may be missing.
-         *     ``api_key`` counts the requests with API_KEY, ``unknown`` those with a key that opens nothing; the admin's are not
-         *     counted.
+         *     ``api_key`` counts the requests with API_KEY, ``unknown`` those with a key that opens nothing, ``none``
+         *     those with no key; the admin's are not counted.
          */
         get: operations["key_usage_admin_keys_usage_get"];
         put?: never;
@@ -770,8 +770,8 @@ export interface paths {
         /**
          * Restart
          * @description Restart the service, so the settings saved for a restart take effect: it stops as it does on Ctrl-C (running
-         *     tasks resume after, models unload, the database closes) and starts again in the same process, the pages reconnect
-         *     when it is back. 409 when it was not started by main.py without RELOAD: restart it the way it was started.
+         *     tasks resume after, but a job, which fails as interrupted; models unload, the database closes) and starts again in
+         *     the same process, the pages reconnect when it is back. 409 when it was not started by main.py without RELOAD: restart it the way it was started.
          */
         post: operations["restart_admin_restart_post"];
         delete?: never;
@@ -1610,7 +1610,8 @@ export interface paths {
          *     run gives, required and of its field's type unless ``params`` (a JSON Schema of an object, as a view's) says more;
          *     ``{"$now": true}`` is the time of the run in seconds. 400, naming the action, for one that could not run against
          *     the table: a value that does not fit its field, a field a strict table lacks, a create that leaves out a required
-         *     field. A schema put keeps them, and is refused (400) when an action would no longer fit. A bucket has none (400).
+         *     field. A schema put keeps them, and is refused (400) when a field an action adds to (``inc``) would no longer be a
+         *     number; an action it otherwise leaves behind is refused as it runs. A bucket has none (400).
          */
         put: operations["put_actions_db__workspace___table___actions_put"];
         post?: never;
@@ -2535,8 +2536,8 @@ export interface paths {
         /**
          * Run Batch Inference
          * @description Run a model on several inputs at once. Each of ``inputs`` and ``results`` follows the task's contract, in the
-         *     same order. Models that can run several to a forward pass (the generic classifiers and question-answering
-         *     models) do; others answer them one by one.
+         *     same order. Models that can run several to a forward pass (the generic classifiers, question-answering,
+         *     embedding and rerank models) do; others answer them one by one.
          */
         post: operations["run_batch_inference_inference_batch_post"];
         delete?: never;
@@ -13124,7 +13125,7 @@ export interface operations {
                 since?: number | null;
                 /** @description To the hour of this Unix time */
                 until?: number | null;
-                /** @description Only this key's: an id, api_key or unknown */
+                /** @description Only this key's: an id, api_key, unknown or none */
                 key_id?: string | null;
             };
             header?: never;

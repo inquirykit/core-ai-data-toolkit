@@ -329,7 +329,7 @@ def create_app() -> FastAPI:
     # copies of buckets' files, imports of rows, workflow runs, fills of vectors, backups (tasks/runner.py).
     # Each task's model requests are tagged as its kind's, at its priority (models/events.py).
     tasks = TaskRunner(TaskStore(database, tables), loaded=model_manager.is_loaded, tag=background)
-    # Schedules submit tasks of the kinds that declare themselves to it (tasks/schedule.py): jobs, workflows, backups.
+    # Schedules submit tasks of the kinds that declare themselves to it (tasks/schedule.py): jobs, eval runs, workflows, backups.
     scheduler = Scheduler(tasks)
     # Places outside the service that the buckets' files are copied to (S3, R2, B2, a folder...: buckets/remotes.py),
     # their specs in the database, and the copying, a kind of task (buckets/copies.py).
@@ -414,7 +414,7 @@ def create_app() -> FastAPI:
     # tests/test_api.py finds every store with a retention (a prune()) or a writer that is missing from them.
     pruned = [(store, what) for store, what in (
         (monitoring, "request history and traces"), (audit_log, "the audit log"), (key_usage, "the client keys' usage"),
-        (enrichers.cache, "the enrichers' cache"), (tasks, "finished webhook deliveries, copies, imports, workflow runs and vector fills"),
+        (enrichers.cache, "the enrichers' cache"), (tasks, "finished webhook deliveries, copies, imports, workflow runs, vector fills and backups"),
         (imports, "the files of imports that ended"),
     ) if store is not None]
     writers = [writer for writer in (monitoring, audit_log) if writer is not None]
@@ -456,7 +456,7 @@ def create_app() -> FastAPI:
         except Exception:
             logger.exception("Could not queue the buckets' copies to their remotes")
         yield
-        # Running tasks are stopped and marked failed (interrupted).
+        # Running tasks are stopped: queued again when their kind resumes, else failed (interrupted).
         await tasks.stop()
         # Cancelling a loop does not stop the call it has running on the database's pool (a prune's first run making
         # its store's types, say): database.close() below waits for those before it closes.

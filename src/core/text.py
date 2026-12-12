@@ -1,7 +1,7 @@
 """
 The words of files: the visible text of HTML and MHTML pages and the content of
 plain text. ``capture_text`` gives an evidence capture's, for its workspace's
-search (evidence/store.py's ``search`` table): its artifacts' text as one, at
+search (evidence/store.py's ``evidence_search`` table): its artifacts' text as one, at
 most MAX_TEXT characters, screenshots and other files having none to give. A
 page that does not parse gives what it can, never an error.
 

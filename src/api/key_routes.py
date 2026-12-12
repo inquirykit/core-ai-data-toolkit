@@ -63,12 +63,12 @@ async def key_usage(
     usage: deps.KeyUsage,
     since: float | None = Query(None, description="From the hour of this Unix time; unset: the last 24 hours"),
     until: float | None = Query(None, description="To the hour of this Unix time"),
-    key_id: str | None = Query(None, max_length=64, description="Only this key's: an id, api_key or unknown"),
+    key_id: str | None = Query(None, max_length=64, description="Only this key's: an id, api_key, unknown or none"),
 ):
     """How many requests each client key sent to each route, and how they went: ok, refused (4xx), throttled (429)
     or failed (5xx), with their time. Counted by the hour and written each minute, so the last minute may be missing.
-    ``api_key`` counts the requests with API_KEY, ``unknown`` those with a key that opens nothing; the admin's are not
-    counted."""
+    ``api_key`` counts the requests with API_KEY, ``unknown`` those with a key that opens nothing, ``none``
+    those with no key; the admin's are not counted."""
     rows = await usage.totals(time.time() - 86400 if since is None else since, until, key_id)
     names = keys.names()
     return {"usage": [{**r, "name": names.get(r["key_id"])} for r in rows], "retention_days": usage.retention_days}

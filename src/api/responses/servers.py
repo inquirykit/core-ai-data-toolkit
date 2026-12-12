@@ -71,7 +71,7 @@ class ModelServers(Out):
     engines: list[EngineInfo]
     providers: list[ProviderInfo]
     models: list[ModelServerInfo]
-    # Entries that could not be read, and entries on missing providers
+    # Entries that could not be read, and entries naming a provider, engine or model that is not there or does not fit
     problems: list[ModelServerProblem]
     # What a change did, e.g. which models it unloaded
     notes: list[str]

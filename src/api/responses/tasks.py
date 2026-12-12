@@ -13,7 +13,7 @@ TaskStatus = Status
 
 class Task(Out):
     id: str
-    # job, run, judge, webhook, copy, import, workflow or vectors: each kind with its own limit
+    # job, run, judge, webhook, copy, import, workflow, vectors or backup: each kind with its own limit
     kind: str
     # What it works on: an eval run's id, a bucket or a table (workspace/name), a webhook's URL, a workflow's id
     ref: str | None
@@ -28,7 +28,7 @@ class Task(Out):
     progress: float | None
     message: str | None
     # What it gave once it succeeded (a copy's: {remote, copied, deleted, skipped}, the files copied, the copies deleted
-    # at the remote, the files skipped as their bytes are not on disk; and {with}, the copy that did its work)
+    # at the remote, the files skipped as their bytes are not on disk)
     result: Any
     error: str | None
     created: float

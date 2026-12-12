@@ -32,7 +32,7 @@ class ClientKeyMade(ClientKeyInfo):
 
 class KeyUsageRow(Out):
     """A key's requests to one route over the range, by how they went."""
-    # A client key's id, "api_key" for API_KEY, or "unknown" for keys that open nothing
+    # A client key's id, "api_key" for API_KEY, "unknown" for keys that open nothing, or "none" for requests with no key
     key_id: str
     # The client key's name; null for api_key and unknown
     name: str | None

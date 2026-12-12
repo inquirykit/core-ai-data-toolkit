@@ -236,8 +236,8 @@ class Config:
     # Inputs per POST /inference/batch request.
     MAX_BATCH_INPUTS = setting(int, 256, minimum=1, admin="restart")
     # Milliseconds a single request to an idle model waits for others to share a forward pass with, on a model that
-    # answers several in one call (the generic classifiers and question-answering models); requests waiting for a busy
-    # model are batched without it. 0 answers each request alone.
+    # answers several in one call (the generic classifiers, question-answering, embedding and rerank models); requests
+    # waiting for a busy model are batched without it. 0 answers each request alone.
     BATCH_WAIT_MS = setting(float, 2.0, minimum=0, admin="restart")
     # Token IDs a prompt given as tokens may hold, and prompts per /v1/completions request.
     MAX_PROMPT_TOKENS = setting(int, 32768, minimum=1, admin="restart")

@@ -1,6 +1,6 @@
 """Every route needs a key, but those the public routers declare: a route added without one fails here. A client key
-opens only the routes listed below, so a route added for clients is a choice made here, and one added for the admin
-that a client key would open fails."""
+opens only the routes in access/grants.py's ROUTES, so a route added for clients is a choice made there, and one added
+for the admin that a client key would open fails. No route takes both keys, and none is taken by one included before it."""
 
 import re
 

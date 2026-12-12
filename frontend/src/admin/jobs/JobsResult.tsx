@@ -77,7 +77,7 @@ export function JobResult({ job }: { job: Job }) {
 }
 
 /**
- * Serve a fine-tuned model under a name of the operator's: a model server entry whose in-process backend is it. A name
+ * Serve a fine-tuned model under a name of the operator's: a model server entry that is another name for it (`same`). A name
  * already taken is pointed at it, so a model trained again takes over the name clients, workflows and grants hold.
  */
 function ServeAs({ trained }: { trained: { model_id: string; task: string } }) {

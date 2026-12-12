@@ -1,7 +1,7 @@
 // The master-detail shape of the sections that list things on the left and
-// show the chosen one on the right: Data, Evals, Servers, Enrichers, Evidence;
-// LoadedCard, the card of one load that the right column (and Hub, Jobs,
-// Audit) is made of; and the paging of a long list, by cursors.
+// show the chosen one on the right: Data, Evals, Servers, Enrichers, Evidence,
+// Alerts, Remotes; LoadedCard, the card of one load that the right column (and
+// Running, Jobs, Audit and others) is made of; and the paging of a long list, by cursors.
 import { useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Plus, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";

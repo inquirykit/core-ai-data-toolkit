@@ -92,8 +92,8 @@ class ContractFake(FakeModel):
         return sample_result(self.task, request)
 
 
-# The app's own enrichers service, taken at collection, before any test runs: tests/test_evidence.py leaves its
-# FakeEnrich on app.state.enrichers for the modules after it.
+# The app's own enrichers service, taken at collection, before any test runs: set again for this module, so a fake
+# another module swapped in never answers here.
 ENRICHERS = app_module.app.state.enrichers
 
 

@@ -5,7 +5,7 @@ Parquet, each of which imports.py reads back.
 Imported into a table of the same schema, an export is the same rows again
 (cells.py writes each CSV cell as the import reads it back), but for:
 
-- its vectors, which neither format holds: those made by a field's model are
+- its vectors, which no format holds: those made by a field's model are
   made again as the rows are written, those given are gone;
 - in a CSV, an empty text and a null, which are both an empty cell, which is no
   value (so a row whose required field held "" is skipped);

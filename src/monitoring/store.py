@@ -101,7 +101,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
     EVENT: {
         "props": {
             "id": "BIGINT", "ts": "DOUBLE",
-            "kind": "VARCHAR",              # load | load_failed | unload | evict | limits
+            "kind": "VARCHAR",              # models/events.py's ModelEventKind
             "model_key": "VARCHAR", "duration_ms": "DOUBLE", "detail": "VARCHAR", "pid": "INTEGER",
         },
         "indexes": [("id", True), ("ts", False)],

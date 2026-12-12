@@ -1,5 +1,5 @@
 // The one queue of background work (GET /queue, tasks/runner.py) as every section that lists tasks shows it (Jobs,
-// Running, AutoGluon, Workflows, Evals): the words and colors of a status, whether a task is still going, how fast to
+// Running, AutoGluon, Workflows, Evals, Backups, Data): the words and colors of a status, whether a task is still going, how fast to
 // poll, its progress, a schedule's cadence (tasks/schedule.py) and the priorities.
 
 import { statusOf } from "./format";

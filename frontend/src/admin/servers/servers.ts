@@ -345,7 +345,7 @@ export const providerNameProblem = (name: string): string =>
   PROVIDER_NAME_RE.test(name.trim()) ? "" : "The name is lower case letters, digits, _ and -, starting with a letter";
 
 // --------------------------------------------------------------- display
-/** What an entry's backend is in a few words: the provider, the URL's host, the program, or in-process with the Hub ID. */
+/** What an entry's backend is in a few words: the provider, the engine, the program, in-process with the Hub ID, the model it is the same as, or the URL. */
 export function backendLabel(backend: ModelEntry): string {
   switch (kindOf(backend)) {
     case "provider":

@@ -75,7 +75,7 @@ logger = logging.getLogger(__name__)
 
 # The kind of task a copy is.
 KIND = "copy"
-# Copies under way at once, each of another bucket (a bucket's own changes go to its running copy).
+# Copies under way at once, each of another bucket (a bucket's change while its copy runs goes to its next one, which waits).
 CONCURRENCY = 2
 # Times a copy that failed is tried again, and the wait before the first retry (doubling): 1, 2, 4, 8 and 16 minutes.
 RETRIES = 5
@@ -84,7 +84,7 @@ RETRY_DELAY_S = 60.0
 CHECK_S = 3600.0
 # Days an ended copy is kept (TaskRunner.prune deletes it then): a task is queued per change.
 KEEP_DAYS = 7
-# Files waiting read at a time; ids checked against the rows at a time, when objects with no file are looked for.
+# Files waiting read at a time by a copy; and by the look for files waiting on disk, or for deletes due, at a time.
 PAGE = 200
 CHECK_BATCH = 1000
 # The waiting files a bucket's state looks for on disk at most, once its last copy skipped some.

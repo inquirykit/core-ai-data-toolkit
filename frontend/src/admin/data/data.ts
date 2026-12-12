@@ -8,8 +8,9 @@ import { WORKSPACES } from "../../shared/keys";
 // the keys of the loads every page reads, the groups the sidebar lists a
 // workspace's contents in, the columns of a page of rows, the /db list query,
 // reading a row typed as JSON, and quoting SQL. Each area's own is in its
-// folder: tables/vectors.ts, graph/edges.ts (and the graph view's graph.ts),
-// views/views.ts, query/queries.ts, buckets/buckets.ts.
+// folder: tables/ (vectors.ts, actions.ts, imports.ts), graph/edges.ts (and
+// the graph view's graph.ts), views/views.ts, query/queries.ts,
+// buckets/buckets.ts, diagram/diagram.ts.
 
 /** A row of a /db table: a JSON object with a string id. */
 export type Row = Schemas["Row"];

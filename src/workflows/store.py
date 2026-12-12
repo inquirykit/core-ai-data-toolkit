@@ -1,10 +1,10 @@
 """
 The workflows, in the service's own table.
 
-``tk_workflow`` (a SpecStore: db/specs.py) is a row per workflow, by id: its spec as JSON, the schedule its
-trigger made (tasks/schedule.py), and ``last_read``, the write number of the
-source table a run with ``only_new`` read up to, so the next one reads only
-what came after. A run is a task (tasks/store.py), which keeps how far it got
+``tk_workflow`` (a SpecStore: db/specs.py) is a row per workflow, by id: its spec as JSON, ``last_read``, the write
+number of the source table a run with ``only_new`` read up to, so the next one
+reads only what came after, and ``resets``. Its trigger's schedule is the
+scheduler's (tasks/schedule.py), kept by runner.py. A run is a task (tasks/store.py), which keeps how far it got
 as its state: the spec it runs (the workflow as saved when it started), the
 write number it has read up to, the one it stops at, and its counts.
 """

@@ -14,7 +14,7 @@ try:
 
     _PROCESS = psutil.Process(os.getpid())
     _PROCESS.cpu_percent(None)  # first call primes the measurement
-except ImportError:  # psutil is optional, as in models/cache.py
+except ImportError:  # psutil is optional, as in models/device.py
     psutil = None
     _PROCESS = None
 

@@ -396,7 +396,7 @@ def test_the_setup_job_installs_an_environment_from_its_requirements(client, mon
 
     monkeypatch.setattr(setup, "LINUX", linux)
 
-    # Makes a venv (its last argument) whose python is this one; installs fail while FAIL_INSTALL names a file.
+    # Makes a venv (its last argument) whose python is this one; installs fail while the file ``failing`` exists.
     fake_uv = tmp_path / "uv"
     failing = tmp_path / "fail-install"
     fake_uv.write_text(f'#!/bin/sh\nfor last; do :; done\ncase "$1" in\n'

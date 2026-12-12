@@ -1,6 +1,6 @@
 // /admin#/settings: the warnings about exposing the service (on the Overview
 // too), how the pages look, the settings /admin may change, and the
-// configuration and the process, folded on the Overview.
+// configuration and the process, folded until opened.
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CollapsibleCard, Facts } from "../../shared/components";

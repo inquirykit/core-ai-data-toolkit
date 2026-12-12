@@ -1,5 +1,6 @@
 """
-Each capture's files on disk, under DATA_DIR/evidence/captures/<capture id>/:
+Each capture's files on disk, under its workspace's folder (DATA_DIR/evidence for the default one,
+DATA_DIR/evidence/workspaces/<name> for another), in captures/<capture id>/:
 
     artifacts/<name>   the captured files, read-only
     record.json        the exact bytes that were hashed and signed

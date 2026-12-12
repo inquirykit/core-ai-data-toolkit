@@ -28,6 +28,21 @@ class CannotServe(ValueError):
     does not have). ServerModel refuses the request (models/servers/model.py)."""
 
 
+class Busy(Exception):
+    """The server answered 408, 429, 502, 503 or 504: busy, or loading the model, for now. ServerModel refuses the
+    request as NoBackend (503), with the server's Retry-After."""
+
+    def __init__(self, message: str, retry_after: float):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+# The statuses of a server that may answer if asked again later.
+BUSY = (408, 429, 502, 503, 504)
+# Seconds to tell a client to wait when a busy server does not say.
+BUSY_RETRY_AFTER = 5.0
+
+
 def bearer(provider: str | None) -> Callable[[Any], Any] | None:
     """What signs requests to ``provider``, for httpx's ``auth``; None for a server that is no provider. The key is read
     at each request, so one saved in /admin works at once, on models already loaded too."""
@@ -262,10 +277,20 @@ async def _raise_for_status(response: Any) -> None:
     message = f"model server answered {response.status_code}: {body}"
     if response.status_code in (401, 403, 404):
         raise CannotServe(message)
+    if response.status_code in BUSY:
+        raise Busy(message, _seconds(response.headers.get("Retry-After")))
     # The server refused this request (a client error); anything else is ours.
     if 400 <= response.status_code < 500:
         raise ValueError(message)
     raise RuntimeError(message)
+
+
+def _seconds(retry_after: str | None) -> float:
+    """A Retry-After of seconds (an HTTP date, or none, is BUSY_RETRY_AFTER)."""
+    try:
+        return min(3600.0, max(1.0, float(retry_after or "")))
+    except ValueError:
+        return BUSY_RETRY_AFTER
 
 
 def _usage_fields(usage: dict[str, Any] | None) -> dict[str, int | None]:

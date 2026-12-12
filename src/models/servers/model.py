@@ -19,7 +19,7 @@ from ..base import BaseModel, Resolved, TryNextBackend
 from ..cache import CapacityError
 from . import processes
 from .entries import Backend, Engine, Kind, ServerSpec, filled, provider_key, same_problem, without_credentials
-from .openai_client import CannotServe, OpenAIClient, bearer
+from .openai_client import Busy, CannotServe, OpenAIClient, bearer
 from .processes import _sleeping
 from .registry import _engines, _providers, _specs
 
@@ -369,6 +369,8 @@ class ServerModel(BaseModel):
             raise
         except CannotServe as e:
             raise self._cannot_serve(e) from e
+        except Busy as e:
+            raise NoBackend(f"{self.model_id}: {self.server.label()} is busy ({e})", e.retry_after) from e
         # Another toolkit says which backend answered: ours goes on to it (none: a model of its own).
         hop = self.client.toolkit
         if hop is not None:

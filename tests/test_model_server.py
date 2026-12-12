@@ -712,6 +712,28 @@ def test_a_load_sends_the_server_nothing():
         proc.kill()
 
 
+def test_a_busy_server_is_a_503_with_its_retry_after_and_a_broken_one_a_500():
+    port, proc = start_fake()
+    try:
+        serve(**{f"m{status}": {"url": f"http://127.0.0.1:{port}", "upstream_model": f"status-{status}"}
+                 for status in (408, 413, 429, 500, 502, 503, 504)})
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            for status in (408, 429, 502, 503, 504):
+                with pytest.raises(servers.NoBackend, match=f"busy .*answered {status}") as busy:
+                    await mgr.run_inference(f"m{status}", "text-generation", chat("hi"))
+                assert busy.value.headers == {"Retry-After": "7"}
+            with pytest.raises(ValueError, match="answered 413"):
+                await mgr.run_inference("m413", "text-generation", chat("hi"))
+            with pytest.raises(RuntimeError, match="answered 500"):
+                await mgr.run_inference("m500", "text-generation", chat("hi"))
+
+        run(scenario)
+    finally:
+        proc.kill()
+
+
 def test_an_eval_run_over_a_server_without_the_model_stops_at_once(own_db):
     from db.graph import GraphStore
     from db.tables import TableStore

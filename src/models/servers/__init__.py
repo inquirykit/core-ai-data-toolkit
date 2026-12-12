@@ -28,8 +28,10 @@ cache drops it, and the request is retried once, which loads the entry again
 or 404 (a key it refuses, a model it does not have) ends nothing, as the
 refusal may be the request's own (a moderation 403): the request alone is
 NoBackend (503), naming what the server answered, which stops an eval run or a
-workflow's page rather than fail each row. Any other refusal (a 400) is the
-request's own. A load itself sends the server nothing.
+workflow's page rather than fail each row. So is one it answers 408, 429,
+502, 503 or 504 (busy, or still loading), with the server's Retry-After. Any
+other refusal (a 400) is the request's own. A load itself sends the server
+nothing.
 
 The cache holds what runs the backend, under the entry's ID: a ServerModel,
 which talks to a server, or a hub backend's model itself. A name for another

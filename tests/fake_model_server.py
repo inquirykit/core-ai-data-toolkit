@@ -13,7 +13,7 @@ exit at once; a request for a model named missing... is a 404, as Ollama answers
 one it has not pulled (for missing-staggered..., the n-th n tenths of a second
 late), a completion with one named chat-only... a 404, as OpenAI answers a chat
 model's, and a chat with one named base... a 400, as vLLM answers
-a model with no chat template; "posts" in the model list counts the POSTs
+a model with no chat template, and one named status-NNN... answers NNN with Retry-After 7; "posts" in the model list counts the POSTs
 answered; --key K makes it answer 401 to a request without K as its bearer
 token, --basic USER:PASS to one without them as basic auth; --toolkit makes it answer as another toolkit does: its model list says it
 owns the models, and each reply says which of its backends answered (BACKEND,
@@ -62,9 +62,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _json(self, status, body):
+    def _json(self, status, body, headers=()):
         data = json.dumps(as_toolkit(self.path, body) if status == 200 else body).encode()
         self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -97,6 +99,8 @@ class Handler(BaseHTTPRequestHandler):
             if body["model"].startswith("missing-staggered"):
                 time.sleep(0.1 * STATE["missing"])
             return self._json(404, {"error": f"model '{body['model']}' not found"})
+        if str(body.get("model", "")).startswith("status-"):
+            return self._json(int(body["model"][7:10]), {"error": "as asked"}, [("Retry-After", "7")])
         if self.path.startswith("/sleep"):
             STATE["asleep"] = True
             return self._json(200, {})

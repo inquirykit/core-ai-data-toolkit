@@ -2409,7 +2409,9 @@ If Ollama stops answering later, the model is dropped and the request tried
 once more, which loads it again: answered if Ollama is back, a 503 if not.
 When a server answers a request 401, 403 or 404 (it refuses the key, or has
 no `qwen3.5:4b`), that request is a 503 saying what the server answered, and
-nothing else is ended, as such a refusal may be that request's own. Any other
+nothing else is ended, as such a refusal may be that request's own. A server
+that answers 408, 429, 502, 503 or 504 (a rate limit, a model still loading)
+is busy: that request too is a 503, with the server's `Retry-After`. Any other
 refusal, a field of `extra` the server does not take say, is that request's
 400. Each response names the backend that answered (`backend`,
 `toolkit.backend` in `/v1` replies), and so does its trace.

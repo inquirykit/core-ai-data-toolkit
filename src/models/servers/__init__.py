@@ -59,15 +59,13 @@ Where the parts are:
   transcriptions): openai_client.py.
 
 The names the rest of the service uses are imported here, so ``models.servers``
-is the one module to import.
+is the one module to import; ``register_specs`` and ``restored`` are for tests.
 """
 
 from .entries import (  # noqa: F401  (the names the rest of the service uses, through models.servers)
-    MODEL_ID, PROVIDER_NAME, REMOTE_TASKS, Kind, ModelEntry, Provider, ServerSpec, ServerStore, draft, dump_entry,
-    is_key_variable, key_variable, new_command, parse_specs, provider_key, tasks,
+    REMOTE_TASKS, Kind, ModelEntry, Provider, ServerStore, draft, dump_entry, is_key_variable, key_variable,
+    provider_key, tasks,
 )
 from .model import NoBackend, ServerModel, probe  # noqa: F401
-from .processes import _free_port, _processes, _sleeping, stop_all  # noqa: F401
-from .registry import (  # noqa: F401
-    configured, load_configured, register_specs, reload, restored, serving, specs,
-)
+from .processes import stop_all  # noqa: F401
+from .registry import load_configured, register_specs, reload, restored, serving, specs  # noqa: F401

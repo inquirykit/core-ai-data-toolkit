@@ -12,8 +12,8 @@ import pytest
 from core.errors import Forbidden, Refused, Unavailable
 from models import contracts, memory, registry, servers
 from models.manager import LoadFailed, ModelManager
-from models.servers import ServerModel, parse_specs
-from models.servers.entries import Provider, ServerStore, parse_entry
+from models.servers import ServerModel, processes
+from models.servers.entries import Provider, ServerStore, parse_entry, parse_specs
 from tests.fakes import FakeModel, registered
 from tests.waits import until_async
 
@@ -42,7 +42,7 @@ def chat(text, **kw):
 
 def start_fake(*args, port=None):
     """The fake server as one that runs elsewhere (Ollama, say): its port and process, once it answers."""
-    port = port or servers._free_port()
+    port = port or processes._free_port()
     proc = subprocess.Popen([sys.executable, FAKE, "--port", str(port), *args])
     for _ in range(100):
         try:
@@ -181,7 +181,7 @@ def test_sleep_mode_keeps_the_process_and_wakes_it():
         process = mgr.cache.get_model("local/sleepy:text-generation").process
         # Loading another model evicts it: it sleeps instead of exiting.
         await mgr.run_inference("local/other", "text-generation", chat("hi"))
-        assert process.returncode is None and "local/sleepy" in servers._sleeping
+        assert process.returncode is None and "local/sleepy" in processes._sleeping
         out = await mgr.run_inference("local/sleepy", "text-generation", chat("back"))
         assert out["result"].text.startswith("echo: back")
         assert mgr.cache.get_model("local/sleepy:text-generation").process is process
@@ -204,7 +204,7 @@ def test_an_edit_to_a_loaded_sleep_mode_entry_stops_its_server():
         store.save_model("local/sleepy", parse_entry("local/sleepy", {
             "task": "text-generation", **STARTED, "on_evict": "sleep", "upstream_model": "edited"}))
         await servers.reload(mgr.cache)
-        assert process.returncode is not None and "local/sleepy" not in servers._sleeping
+        assert process.returncode is not None and "local/sleepy" not in processes._sleeping
         out = await mgr.run_inference("local/sleepy", "text-generation", chat("again"))
         assert "model=edited" in out["result"].text
         assert mgr.cache.get_model("local/sleepy:text-generation").process is not process
@@ -226,7 +226,7 @@ def test_a_sleeping_server_whose_wake_is_cancelled_is_stopped(monkeypatch):
         await mgr.run_inference("local/sleepy", "text-generation", chat("hi"))
         process = mgr.cache.get_model("local/sleepy:text-generation").process
         await mgr.run_inference("local/other", "text-generation", chat("hi"))
-        assert "local/sleepy" in servers._sleeping
+        assert "local/sleepy" in processes._sleeping
         post = httpx.AsyncClient.post
 
         async def slow_wake(self, url, *args, **kwargs):
@@ -236,13 +236,13 @@ def test_a_sleeping_server_whose_wake_is_cancelled_is_stopped(monkeypatch):
 
         monkeypatch.setattr(httpx.AsyncClient, "post", slow_wake)
         waking = asyncio.create_task(mgr.run_inference("local/sleepy", "text-generation", chat("back")))
-        await until_async(lambda: "local/sleepy" not in servers._sleeping, what="the wake to start")
+        await until_async(lambda: "local/sleepy" not in processes._sleeping, what="the wake to start")
         await asyncio.sleep(0.2)
         waking.cancel()
         with pytest.raises(asyncio.CancelledError):
             await waking
         # Out of _sleeping and woken for nobody: stopped, not left running for the next load to start another beside.
-        assert process.returncode is not None and process.pid not in servers._processes
+        assert process.returncode is not None and process.pid not in processes._processes
         await servers.stop_all()
 
     run(scenario)
@@ -363,7 +363,7 @@ def test_streamed_image_chat_through_the_api():
         assert text.startswith("echo: what? [image_url]")
         assert chunks[-1]["toolkit"]["cold_start"] is True
     # Leaving the client shuts the app down, which stops the server.
-    assert servers._processes == {}
+    assert processes._processes == {}
 
 
 def test_embeddings_and_transcriptions_go_to_their_server():
@@ -1073,7 +1073,7 @@ def test_hub_backend_with_a_setting_its_model_does_not_read_is_refused():
 
 
 def test_a_backend_that_cannot_serve_now_is_unavailable_saying_why():
-    serve(**{"down": {"url": f"http://127.0.0.1:{servers._free_port()}"},
+    serve(**{"down": {"url": f"http://127.0.0.1:{processes._free_port()}"},
              "missing": {"cmd": ["no-such-model-server", "--port", "{port}"]}})
 
     async def scenario():
@@ -1345,7 +1345,7 @@ def test_an_edited_engine_wakes_no_sleeping_server_of_its_old_command(tmp_path):
         server_registry.apply({}, {"local/eng": spec}, {"fake": engine(tmp_path, env={"X": "1"})})
         await mgr.unload_model("local/eng", "text-generation")
         # Stopped, not put to sleep for the next load to wake: that starts the new command.
-        assert first.returncode is not None and "local/eng" not in servers._sleeping
+        assert first.returncode is not None and "local/eng" not in processes._sleeping
         await mgr.run_inference("local/eng", "text-generation", chat("again"))
         model = mgr.cache.get_model("local/eng:text-generation")
         assert model.process is not first and model.server.env == {"X": "1"}

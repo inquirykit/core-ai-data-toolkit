@@ -78,6 +78,8 @@ REMOTE_TASKS = ("text-generation", "vision-language", "embedding", "rerank", "sp
 PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 ENGINE_NAME = re.compile(r"^[a-z][a-z0-9._-]{0,62}$")
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$")
+MODEL_ID_RULE = "a model ID is letters, digits and ._:/@+- (up to 200)"
+PROVIDER_NAME_RULE = "a provider name is lower case letters, digits, _ and - (up to 63)"
 # What a hub backend may say about how its model loads (see BaseModel.load_settings).
 LOAD_SETTINGS = ("revision", "max_length")
 
@@ -562,41 +564,32 @@ def describe_error(error: ValidationError) -> str:
     return "; ".join(parts)
 
 
+def _parse(cls: Any, name: str, raw: Any, pattern: re.Pattern, rule: str, **given: Any) -> Any:
+    """One table of the files, ``raw``, as a ``cls`` named ``name``. ValueError, saying what is wrong, when it is not
+    valid. ``rule``: what such a name is."""
+    if not pattern.match(name):
+        raise ValueError(f"{name}: {rule}")
+    if not isinstance(raw, dict):
+        raise ValueError(f"{name}: expected a table")
+    if unknown := sorted(set(raw) - (set(cls.model_fields) - set(given))):
+        raise ValueError(f"{name}: unknown keys {unknown}")
+    try:
+        return cls(**raw, **given)
+    except ValidationError as e:
+        raise ValueError(f"{name}: {describe_error(e)}") from None
+
+
 def parse_entry(model_id: str, raw: Any) -> ServerSpec:
     """One ``[models."<id>"]`` table. ValueError when it is not valid."""
-    if not MODEL_ID.match(model_id):
-        raise ValueError(f"{model_id}: a model ID is letters, digits and ._:/@+- (up to 200)")
-    if not isinstance(raw, dict):
-        raise ValueError(f"{model_id}: expected a table")
-    unknown = sorted(set(raw) - set(ModelEntry.model_fields))
-    if unknown:
-        raise ValueError(f"{model_id}: unknown keys {unknown}")
-    try:
-        return ServerSpec(model_id=model_id, **raw)
-    except ValidationError as e:
-        raise ValueError(f"{model_id}: {describe_error(e)}") from None
+    return _parse(ServerSpec, model_id, raw, MODEL_ID, MODEL_ID_RULE, model_id=model_id)
 
 
 def parse_provider(name: str, raw: Any) -> Provider:
-    if not PROVIDER_NAME.match(name):
-        raise ValueError(f"{name}: a provider name is lower case letters, digits, _ and - (up to 63)")
-    if not isinstance(raw, dict):
-        raise ValueError(f"{name}: expected a table")
-    try:
-        return Provider(**raw)
-    except ValidationError as e:
-        raise ValueError(f"{name}: {describe_error(e)}") from None
+    return _parse(Provider, name, raw, PROVIDER_NAME, PROVIDER_NAME_RULE)
 
 
 def parse_engine(name: str, raw: Any) -> Engine:
-    if not ENGINE_NAME.match(name):
-        raise ValueError(f"{name}: an engine name is lower case letters, digits, ., _ and - (up to 63)")
-    if not isinstance(raw, dict):
-        raise ValueError(f"{name}: expected a table")
-    try:
-        return Engine(**raw)
-    except ValidationError as e:
-        raise ValueError(f"{name}: {describe_error(e)}") from None
+    return _parse(Engine, name, raw, ENGINE_NAME, "an engine name is lower case letters, digits, ., _ and - (up to 63)")
 
 
 @dataclass
@@ -805,7 +798,7 @@ class ServerStore:
         its URL, so Conflict for a new URL while it has one, and for a new provider whose key is already set, which was
         given for no URL here: such a provider goes in the file."""
         if not PROVIDER_NAME.match(name):
-            raise Refused("A provider name is lower case letters, digits, _ and - (up to 63)")
+            raise Refused(PROVIDER_NAME_RULE.capitalize())
         effective = self.effective()
         if any(other != name and key_variable(other) == key_variable(name) for other in effective.providers):
             raise Conflict(f"{name} would share its API key with a provider of nearly the same name: choose another")
@@ -850,7 +843,7 @@ class ServerStore:
         nor the one in effect gives, unless ``allow_commands`` (MODEL_SERVERS_ALLOW_COMMANDS): commands run on this
         host."""
         if not MODEL_ID.match(model_id):
-            raise Refused("A model ID is letters, digits and ._:/@+- (up to 200)")
+            raise Refused(MODEL_ID_RULE.capitalize())
         effective = self.effective()
         spec = draft(model_id, entry)
         if problem := effective.problem(spec):

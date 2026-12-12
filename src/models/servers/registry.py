@@ -25,18 +25,6 @@ _specs: dict[str, ServerSpec] = {}
 _engines: dict[str, Engine] = {}
 
 
-def configured(model_id: str) -> bool:
-    """Whether a model server entry lists ``model_id`` (the operator chose it, so it is allowed)."""
-    from .. import registry
-
-    registry.discover()
-    return model_id in _specs
-
-
-def providers() -> dict[str, Provider]:
-    return dict(_providers)
-
-
 def specs() -> dict[str, ServerSpec]:
     return dict(_specs)
 

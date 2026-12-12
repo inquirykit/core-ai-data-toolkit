@@ -136,12 +136,12 @@ def test_dashboard_adds_a_provider_and_a_model_on_it(client):
     assert "url" not in model  # the provider's, inherited
     # Served at once: listed for its task, and allowed.
     assert "qwen3.5-4b" in client.get("/models/list").json()["vision-language"]
-    assert servers.configured("qwen3.5-4b")
+    assert "qwen3.5-4b" in servers.specs()
     # The provider is in use, so it cannot go.
     assert client.delete("/admin/model-servers/providers/lmstudio").status_code == 409
     assert client.delete("/admin/model-servers/models/qwen3.5-4b").status_code == 200
     assert client.delete("/admin/model-servers/providers/lmstudio").status_code == 200
-    assert not servers.configured("qwen3.5-4b")
+    assert not "qwen3.5-4b" in servers.specs()
 
 
 def test_dashboard_cannot_add_commands_unless_allowed(client, monkeypatch):

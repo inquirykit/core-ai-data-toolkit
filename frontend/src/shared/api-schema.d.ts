@@ -652,7 +652,7 @@ export interface paths {
          * Put Model
          * @description Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does
          *     not give, unless MODEL_SERVERS_ALLOW_COMMANDS. An engine backend needs no such leave, since its program is the
-         *     file's: 400 for args its engine refuses.
+         *     file's: 400 for args its engine refuses. 409 when a name for this model could no longer run as it.
          */
         put: operations["put_model_admin_model_servers_models__model_id__put"];
         post?: never;

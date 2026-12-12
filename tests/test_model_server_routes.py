@@ -520,6 +520,11 @@ def test_a_name_leaves_the_model_it_names_alone_unless_nothing_holds_it(client):
         put("short", same="saved")
         r = client.delete("/admin/model-servers/models/saved")
         assert r.status_code == 409 and "short is another name for saved" in r.json()["detail"], r.text
+        # Nor is it saved so that they could not run as it: another name itself, or for another task.
+        for entry, said in (({"task": "text-generation", "same": "org/a"}, "saved is another name, for org/a"),
+                            ({"task": "embedding", "hub": "org/b"}, "saved is for embedding, not text-generation")):
+            r = client.put("/admin/model-servers/models/saved", json=entry)
+            assert r.status_code == 409 and f"short is another name for saved, and {said}" in r.json()["detail"], r.text
         r = client.put("/admin/model-servers/models/self", json={"task": "text-generation", "same": "self"})
         assert r.status_code == 400 and r.json()["detail"] == "self: same names the entry itself", r.text
         # A pin through a name is the name's: pointed elsewhere, the model it pinned goes, and the listing says so.

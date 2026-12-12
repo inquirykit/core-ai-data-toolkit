@@ -22098,7 +22098,7 @@
         ]
       },
       "put": {
-        "description": "Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does\nnot give, unless MODEL_SERVERS_ALLOW_COMMANDS. An engine backend needs no such leave, since its program is the\nfile's: 400 for args its engine refuses.",
+        "description": "Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does\nnot give, unless MODEL_SERVERS_ALLOW_COMMANDS. An engine backend needs no such leave, since its program is the\nfile's: 400 for args its engine refuses. 409 when a name for this model could no longer run as it.",
         "operationId": "put_model_admin_model_servers_models__model_id__put",
         "parameters": [
           {

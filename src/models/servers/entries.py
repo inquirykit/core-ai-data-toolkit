@@ -847,6 +847,11 @@ class ServerStore:
         spec = draft(model_id, entry)
         if problem := effective.problem(spec):
             raise Refused(problem)
+        # The names that point at it must still run as it.
+        models = {**effective.models, model_id: spec}
+        for name, other in effective.models.items():
+            if other.same == model_id and (problem := same_problem(other, models)):
+                raise Conflict(f"{name} is another name for {model_id}, and {problem}")
         if not self.allow_commands:
             added = new_command(spec, effective.file.models.get(model_id), effective.models.get(model_id))
             if added:

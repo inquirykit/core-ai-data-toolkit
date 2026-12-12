@@ -147,7 +147,7 @@ async def put_provider_key(manager: deps.Manager, keys: deps.Keys, name: str, bo
 async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> dict[str, Any]:
     """Create or replace a model's entry: its task and its backend. 403 for a command (``cmd``, ``env``) the file does
     not give, unless MODEL_SERVERS_ALLOW_COMMANDS. An engine backend needs no such leave, since its program is the
-    file's: 400 for args its engine refuses."""
+    file's: 400 for args its engine refuses. 409 when a name for this model could no longer run as it."""
     store = _store()
     await asyncio.to_thread(store.save_model, model_id, entry)
     return await _applied(manager, store)

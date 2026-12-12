@@ -45,7 +45,7 @@ import math
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 
@@ -99,16 +99,6 @@ class Entry:
         return max(0, self.inflight - self.line.max_concurrency)
 
 
-@dataclass
-class Turns:
-    """One key's lock, held by whoever loads or checks the model out, and how many hold or wait for it."""
-
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    users: int = 0
-    # The last load that failed, and when: the requests that waited for it fail as it did.
-    failed: tuple[float, Exception] | None = None
-
-
 class ModelCache:
     def __init__(
         self,
@@ -134,8 +124,8 @@ class ModelCache:
         self.entries: OrderedDict[str, Entry] = OrderedDict()
         # Loads under way or waiting for room (the key's state() is "loading").
         self.loads_pending = 0
-        # Per key: one load at a time for that model (they go with the last who holds or waits for it).
-        self._locks: dict[str, Turns] = {}
+        # Per key: one load at a time for that model, and how many hold or wait for it (the lock goes with the last).
+        self._locks: dict[str, tuple[asyncio.Lock, list[int]]] = {}
         # Across keys: one load (and the room-making before it) at a time.
         self._load_lock = asyncio.Lock()
         # Loads waiting for room -> (their memory's pool, -priority, since): in each pool the lowest makes room first.
@@ -213,19 +203,20 @@ class ModelCache:
         return after
 
     @asynccontextmanager
-    async def _one_at_a_time(self, key: str) -> AsyncIterator[Turns]:
+    async def _one_at_a_time(self, key: str) -> AsyncIterator[None]:
         """Hold ``key``'s lock. It is made for the first who asks and dropped when the last leaves, so a key nobody
         uses (one a client made up) leaves nothing behind."""
-        turns = self._locks.get(key)
-        if turns is None:
-            turns = self._locks[key] = Turns()
-        turns.users += 1
+        held = self._locks.get(key)
+        if held is None:
+            held = self._locks[key] = (asyncio.Lock(), [0])
+        lock, users = held
+        users[0] += 1
         try:
-            async with turns.lock:
-                yield turns
+            async with lock:
+                yield
         finally:
-            turns.users -= 1
-            if not turns.users:
+            users[0] -= 1
+            if not users[0]:
                 del self._locks[key]
 
     # ----------------------------------------------------------- check out
@@ -244,11 +235,7 @@ class ModelCache:
         for room.
         """
         since = time.monotonic()
-        async with self._one_at_a_time(key) as turns:
-            if turns.failed is not None and turns.failed[0] >= since:
-                # A load failed while this request waited for it: this one fails too, rather than try again at once
-                # (a server that does not answer would keep each request waiting for all those before it).
-                raise turns.failed[1]
+        async with self._one_at_a_time(key):
             entry = await self._usable(key)
             if entry is not None:
                 self._touch(key, entry)
@@ -274,9 +261,6 @@ class ModelCache:
                                   priority=priority)
                     # Entered under the lock, so the next load counts this one.
                     self.entries[key] = entry
-            except Exception as e:
-                turns.failed = (time.monotonic(), e)
-                raise
             finally:
                 self.loads_pending -= 1
             if on_load is not None:
@@ -515,7 +499,7 @@ class ModelCache:
         """"loaded", "loading" (or waiting to), or "unloaded"."""
         if key in self.entries:
             return "loaded"
-        return "loading" if key in self._locks and self._locks[key].lock.locked() else "unloaded"
+        return "loading" if key in self._locks and self._locks[key][0].locked() else "unloaded"
 
     def get_model(self, key: str) -> BaseModel | None:
         entry = self.entries.get(key)

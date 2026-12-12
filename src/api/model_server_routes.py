@@ -155,7 +155,8 @@ async def put_model(manager: deps.Manager, model_id: str, entry: ModelEntry) -> 
 
 @router.delete("/models/{model_id:path}", **responses.answering(responses.ModelServers))
 async def delete_model(manager: deps.Manager, model_id: str) -> dict[str, Any]:
-    """Remove a saved entry, or the saved changes to one in the file (which comes back)."""
+    """Remove a saved entry, or the saved changes to one in the file (which comes back). 409 when a name for it would
+    be left unable to run."""
     store = _store()
     await asyncio.to_thread(store.delete_model, model_id)
     return await _applied(manager, store)

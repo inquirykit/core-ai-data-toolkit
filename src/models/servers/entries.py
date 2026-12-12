@@ -736,6 +736,14 @@ def same_problem(spec: ServerSpec, models: dict[str, ServerSpec]) -> str | None:
     return None
 
 
+def _names_still_run(effective: Effective, model_id: str, spec: ServerSpec) -> None:
+    """Conflict when ``spec``, in effect for ``model_id``, would leave a name for it unable to run as it."""
+    models = {**effective.models, model_id: spec}
+    for name, other in effective.models.items():
+        if other.same == model_id and (problem := same_problem(other, models)):
+            raise Conflict(f"{name} is another name for {model_id}, and {problem}")
+
+
 # The saved file's edits, one at a time in this process: each reads the file, checks the change against what is in
 # effect and writes the file whole (through one .tmp file), and the routes run them on threads, each with a store of
 # its own.
@@ -847,11 +855,7 @@ class ServerStore:
         spec = draft(model_id, entry)
         if problem := effective.problem(spec):
             raise Refused(problem)
-        # The names that point at it must still run as it.
-        models = {**effective.models, model_id: spec}
-        for name, other in effective.models.items():
-            if other.same == model_id and (problem := same_problem(other, models)):
-                raise Conflict(f"{name} is another name for {model_id}, and {problem}")
+        _names_still_run(effective, model_id, spec)
         if not self.allow_commands:
             added = new_command(spec, effective.file.models.get(model_id), effective.models.get(model_id))
             if added:
@@ -874,6 +878,8 @@ class ServerStore:
         if origin == "saved" and names:
             raise Conflict(f"{', '.join(names)} {'is another name' if len(names) == 1 else 'are other names'} for "
                            f"{model_id}: point {'it' if len(names) == 1 else 'them'} elsewhere first")
+        if origin == "replaced":
+            _names_still_run(effective, model_id, effective.file.models[model_id])
         self._change("models", model_id, None)
 
     def _change(self, table: str, name: str, value: dict[str, Any] | None) -> None:

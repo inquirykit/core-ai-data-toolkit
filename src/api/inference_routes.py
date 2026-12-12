@@ -238,7 +238,7 @@ async def delete_weights(
     task: str = Query(..., min_length=1, max_length=64),
 ):
     """Delete from the local Hub cache the weights a model loads for a task, to free the disk; its next load downloads
-    them again. 404 when the cache holds none, 400 when they are a folder of their own (a trained model's), 409 while
+    them again. 404 when the cache holds none, 400 when they are files of their own (a trained model's folder, a GGUF outside the cache), 409 while
     a model reading them is loaded or loading."""
     freed = await manager.delete_weights(model_id, task)
     return {"message": f"Deleted {model_id}'s weights ({freed / 1024**3:.2f} GB)"}

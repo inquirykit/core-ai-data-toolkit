@@ -13,6 +13,7 @@ from api import app as app_module
 from core import envfile, procs
 from core.config import Config
 from core.keystore import KeyStore
+from core.errors import Conflict
 from models import servers
 from models.servers import ServerModel
 from models.servers.entries import Provider, ServerStore, is_key_variable, key_variable, new_command, parse_entry
@@ -48,6 +49,19 @@ def client(files):
     with TestClient(app_module.app) as c:
         servers.load_configured()
         yield c
+
+
+def test_the_files_entry_is_not_brought_back_under_a_name_it_cannot_serve(files):
+    file, saved = files
+    store = ServerStore(file, saved)
+    # local/chat is a text-generation entry in the file; saved as a vision-language one, a name for it follows.
+    store.save_model("local/chat", parse_entry("local/chat", {"task": "vision-language", "url": "http://127.0.0.1:9"}))
+    store.save_model("ocr", parse_entry("ocr", {"task": "vision-language", "same": "local/chat"}))
+    with pytest.raises(Conflict, match="ocr is another name for local/chat, and local/chat is for text-generation"):
+        store.delete_model("local/chat")
+    store.delete_model("ocr")
+    store.delete_model("local/chat")
+    assert store.effective().origin("models", "local/chat") == "file"
 
 
 def test_saved_entries_replace_the_files_and_deleting_brings_them_back(files):

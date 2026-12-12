@@ -658,7 +658,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Model
-         * @description Remove a saved entry, or the saved changes to one in the file (which comes back).
+         * @description Remove a saved entry, or the saved changes to one in the file (which comes back). 409 when a name for it would
+         *     be left unable to run.
          */
         delete: operations["delete_model_admin_model_servers_models__model_id__delete"];
         options?: never;
@@ -3011,7 +3012,7 @@ export interface paths {
         /**
          * Delete Weights
          * @description Delete from the local Hub cache the weights a model loads for a task, to free the disk; its next load downloads
-         *     them again. 404 when the cache holds none, 400 when they are a folder of their own (a trained model's), 409 while
+         *     them again. 404 when the cache holds none, 400 when they are files of their own (a trained model's folder, a GGUF outside the cache), 409 while
          *     a model reading them is loaded or loading.
          */
         delete: operations["delete_weights_models_weights_delete"];

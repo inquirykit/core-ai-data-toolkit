@@ -52,7 +52,8 @@ kill) takes down only that model.
 Where the parts are:
 
 - resolving an entry (the probe) and ServerModel: model.py;
-- what MODEL_SERVERS_FILE and /admin say: entries.py;
+- what MODEL_SERVERS_FILE and /admin say: entries.py, and the engines the file
+  sets up: engines.py;
 - the entries in effect: registry.py;
 - the servers this service starts: processes.py;
 - the requests to a server (chat, completions, embeddings, rerank,

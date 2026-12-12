@@ -1406,7 +1406,7 @@ def test_a_server_started_on_weight_files_in_the_hub_cache_reads_that_repo_at_th
 
 
 def test_an_engine_s_path_is_given_as_named_so_a_link_in_the_hub_cache_keeps_its_name(tmp_path):
-    from models.servers.entries import EngineField
+    from models.servers.engines import EngineField
 
     blob = tmp_path / "blobs" / "abc"
     blob.parent.mkdir()

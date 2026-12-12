@@ -12,6 +12,11 @@ a blocking method such a coroutine), and a store's background writer
 of its own (``Database.open`` gives it its ``Conn``), so a transaction is the
 thread's: it begins, commits or rolls back on that cursor.
 
+An error DuckDB cannot go on from (a commit that ran out of DATABASE_MEMORY,
+say) leaves the open database refusing every call until it is opened again.
+The call that meets it is answered DatabaseFailed (503), and the database is
+closed, to be opened again by the next call: what was committed is there.
+
 At open, the database loads its full-text extension (``fts``; downloaded the
 first time) and then turns off DuckDB's access to files outside the database,
 so SQL an admin sends cannot read or write files, attach databases or install
@@ -96,19 +101,54 @@ def _plain(value: Any, kind: str) -> Any:
     return value
 
 
+class DatabaseFailed(Unavailable):
+    """DuckDB met an error it cannot go on from, and the database is opened again: what was being written is not
+    kept."""
+
+
 class Conn:
     """A thread's cursor on the shared database: its statements, and its transaction."""
 
-    def __init__(self, cursor: Any, generation: int):
+    def __init__(self, cursor: Any, generation: int, database: Database):
         self.cursor = cursor
         self.generation = generation
+        self.database = database
         self._depth = 0
 
     def _run(self, sql: str, params: dict[str, Any] | None) -> Any:
         if params:
             named = set(PARAM.findall(sql))
             params = {k: v for k, v in params.items() if k in named}
-        return self.cursor.execute(sql, params or None)
+        return self._execute(sql, params or None)
+
+    def _execute(self, sql: str, params: dict[str, Any] | None = None) -> Any:
+        """The cursor's execute, but that an error that left the database unusable is DatabaseFailed, once the
+        database is closed to be opened again (``Database.failed``). A commit that fails for want of memory is such
+        an error, though DuckDB raises it as a plain transaction error: only the next statement says so."""
+        try:
+            return self.cursor.execute(sql, params)
+        except (duckdb.FatalException, duckdb.TransactionException, duckdb.ConnectionException) as e:
+            if isinstance(e, duckdb.FatalException) or not self._usable():
+                self._depth = 0
+                self.database.failed(self.generation, e)
+                raise DatabaseFailed("The database met an error it cannot go on from, and was opened again; what "
+                                     f"was being written is not kept ({str(e).splitlines()[0]}). If it ran out of "
+                                     "memory, raise DATABASE_MEMORY, or send less at once") from None
+            raise
+
+    def _usable(self) -> bool:
+        """Whether the database still takes statements, after a transaction or connection error: one closed
+        meanwhile by another thread's failure (``Database.failed``), or invalidated, does not."""
+        if self.generation != self.database.generation:
+            return False
+        try:
+            self.cursor.execute("SELECT 1")
+        except (duckdb.FatalException, duckdb.ConnectionException):
+            return False
+        except duckdb.Error:
+            # A transaction aborted by the error, which the caller rolls back: the database itself is fine.
+            pass
+        return True
 
     def rows(self, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """The rows a query returns, as dicts: JSON columns read, vectors as lists."""
@@ -149,7 +189,7 @@ class Conn:
             finally:
                 self._depth -= 1
             return
-        self.cursor.execute("BEGIN TRANSACTION READ ONLY" if read_only else "BEGIN TRANSACTION")
+        self._execute("BEGIN TRANSACTION READ ONLY" if read_only else "BEGIN TRANSACTION")
         self._depth = 1
         try:
             yield self
@@ -159,7 +199,7 @@ class Conn:
             raise
         self._depth = 0
         try:
-            self.cursor.execute("COMMIT")
+            self._execute("COMMIT")
         except BaseException:
             self._rollback()
             raise
@@ -207,8 +247,24 @@ class Database:
             if self._con is None:
                 self._con = self._connect()
                 self._generation += 1
-            conn = self._local.conn = Conn(self._con.cursor(), self._generation)
+            conn = self._local.conn = Conn(self._con.cursor(), self._generation, self)
         return conn
+
+    @property
+    def generation(self) -> int:
+        """Which opening of the database this is: a cursor of an earlier one is closed."""
+        return self._generation if self._con is not None else -1
+
+    def failed(self, generation: int, error: BaseException) -> None:
+        """Close the database after an error it cannot go on from (Conn._execute), so the next call opens it again;
+        once for each opening, however many threads meet the error. Blocking."""
+        with self._open_lock:
+            if self._con is None or generation != self._generation:
+                return
+            logger.error("The database met an error it cannot go on from and is opened again: %s", error)
+            with suppress(duckdb.Error):
+                self._con.close()
+            self._con = None
 
     def _connect(self) -> Any:
         folder = os.path.dirname(os.path.abspath(self.path))

@@ -62,14 +62,19 @@ async def stop_sleeping(model_id: str) -> None:
         await stop(held[0])
 
 
+def program(backend: Backend) -> str | None:
+    """Where the backend's command's program is, on the PATH it runs with (an entry's env may set its own), as a plain
+    exec would look; None when it is not there."""
+    return shutil.which(backend.cmd[0], path=procs.child_env(**backend.env).get("PATH"))
+
+
 async def spawn(model_id: str, backend: Backend) -> tuple[asyncio.subprocess.Process, str]:
     """Start the backend's command for ``model_id``: the process and its base URL."""
     port = _free_port()
     argv = [arg.replace("{port}", str(port)) for arg in backend.cmd]
     logger.info("Starting model server for %s: %s", model_id, shlex.join(argv))
     env = procs.child_env(**backend.env)
-    # Found on the PATH the command runs with (an entry's env may set its own), as a plain exec would look.
-    if shutil.which(argv[0], path=env.get("PATH")) is None:
+    if program(backend) is None:
         raise RuntimeError(f"{model_id}: {argv[0]} not found; install it or fix cmd")
     # Behind the watchdog, which ends the server's group if this service dies without stopping it.
     process = await asyncio.create_subprocess_exec(

@@ -8,7 +8,6 @@ the in-process model itself. probe() for the /admin page too.
 import asyncio
 import contextlib
 import logging
-import shutil
 from dataclasses import asdict, dataclass
 from typing import Any
 from collections.abc import Callable
@@ -116,7 +115,7 @@ def _probe_cmd(spec: ServerSpec, backend: Backend, probe: Probe, engines: dict[s
     if spec.model_id in _sleeping:
         probe.state, probe.detail = "ok", "asleep; wakes in seconds"
         return probe
-    found = shutil.which(backend.cmd[0])
+    found = processes.program(backend)
     missing = [path for path in engines[spec.engine].paths(spec.args) if not path.exists()] if spec.engine else []
     if found is None:
         probe.detail = f"{backend.cmd[0]} is not installed (not found on PATH)"

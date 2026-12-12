@@ -1,4 +1,5 @@
 import asyncio
+import os
 import re
 import subprocess
 import sys
@@ -1380,3 +1381,14 @@ def test_a_server_started_on_weight_files_has_no_hub_revision_and_its_files_are_
             await ModelManager(device="cpu").delete_weights("org/vl", "vision-language")
 
     run(scenario)
+
+
+def test_a_started_server_s_program_is_looked_for_on_the_path_its_entry_gives(tmp_path):
+    program = tmp_path / "myserver"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    spec = parse_entry("m", {"task": "text-generation", "cmd": ["myserver", "--port", "{port}"],
+                             "env": {"PATH": f"{tmp_path}{os.pathsep}/usr/bin"}})
+    servers.register_specs({"m": spec})
+    found = asyncio.run(servers.probe(spec))
+    assert (found.state, found.detail) == ("ok", f"{program} is installed; it starts when the model loads")

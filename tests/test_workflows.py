@@ -1291,3 +1291,8 @@ def test_a_dry_run_into_a_table_not_there_yet_checks_its_rows_as_the_first_write
     node = client.post("/workflows/dry-run", json={"spec": body}).json()["nodes"]["K"]
     assert node["written"] == 0 and node["failed"] == node["rows_in"] > 0 and "id" in node["error"]
 
+
+def test_a_set_node_cannot_set_the_workflows_own_fields(client, tickets):
+    body = spec([read(), {"id": "S", "type": "set", "settings": {"fields": {"_row": "body"}}}], [edge("A", "S")])
+    r = client.post("/workflows", json=body)
+    assert r.status_code == 400 and "_row" in r.json()["detail"], r.text

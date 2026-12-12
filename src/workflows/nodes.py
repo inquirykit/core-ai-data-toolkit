@@ -622,6 +622,14 @@ def _switch(step: Step, items: list[Row]) -> Outputs:
 class SetNode(Settings):
     fields: dict[str, str] = Field(..., min_length=1, description="Fields of the row to set, each from a JMESPath")
 
+    @field_validator("fields")
+    @classmethod
+    def _not_the_workflows(cls, value: dict[str, str]) -> dict[str, str]:
+        own = [name for name in value if name in ("_row", "_error")]
+        if own:
+            raise ValueError(f"{', '.join(own)}: the workflow's own, which keeps a row's place and its error")
+        return value
+
 
 @on_thread
 def _set(step: Step, items: list[Row]) -> Outputs:

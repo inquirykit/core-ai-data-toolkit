@@ -157,21 +157,27 @@ def local_weights(model_id: str) -> int:
     return sum(f.stat().st_size for f in path.iterdir() if f.is_file() and f.name.endswith(_WEIGHT_SUFFIXES))
 
 
-def command_weights(argv: Sequence[str]) -> int | None:
-    """Memory a server started with ``argv`` needs, from the weight files and folders its arguments name
-    (``--model x.gguf``, ``--mmproj=y.gguf``, an MLX model's folder), or None when it names none. A GGUF or MLX
-    server's weights are no safetensors on the Hub, so this is how such a server is sized."""
-    total = 0
+def command_weight_files(argv: Sequence[str]) -> dict[Path, int]:
+    """The weight files, and folders holding some, that the arguments of a server started with ``argv`` name
+    (``--model x.gguf``, ``--mmproj=y.gguf``, an MLX model's folder), with their bytes."""
+    found = {}
     for arg in argv:
         value = arg.partition("=")[2] if arg.startswith("-") else arg
         if not value:
             continue
         try:
             path = Path(value).expanduser()
-            if path.is_file() and path.name.endswith(_WEIGHT_SUFFIXES):
-                total += path.stat().st_size
-            elif path.is_dir():
-                total += local_weights(value)
+            size = (path.stat().st_size if path.is_file() and path.name.endswith(_WEIGHT_SUFFIXES)
+                    else local_weights(value) if path.is_dir() else 0)
         except (OSError, RuntimeError):  # RuntimeError: ~name of no user
             continue
-    return int(total * OVERHEAD) or None
+        if size:
+            found[path] = size
+    return found
+
+
+def command_weights(argv: Sequence[str]) -> int | None:
+    """Memory a server started with ``argv`` needs, from the weight files it names (``command_weight_files``), or
+    None when it names none. A GGUF or MLX server's weights are no safetensors on the Hub, so this is how such a
+    server is sized."""
+    return int(sum(command_weight_files(argv).values()) * OVERHEAD) or None

@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from core.errors import Forbidden, Unavailable
+from core.errors import Forbidden, Refused, Unavailable
 from models import contracts, memory, registry, servers
 from models.manager import LoadFailed, ModelManager
 from models.servers import ServerModel, parse_specs
@@ -1359,3 +1359,24 @@ def test_an_engine_entry_s_weights_are_its_upstream_model_s(tmp_path):
     servers.register_specs({"mine": parse_entry("mine", {"task": "text-generation", "engine": "vllm",
                                                          "args": {"model": "org/m"}})}, engines={"vllm": eng})
     assert ServerModel.weights_source("mine") == "org/m"
+
+
+def test_a_server_started_on_weight_files_has_no_hub_revision_and_its_files_are_its_weights(tmp_path, monkeypatch):
+    from models import hub
+
+    monkeypatch.setattr(hub, "commit_of", lambda repo_id, revision=None: f"{repo_id}@main")
+    gguf = tmp_path / "x.gguf"
+    gguf.write_bytes(b"\0" * 1000)
+    # Named after the Hub repo its GGUF came from, whose safetensors the Hub cache may also hold.
+    servers.register_specs({"org/vl": parse_entry("org/vl", {
+        "task": "vision-language", "cmd": ["llama-server", "--model", str(gguf), "--port", "{port}"]})})
+    assert ServerModel.weights_source("org/vl") == str(gguf)
+    spec = servers.specs()["org/vl"]
+    model = ServerModel("org/vl", "vision-language", "cpu", {}, backend=spec, spec=spec, label="x", peer=False)
+    assert model.find_revision() is None
+
+    async def scenario():
+        with pytest.raises(Refused, match="x.gguf, not the Hub cache's"):
+            await ModelManager(device="cpu").delete_weights("org/vl", "vision-language")
+
+    run(scenario)

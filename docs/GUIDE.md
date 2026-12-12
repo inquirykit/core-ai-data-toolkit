@@ -191,8 +191,9 @@ A model's first load downloads its weights into the Hugging Face cache (under
 or private repo needs a Hugging Face token: set `HF_TOKEN` in the environment
 or the `.env` file, and the downloads of jobs and model servers use it too. To
 free the disk, delete a model's weights, as **Delete weights** in a model's
-details does; it is refused while the model is loaded, and a trained model's
-weights, which are its job's folder, are not the cache's to delete:
+details does; it is refused while the model is loaded, and the weights of a
+trained model (its job's folder) or of a GGUF server (its file) are not the
+cache's to delete:
 
 ```bash
 curl -X DELETE "localhost:8000/models/weights?model_id=AnkitAI/Sensible-ModernBERT-Sentiment-Analysis&task=text-classification" \

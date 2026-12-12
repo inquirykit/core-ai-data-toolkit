@@ -506,13 +506,13 @@ class ModelManager:
 
     async def delete_weights(self, model_id: str, task: str) -> int:
         """Delete from the Hub cache the weights ``model_id`` loads for ``task``: the bytes freed. NotFound when the
-        cache holds none, Refused when they are a folder of their own (a trained model's, a path), Conflict while a
+        cache holds none, Refused when they are files of their own (a trained model's folder, a GGUF), Conflict while a
         model reading them is loaded or loading."""
         source = self._weights_source(model_id, task)
         if not source:
             raise NotFound(f"{model_id} loads no weights on this machine")
-        if Path(source).is_dir():  # noqa: ASYNC240 (one stat, on an admin's delete)
-            raise Refused(f"{model_id}'s weights are the folder {source}, not the Hub cache's: delete them there")
+        if Path(source).exists():  # noqa: ASYNC240 (one stat, on an admin's delete)
+            raise Refused(f"{model_id}'s weights are {source}, not the Hub cache's: delete them there")
         if source in self._deleting:
             raise Conflict(f"{source}'s weights are being deleted already")
         # Marked before the check, so a load that starts while the files go is refused (create in _checkout).

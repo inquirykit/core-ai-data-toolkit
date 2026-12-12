@@ -272,7 +272,8 @@ class ServerModel(BaseModel):
     @classmethod
     def weights_source(cls, model_id: str) -> str | None:
         """The weights the entry's backend loads on this machine, as the model that runs a hub backend finds them (a
-        trained classifier's folder); None for a server elsewhere."""
+        trained classifier's folder), or the first weight file a started server's command names (a GGUF); None for a
+        server elsewhere."""
         from .. import registry
 
         spec = _specs.get(model_id)
@@ -280,9 +281,11 @@ class ServerModel(BaseModel):
             return None
         if spec.cmd or spec.engine:
             try:
-                return filled(spec, _providers, _engines).upstream_model or model_id
+                backend = filled(spec, _providers, _engines)
             except (KeyError, ValueError):
                 return spec.upstream_model or model_id
+            files = memory.command_weight_files(backend.cmd)
+            return str(next(iter(files))) if files else backend.upstream_model or model_id
         try:
             runs_it = registry.resolve(spec.hub, spec.task)
         except registry.UnsupportedModel:
@@ -290,8 +293,9 @@ class ServerModel(BaseModel):
         return spec.hub if runs_it is ServerModel else runs_it.weights_source(spec.hub)
 
     def find_revision(self) -> str | None:
-        """The weights of the server this service starts, in the Hub cache; none for a server elsewhere."""
-        if not self.server.cmd:
+        """The weights of the server this service starts, in the Hub cache; none for a server elsewhere, or one whose
+        command names its weight files (a GGUF)."""
+        if not self.server.cmd or memory.command_weight_files(self.server.cmd):
             return None
         from ..hub import commit_of
 

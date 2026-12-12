@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from contextlib import suppress
 
 import duckdb
 import pytest
@@ -14,6 +15,7 @@ import pytest
 
 from db import DocumentStore
 from db.tables import TableStore, schema_of
+from tests.waits import until
 
 
 def test_the_database_closes_once_the_call_running_on_its_pool_is_done(own_db):
@@ -158,28 +160,37 @@ def test_a_plain_table_store_refuses_edges(own_db):
         asyncio.run(tables.transaction("plain", edges=[{"type": "knows", "from": "a/1", "to": "a/2"}], owner="a test"))
 
 
-@pytest.mark.skipif(shutil.which("lsof") is None, reason="lsof tells which process has a file open")
 def test_a_database_that_meets_a_fatal_error_is_opened_again(tmp_path):
     """A commit past the memory limit leaves DuckDB refusing every later call until the database is opened again:
-    the write is DatabaseFailed (503), and the next call, another thread's too, finds the database open again with
-    what was committed."""
+    the write is DatabaseFailed (503), and a later call finds the database open again with what was committed, though
+    another thread was running a statement as it failed and keeps its cursor (a pool thread does)."""
     from db import Database
     from db.engine import DatabaseFailed
 
     database = Database(str(tmp_path / "toolkit.duckdb"), memory="32MB")
+    started, release = threading.Event(), threading.Event()
+
+    def busy():
+        db = database.open()
+        started.set()
+        with suppress(duckdb.Error, DatabaseFailed):
+            db.rows("SELECT count(*) AS n FROM range(600000000) AS r(i) WHERE i % 7 = 3")
+        release.wait(30)
+
+    other = threading.Thread(target=busy)
     try:
         db = database.open()
         db.execute("CREATE TABLE main.t (id VARCHAR PRIMARY KEY, s VARCHAR)")
         db.execute("CREATE INDEX t_s ON main.t (s)")
         db.execute("INSERT INTO main.t VALUES ('kept', 'x')")
-        other = threading.Thread(target=database.open)  # a cursor of another thread, on the same opening
         other.start()
-        other.join()
+        started.wait(10)
         # Which size fails at the commit, not as the statement runs (which DuckDB survives), is DuckDB's to say.
         for n in (600_000, 450_000, 800_000, 300_000):
             try:
                 with db.transaction():
-                    db.execute(f"INSERT INTO main.t SELECT 'r' || i, 'code-' || i FROM range(0, {n}) AS r(i)")
+                    db.execute(f"INSERT INTO main.t SELECT 'r{n}-' || i, 'code-' || i FROM range(0, {n}) AS r(i)")
+                db.execute("DELETE FROM main.t WHERE id <> 'kept'")
             except duckdb.OutOfMemoryException:
                 continue
             except DatabaseFailed as e:
@@ -187,16 +198,19 @@ def test_a_database_that_meets_a_fatal_error_is_opened_again(tmp_path):
                 break
         else:
             pytest.skip("No insert here failed at its commit, as one past the memory limit does elsewhere")
-        assert database.open().rows("SELECT id FROM main.t") == [{"id": "kept"}]
-        seen = []
-        reader = threading.Thread(target=lambda: seen.extend(database.open().rows("SELECT count(*) AS n FROM main.t")))
-        reader.start()
-        reader.join()
-        assert seen == [{"n": 1}]
+
+        def read():
+            with suppress(DatabaseFailed):
+                return database.open().rows("SELECT id FROM main.t")
+
+        assert until(read, what="the database opened again") == [{"id": "kept"}]
     finally:
+        release.set()
+        other.join(30)
         database.close()
 
 
+@pytest.mark.skipif(shutil.which("lsof") is None, reason="lsof tells which process has a file open")
 def test_another_process_that_has_the_database_open_is_found_with_its_pid(tmp_path):
     """What main.py's banner says when the service is already running: that the file is open elsewhere, and by whom."""
     import main

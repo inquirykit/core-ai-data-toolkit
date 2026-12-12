@@ -41,6 +41,7 @@ import random
 import re
 import threading
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -229,6 +230,8 @@ class Database:
         self._local = threading.local()
         self._open_lock = threading.Lock()
         self._pools: dict[bool, ThreadPoolExecutor] = {}
+        # The threads' cursors on this opening, closed before it is opened again (``open``).
+        self._conns: weakref.WeakSet[Conn] = weakref.WeakSet()
 
     async def run(self, fn: Callable, *args: Any, long: bool = False) -> Any:
         """Run the blocking ``fn(*args)`` on the database's thread pool, the long calls' with ``long``."""
@@ -245,9 +248,17 @@ class Database:
             return conn
         with self._open_lock:
             if self._con is None:
+                # A cursor of the last opening left open (its thread was running a statement as the database was
+                # closed: ``failed``) keeps that opening's DuckDB alive, which connecting again would get back. One
+                # still running is not closed: they are all tried again, until connecting works.
+                for old in list(self._conns):
+                    with suppress(duckdb.Error):
+                        old.cursor.close()
                 self._con = self._connect()
+                self._conns.clear()
                 self._generation += 1
             conn = self._local.conn = Conn(self._con.cursor(), self._generation, self)
+            self._conns.add(conn)
         return conn
 
     @property
@@ -280,6 +291,10 @@ class Database:
         try:
             con.execute("INSTALL fts")
             con.execute("LOAD fts")
+        except duckdb.FatalException as e:
+            con.close()
+            raise DatabaseFailed("The database is opened again once the statements running as it failed have "
+                                 f"ended; send it again ({str(e).splitlines()[0]})") from None
         except duckdb.Error as e:
             con.close()
             raise Unavailable(f"The database needs DuckDB's full-text extension (fts), which could not be loaded: "

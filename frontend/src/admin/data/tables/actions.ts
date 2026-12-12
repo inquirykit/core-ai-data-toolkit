@@ -14,6 +14,9 @@ export const EXAMPLE = `{
   "submit": {"create": true, "set": {"text": {"$param": "text"}, "status": "new", "created_at": {"$now": true}}}
 }`;
 
+/** The actions that change a row (not those that make one), by name. */
+export const rowActions = (actions: TableActions): string[] => Object.keys(actions).filter((name) => !actions[name]?.create);
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The body of PUT _actions for the editor's text (empty: none), or what is wrong with it. */

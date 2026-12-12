@@ -1395,8 +1395,9 @@ curl -X POST localhost:8000/db/blog/posts/0193…/_actions/publish
   for one (`{"blog.posts": ["read", "act:view"]}`); one that changes a row
   takes `read` too, as the row is answered, and a create does not. So a key
   may count views, or send forms, without being able to write the rows.
-- **In /admin.** A table's **Actions** tab edits them as JSON, and tries one.
-  A key's grants name the actions it may run beside **Act**.
+- **In /admin.** A table's **Actions** tab edits them as JSON, and tries one;
+  a row's editor runs one on that row. A key's grants name the actions it
+  may run beside **Act**.
 
 ### Vector fields: rows found by meaning
 

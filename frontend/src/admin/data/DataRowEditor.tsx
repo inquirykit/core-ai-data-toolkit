@@ -7,7 +7,7 @@
 // field, which saving the row as listed would drop: a vector the rows carry
 // is shown and kept, one embedded with a model left out (saving embeds the
 // text again, and the server refuses a row that sends it).
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Waypoints } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -34,6 +34,8 @@ export function RowEditor(props: {
   /** The table's vector field, if it has one */
   vector?: FieldInfo;
   columns: string[];
+  /** What else may be done to a row there is (the table's actions), given its id and what shows the row it left */
+  rowActions?(id: string, show: (row: Row) => void): ReactNode;
   /** It closed: cancelled, or the row saved or deleted */
   onClose(): void;
 }) {
@@ -145,6 +147,7 @@ export function RowEditor(props: {
             onText={setText}
           />
         )}
+        {!isNew && row && !props.readOnly && props.rowActions?.(row.id, (ran) => setText(JSON.stringify(without(ran, embedded), null, 2)))}
         {!isNew && row && props.graph && <RowEdges workspace={props.workspace} table={props.table} id={row.id} onFollow={props.onClose} />}
         <Notice notice={notice} />
         <DialogFooter className="sm:justify-between">

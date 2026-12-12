@@ -1,5 +1,6 @@
 // A table's actions in the Data section, the "Actions" view of a table (TableBrowser.tsx): its named writes as JSON
-// to edit (PUT _actions replaces them), and one to try, as a client runs it.
+// to edit (PUT _actions replaces them), and one to try, as a client runs it; and RowActions, which runs one on the
+// row its editor shows.
 import { useState } from "react";
 import { Save } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -11,9 +12,9 @@ import { CodeEditor } from "../../../shared/code-editor";
 import { Notice, SelectInput, SubmitButton } from "../../../shared/components";
 import { errorText } from "../../../shared/query";
 import { ParamsForm } from "../ParamsForm";
-import { actionsBody, EXAMPLE, type ActionParams, type TableActions } from "./actions";
+import { actionsBody, EXAMPLE, rowActions, type ActionParams, type TableActions } from "./actions";
 import { key } from "../../../shared/api";
-import { tableKey } from "../data";
+import { type Row, tableKey } from "../data";
 
 const NO_VALUES = {};
 
@@ -130,3 +131,37 @@ function TryAction(props: { workspace: string; table: string; actions: TableActi
   );
 }
 
+/** Run one of the table's actions that change a row on the row ``id`` (its params a form), from the row's editor; the
+ * row it left goes to ``onRan``. Nothing for a table with no such action. */
+export function RowActions(props: { workspace: string; table: string; id: string; onRan(row: Row): void }) {
+  const client = useApi();
+  const path = { workspace: props.workspace, table: props.table };
+  const query = client.useQuery("get", "/db/{workspace}/{table}/_actions", { params: { path } });
+  const names = query.data ? rowActions(query.data.actions) : [];
+  const [name, setName] = useState("");
+  const chosen = names.includes(name) ? name : names[0];
+
+  const run = useAction(
+    async (params: Record<string, unknown>) => {
+      const ran = await client.post("/db/{workspace}/{table}/{row_id}/_actions/{name}", {
+        params: { path: { ...path, row_id: props.id, name: chosen } },
+        body: { params },
+      });
+      props.onRan(ran);
+      return chosen;
+    },
+    { notice: true, success: (ran) => `Ran ${ran}.`, invalidates: [tableKey(props.workspace, props.table)] },
+  );
+
+  if (!chosen || !query.data) return null;
+  return (
+    <div className="grid gap-2 border-t pt-3">
+      <div className="flex items-center gap-2">
+        <Label>Run an action</Label>
+        <SelectInput aria-label="Action" value={chosen} onChange={setName} options={names.map((n) => ({ value: n, label: n }))} />
+      </div>
+      <ParamsForm key={chosen} schema={query.data.params[chosen]} values={NO_VALUES} busy={run.busy} label="Run on this row" onRun={(v) => void run.run(v)} />
+      <Notice notice={run.notice} />
+    </div>
+  );
+}

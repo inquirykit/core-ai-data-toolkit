@@ -327,6 +327,14 @@ test("a table's action is saved on its Actions page and run on a row", async ({ 
     await page.getByRole("button", { name: "Run on the row" }).click();
     await expect(page.getByText('"views": 5')).toBeVisible();
   });
+  await opens(seen, "Run an action from a row's editor", async () => {
+    await page.goto(`/admin${dataHash({ workspace: "smoke_actions", table: "posts", row: "p1" })}`);
+    const editor = page.getByRole("dialog");
+    await expect(editor.getByText("Run an action")).toBeVisible();
+    await editor.getByRole("button", { name: "Run on this row" }).click();
+    await expect(page.getByText("Ran view.")).toBeVisible();
+    await expect(editor.getByLabel("Row as JSON")).toContainText('"views": 6');
+  });
   await opens(seen, "Make a row by a create action", async () => {
     await page.goto(`/admin${dataHash({ workspace: "smoke_actions", table: "posts", view: "actions" })}`);
     await page.getByLabel("Actions", { exact: true }).fill('{"view": {"inc": {"views": 1}}, "add": {"create": true, "set": {"id": "made", "views": 0}}}');

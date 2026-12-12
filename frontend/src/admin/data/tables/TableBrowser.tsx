@@ -33,7 +33,7 @@ import { useRefCells } from "../DataRefs";
 import { RowEditor } from "../DataRowEditor";
 import { RowsGrid } from "../DataRows";
 import { BucketBadge, KeptBadge, NoRelationships } from "../DataWorkspace";
-import { ActionsEditor } from "./DataActions";
+import { ActionsEditor, RowActions } from "./DataActions";
 import { SchemaEditor } from "./DataSchema";
 import { PAGE_SIZES, Pager, useCursorPages } from "../../layout";
 
@@ -367,6 +367,7 @@ function TableRows(props: {
         readOnly={props.readOnly}
         vector={vectorField(props.fields)}
         columns={[...new Set([...columns, ...props.fields.map((f) => f.name)])]}
+        rowActions={(id, show) => <RowActions workspace={workspace} table={table} id={id} onRan={show} />}
         onClose={close}
       />
     </>

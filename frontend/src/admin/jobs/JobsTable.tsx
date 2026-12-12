@@ -13,7 +13,7 @@ import { fmtAgo, fmtClock, fmtSeconds } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { isActive } from "../../shared/tasks";
 import type { Job, JobType, Schedule } from "../../shared/types";
-import { JOBS } from "../../shared/keys";
+import { JOB_CHANGES, JOBS } from "../../shared/keys";
 import { fmtRetries, fmtUntil, jobDuration, JOBS_LIMIT, scheduleName, sortJobs } from "./jobs";
 import { EnvNotice, JobResult } from "./JobsResult";
 import { SubmitDialog } from "./JobsSubmit";
@@ -43,7 +43,7 @@ export function JobsCard(props: {
     async (j: Job) => {
       await client.post("/jobs/{id}/cancel", { params: { path: { id: j.id } } });
     },
-    { failed: (j) => `Could not cancel ${j.job}`, invalidates: [JOBS] },
+    { failed: (j) => `Could not cancel ${j.job}`, invalidates: JOB_CHANGES },
   );
   const remove = useAction(
     async (j: Job) => {

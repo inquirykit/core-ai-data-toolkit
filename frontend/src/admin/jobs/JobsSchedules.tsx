@@ -31,7 +31,7 @@ import {
 import { JobFields, RetryFields } from "./JobsSubmit";
 import { LoadedCard } from "../layout";
 import { describeCadence, PRIORITY_OPTIONS } from "../../shared/tasks";
-import { JOBS, QUEUE } from "../../shared/keys";
+import { JOB_CHANGES } from "../../shared/keys";
 
 export function SchedulesCard(props: {
   schedules: Schedule[] | null;
@@ -51,7 +51,7 @@ export function SchedulesCard(props: {
       const job = await client.post("/jobs/schedules/{id}/run", { params: { path: { id: s.id } } });
       toast.success(`Started ${s.name}`, { description: `Job ${job.id}` });
     },
-    { failed: (s) => `Could not run ${s.name}`, invalidates: [JOBS, QUEUE, SCHEDULES] },
+    { failed: (s) => `Could not run ${s.name}`, invalidates: [...JOB_CHANGES, SCHEDULES] },
   );
   const running = runNow.running?.[0].id ?? null;
 

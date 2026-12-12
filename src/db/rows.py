@@ -689,10 +689,11 @@ class Rows(Workspaces):
         rows or to the full-text index; one that sets fields writes the row as a patch does. A table's actions run
         one at a time, so none undoes another's count."""
         await self._loaded_now()
-        action = self._schema(workspace, table).actions.get(name) if self._has(workspace, table) else None
+        schema = self._schema(workspace, table)
+        action = schema.actions.get(name) if self._has(workspace, table) else None
         if action is None:
             raise NotFound(f"{workspace}/{table} has no action {name!r}")
-        when, patch, inc = resolved(action, given)
+        when, patch, inc = resolved(action, given, schema)
         if patch:
             patch = (await self._embedded(workspace, {table: [patch]}, None, patch=True))[table][0]
         return await self._run(functools.partial(self._act, workspace, table, row_id, when, patch, inc))

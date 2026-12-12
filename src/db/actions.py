@@ -6,7 +6,8 @@ kept with the table's schema.
 An action has ``if`` (filters as the list takes them, ``status`` or ``price:gte``, all of which the row must meet),
 ``params`` (a JSON Schema of an object, as views take: core/params.py), ``set`` (merged into the row as a PATCH is)
 and ``inc`` (added to declared integer or number fields, a field with no value counting as 0). A value is given by a
-parameter as ``{"$param": "<name>"}``, and ``{"$now": true}`` is the time of the run in seconds. rows.py runs them.
+parameter as ``{"$param": "<name>"}``, and ``{"$now": true}`` is the time of the run in seconds (whole ones for an
+integer field). rows.py runs them.
 """
 
 import math
@@ -105,23 +106,29 @@ def saved(actions: dict[str, ActionSpec]) -> dict[str, dict[str, Any]]:
     return {name: a.model_dump(by_alias=True, exclude_defaults=True) for name, a in actions.items()}
 
 
-def resolved(action: ActionSpec, given: dict[str, Any]) -> tuple[list[tuple[str, Any]], dict[str, Any], dict[str, Any]]:
+def resolved(action: ActionSpec, given: dict[str, Any],
+             schema: TableSchema) -> tuple[list[tuple[str, Any]], dict[str, Any], dict[str, Any]]:
     """A run's filters, patch and additions: its parameters checked against ``params`` (Refused naming one), put
-    where the action takes them (one with no value leaves out what holds it), and ``{"$now": true}`` the time."""
+    where the action takes them (one with no value leaves out what holds it), and ``{"$now": true}`` the time: in
+    whole seconds for an integer field of ``schema``, which a fraction would not fit."""
     params = values(action.params, given)
     at = time.time()
 
-    def timed(value: Any) -> Any:
+    def timed(value: Any, whole: bool = False) -> Any:
         if value == NOW:
-            return at
+            return int(at) if whole else at
         if isinstance(value, dict):
             return {k: timed(v) for k, v in value.items()}
         if isinstance(value, list):
             return [timed(v) for v in value]
         return value
 
-    when = timed(substitute(action.if_, params))
-    patch = timed(substitute(action.set, params))
+    def integer(key: str) -> bool:
+        f = schema.fields.get(key.split(":")[0])
+        return f is not None and f.type == "integer" and not f.list
+
+    when = {k: timed(v, integer(k)) for k, v in substitute(action.if_, params).items()}
+    patch = {k: timed(v, integer(k)) for k, v in substitute(action.set, params).items()}
     inc = substitute(action.inc, params)
     bad = [name for name, v in inc.items() if not _number(v)]
     if bad:

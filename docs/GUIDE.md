@@ -1372,7 +1372,8 @@ curl -X POST localhost:8000/db/blog/posts/p1/_actions/publish
   as `{"params": {...}}`, checked (`400` naming a bad one), and each
   `{"$param": "name"}` takes its value; an optional one not given leaves out
   what holds it, so a parameter an `if` takes must be required or have a
-  default. `{"$now": true}` is the time of the run, in seconds.
+  default. `{"$now": true}` is the time of the run, in seconds (whole ones
+  for an integer field).
 - An action that only adds is one update in place: the row keeps its write
   number, so a workflow that reads only new rows does not take a counted row
   again. A table's actions run one at a time, so no count is lost.

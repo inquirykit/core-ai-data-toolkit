@@ -18,6 +18,7 @@ ACTIONS = {
                "set": {"title": {"$param": "title"}}},
     "rate": {"params": {"type": "object", "properties": {"by": {"type": "number"}}},
              "if": {"status:ne": "archived"}, "inc": {"score": {"$param": "by"}}},
+    "close": {"if": {"due:lte": {"$now": True}}, "set": {"closed_at": {"$now": True}}},
 }
 
 
@@ -27,7 +28,8 @@ def client():
         assert c.post("/db", json={"name": WS}).status_code == 201
         fields = [{"name": "title", "type": "string"}, {"name": "status", "type": "string"},
                   {"name": "views", "type": "integer"}, {"name": "likes", "type": "integer"},
-                  {"name": "score", "type": "number"}, {"name": "published_at", "type": "number"}]
+                  {"name": "score", "type": "number"}, {"name": "published_at", "type": "number"},
+                  {"name": "due", "type": "integer"}, {"name": "closed_at", "type": "integer"}]
         assert c.post(f"/db/{WS}", json={"name": "posts", "fields": fields}).status_code == 201
         r = c.put(f"/db/{WS}/posts/_actions", json={"actions": ACTIONS})
         assert r.status_code == 200, r.text
@@ -82,6 +84,15 @@ def test_counts_at_once_are_all_kept(client):
     assert not errors
     row = client.get(f"/db/{WS}/posts/p2").json()
     assert (row["views"], row["likes"]) == (150, 150)
+
+
+def test_the_time_is_whole_seconds_for_an_integer_field(client):
+    post(client, "p11", due=int(time.time()) - 10)
+    r = act(client, "p11", "close")
+    assert r.status_code == 200, r.text
+    assert isinstance(r.json()["closed_at"], int) and abs(r.json()["closed_at"] - time.time()) < 60
+    post(client, "p12", due=int(time.time()) + 3600)
+    assert act(client, "p12", "close").status_code == 409
 
 
 def test_an_action_sets_fields_from_its_params_and_the_time(client):

@@ -15,8 +15,9 @@ speech-to-text, short scripts such as polars transforms) and the data work aroun
 work, an embedded DuckDB database, traces and evals, monitoring and an audit log, enrichers, evidence capture, and
 React pages (`/admin`, with its playground, and `/admin/setup`).
 
-- Big LLMs are not run here. They are forwarded to a server the operator already runs (Ollama, LM Studio, vLLM)
-  through model server entries (`models/servers/`). Judge performance work by small models and short scripts: keep
+- Big LLMs are not run in this process. They are forwarded to an OpenAI-compatible server through model server
+  entries (`models/servers/`): one the operator runs (Ollama, LM Studio, vLLM), or one this service starts and stops
+  like any other model (llama.cpp, mlx-lm, vLLM). Judge performance work by small models and short scripts: keep
   the service's own cost per request small, and remember that batching (`models/batching.py`) is the main lever.
 - One process, one database. The embedded DuckDB file can be opened by one process only. Don't design for several
   processes unless asked.
@@ -28,7 +29,7 @@ Packages import only downward. A cycle or an upward import is a bug. `tests/test
 test's `LAYERS` and in this table.
 
 ```
-core        settings, errors, priorities, discovery, child processes, every() imports none of ours
+core        settings, errors, discovery, procs, every(), shared helpers       imports none of ours
 db          Database, store bases, /db tables, graph and vectors              core
 tasks       the one queue of background work, schedules, webhooks             core, db
 models      task contracts, registry, cache, manager, families, servers       core
@@ -50,9 +51,8 @@ frontend    React pages, typed from the API's schema                          th
   re-exports `db/schema.py`'s, `tasks/runner.py` `tasks/store.py`'s).
 - Domain packages don't import each other. When one needs another, the caller passes it in as an argument: the
   capture route hands `evidence/enrich.py` the enrichers' service (`api/evidence_routes.py`).
-- `db`, `tasks`, `jobs`, `evals`, `evidence`, `enrichers`, `monitoring`, `buckets`, `views`, `backup` and `alerts` never read
-  `core.config`: `create_app()` passes them their settings as arguments. Only `api/`, `main.py` and `models/`
-  (request limits in the contracts, `IMAGE_DIR`) read `Config`.
+- Only `api/`, `main.py`, `core/` and `models/` (request limits in the contracts, the model servers' files, the
+  trained models' folders) read `core.config`. `create_app()` passes every other package its settings as arguments.
 - Domain logic lives in the domain package; a route parses the request, calls the service and shapes the reply.
 
 ## Wiring
@@ -151,7 +151,8 @@ frontend    React pages, typed from the API's schema                          th
   go inside `load()` and `predict()`, since every model file is imported at first use.
 - Nothing outside `models/` imports a model file. What the rest needs to know about a model, its class answers
   through `BaseModel`'s hooks, asked by the registry: `operator_chose` (an ID allowed whatever `ALLOWED_MODELS`
-  says, like a server entry's or a trained predictor's), `weights_source`.
+  says, like a server entry's or a trained predictor's), `weights_source`, `prompts`, `listed`, and for another name
+  of a model `same_as` and `defaults`.
 - Inputs and outputs follow the task's contract in `models/contracts.py`. A result that breaks it is a
   `ContractViolation` (500).
 - A job is one file in a subfolder of `jobs/` with `@register_job`; it runs in its own process and environment.

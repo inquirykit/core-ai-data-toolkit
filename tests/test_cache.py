@@ -157,6 +157,30 @@ def test_remove_waits_for_requests_and_clear_unloads_all():
     run(scenario())
 
 
+def test_requests_that_waited_for_a_failed_load_share_its_failure():
+    calls = []
+
+    async def failing():
+        calls.append(time.monotonic())
+        await asyncio.sleep(0.1)
+        raise LookupError("nothing answers")
+
+    async def scenario():
+        cache = ModelCache()
+        started = time.monotonic()
+        results = await asyncio.gather(*(cache.checkout("a", failing) for _ in range(5)), return_exceptions=True)
+        assert all(isinstance(r, LookupError) for r in results) and len(calls) == 1
+        assert time.monotonic() - started < 0.3
+        # A request that comes after it tries again.
+        with pytest.raises(LookupError):
+            await cache.checkout("a", failing)
+        assert len(calls) == 2
+        entry, loaded = await cache.checkout("a", maker("a"))
+        assert loaded
+
+    run(scenario())
+
+
 def test_an_unload_is_not_held_off_by_steady_requests():
     async def scenario():
         cache = ModelCache()

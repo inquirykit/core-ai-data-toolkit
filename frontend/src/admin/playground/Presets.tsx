@@ -47,17 +47,19 @@ export function PresetPicker(props: {
   const current = presets.find((p) => p.id === selected);
 
   // Its failure goes to onError, on the chat's own line, not to a toast.
-  const remove = useAction(async () => {
-    if (!current) return;
-    try {
-      await client.delete("/playground/presets/{preset_id}", { params: { path: { preset_id: current.id } } });
-      toast.success(`Deleted the preset "${current.name}".`);
-      props.onDeleted();
-      await list.refetch();
-    } catch (e) {
-      onError(e);
-    }
-  });
+  const remove = useAction(
+    async () => {
+      if (!current) return;
+      try {
+        await client.delete("/playground/presets/{preset_id}", { params: { path: { preset_id: current.id } } });
+        toast.success(`Deleted the preset "${current.name}".`);
+        props.onDeleted();
+      } catch (e) {
+        onError(e);
+      }
+    },
+    { invalidates: [PRESETS] },
+  );
 
   return (
     <div className="flex items-end gap-2">

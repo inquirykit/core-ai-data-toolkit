@@ -30,9 +30,6 @@ export type EndpointBody = Schemas["Endpoint"];
 /** The latest jobs the Jobs section lists. */
 export const JOBS_LIMIT = 50;
 
-/** Every load of the jobs (GET /jobs, each page and filter): what a job submitted, cancelled or deleted changes. */
-export const JOBS = key("/jobs");
-/** Every load of the queue (GET /queue), where the menu counts the jobs queued or running: what a job started changes too. */
 /** The schedules (GET /jobs/schedules), with each one's next and last run. */
 export const SCHEDULES = key("/jobs/schedules");
 

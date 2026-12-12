@@ -23,6 +23,7 @@ import { autogluonFromHash, autogluonHref, ENV, headlineScore, KIND_LABEL, newHr
 import { NewPredictor } from "./AutoGluonNew";
 import { PredictorPage } from "./AutoGluonPredictor";
 import { isActive, pollInterval } from "../../shared/tasks";
+import { JOB_CHANGES } from "../../shared/keys";
 
 export function AutoGluonSection() {
   const client = useApi();
@@ -70,14 +71,15 @@ function EnvSetup(props: { update: boolean; onReady(): void }) {
   const start = useAction(
     async () => {
       await client.post("/jobs", { body: { job: SETUP_JOB, params: { name: ENV }, priority: "high" } });
-      await latest.refetch();
     },
-    { notice: true },
+    { notice: true, invalidates: JOB_CHANGES },
   );
-  const cancel = useAction(async (id: string) => {
-    await client.post("/jobs/{id}/cancel", { params: { path: { id } } });
-    await latest.refetch();
-  });
+  const cancel = useAction(
+    async (id: string) => {
+      await client.post("/jobs/{id}/cancel", { params: { path: { id } } });
+    },
+    { invalidates: JOB_CHANGES },
+  );
 
   const failed = job && !running && job.status !== "succeeded" ? job : null;
   return (

@@ -15,9 +15,9 @@ import { formSchema } from "../../shared/form-schema";
 import { SchemaForm, type SchemaFormHandle } from "../../shared/schema-form";
 import type { JobType, Priority } from "../../shared/types";
 import type { SubmitJobBody } from "./jobs";
-import { EMPTY_RETRY_FORM, JOBS, retryBody, validateRetryForm, type RetryForm } from "./jobs";
+import { EMPTY_RETRY_FORM, retryBody, validateRetryForm, type RetryForm } from "./jobs";
 import { PRIORITY_OPTIONS } from "../../shared/tasks";
-import { QUEUE } from "../../shared/keys";
+import { JOB_CHANGES } from "../../shared/keys";
 
 const ENV_HINT = "environment not set up: Set up is above the jobs list";
 
@@ -42,7 +42,7 @@ export function SubmitDialog(props: { types: JobType[] | null; typesError: strin
       toast.success(`Submitted ${row.job}`, { description: `Job ${row.id}` });
       props.onClose();
     },
-    { notice: true, invalidates: [JOBS, QUEUE] },
+    { notice: true, invalidates: JOB_CHANGES },
   );
 
   return (

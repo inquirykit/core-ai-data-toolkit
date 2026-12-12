@@ -2,6 +2,10 @@ import { key } from "./api";
 
 // Loads that more than one section reads or changes, declared once so none invalidates a copy of its own.
 export const QUEUE = key("/queue");
+// Every load of the jobs (GET /jobs, each page and filter).
+export const JOBS = key("/jobs");
+// What a job queued or cancelled changes: the jobs, and the queue, where the menu counts them.
+export const JOB_CHANGES = [JOBS, QUEUE] as const;
 export const DATASETS = key("/admin/datasets");
 export const MODEL_SERVERS = key("/admin/model-servers");
 export const WORKSPACES = key("/db");

@@ -39,6 +39,7 @@ import {
 import { ForecastChart, ImportanceChart, LeaderboardChart } from "./AutoGluonCharts";
 import { DataPicker } from "./AutoGluonData";
 import { isActive } from "../../shared/tasks";
+import { JOB_CHANGES } from "../../shared/keys";
 
 const LIVE_MS = 2000;
 
@@ -330,9 +331,8 @@ function PredictFileCard({ predictor }: { predictor: Predictor }) {
       await client.post("/jobs", {
         body: { job: PREDICT_JOB, priority: "high", params: { predictor: predictor.id, data_file: file, ...(future ? { known_covariates_file: future } : {}) } },
       });
-      await jobs.refetch();
     },
-    { notice: true },
+    { notice: true, invalidates: JOB_CHANGES },
   );
   const download = useAction(
     async (j: Job) => {

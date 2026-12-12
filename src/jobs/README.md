@@ -69,8 +69,10 @@ An environment `<name>` is a virtualenv at `JOB_ENVS_DIR/<name>` (default `envs/
 
 ```bash
 scripts/setup_job_env.sh autogluon        # needs uv; PYTHON=3.12 picks another Python
-UV_TORCH_BACKEND=cpu scripts/setup_job_env.sh autogluon   # on Linux, as Set up does with JOB_DEVICE=cpu
+UV_TORCH_BACKEND=auto scripts/setup_job_env.sh autogluon  # on Linux, as Set up does with JOB_DEVICE=auto (unset: the CPU build)
 ```
+
+The other environment is `scripts`: what a workflow's Script node may import, with nono-py, the sandbox it runs in (`requirements-scripts.txt`).
 
 The `setup-env` job runs that script (`{"name": "autogluon"}`), with the uv the service depends on, so the pages' Set up button installs an environment without a terminal; its output is the job's log. Nothing installs unless asked: a job whose environment is missing is refused when submitted. The script writes `JOB_ENVS_DIR/<name>/.ready`, a copy of the requirements file (with the torch backend, below), last: an environment is ready once that file exists and its `bin/python` resolves, so a first install cancelled halfway is not taken for one. An update that fails keeps the `.ready` of the install before it, so the environment goes on serving (and still shows as out of date), and Set up makes an environment whose interpreter no longer resolves again. An environment installed before `.ready` existed shows as not set up: one Set up makes it ready, quickly, since its packages are there. `GET /jobs/types` says, per job, whether its environment is ready (`env_ready`) and whether it was installed from the requirements file as it is now (`env_current`; when not, Set up updates it). Remove an environment by deleting its folder.
 
@@ -136,4 +138,4 @@ Both kinds are found by `models/trained.py`, from the job's `result.json` (writt
 
 A schedule (`POST /jobs/schedules`, or the dashboard's Jobs section) submits a job again and again: on a cron expression (`0 3 * * *`, server local time) or every `interval_s` seconds. `tasks/schedule.py` parses the expression and computes the next run; its `Scheduler.tick()` submits the schedules that are due, every 15 seconds, and skips a schedule whose previous job is still queued or running. A run missed while the service was down is made once when it is back; a cron run more than an hour late (`CRON_DEADLINE_S`) is skipped until its next time. Jobs a schedule submitted carry its `schedule_id`.
 
-When a job finishes (succeeded, failed or cancelled) it is POSTed to `WEBHOOK_URLS` and to the `webhook_url` given when it was submitted or on its schedule, as `{"event": "job.finished", "time": ..., "data": <the job as GET /jobs/{id} shows it>}`; eval runs arrive the same way as `run.finished`. With `WEBHOOK_SECRET`, each is signed as Standard Webhooks sign (`webhook-signature`). See `tasks/webhooks.py`.
+When a job finishes (succeeded, failed or cancelled) it is POSTed to `WEBHOOK_URLS`, to the endpoints saved from `/admin` that name its event (or none), and to the `webhook_url` given when it was submitted or on its schedule, as `{"event": "job.finished", "time": ..., "data": <the job as GET /jobs/{id} shows it>}`; eval runs arrive the same way as `run.finished`, workflow runs as `workflow.finished`. With `WEBHOOK_SECRET` (or a saved endpoint's own secret), each is signed as Standard Webhooks sign (`webhook-signature`). See `tasks/webhooks.py`.

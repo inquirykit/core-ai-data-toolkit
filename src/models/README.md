@@ -40,6 +40,8 @@ What `predict()` receives and returns is set by the task, not the model: `models
 |---|---|---|
 | `text-generation` | `TextGenerationInput`: `text` (or `tokens`, the prompt as token IDs), `messages` (turns may carry `tool_calls`, `tool_call_id`, `name`), `tools`, `tool_choice`, `json_schema`, `stop`, `logprobs` (alternatives per token; None for none), `echo`, `max_length` (0: generate nothing), `temperature`, `top_p`, `do_sample` | `GeneratedText`: `text`, the new text only; `tool_calls` for a model that parses its own (model servers do; for others `/v1/chat/completions` parses `text`, see `models/toolcalls.py`); `prompt_tokens` and `completion_tokens` when the model counts them (OpenAI's `usage` comes from these); `logprobs` (`TokenLogprobs`: `tokens`, `token_logprobs`, `top_logprobs`, `text_offset`, the echoed prompt first) when asked |
 | `text-classification` | `TextClassificationInput`: `text` | `TextClassificationOutput`: `label`, `confidence`, `scores` (every label, keyed like `label`) |
+| `zero-shot-classification` | `ZeroShotClassificationInput`: `text`, `labels`, `multi_label`, `hypothesis` | `TextClassificationOutput` |
+| `token-classification` | `TokenClassificationInput`: `text` | `TokenClassificationOutput`: `entities` (`label`, `text`, `start`, `end`, `score`) |
 | `question-answering` | `QuestionAnsweringInput`: `question`, `context` | `QuestionAnsweringOutput`: `answer`, `confidence`, `start_position`, `end_position` |
 | `vision-language` | `VisionLanguageInput`: `text`, `image` (an absolute path, already checked to be inside `IMAGE_DIR`), `messages` (a chat whose content may be OpenAI parts: `text`, `image_url` with a checked base64 data URL, `input_audio`) and the generation fields | `GeneratedText` (count `prompt_tokens` and `completion_tokens` from the tensors, as the built-in ones do) |
 | `embedding` | `EmbeddingInput`: `texts` | `EmbeddingOutput`: `embeddings` (one vector per text), `tokens` |
@@ -55,11 +57,14 @@ The service checks both sides: a request that does not fit is refused before `pr
 |---|---|---|
 | `load()` | yes | Loads the model onto `self.device`. Every attribute it sets is dropped again when the model is unloaded, which is what frees its memory. |
 | `predict(request)` | yes | Answers one request. `request` is the task's input model, already validated, with its defaults filled in; return the output model. `max_length` is `None` when the client left it out, so apply your model's own default. For `text-generation`, `/v1/chat/completions` sends a plain transcript as `request.text` and also the chat as `request.messages`; use `messages` to format it yourself, for example with the tokenizer's chat template. Add an `on_text` parameter to stream: call it with each new piece of text and stop generating once it returns False; `models.families._shared.text_streaming(tokenizer, on_text)` gives the `generate()` arguments that do both. |
+| `predict_batch(requests)` | no | Answers several requests in one pass, a result each, in order. A model with it shares passes between single requests (`models/batching.py`); set `items_field` to the input field whose entries a pass counts one by one (an embedding's `texts`). |
 | `unload()` | no | Extra cleanup, for things other than dropping attributes (closing a file or a client, for example). |
 | `estimate_bytes()` | no | The memory the model will need, asked before loading so the cache can make room. The default reads the safetensors headers of its `weights_source` and sizes them in `self.dtype`; return `None` if unknown, and the cache counts what loading took. |
 | `weights_source(model_id)` | no | A classmethod: the Hub ID or local folder the model loads its files from (`load_pretrained()` and the size estimate read it), or `None` when it loads none here. The default is the model ID; the trained classifiers answer their job's folder. |
 | `same_as(model_id)` | no | A classmethod: the model ID this one is another name for, which loads once under that ID and answers for both. The model servers say it of a `same` entry. Asked on every request. The default is None. |
 | `defaults(model_id)` | no | A classmethod: input fields filled in when a request leaves them out (a model server entry's `defaults`). Asked on every request. The default is none. |
+| `prompts(model_id, revision)` | no | A classmethod: the texts an embedding model wants put before what it embeds, by name (`query`, `document`), which a /db vector field takes. The default is none. |
+| `listed(task)` | no | A classmethod: IDs it lists besides `ids`, ones that come and go, such as the models a job here trained. Asked on every listing, so quick. The default is none. |
 | `operator_chose(model_id)` | no | A classmethod: True for an ID the operator chose here, which clients may then use whatever `ALLOWED_MODELS` says. The model servers say it of their entries' IDs, and the AutoGluon and trained classes of the models a job trained. The default is False. |
 
 Set the class attribute `max_concurrency` to let one loaded instance run several requests at once (default 1).
@@ -123,24 +128,24 @@ Define its contract next to the model, then register for it:
 from models.contracts import TaskInput, TaskOutput, define_task
 
 
-class SpeechInput(TaskInput):
-    audio_path: str
-
-
-class Transcript(TaskOutput):
+class LanguageInput(TaskInput):
     text: str
 
 
-define_task("speech-to-text", SpeechInput, Transcript, "Transcribe an audio file", category="audio", label="Speech to text")
+class Language(TaskOutput):
+    language: str
 
 
-@register(task="speech-to-text", ids=["UsefulSensors/moonshine-tiny"])
-class Whisper(BaseModel):
-    def predict(self, request: SpeechInput) -> Transcript:
+define_task("language-detection", LanguageInput, Language, "Name a text's language", category="text", label="Language")
+
+
+@register(task="language-detection", ids=["my-org/language-detector"])
+class LanguageDetector(BaseModel):
+    def predict(self, request: LanguageInput) -> Language:
         ...
 ```
 
-`POST /inference` with `"task": "speech-to-text"` and `"input": {"audio_path": ...}` now reaches your model, and `/docs` and `GET /tasks` list the new task's input and result. `category` is the playground tab and model browser heading it goes under (text, vision, audio, decision, prediction, or other, the default; chat is kept for the tasks the Chat tab talks to) and `label` its short name there. A task that does another task's job with another kind of model (labels named in the request, say) gives `variant_of="that-task"` instead of a category, and shares that task's place. The playground tries it with a form made from its contract; a nicer form or result of its own is an entry in `frontend/src/shared/task-io/TryPanel.tsx`. `models/families/custom/custom_model.py` is a complete example. Subclass `TaskInput` and `TaskOutput`: the first rejects unknown fields, the second drops them.
+`POST /inference` with `"task": "language-detection"` and `"input": {"text": ...}` now reaches your model, and `/docs` and `GET /tasks` list the new task's input and result. `category` is the playground tab and model browser heading it goes under (text, vision, audio, decision, prediction, or other, the default; chat is kept for the tasks the Chat tab talks to) and `label` its short name there. A task that does another task's job with another kind of model (labels named in the request, say) gives `variant_of="that-task"` instead of a category, and shares that task's place. The playground tries it with a form made from its contract; a nicer form or result of its own is an entry in `frontend/src/shared/task-io/TryPanel.tsx`. `models/families/custom/custom_model.py` is a complete example. Subclass `TaskInput` and `TaskOutput`: the first rejects unknown fields, the second drops them.
 
 `@register` alone also works: the task then has no contract, `input` reaches `predict()` exactly as the client sent it, and the result is returned unchecked. Add a contract before anyone depends on the task.
 
@@ -155,13 +160,15 @@ models/
 ├── registry.py     # @register, discovery and (model_id, task) -> class
 ├── manager.py      # ModelManager: load, run, unload, list
 ├── cache.py        # LRU cache with memory-aware eviction and per-model locks
+├── ...             # batching, device, memory, events, capture, hub, media and the rest: each module's docstring says
 ├── servers/        # Models served by OpenAI-compatible servers (MODEL_SERVERS_FILE and /admin)
 └── families/       # The model files, found at first use (but _shared.py, the helpers several share):
     ├── generic/    # Fallbacks for any Hub ID: text tasks, vision-language (Qwen3.5, LFM2.5-VL, ...), embeddings, speech
     ├── vision/     # Apple FastVLM (text + image)
     ├── decision/   # Typed decisions: vegaml, Strands Decider
     ├── autogluon/  # Predictors trained by the AutoGluon jobs
-    ├── trained/    # Classifiers fine-tuned by the text-classifier job, served as trained:<job id>
+    ├── trained/    # Classifiers and entity taggers fine-tuned by the text- and token-classifier jobs, served as trained:<job id>
+    ├── patterns/   # Rules as JSON (patterns:pii) for token-classification
     └── custom/     # CustomModel: the smallest example, no weights, defines its own task
 ```
 
@@ -169,12 +176,13 @@ models/
 
 ```python
 import asyncio
+from models.contracts import TextGenerationInput
 from models.families.custom.my_model import MyModel
 
 async def main():
     model = MyModel("my-org/my-model", device="cpu")
     await model.start()
-    print(await model.run({"text": "Hello", "max_length": 20}))
+    print(await model.run(TextGenerationInput(text="Hello", max_length=20)))
     await model.stop()
 
 asyncio.run(main())
@@ -186,11 +194,15 @@ Unit tests can swap a registered class for a fake with `tests.fakes.swapped(Real
 
 A model can also be served by a separate OpenAI-compatible server (mlx-vlm,
 mlx-lm, vLLM, llama-server) instead of a model file: list it in
-`MODEL_SERVERS_FILE` (see `model_servers.example.toml`). When an entry loads,
-`models/servers/model.py` chooses its backend and hands the cache what runs
-there: for a `hub` backend the model itself, else a `ServerModel`, which starts
-the server on the first request and stops it on eviction, so stopping it frees
-all of its memory and a crash in it affects only that model. Those entries are
+`MODEL_SERVERS_FILE` (see `model_servers.example.toml`) or save it from
+`/admin`. Each entry has one backend: a `url` or `provider` (a server that
+already runs), a `cmd` or `engine` (one this service starts), a `hub` model run
+here, or `same`, another name for a model. When an entry loads,
+`models/servers/model.py` probes its backend and hands the cache what runs
+there: for a `hub` backend the model itself, else a `ServerModel`, which for a
+`cmd` or `engine` starts the server when the model loads and stops it on
+eviction, so stopping it frees all of its memory and a crash in it affects only
+that model. Those entries are
 registered after every model file, so they win over a file that claims the
 same ID. An entry is also a name for a model run here, for any task: a `hub`
 backend naming a classifier, or one a job trained (`trained:<job id>`), makes

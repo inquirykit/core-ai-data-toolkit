@@ -2182,7 +2182,10 @@ the run fails, after the pages it finished. A model with no room, or one that
 does not load, is no row's fault: the run stops after the pages it finished
 and is tried again later, a minute on, then two, then four. Those are three
 failures in a row: a try that finishes a page starts the count again, so a
-rate limit that lets some pages through does not end a long run. The run's
+rate limit that lets some pages through does not end a long run. An
+expression a row's values do not fit (in an IF, a Switch, a Set, or a Table
+write's id or fields) is its node's fault: the run fails at once, naming the node, as a
+try again would meet the same row. The run's
 requests are low priority: a client's request for the same model goes first.
 After each page the run stores how far it read, so a run the service stopped
 under goes on from there. A page cut short is done again whole: a Table write into the table
@@ -2220,7 +2223,8 @@ the service, unless `DEBUG` is on; its text is in the log. Its requests go
 before the low-priority ones of runs, as someone waits for them.
 
 Each row a run writes says which run wrote it, in `_run` (a Table write's
-`stamp: false` leaves it out). `GET /workflows/runs/{run}` has what made it:
+`stamp: false` leaves it out, as one into a strict table that does not
+declare `_run` must). `GET /workflows/runs/{run}` has what made it:
 the spec as it ran, and in each Task node's counts the `revisions`, the Hub
 commits of the weights that answered (usually one). So a label in a table
 can be traced to the model, and the version of it, that gave it:

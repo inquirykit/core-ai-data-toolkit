@@ -1338,52 +1338,63 @@ curl 'localhost:8000/db/shop/orders/o1?_expand=customer,items:order'
   each table ref from its field to the table it names, and its relationships
   dashed.
 
-### Actions: a table's named changes of one row
+### Actions: a table's named writes
 
-Beside its CRUD, a table can declare actions: what a client may do to one row
-beyond writing it whole, such as counting a view, publishing a draft or
-renaming. The admin writes them as JSON; a client runs one by name.
+Beside its CRUD, a table can declare actions: what a client may do to its
+rows beyond writing them whole, such as counting a view, publishing a draft,
+renaming, or sending a form. The admin writes them as JSON; a client runs one
+by name. A key granted only actions changes rows only as they say.
 
 ```bash
 J='Content-Type: application/json'
 curl -X POST localhost:8000/db/blog -H "$J" -d '{"name": "posts", "fields": [
   {"name": "title", "type": "string"}, {"name": "status", "type": "string"},
-  {"name": "views", "type": "integer"}, {"name": "published_at", "type": "number"}]}'
+  {"name": "views", "type": "integer"}, {"name": "published_at", "type": "integer"}]}'
 curl -X PUT localhost:8000/db/blog/posts/_actions -H "$J" -d '{"actions": {
   "view": {"inc": {"views": 1}},
   "publish": {"if": {"status": "draft"}, "set": {"status": "published", "published_at": {"$now": true}}},
-  "rename": {"params": {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]},
-             "set": {"title": {"$param": "title"}}}}}'
+  "rename": {"set": {"title": {"$param": "title"}}},
+  "draft": {"create": true, "set": {"title": {"$param": "title"}, "status": "draft", "views": 0}}}}'
 
-curl -X PUT localhost:8000/db/blog/posts/p1 -H "$J" -d '{"title": "Hello", "status": "draft"}'
-curl -X POST localhost:8000/db/blog/posts/p1/_actions/view
-# {"id": "p1", "title": "Hello", "status": "draft", "views": 1}
-curl -X POST localhost:8000/db/blog/posts/p1/_actions/rename -H "$J" -d '{"params": {"title": "Hi"}}'
-curl -X POST localhost:8000/db/blog/posts/p1/_actions/publish
-curl -X POST localhost:8000/db/blog/posts/p1/_actions/publish
-# 409: Row 'p1' does not meet the action's condition (status='draft')
+curl -X POST localhost:8000/db/blog/posts/_actions/draft -H "$J" -d '{"params": {"title": "Hello"}}'
+# 201 {"id": "0193…", "title": "Hello", "status": "draft", "views": 0}
+curl -X POST localhost:8000/db/blog/posts/0193…/_actions/view
+curl -X POST localhost:8000/db/blog/posts/0193…/_actions/rename -H "$J" -d '{"params": {"title": "Hi"}}'
+curl -X POST localhost:8000/db/blog/posts/0193…/_actions/publish
+curl -X POST localhost:8000/db/blog/posts/0193…/_actions/publish
+# 409: Row '0193…' does not meet the action's condition (status='draft')
 ```
 
 - An action **sets** fields (`set`, merged into the row as a PATCH is: null
   removes one) or **adds** to them (`inc`, declared integer or number fields
   only; a field with no value counts from 0), on a row that meets its `if`
   (filters as the list takes them, `status` or `price:gte`), else `409`.
-- Its `params` are a JSON Schema of an object, as a view's: a run gives them
-  as `{"params": {...}}`, checked (`400` naming a bad one), and each
-  `{"$param": "name"}` takes its value; an optional one not given leaves out
-  what holds it, so a parameter an `if` takes must be required or have a
-  default. `{"$now": true}` is the time of the run, in seconds (whole ones
+- With `"create": true` it **makes** a row instead: the one its `set` says,
+  run with `POST .../{table}/_actions/{name}` (no row id), answered `201`.
+  Without an `id` in `set` the row gets a UUIDv7, as an insert does; an `id`
+  from a parameter makes a row once (`409` after), so a `votes` table whose
+  ids are `post:voter` counts each voter once (`GET .../votes/_count?post=p1`).
+  A create has no `if` or `inc`, and sets every required field.
+- `{"$param": "name"}` is a value the run gives, as `{"params": {...}}`:
+  required, and of the type of the field it goes into (`400` naming a bad
+  one). `params`, a JSON Schema of an object as a view's, is needed only to
+  say more of one: its bounds (an `inc` by a parameter may want a `maximum`),
+  a default, its values, or that it may be left out, which leaves out what
+  holds it. `GET .../_actions` answers each action's parameters whole, in
+  `params`. `{"$now": true}` is the time of the run, in seconds (whole ones
   for an integer field).
+- An action is checked against the table when it is saved, and `400` names
+  one that could never run: a value that does not fit its field, a field a
+  strict table lacks, a create that leaves out a required field. A schema
+  put keeps the actions, and is refused while one would no longer fit.
 - An action that only adds leaves the row its write number, so a workflow
   that reads only new rows does not take a counted row again. A table's
   actions run one at a time, and one that meets another write of its row
   runs again, so no count is lost.
-- A client key runs them when granted `act` on the table (and `read`, as the
-  row is answered): a key may count views without being able to write the
-  rows. `GET .../_actions` lists them. A schema put keeps them, and is refused
-  while one adds to a field it would take away.
-- **In /admin.** A table's **Actions** tab edits them as JSON, and tries one
-  on a row.
+- A client key runs them when granted `act` on the table; one that changes
+  a row takes `read` too, as the row is answered, and a create does not. So
+  a key may count views, or send forms, without being able to write the rows.
+- **In /admin.** A table's **Actions** tab edits them as JSON, and tries one.
 
 ### Vector fields: rows found by meaning
 

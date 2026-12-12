@@ -55,7 +55,7 @@ import duckdb
 
 from core.errors import Refused
 
-from .actions import check_inc, resolved, saved
+from .actions import ActionSpec, check_inc, described, resolved
 from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
 from .workspaces import Workspaces
 from .refs import expand_tree
@@ -678,10 +678,32 @@ class Rows(Workspaces):
         return await self._run(functools.partial(self._patch, workspace, table, row_id, patch, owner=owner))
 
     # ---------------------------------------------------------------- actions
-    async def actions(self, workspace: str, table: str) -> dict[str, dict[str, Any]]:
-        """The table's actions by name, as saved (actions.py): none for a table not made yet."""
+    async def actions(self, workspace: str, table: str) -> dict[str, Any]:
+        """The table's actions by name, as saved, and the parameters each takes (actions.py's ``described``): none
+        for a table not made yet."""
         await self._loaded_now()
-        return saved(self._schema(workspace, table).actions)
+        schema = self._schema(workspace, table)
+        return described(schema.actions, schema)
+
+    def _action(self, workspace: str, table: str, name: str, create: bool) -> tuple[ActionSpec, TableSchema]:
+        """The table's action ``name`` and the schema it is run against: NotFound for none; Refused for one run by
+        the other route (a create on a row, or a change of a row with none)."""
+        schema = self._schema(workspace, table)
+        action = schema.actions.get(name) if self._has(workspace, table) else None
+        if action is None:
+            raise NotFound(f"{workspace}/{table} has no action {name!r}")
+        if action.create != create:
+            raise Refused(f"{name} makes a row: POST /db/{workspace}/{table}/_actions/{name}" if action.create else
+                          f"{name} changes a row: POST /db/{workspace}/{table}/{{row_id}}/_actions/{name}")
+        return action, schema
+
+    async def create_by(self, workspace: str, table: str, name: str, given: dict[str, Any], new_id: str) -> dict[str, Any]:
+        """Run the table's create action ``name`` with the parameters ``given``: the row its ``set`` says, as an
+        insert adds it (Conflict when its id is taken), with ``new_id`` when it says no id."""
+        await self._loaded_now()
+        action, schema = self._action(workspace, table, name, create=True)
+        _, row, _ = resolved(action, given, schema)
+        return await self.insert(workspace, table, {"id": new_id, **row})
 
     async def act(self, workspace: str, table: str, row_id: str, name: str, given: dict[str, Any]) -> dict[str, Any]:
         """Run the table's action ``name`` on the row, with the parameters ``given``, and return the row: NotFound
@@ -690,10 +712,7 @@ class Rows(Workspaces):
         reading new rows or to the full-text index. A table's actions run one at a time, so none undoes another's
         count; a write of the row some other way meanwhile is a clash, and the action runs again (``retried``)."""
         await self._loaded_now()
-        schema = self._schema(workspace, table)
-        action = schema.actions.get(name) if self._has(workspace, table) else None
-        if action is None:
-            raise NotFound(f"{workspace}/{table} has no action {name!r}")
+        action, schema = self._action(workspace, table, name, create=False)
         when, patch, inc = resolved(action, given, schema)
         if patch:
             patch = (await self._embedded(workspace, {table: [patch]}, None, patch=True))[table][0]

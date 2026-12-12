@@ -65,8 +65,8 @@ Some fields and tables do more, each told in its own module:
   and searched for the nearest rows: vectors.py;
 - the rows of a *graph* table (``graph``, chosen when it is made) can be joined
   by edges: graph.py;
-- a table's *actions* are named changes of one row a client runs (a counter
-  added to, fields set on a row that meets a condition): actions.py.
+- a table's *actions* are named writes a client runs (a counter added to,
+  fields set on a row that meets a condition, a row made): actions.py.
 
 What is kept beside a workspace rather than in it (views/'s views and
 dashboards) goes when the workspace is dropped. ``on_drop`` holds whom to tell,

@@ -1,5 +1,5 @@
-// A table's actions in the Data section, the "Actions" view of a table (TableBrowser.tsx): its named changes of
-// one row as JSON to edit (PUT _actions replaces them), and one to try on a row, as a client runs it.
+// A table's actions in the Data section, the "Actions" view of a table (TableBrowser.tsx): its named writes as JSON
+// to edit (PUT _actions replaces them), and one to try, as a client runs it.
 import { useState } from "react";
 import { Save } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { CodeEditor } from "../../../shared/code-editor";
 import { Notice, SelectInput, SubmitButton } from "../../../shared/components";
 import { errorText } from "../../../shared/query";
 import { ParamsForm } from "../ParamsForm";
-import { actionsBody, EXAMPLE, type TableActions } from "./actions";
+import { actionsBody, EXAMPLE, type ActionParams, type TableActions } from "./actions";
 import { key } from "../../../shared/api";
 import { tableKey } from "../data";
 
@@ -22,6 +22,7 @@ export function ActionsEditor(props: { workspace: string; table: string; readOnl
   const path = { workspace: props.workspace, table: props.table };
   const query = client.useQuery("get", "/db/{workspace}/{table}/_actions", { params: { path } });
   const saved = query.data?.actions;
+  const params = query.data?.params ?? {};
   // The text being edited; null shows the actions as saved.
   const [text, setText] = useState<string | null>(null);
   const shown = text ?? (saved && Object.keys(saved).length ? JSON.stringify(saved, null, 2) : "");
@@ -54,8 +55,10 @@ export function ActionsEditor(props: { workspace: string; table: string; readOnl
       >
         <p className="text-sm text-muted-foreground">
           Each action changes one row: it sets fields (<code>set</code>) or adds to declared number fields (<code>inc</code>), on a row
-          that meets its <code>if</code>. <code>{'{"$param": "name"}'}</code> is a value of its <code>params</code>,{" "}
-          <code>{'{"$now": true}'}</code> the time. A client key runs one with POST …/{"{id}"}/_actions/{"{name}"}, granted act.
+          that meets its <code>if</code>; or with <code>{'"create": true'}</code> it makes the row <code>set</code> says.{" "}
+          <code>{'{"$param": "name"}'}</code> is a value the run gives, of its field's type (<code>params</code>, a JSON Schema, only to
+          say more: bounds, a default), <code>{'{"$now": true}'}</code> the time. A client key granted act runs one with POST …/
+          {"{id}"}/_actions/{"{name}"}, a create with POST …/_actions/{"{name}"}.
         </p>
         <CodeEditor
           aria-label="Actions"
@@ -76,25 +79,31 @@ export function ActionsEditor(props: { workspace: string; table: string; readOnl
           </div>
         )}
       </form>
-      {Object.keys(saved).length > 0 && <TryAction workspace={props.workspace} table={props.table} actions={saved} />}
+      {Object.keys(saved).length > 0 && <TryAction workspace={props.workspace} table={props.table} actions={saved} params={params} />}
     </div>
   );
 }
 
-/** Run a saved action on a row, as a client would (its params a form from their schema), and show the row it left. */
-function TryAction(props: { workspace: string; table: string; actions: TableActions }) {
+/** Run a saved action, as a client would (its params a form from their schema): on a row, or a create's on none; and
+ * show the row it left or made. */
+function TryAction(props: { workspace: string; table: string; actions: TableActions; params: ActionParams }) {
   const client = useApi();
   const names = Object.keys(props.actions);
   const [name, setName] = useState(names[0]);
   const [rowId, setRowId] = useState("");
   const [row, setRow] = useState<unknown>(null);
   const chosen = names.includes(name) ? name : names[0];
+  const create = Boolean(props.actions[chosen]?.create);
 
   const run = useAction(
     async (params: Record<string, unknown>) => {
+      const path = { workspace: props.workspace, table: props.table, name: chosen };
+      if (create) {
+        setRow(await client.post("/db/{workspace}/{table}/_actions/{name}", { params: { path }, body: { params } }));
+        return;
+      }
       if (!rowId.trim()) throw new Error("Give the id of the row to run it on");
-      const path = { workspace: props.workspace, table: props.table, row_id: rowId.trim(), name: chosen };
-      setRow(await client.post("/db/{workspace}/{table}/{row_id}/_actions/{name}", { params: { path }, body: { params } }));
+      setRow(await client.post("/db/{workspace}/{table}/{row_id}/_actions/{name}", { params: { path: { ...path, row_id: rowId.trim() } }, body: { params } }));
     },
     { notice: true, invalidates: [tableKey(props.workspace, props.table)] },
   );
@@ -105,16 +114,19 @@ function TryAction(props: { workspace: string; table: string; actions: TableActi
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-1">
           <Label>Action</Label>
-          <SelectInput value={chosen} onChange={setName} options={names.map((n) => ({ value: n, label: n }))} />
+          <SelectInput aria-label="Action" value={chosen} onChange={setName} options={names.map((n) => ({ value: n, label: n }))} />
         </div>
-        <div className="grid gap-1">
-          <Label htmlFor="action-row">Row id</Label>
-          <Input id="action-row" className="w-56 font-mono" value={rowId} onChange={(e) => setRowId(e.target.value)} />
-        </div>
+        {!create && (
+          <div className="grid gap-1">
+            <Label htmlFor="action-row">Row id</Label>
+            <Input id="action-row" className="w-56 font-mono" value={rowId} onChange={(e) => setRowId(e.target.value)} />
+          </div>
+        )}
       </div>
-      <ParamsForm key={chosen} schema={props.actions[chosen]?.params} values={NO_VALUES} busy={run.busy} label="Run on the row" onRun={(v) => void run.run(v)} />
+      <ParamsForm key={chosen} schema={props.params[chosen]} values={NO_VALUES} busy={run.busy} label={create ? "Make a row" : "Run on the row"} onRun={(v) => void run.run(v)} />
       <Notice notice={run.notice} />
       {row !== null && <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-xs">{JSON.stringify(row, null, 2)}</pre>}
     </div>
   );
 }
+

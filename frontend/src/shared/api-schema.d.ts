@@ -1597,20 +1597,46 @@ export interface paths {
         };
         /**
          * Get Actions
-         * @description The table's actions by name (POST .../{row_id}/_actions/{name} runs one): the ``params`` each takes, the
-         *     ``if`` a row must meet, the fields it sets and those it adds to (``inc``).
+         * @description The table's actions by name (POST .../{row_id}/_actions/{name} runs one, POST .../_actions/{name} a create
+         *     action), as saved: the ``if`` a row must meet, the fields each sets and those it adds to (``inc``); and in
+         *     ``params`` the parameters a run of each takes, a JSON Schema of an object.
          */
         get: operations["get_actions_db__workspace___table___actions_get"];
         /**
          * Put Actions
          * @description Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a
-         *     PATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its
-         *     ``if`` (filters as the list takes them). ``{"$param": name}`` is a value of its ``params`` (a JSON Schema of an
-         *     object, as a view's), ``{"$now": true}`` the time of the run in seconds. A schema put keeps them, and is refused
-         *     (400) when it would take away or change a field one adds to. A bucket has none (400).
+         *     PATCH is) or adds to them (``inc``: declared integer or number fields only), on a row that meets its ``if``
+         *     (filters as the list takes them); or with ``create``, makes the row ``set`` says. ``{"$param": name}`` is a value a
+         *     run gives, required and of its field's type unless ``params`` (a JSON Schema of an object, as a view's) says more;
+         *     ``{"$now": true}`` is the time of the run in seconds. 400, naming the action, for one that could not run against
+         *     the table: a value that does not fit its field, a field a strict table lacks, a create that leaves out a required
+         *     field. A schema put keeps them, and is refused (400) when an action would no longer fit. A bucket has none (400).
          */
         put: operations["put_actions_db__workspace___table___actions_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db/{workspace}/{table}/_actions/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Create Action
+         * @description Run the table's create action ``name``: add the row its ``set`` says, with the parameters given, and answer
+         *     it. Without an id in ``set`` it gets a UUIDv7, as an insert does; 409 if its id is taken (an id from a parameter
+         *     makes a row once: a vote of one voter). 404 for no such action, 400 for a bad parameter, naming it, and for an
+         *     action that changes a row (POST .../{row_id}/_actions/{name}).
+         */
+        post: operations["run_create_action_db__workspace___table___actions__name__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1971,7 +1997,8 @@ export interface paths {
          * @description Run the table's action ``name`` on the row and answer the row as it left it. 404 for no row or no such action,
          *     409 when the row does not meet the action's ``if``, 400 for a parameter it does not declare, a required one
          *     missing or one of the wrong type, naming it. An action that only adds (``inc``) keeps the row's write number, so
-         *     a workflow reading new rows does not take a counted row again. A table's actions run one at a time.
+         *     a workflow reading new rows does not take a counted row again. A table's actions run one at a time. A create
+         *     action is run by POST .../_actions/{name} (400 here).
          */
         post: operations["run_action_db__workspace___table___row_id___actions__name__post"];
         delete?: never;
@@ -3914,6 +3941,12 @@ export interface components {
          */
         ActionSpec: {
             /**
+             * Create
+             * @description Makes a row of set (its id set's, or a new UUIDv7), run by POST .../_actions/{name}; it has no if or inc
+             * @default false
+             */
+            create?: boolean;
+            /**
              * If
              * @description Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not
              */
@@ -3929,14 +3962,14 @@ export interface components {
             };
             /**
              * Params
-             * @description A JSON Schema of an object: what a run may give, as a view's params
+             * @description A JSON Schema of an object, for what a $param needs more than its field's type: bounds, a default, its values, or not required
              */
             params?: {
                 [key: string]: unknown;
             };
             /**
              * Set
-             * @description Merged into the row as a PATCH is (null removes a field)
+             * @description Merged into the row as a PATCH is (null removes a field); a create's new row
              */
             set?: {
                 [key: string]: unknown;
@@ -9512,12 +9545,19 @@ export interface components {
         };
         /**
          * TableActions
-         * @description A table's actions by name, as saved: what each leaves out is its default.
+         * @description A table's actions by name, as saved (what each leaves out is its default), and the parameters a run of each
+         *     takes: its params, with each $param they do not declare, required and of its field's type.
          */
         TableActions: {
             /** Actions */
             actions: {
                 [key: string]: components["schemas"]["ActionSpec"];
+            };
+            /** Params */
+            params: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
             };
         };
         /**
@@ -15838,6 +15878,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TableActions"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    run_create_action_db__workspace___table___actions__name__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                table: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunAction"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Row"];
                 };
             };
             /** @description The body or a parameter does not fit */

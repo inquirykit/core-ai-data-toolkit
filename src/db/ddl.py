@@ -30,7 +30,7 @@ import duckdb
 
 from core.errors import TooLarge, Unavailable
 
-from .actions import ActionSpec, check_actions, saved
+from .actions import ActionSpec, check_actions, described, saved
 from .engine import Clash, Conn, Gate, conflicted, db_message, on_pool, quote, retried
 from .workspaces import Workspaces
 from .schema import (column_type, edges_of, fts_schema, row_type, row_type_name,
@@ -459,7 +459,7 @@ class Ddl(Workspaces):
             with db.transaction():
                 self._save_schema(db, workspace, table, new)
             self._schemas[workspace][table] = new
-            return saved(actions)
+            return described(actions, new)
 
     set_actions = on_pool(_set_actions)
 

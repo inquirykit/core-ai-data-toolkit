@@ -54,6 +54,12 @@
         "additionalProperties": false,
         "description": "One action, as the admin declares it.",
         "properties": {
+          "create": {
+            "default": false,
+            "description": "Makes a row of set (its id set's, or a new UUIDv7), run by POST .../_actions/{name}; it has no if or inc",
+            "title": "Create",
+            "type": "boolean"
+          },
           "if": {
             "description": "Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not",
             "maxProperties": 64,
@@ -74,12 +80,12 @@
           },
           "params": {
             "additionalProperties": true,
-            "description": "A JSON Schema of an object: what a run may give, as a view's params",
+            "description": "A JSON Schema of an object, for what a $param needs more than its field's type: bounds, a default, its values, or not required",
             "title": "Params",
             "type": "object"
           },
           "set": {
-            "description": "Merged into the row as a PATCH is (null removes a field)",
+            "description": "Merged into the row as a PATCH is (null removes a field); a create's new row",
             "maxProperties": 200,
             "patternProperties": {
               "^[A-Za-z_][A-Za-z0-9_]{0,127}$": {}
@@ -13941,7 +13947,7 @@
         "type": "object"
       },
       "TableActions": {
-        "description": "A table's actions by name, as saved: what each leaves out is its default.",
+        "description": "A table's actions by name, as saved (what each leaves out is its default), and the parameters a run of each\ntakes: its params, with each $param they do not declare, required and of its field's type.",
         "properties": {
           "actions": {
             "additionalProperties": {
@@ -13949,10 +13955,19 @@
             },
             "title": "Actions",
             "type": "object"
+          },
+          "params": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Params",
+            "type": "object"
           }
         },
         "required": [
-          "actions"
+          "actions",
+          "params"
         ],
         "title": "TableActions",
         "type": "object"
@@ -26387,7 +26402,7 @@
     },
     "/db/{workspace}/{table}/_actions": {
       "get": {
-        "description": "The table's actions by name (POST .../{row_id}/_actions/{name} runs one): the ``params`` each takes, the\n``if`` a row must meet, the fields it sets and those it adds to (``inc``).",
+        "description": "The table's actions by name (POST .../{row_id}/_actions/{name} runs one, POST .../_actions/{name} a create\naction), as saved: the ``if`` a row must meet, the fields each sets and those it adds to (``inc``); and in\n``params`` the parameters a run of each takes, a JSON Schema of an object.",
         "operationId": "get_actions_db__workspace___table___actions_get",
         "parameters": [
           {
@@ -26455,7 +26470,7 @@
         ]
       },
       "put": {
-        "description": "Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a\nPATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its\n``if`` (filters as the list takes them). ``{\"$param\": name}`` is a value of its ``params`` (a JSON Schema of an\nobject, as a view's), ``{\"$now\": true}`` the time of the run in seconds. A schema put keeps them, and is refused\n(400) when it would take away or change a field one adds to. A bucket has none (400).",
+        "description": "Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a\nPATCH is) or adds to them (``inc``: declared integer or number fields only), on a row that meets its ``if``\n(filters as the list takes them); or with ``create``, makes the row ``set`` says. ``{\"$param\": name}`` is a value a\nrun gives, required and of its field's type unless ``params`` (a JSON Schema of an object, as a view's) says more;\n``{\"$now\": true}`` is the time of the run in seconds. 400, naming the action, for one that could not run against\nthe table: a value that does not fit its field, a field a strict table lacks, a create that leaves out a required\nfield. A schema put keeps them, and is refused (400) when an action would no longer fit. A bucket has none (400).",
         "operationId": "put_actions_db__workspace___table___actions_put",
         "parameters": [
           {
@@ -26528,6 +26543,102 @@
           }
         ],
         "summary": "Put Actions",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/db/{workspace}/{table}/_actions/{name}": {
+      "post": {
+        "description": "Run the table's create action ``name``: add the row its ``set`` says, with the parameters given, and answer\nit. Without an id in ``set`` it gets a UUIDv7, as an insert does; 409 if its id is taken (an id from a parameter\nmakes a row once: a vote of one voter). 404 for no such action, 400 for a bad parameter, naming it, and for an\naction that changes a row (POST .../{row_id}/_actions/{name}).",
+        "operationId": "run_create_action_db__workspace___table___actions__name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Row"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "ClientKey": []
+          },
+          {
+            "ClientBearer": []
+          }
+        ],
+        "summary": "Run Create Action",
         "tags": [
           "tables"
         ]
@@ -28093,7 +28204,7 @@
     },
     "/db/{workspace}/{table}/{row_id}/_actions/{name}": {
       "post": {
-        "description": "Run the table's action ``name`` on the row and answer the row as it left it. 404 for no row or no such action,\n409 when the row does not meet the action's ``if``, 400 for a parameter it does not declare, a required one\nmissing or one of the wrong type, naming it. An action that only adds (``inc``) keeps the row's write number, so\na workflow reading new rows does not take a counted row again. A table's actions run one at a time.",
+        "description": "Run the table's action ``name`` on the row and answer the row as it left it. 404 for no row or no such action,\n409 when the row does not meet the action's ``if``, 400 for a parameter it does not declare, a required one\nmissing or one of the wrong type, naming it. An action that only adds (``inc``) keeps the row's write number, so\na workflow reading new rows does not take a counted row again. A table's actions run one at a time. A create\naction is run by POST .../_actions/{name} (400 here).",
         "operationId": "run_action_db__workspace___table___row_id___actions__name__post",
         "parameters": [
           {

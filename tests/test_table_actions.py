@@ -50,7 +50,7 @@ def test_the_actions_are_kept_as_saved(client):
     assert r.status_code == 200
     assert r.json()["actions"]["view"] == {"inc": {"views": 1}}
     assert r.json()["actions"]["publish"]["if"] == {"status": "draft"}
-    assert client.get(f"/db/{WS}/nothing/_actions").json() == {"actions": {}}
+    assert client.get(f"/db/{WS}/nothing/_actions").json() == {"actions": {}, "params": {}}
 
 
 def test_a_counter_counts_from_nothing_and_keeps_the_rows_write_number(client):
@@ -178,7 +178,6 @@ def test_inc_adds_to_declared_number_fields_only(client, action):
 @pytest.mark.parametrize("action", [
     {},                                                  # changes nothing
     {"set": {"id": "x"}},                                # an id never changes
-    {"set": {"title": {"$param": "title"}}},             # a param not declared
     {"inc": {"views": "1"}},                             # not a number
     {"set": {"title": "x"}, "inc": {"title": 1}},        # set and added to
     {"if": {"status": ["a"]}, "set": {"title": "x"}},    # a condition on a list
@@ -237,3 +236,98 @@ def test_a_schema_put_cannot_drop_a_field_an_action_adds_to(client):
     fields = [f for f in client.get(f"/db/{WS}/posts/_schema").json()["fields"] if f["name"] != "views"]
     r = client.put(f"/db/{WS}/posts/_schema", json={"fields": fields})
     assert r.status_code == 400 and "view" in r.json()["detail"]
+
+
+# ------------------------------------------------------------ parameters a $param implies
+def test_a_param_not_declared_is_required_and_of_its_fields_type(client):
+    assert client.post(f"/db/{WS}", json={"name": "notes", "fields": [
+        {"name": "title", "type": "string"}, {"name": "rank", "type": "integer"},
+        {"name": "tags", "type": "string", "list": True}, {"name": "done", "type": "boolean"}]}).status_code == 201
+    actions = {"edit": {"if": {"rank:lte": {"$param": "most"}},
+                        "set": {"title": {"$param": "title"}, "tags": [{"$param": "tag"}]}},
+               "finish": {"params": {"type": "object", "properties": {"done": {"type": "boolean", "default": True}}},
+                          "set": {"done": {"$param": "done"}}}}
+    r = client.put(f"/db/{WS}/notes/_actions", json={"actions": actions})
+    assert r.status_code == 200, r.text
+    params = r.json()["params"]
+    assert params["edit"]["properties"] == {"most": {"type": "integer"}, "title": {"type": "string"},
+                                            "tag": {"type": "string"}}
+    assert params["edit"]["required"] == ["most", "title", "tag"]
+    assert params["finish"] == actions["finish"]["params"]  # declared: as given
+    assert r.json()["actions"]["edit"] == actions["edit"]  # saved as written
+    assert client.put(f"/db/{WS}/notes/n1", json={"rank": 2}).status_code == 201
+
+    def run(name, **params):
+        return client.post(f"/db/{WS}/notes/n1/_actions/{name}", json={"params": params})
+
+    assert run("edit", most=5, title="x").status_code == 400  # tag missing
+    r = run("edit", most=5, title=3, tag="t")
+    assert r.status_code == 400 and "title" in r.json()["detail"]
+    assert run("edit", most=1, title="x", tag="t").status_code == 409
+    r = run("edit", most=5, title="x", tag="t")
+    assert r.status_code == 200 and r.json()["tags"] == ["t"]
+    assert run("finish").json()["done"] is True
+
+
+# ------------------------------------------------------------ checked when saved
+@pytest.mark.parametrize("action, says", [
+    ({"set": {"views": "many"}}, "views"),                       # a value not of its field's type
+    ({"set": {"title": {"$now": True}}}, "time"),                # the time in a text field
+    ({"set": {"title": None, "x": 1}, "if": {"views": "x"}}, "views"),  # a condition not of its field's type
+    ({"set": {"published_at": [1]}}, "published_at"),           # a list in a number field
+])
+def test_an_action_that_could_never_run_is_refused_when_saved(client, action, says):
+    r = client.put(f"/db/{WS}/posts/_actions", json={"actions": {**ACTIONS, "bad": action}})
+    assert r.status_code == 400 and "Action bad" in r.json()["detail"] and says in r.json()["detail"], r.text
+    assert "bad" not in client.get(f"/db/{WS}/posts/_actions").json()["actions"]
+
+
+def test_a_strict_table_refuses_an_action_on_a_field_it_lacks(client):
+    fields = [{"name": "title", "type": "string", "required": True}, {"name": "status", "type": "string"}]
+    assert client.post(f"/db/{WS}", json={"name": "strict", "strict": True, "fields": fields}).status_code == 201
+    for action in ({"set": {"titel": "x"}}, {"if": {"stauts": "a"}, "set": {"title": "x"}},
+                   {"create": True, "set": {"status": "new"}}):  # a create that leaves out a required field
+        r = client.put(f"/db/{WS}/strict/_actions", json={"actions": {"bad": action}})
+        assert r.status_code == 400, (action, r.text)
+    good = {"create": True, "set": {"title": {"$param": "title"}, "status": "new"}}
+    assert client.put(f"/db/{WS}/strict/_actions", json={"actions": {"add": good}}).status_code == 200
+    # A schema change the action no longer fits is refused.
+    r = client.put(f"/db/{WS}/strict/_schema", json={"strict": True, "fields": [fields[0]]})
+    assert r.status_code == 400 and "add" in r.json()["detail"]
+
+
+# ------------------------------------------------------------ create actions
+def test_a_create_action_makes_the_row_it_says(client):
+    fields = [{"name": "text", "type": "string", "required": True}, {"name": "status", "type": "string"},
+              {"name": "created_at", "type": "integer", "required": True}]
+    assert client.post(f"/db/{WS}", json={"name": "feedback", "fields": fields}).status_code == 201
+    actions = {"submit": {"create": True, "set": {"text": {"$param": "text"}, "status": "new",
+                                                   "created_at": {"$now": True}}},
+               "vote": {"create": True, "set": {"id": {"$param": "voter"}, "text": "+1", "created_at": 0}},
+               "close": {"set": {"status": "closed"}}}
+    assert client.put(f"/db/{WS}/feedback/_actions", json={"actions": actions}).status_code == 200
+    r = client.post(f"/db/{WS}/feedback/_actions/submit", json={"params": {"text": "Hello"}})
+    assert r.status_code == 201, r.text
+    row = r.json()
+    assert len(row["id"]) == 32 and row["text"] == "Hello" and row["status"] == "new"
+    assert isinstance(row["created_at"], int) and abs(row["created_at"] - time.time()) < 60
+    assert r.headers["Location"].endswith(f"/db/{WS}/feedback/{row['id']}")
+    assert client.post(f"/db/{WS}/feedback/_actions/submit", json={"params": {"text": "x", "status": "y"}}).status_code == 400
+    # An id from a parameter makes its row once.
+    assert client.post(f"/db/{WS}/feedback/_actions/vote", json={"params": {"voter": "u1"}}).status_code == 201
+    assert client.post(f"/db/{WS}/feedback/_actions/vote", json={"params": {"voter": "u1"}}).status_code == 409
+    assert client.post(f"/db/{WS}/feedback/_actions/vote", json={"params": {"voter": "_x"}}).status_code == 400
+    # Each runs by its own route.
+    r = client.post(f"/db/{WS}/feedback/{row['id']}/_actions/submit", json={"params": {"text": "x"}})
+    assert r.status_code == 400 and "_actions/submit" in r.json()["detail"]
+    assert client.post(f"/db/{WS}/feedback/_actions/close").status_code == 400
+    assert client.post(f"/db/{WS}/feedback/_actions/nothing").status_code == 404
+
+
+@pytest.mark.parametrize("action", [
+    {"create": True, "set": {"title": "x"}, "inc": {"views": 1}},   # a create adds to nothing
+    {"create": True, "set": {"title": "x"}, "if": {"status": "a"}},  # nor has a condition
+    {"create": True},                                                # nor makes nothing
+])
+def test_a_create_action_only_sets(client, action):
+    assert client.put(f"/db/{WS}/posts/_actions", json={"actions": {"bad": action}}).status_code == 422

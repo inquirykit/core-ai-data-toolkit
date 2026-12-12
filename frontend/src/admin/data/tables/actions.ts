@@ -3,15 +3,15 @@
 import type { Schemas } from "../../../shared/api";
 
 export type TableActions = Schemas["TableActions"]["actions"];
+/** The parameters a run of each action takes, those its $params imply among them. */
+export type ActionParams = Schemas["TableActions"]["params"];
 
 /** What the empty editor shows, greyed: one action of each kind. */
 export const EXAMPLE = `{
   "view": {"inc": {"views": 1}},
   "publish": {"if": {"status": "draft"}, "set": {"status": "published", "published_at": {"$now": true}}},
-  "rename": {
-    "params": {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]},
-    "set": {"title": {"$param": "title"}}
-  }
+  "rename": {"set": {"title": {"$param": "title"}}},
+  "submit": {"create": true, "set": {"text": {"$param": "text"}, "status": "new", "created_at": {"$now": true}}}
 }`;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -27,6 +27,6 @@ export function actionsBody(text: string): { actions: TableActions } | { error: 
   }
   if (!isObject(parsed)) return { error: "The actions are an object: each action by name" };
   const bad = Object.entries(parsed).find(([, a]) => !isObject(a));
-  if (bad) return { error: `${bad[0]} is an object: its if, params, set and inc` };
+  if (bad) return { error: `${bad[0]} is an object: its set, inc, if, params or create` };
   return { actions: parsed as TableActions };
 }

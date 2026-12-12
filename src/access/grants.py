@@ -4,9 +4,9 @@ What a client key may reach: its grants, set by the admin when the key is made o
 of its own, and nothing is read from the database (the grants are kept with the key, in memory).
 
 ``tables`` maps ``workspace.table``, ``workspace.*`` or ``*.*`` to the actions a key may take there: read, write,
-delete, and act (run the table's actions, db/actions.py, which change a row only as the admin declared). Entries add
-up: a key may do what any entry naming the table, its workspace or every workspace allows, and a table no entry names
-is shut. A request on one table (its rows, a bucket's files) needs its action there. One that
+delete, and act (run the table's actions, db/actions.py, which change or make a row only as the admin declared).
+Entries add up: a key may do what any entry naming the table, its workspace or every workspace allows, and a table
+no entry names is shut. A request on one table (its rows, a bucket's files) needs its action there. One that
 reaches every table of a workspace (a listing, a transaction, edges, the graph, a row's walks, a view, ``_expand``)
 needs it on ``workspace.*`` or ``*.*``. Evidence is ``workspace._evidence``. Deleting a row that other rows cascade
 from is the schema's: the admin chose that, as PostgreSQL runs a foreign key's actions with the owner's rights.
@@ -117,6 +117,8 @@ ROUTES: dict[str, tuple[tuple[Action, ...], Where] | None] = {
     "PATCH /db/{workspace}/{table}/{row_id}": (("read", "write"), "table"),  # it answers the whole row
     "PUT /db/{workspace}/{table}/{row_id}": (W, "table"),
     "POST /db/{workspace}/{table}/{row_id}/_actions/{name}": (("read", "act"), "table"),  # it answers the row
+    # It answers the row it made: what the action set, no more.
+    "POST /db/{workspace}/{table}/_actions/{name}": (("act",), "table"),
     "GET /db/{workspace}/{table}/{row_id}/_edges": (R, "workspace"),
     "GET /db/{workspace}/{table}/{row_id}/_neighbors": (R, "workspace"),
     "GET /db/{workspace}/{table}/{row_id}/_traverse": (R, "workspace"),

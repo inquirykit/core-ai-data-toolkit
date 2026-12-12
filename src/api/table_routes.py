@@ -491,19 +491,22 @@ async def put_schema(store: deps.Tables, workspace: str, table: str, body: Schem
 
 @router.get("/{workspace}/{table}/_actions", **responses.answering(responses.TableActions))
 async def get_actions(store: deps.Tables, workspace: str, table: str):
-    """The table's actions by name (POST .../{row_id}/_actions/{name} runs one): the ``params`` each takes, the
-    ``if`` a row must meet, the fields it sets and those it adds to (``inc``)."""
-    return {"actions": await store.actions(workspace, table)}
+    """The table's actions by name (POST .../{row_id}/_actions/{name} runs one, POST .../_actions/{name} a create
+    action), as saved: the ``if`` a row must meet, the fields each sets and those it adds to (``inc``); and in
+    ``params`` the parameters a run of each takes, a JSON Schema of an object."""
+    return await store.actions(workspace, table)
 
 
 @admin_router.put("/{workspace}/{table}/_actions", **responses.answering(responses.TableActions))
 async def put_actions(store: deps.Tables, workspace: str, table: str, body: Actions):
     """Replace the table's actions (making the table if needed). Each sets fields (``set``, merged into the row as a
-    PATCH is) or adds to them (``inc``: declared integer or number fields only, else 400), on a row that meets its
-    ``if`` (filters as the list takes them). ``{"$param": name}`` is a value of its ``params`` (a JSON Schema of an
-    object, as a view's), ``{"$now": true}`` the time of the run in seconds. A schema put keeps them, and is refused
-    (400) when it would take away or change a field one adds to. A bucket has none (400)."""
-    return {"actions": await store.set_actions(workspace, table, body.actions)}
+    PATCH is) or adds to them (``inc``: declared integer or number fields only), on a row that meets its ``if``
+    (filters as the list takes them); or with ``create``, makes the row ``set`` says. ``{"$param": name}`` is a value a
+    run gives, required and of its field's type unless ``params`` (a JSON Schema of an object, as a view's) says more;
+    ``{"$now": true}`` is the time of the run in seconds. 400, naming the action, for one that could not run against
+    the table: a value that does not fit its field, a field a strict table lacks, a create that leaves out a required
+    field. A schema put keeps them, and is refused (400) when an action would no longer fit. A bucket has none (400)."""
+    return await store.set_actions(workspace, table, body.actions)
 
 
 @admin_router.get("/{workspace}/{table}/_vectors", **responses.answering(responses.VectorFillState))
@@ -814,9 +817,22 @@ async def run_action(store: deps.Tables, workspace: str, table: str, row_id: str
     """Run the table's action ``name`` on the row and answer the row as it left it. 404 for no row or no such action,
     409 when the row does not meet the action's ``if``, 400 for a parameter it does not declare, a required one
     missing or one of the wrong type, naming it. An action that only adds (``inc``) keeps the row's write number, so
-    a workflow reading new rows does not take a counted row again. A table's actions run one at a time."""
+    a workflow reading new rows does not take a counted row again. A table's actions run one at a time. A create
+    action is run by POST .../_actions/{name} (400 here)."""
     check_id(row_id)
     return await store.act(workspace, table, row_id, name, body.params if body else {})
+
+
+@router.post("/{workspace}/{table}/_actions/{name}", status_code=201, **responses.answering(responses.Row))
+async def run_create_action(store: deps.Tables, request: Request, response: Response, workspace: str, table: str,
+                            name: str, body: RunAction | None = None):
+    """Run the table's create action ``name``: add the row its ``set`` says, with the parameters given, and answer
+    it. Without an id in ``set`` it gets a UUIDv7, as an insert does; 409 if its id is taken (an id from a parameter
+    makes a row once: a vote of one voter). 404 for no such action, 400 for a bad parameter, naming it, and for an
+    action that changes a row (POST .../{row_id}/_actions/{name})."""
+    created = await store.create_by(workspace, table, name, body.params if body else {}, _uuid7())
+    response.headers["Location"] = str(request.url_for("get_row", workspace=workspace, table=table, row_id=created["id"]))
+    return created
 
 
 @router.delete("/{workspace}/{table}/{row_id}", status_code=204)

@@ -1,6 +1,6 @@
 """/db: workspaces, tables, schemas, rows, edges and graph views (a bucket's files: files.py)."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -138,8 +138,10 @@ class TableSchemaOut(Out):
 
 
 class TableActions(Out):
-    """A table's actions by name, as saved: what each leaves out is its default."""
+    """A table's actions by name, as saved (what each leaves out is its default), and the parameters a run of each
+    takes: its params, with each $param they do not declare, required and of its field's type."""
     actions: dict[str, ActionSpec]
+    params: dict[str, dict[str, Any]]
 
 
 class RowsPage(Out):

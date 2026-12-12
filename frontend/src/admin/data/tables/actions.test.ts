@@ -7,6 +7,7 @@ describe("a table's actions", () => {
     expect(actionsBody("  ")).toEqual({ actions: {} });
     expect(actionsBody("{")).toHaveProperty("error");
     expect(actionsBody("[]")).toHaveProperty("error");
-    expect(actionsBody('{"view": 1}')).toEqual({ error: "view is an object: its if, params, set and inc" });
+    expect(actionsBody('{"view": 1}')).toEqual({ error: "view is an object: its set, inc, if, params or create" });
   });
+
 });

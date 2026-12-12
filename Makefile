@@ -50,4 +50,4 @@ logs:  ## Follow the container's logs
 zip:  ## Zip the project's files (what git tracks, no .env or data/) into dist/
 	scripts/make_zip.sh
 
-.PHONY: help install run dev test lint lock up down logs zip
+.PHONY: help install run dev test lint lock up down logs zip restore

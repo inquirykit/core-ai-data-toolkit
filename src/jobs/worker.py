@@ -3,8 +3,8 @@ Runs one job, in its environment's interpreter:
 
     python -m jobs.worker <module> <class> <workdir>
 
-The runner (jobs/runner.py) starts it in a new process group with the
-project root on PYTHONPATH. Its params are in <workdir>/params.json.
+The runner (jobs/runner.py) starts it in a new process group, in the
+project folder, with src/ on PYTHONPATH. Its params are in <workdir>/params.json.
 
 stdout is a channel to the runner: one JSON object per line ("progress",
 "result" or "error"). Everything the job and its libraries print goes to

@@ -16,7 +16,7 @@ src/api/static/
 /envs/
 
 # Everything the service writes under data/: the database, config, monitoring,
-# jobs and datasets, enrichers and their cache, evidence and the ledger's
+# jobs and datasets, evidence and the ledger's
 # signing key, model servers edited in /admin, images. Only data/images/.gitkeep
 # is kept, so the image dir exists on a fresh clone.
 data/*

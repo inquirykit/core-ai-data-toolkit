@@ -44,7 +44,7 @@ The TOML file (MODEL_SERVERS_FILE) is the operator's. Entries saved from /admin
 go to a JSON file of the same shape (in DATA_DIR). One saved there replaces the
 file's entry of the same name, and deleting it brings the file's back, as with
 enrichers. Commands run on this host, so /admin may only save the ``cmd`` and
-``env`` the file already gives the same model, unless
+``env`` the file's entry, or the one in effect, already gives the same model, unless
 MODEL_SERVERS_ALLOW_COMMANDS is on (``new_command``).
 
 A provider's API key is in neither file: it is an environment variable named

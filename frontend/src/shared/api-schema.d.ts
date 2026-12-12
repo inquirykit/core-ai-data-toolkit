@@ -8867,7 +8867,7 @@ export interface components {
             priority: "high" | "normal" | "low";
             /**
              * Retries
-             * @description Times a task that fails (a timeout too) is queued again
+             * @description Times in a row a task that fails (a timeout too) is queued again; a checkpoint of work done starts the count again
              * @default 0
              */
             retries: number;
@@ -9019,7 +9019,7 @@ export interface components {
             priority?: "high" | "normal" | "low";
             /**
              * Retries
-             * @description Times a task that fails (a timeout too) is queued again
+             * @description Times in a row a task that fails (a timeout too) is queued again; a checkpoint of work done starts the count again
              * @default 0
              */
             retries?: number;
@@ -9516,7 +9516,7 @@ export interface components {
             priority?: "high" | "normal" | "low";
             /**
              * Retries
-             * @description Times a task that fails (a timeout too) is queued again
+             * @description Times in a row a task that fails (a timeout too) is queued again; a checkpoint of work done starts the count again
              * @default 0
              */
             retries?: number;

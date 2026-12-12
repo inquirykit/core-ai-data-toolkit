@@ -32,6 +32,7 @@ def test_every_file_names_the_same_version():
             (json.loads((ROOT / "frontend" / "openapi.json").read_text())["info"]["version"], version),
         "README.md's badge text": (f"version: {version}]" in readme, True),
         "README.md's badge link": (f"/badge/version-{version}-" in readme, True),
+        "README.md's status line": (f"alpha ({version})" in readme, True),
     }
     wrong = {where: was for where, (was, wanted) in found.items() if was != wanted}
     assert wrong == {}, f"not pyproject.toml's version {version}: {wrong}"

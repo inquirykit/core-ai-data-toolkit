@@ -56,7 +56,7 @@ LM Studio, vLLM) and let the toolkit forward to it.
   first; runs that batch their examples and resume after a restart; scoring
   (a classifier's report with its confusion matrix, word error rate, ranking
   metrics), with an optional LLM judge.
-- One queue for jobs, eval runs, judging, workflow runs and copies, with priorities;
+- One queue for jobs, eval runs, judging, workflow runs, imports, backups and copies, with priorities;
   webhooks signed to the Standard Webhooks spec.
 
 **Look things up**

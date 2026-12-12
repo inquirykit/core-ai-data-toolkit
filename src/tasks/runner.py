@@ -33,7 +33,8 @@ as long as the last, up to MAX_RETRY_DELAY_S (``not_before`` on its row). A
 checkpoint of work done (``progressed``) starts the count again, so a long run
 that a busy model stops now and then is not ended while each try gets further. A cancel is
 not retried, nor a stop of the service, nor a failure the run says a retry
-cannot fix (``TaskFailed(retry=False)``). The kind hears only of the last
+cannot fix (``TaskFailed(retry=False)``), nor a refusal but "not now"
+(Unavailable, Conflict). The kind hears only of the last
 outcome (``finished``).
 
 What a run's end makes of its task is one rule, the store's (``after`` in
@@ -106,7 +107,8 @@ ON_BUSY = {"retries": 3, "retry_delay_s": 60.0}
 class Retries(BaseModel):
     """What happens to a task that fails or runs too long: the fields ``submit`` takes, and their bounds."""
 
-    retries: int = Field(0, ge=0, le=MAX_RETRIES, description="Times a task that fails (a timeout too) is queued again")
+    retries: int = Field(0, ge=0, le=MAX_RETRIES, description="Times in a row a task that fails (a timeout too) is "
+                                                              "queued again; a checkpoint of work done starts the count again")
     retry_delay_s: float = Field(RETRY_DELAY_S, ge=1, le=MAX_RETRY_DELAY_S, allow_inf_nan=False,
                                  description="Seconds before the first retry; doubled before each next one, up to an hour")
     timeout_s: float | None = Field(None, ge=1, allow_inf_nan=False, description="Seconds a run may take; past them it is stopped and "
@@ -241,7 +243,8 @@ class TaskRunner:
         self._dispatcher = asyncio.create_task(self._dispatch(), name="task-dispatcher")
 
     async def stop(self) -> None:
-        """Start no more tasks; running ones are cancelled and marked failed (interrupted), and those whose run has
+        """Start no more tasks; running ones are cancelled and settled as interrupted (failed, or queued
+        again when their kind resumes), and those whose run has
         ended store how first."""
         if self._dispatcher is not None:
             self._dispatcher.cancel()

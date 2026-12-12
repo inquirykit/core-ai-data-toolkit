@@ -1,8 +1,8 @@
 # The service's dependencies. `uv sync` installs them (with the dev and cpu groups) into
 # .venv from uv.lock; `make lock` refreshes the lock and its pip-installable exports the
 # Dockerfile uses: requirements.txt (torch for the CPU) and requirements.cuda.txt (for an
-# NVIDIA GPU). requirements-autogluon.txt stays separate: it is the AutoGluon job
-# environment (jobs/README.md), whose versions conflict with these.
+# NVIDIA GPU). requirements-autogluon.txt and requirements-scripts.txt stay separate:
+# they are job environments (jobs/README.md), the first with versions that conflict with these.
 [project]
 name = "ai-toolkit"
 version = "0.7alpha5"

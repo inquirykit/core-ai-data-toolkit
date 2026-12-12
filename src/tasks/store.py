@@ -31,8 +31,8 @@ import builtins
 WORKSPACE = "tasks"
 TABLES: dict[str, TableSchema] = {
     "tasks": schema_of(
-        "kind:string+",          # job, run, judge, webhook, copy, workflow (tasks/runner.py), each with its limit
-        "priority:string",       # high | normal | low (models/events.py)
+        "kind:string+",          # the name of a Kind declared on tasks/runner.py (job, run, copy...), each with its limit
+        "priority:string",       # high | normal | low (core/priorities.py)
         "ref:string",            # what it works on: a run's id, a bucket (workspace/bucket), a webhook's URL
         "model_id:string",       # the model it needs, when it needs one: tasks on loaded models go first
         "job:string",            # a job's name (GET /jobs/types), for the kind job
@@ -47,7 +47,7 @@ TABLES: dict[str, TableSchema] = {
         "cancel:boolean",
         "schedule_id:string+",   # the schedule that submitted it, if any
         "webhook_url:string",    # POSTed to when it finishes, besides WEBHOOK_URLS
-        "retries:integer",       # times it is retried after failing (tasks/runner.py), and the wait before the first
+        "retries:integer",       # times in a row it is retried after failing (tasks/runner.py), and the wait before the first
         "retry_delay_s:number",
         "timeout_s:number",      # longest it may run, null for no limit
         "retried:integer",       # times it has been retried in a row: a checkpoint of work done starts it again
@@ -125,7 +125,7 @@ class Ended:
     how: Literal["succeeded", "failed", "cancelled", "interrupted"]
     result: Any = None
     error: str | None = None
-    # A failure a retry may fix: False for TaskFailed(retry=False).
+    # A failure a retry may fix: False for TaskFailed(retry=False), and for a refusal but Unavailable or Conflict.
     retry: bool = True
     # Interrupted, of a kind that resumes (on_interrupt="resume"); and by a death, which counts against MAX_RESUMES.
     resume: bool = False
@@ -170,8 +170,8 @@ def after(row: dict[str, Any], ended: Ended, now: float) -> dict[str, Any]:
 
 class TaskStore(DocumentStore):
     WORKSPACE = WORKSPACE
-    OWNER = ("the task queue (jobs, eval runs, webhooks, copies, workflow runs): changed through their own "
-             "routes")
+    OWNER = ("the task queue (jobs, eval runs, workflow runs, imports, backups, copies...): changed through their "
+             "own routes")
     TABLES = TABLES
 
     def __init__(self, database: Database, tables: TableStore):

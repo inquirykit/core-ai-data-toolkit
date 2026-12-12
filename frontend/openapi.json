@@ -12363,7 +12363,7 @@
           },
           "retries": {
             "default": 0,
-            "description": "Times a task that fails (a timeout too) is queued again",
+            "description": "Times in a row a task that fails (a timeout too) is queued again; a checkpoint of work done starts the count again",
             "maximum": 10.0,
             "minimum": 0.0,
             "title": "Retries",
@@ -12684,7 +12684,7 @@
           },
           "retries": {
             "default": 0,
-            "description": "Times a task that fails (a timeout too) is queued again",
+            "description": "Times in a row a task that fails (a timeout too) is queued again; a checkpoint of work done starts the count again",
             "maximum": 10.0,
             "minimum": 0.0,
             "title": "Retries",
@@ -13897,7 +13897,7 @@
           },
           "retries": {
             "default": 0,
-            "description": "Times a task that fails (a timeout too) is queued again",
+            "description": "Times in a row a task that fails (a timeout too) is queued again; a checkpoint of work done starts the count again",
             "maximum": 10.0,
             "minimum": 0.0,
             "title": "Retries",

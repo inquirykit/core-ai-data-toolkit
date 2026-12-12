@@ -323,7 +323,7 @@ class BaseModel(ABC):
     @classmethod
     async def resolve(cls, model_id: str, task: str, device: str, options: dict[str, Any]) -> Resolved:
         """What the cache loads for ``model_id`` and ``task``, and the memory it will need: an instance of this class.
-        A model server entry's chooses its backend here and hands over what runs it (models/servers/model.py)."""
+        A model server entry's probes its one backend here and hands over what runs it (models/servers/model.py)."""
         return await Resolved.of(cls(model_id, task, device, options))
 
     async def estimate_bytes(self) -> int | None:

@@ -131,8 +131,8 @@ frontend    React pages, typed from the API's schema                          th
   that keeps its rows in /db tables writes them with `TableStore.write_rows` (`write_row` for one), so `_rest` and
   `_seq` are set, and reads a whole row back with `decoded` (`db/rows.py`). Many rows go in one call: it is one
   statement, where a row at a time costs a statement each (about 1.5 ms).
-- Traces, requests, audit rows, the client keys' usage and the enrichers' cache have a retention setting and an
-  hourly prune (the loops in `lifespan`). The task table and evals (but for a kind's `keep_s` and a schedule's
+- Traces, requests, audit rows and the client keys' usage have a retention setting, the enrichers' cache each
+  enricher's `ttl`, and all an hourly prune (the loops in `lifespan`). The task table and evals (but for a kind's `keep_s` and a schedule's
   `keep_last`), evidence and /db tables are kept until deleted. A new store that records per request or per event needs a retention and a place in
   those loops.
 - A route that lists rows of a growing table pages them (`encode_cursor`/`decode_cursor`, `db/schema.py`); it
@@ -191,7 +191,7 @@ frontend    React pages, typed from the API's schema                          th
   logic in `<name>.ts` beside its test, with its names for the API's types (`shared/types.ts` keeps those more than one
   section reads). A large one groups its parts by area in subfolders, each area's logic beside
   its test, and keeps at its top what the areas share (`admin/data/`: `tables/`, `graph/`, `views/`, `query/`,
-  `buckets/`).
+  `buckets/`, `diagram/`).
 
 ### Prefer data over code
 When something could be a file of code per case or one mechanism driven by data, choose the data. Enrichers are
@@ -253,7 +253,7 @@ These tests guard the structure. When one fails, fix the code, not the test:
 | `tests/test_config.py` | a setting is missing from `env.example` |
 | `tests/test_version.py` | a file names a version other than `pyproject.toml`'s |
 | `tests/test_paging.py` | a GET answering a list takes no `limit` and `cursor` and is not named as small or still to page |
-| `tests/test_docs.py` | a route has no docstring, a router no row in `STRUCTURE.md`'s API table, or a folder of source files no line in its map |
+| `tests/test_docs.py` | a route has no docstring, a router no row in `STRUCTURE.md`'s API table, a folder of source files no line in its map, or a task no row in its Tasks table |
 | `tests/test_errors.py` | a refusal lost its status |
 | `tests/conftest.py` | any test makes a database call on the event loop (a thread running one opens a cursor), or leaves an environment variable changed |
 | `npm run typecheck` | a menu entry lacks its view, a task category lacks its tab, a call names a path the API lacks |
@@ -268,7 +268,7 @@ These tests guard the structure. When one fails, fix the code, not the test:
   router by its row in `STRUCTURE.md`'s API table. `docs/GUIDE.md` shows how to use a feature with worked examples;
   it does not list routes or settings. `tests/test_docs.py` and `tests/test_config.py` fail on what is missing.
 - The version is written in `pyproject.toml`, `APP_VERSION` in `api/app.py`, `frontend/package.json` (and its
-  lock file) and twice in `README.md`. Change them together, then run `npm install` and `npm run gen:api`, since
+  lock file) and three times in `README.md`. Change them together, then run `npm install` and `npm run gen:api`, since
   `frontend/openapi.json` carries it too. `tests/test_version.py` names any that differ.
 - Work on a branch, one commit per idea, the subject in plain words led by the area (`Tasks: a cancel during a
   retry ends the task`). Don't push, merge or delete branches without the owner's word.

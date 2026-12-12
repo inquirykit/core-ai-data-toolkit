@@ -63,9 +63,9 @@ logger = logging.getLogger(__name__)
 
 
 class CapacityError(Unavailable):
-    """No room for another model right now: every loaded model is busy.
+    """The model cannot be had right now: no memory for it while every loaded model is busy, or it is making way.
 
-    ``retry_after`` is a guess, in seconds, at when a slot frees up; the reply's Retry-After says it.
+    ``retry_after`` is a guess, in seconds, at when to ask again; the reply's Retry-After says it.
     """
 
     def __init__(self, message: str, retry_after: float = 5.0):

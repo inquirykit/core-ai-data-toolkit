@@ -101,8 +101,8 @@
 #   startup_timeout  seconds a cmd server has to answer health_path (600)
 #   request_timeout  seconds per request (600)
 #   health_path      GET path that answers 200 once the server is ready ("/v1/models")
-#   on_evict         "stop" (default), "sleep" for vLLM sleep mode (cmd, see
-#                    below), or "unload" for Ollama (provider, url)
+#   on_evict         "stop" (default), "sleep" for vLLM sleep mode (cmd or
+#                    engine, see below), or "unload" for Ollama (provider, url)
 #   env              environment variables for a cmd server, beside what every
 #                    child gets of the service's (core/procs.py: no settings or keys)
 #   extra            fields added to each chat request, e.g. a thinking switch;

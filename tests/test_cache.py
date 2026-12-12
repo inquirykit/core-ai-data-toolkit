@@ -191,6 +191,43 @@ def test_a_cancelled_unload_leaves_the_model_taking_requests():
     run(scenario())
 
 
+def test_an_unload_cancelled_beside_another_leaves_that_one_draining():
+    async def scenario():
+        cache = ModelCache()
+        first, _ = await cache.checkout("a", maker("a"))
+        kept = asyncio.create_task(cache.remove_model("a"))
+        dropped = asyncio.create_task(cache.remove_model("a"))
+        await asyncio.sleep(0.01)
+        dropped.cancel()
+        await asyncio.sleep(0.01)
+        assert first.draining
+        later = asyncio.create_task(cache.checkout("a", maker("a")))
+        await asyncio.sleep(0.01)
+        assert not later.done()
+        await cache.checkin(first)
+        await asyncio.wait_for(kept, timeout=1)
+        entry, loaded = await asyncio.wait_for(later, timeout=1)
+        assert loaded and first.model.unload_calls == 1 and first.inflight == 0
+
+    run(scenario())
+
+
+def test_a_request_waits_for_a_model_making_way_no_longer_than_the_wait_timeout():
+    async def scenario():
+        cache = ModelCache(wait_timeout=0.1)
+        first, _ = await cache.checkout("a", maker("a"))
+        removal = asyncio.create_task(cache.remove_model("a"))
+        await asyncio.sleep(0)
+        started = time.monotonic()
+        with pytest.raises(CapacityError, match="making way"):
+            await cache.checkout("a", maker("a"))
+        assert time.monotonic() - started < 0.5
+        await cache.checkin(first)
+        await asyncio.wait_for(removal, timeout=1)
+
+    run(scenario())
+
+
 def test_idle_models_are_unloaded():
     async def scenario():
         cache = ModelCache()

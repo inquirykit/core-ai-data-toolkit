@@ -2531,7 +2531,8 @@ ports) and entries, and has a Test button that probes the entry as edited and sa
 whether a load would be refused, and why. Changes are saved to
 `model_servers.json` in `DATA_DIR`, never to the TOML file. A saved entry replaces the file's of the same name until it is
 reverted, and takes effect at once: a loaded model whose entry changed is
-unloaded once its requests finish. Commands run on this host, so the
+unloaded once its requests finish, and the requests that come meanwhile wait
+for it (up to `MODEL_WAIT_TIMEOUT`), then load the new entry. Commands run on this host, so the
 dashboard can keep the `cmd` and `env` the file gives a model but not add
 new ones, unless `MODEL_SERVERS_ALLOW_COMMANDS=true`. A model on an engine
 needs no such leave: pick the engine and fill in its fields.

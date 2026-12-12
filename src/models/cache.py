@@ -22,12 +22,13 @@ its client's next request is usually on the way, and swapping two models on
 every request costs a load each time. When no model can go, a load waits up
 to ``wait_timeout`` seconds from when it was asked for, then fails with
 ``CapacityError`` (routes answer 503). A pinned entry is never evicted at
-all; only an explicit unload removes it.
+all; only an explicit unload removes it. An unload drains the model as a
+load does (below), so steady requests cannot hold it off.
 
 A waiting load may take a busy model's place when it outranks that model's
 work (models/events.py): its priority is higher, or the same and it has waited
-``turn_s``. The model is then drained: its requests finish, new ones wait,
-and it is evicted once idle. Without draining, the busy model's next request
+``turn_s``. The model is then drained: its requests finish, new ones wait
+(up to ``wait_timeout``), and it is evicted once idle. Without draining, the busy model's next request
 would always check it out before the waiting load woke up. Loads waiting for
 room take turns the same way, by priority, then age, and none holds the load
 slot while it waits: so an urgent load that comes later goes first, instead
@@ -84,10 +85,15 @@ class Entry:
     priority: int = HIGH
     # When its last request finished (time.monotonic()).
     idle_since: float = 0.0
-    # Taken by a load that outranks its work: new requests wait, and it is evicted once idle.
-    draining: bool = False
-    # Being unloaded (remove_model): it stays draining when the load that drained it stops waiting.
-    removing: bool = False
+    # Taken by a load that outranks its work (``draining``).
+    drained: bool = False
+    # The unloads waiting for its requests to finish (remove_model; ``draining``).
+    removing: int = 0
+
+    @property
+    def draining(self) -> bool:
+        """Drained by a load, or being unloaded: new requests wait, and it goes once idle."""
+        return self.drained or self.removing > 0
 
     @property
     def pool(self) -> str:
@@ -180,7 +186,7 @@ class ModelCache:
             if entry.pinned or entry.draining or entry.pool != pool:
                 continue
             if entry.priority < priority or (entry.priority == priority and turn):
-                entry.draining = True
+                entry.drained = True
                 logger.info("Draining %s for a waiting load", key)
                 return key, entry
         return None
@@ -236,7 +242,7 @@ class ModelCache:
         """
         since = time.monotonic()
         async with self._one_at_a_time(key):
-            entry = await self._usable(key)
+            entry = await self._usable(key, since)
             if entry is not None:
                 self._touch(key, entry)
                 entry.priority = priority if entry.inflight == 0 else max(entry.priority, priority)
@@ -268,14 +274,21 @@ class ModelCache:
             logger.info("Loaded %s (%.2f GB)", key, size / memory.GB)
             return entry, True
 
-    async def _usable(self, key: str) -> Entry | None:
-        """The loaded entry for ``key``, or None to load it. A draining one is waited out: it is either evicted (and
-        loaded again) or kept, when the load that drained it got room elsewhere or gave up."""
+    async def _usable(self, key: str, since: float) -> Entry | None:
+        """The loaded entry for ``key``, or None to load it. A draining one is waited out: it is either evicted or
+        unloaded (and loaded again), or kept, when the load that drained it got room elsewhere or gave up. Up to
+        ``wait_timeout`` seconds from ``since``, as a load waits for room: then CapacityError."""
         entry = self.entries.get(key)
         if entry is None or not entry.draining:
             return entry
-        async with self._changed:
-            await self._changed.wait_for(lambda: key not in self.entries or not self.entries[key].draining)
+        try:
+            async with self._changed:
+                await asyncio.wait_for(
+                    self._changed.wait_for(lambda: key not in self.entries or not self.entries[key].draining),
+                    max(0.0, since + self.wait_timeout - time.monotonic()),
+                )
+        except TimeoutError:
+            raise CapacityError(f"{key} is making way, and its requests have not finished", self._retry_after()) from None
         return self.entries.get(key)
 
     async def checkin(self, entry: Entry) -> None:
@@ -333,8 +346,8 @@ class ModelCache:
         """A load stops waiting for room (it has it, or gave up): the next may go, and the model it drained, if still
         loaded, takes requests again."""
         self._waiting.pop(me, None)
-        if drained is not None and self.entries.get(drained[0]) is drained[1] and not drained[1].removing:
-            drained[1].draining = False
+        if drained is not None and self.entries.get(drained[0]) is drained[1]:
+            drained[1].drained = False
         await self._notify()
 
     async def _evict(self, need: int, device: str, priority: int, since: float, drained: tuple[str, Entry] | None
@@ -401,19 +414,24 @@ class ModelCache:
 
     async def remove_model(self, key: str, kind: str = "unload", detail: str = "manual") -> None:
         """Unload ``key`` once its requests have finished. It drains meanwhile, so steady requests cannot hold it off:
-        new ones wait, then load it anew. KeyError if it is not loaded."""
+        new ones wait (``_usable``), then load it anew. KeyError if it is not loaded."""
         entry = self.entries.get(key)
         if entry is None:
             raise KeyError(f"Model {key} not found in cache")
-        entry.draining = entry.removing = True
+        entry.removing += 1
         try:
-            await self._wait_idle(key)
-            async with self._load_lock:
-                if self.entries.get(key) is entry:
-                    await self._unload(key, kind, detail)
+            while True:
+                await self._wait_idle(key)
+                async with self._load_lock:
+                    if self.entries.get(key) is not entry:
+                        return  # evicted, or unloaded by another
+                    # A request may have checked it out again while we waited for the lock.
+                    if entry.inflight == 0:
+                        await self._unload(key, kind, detail)
+                        return
         finally:
-            if self.entries.get(key) is entry:  # cancelled: it takes requests again
-                entry.draining = entry.removing = False
+            entry.removing -= 1
+            if not entry.draining and self.entries.get(key) is entry:  # cancelled: it takes requests again
                 await self._notify()
 
     def set_pinned(self, key: str, pinned: bool) -> None:

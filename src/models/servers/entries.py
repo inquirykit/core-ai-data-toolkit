@@ -207,10 +207,10 @@ class EngineField(BaseModel):
                 raise ValueError(f"{name}: {raw.split('/')[0]} names no user's home") from None
             if not path.is_absolute():
                 raise ValueError(f"{name} is a path from / or ~")
-            path = path.resolve()
-            if not path.is_relative_to(Path(str(self.under)).expanduser().resolve()):
+            # Checked where it leads, given as named: a file in the Hub cache is a link to a blob without its name.
+            if not path.resolve().is_relative_to(Path(str(self.under)).expanduser().resolve()):
                 raise ValueError(f"{name} must be inside {self.under}")
-            return str(path)
+            return os.path.abspath(path)
         return raw
 
     def json_schema(self, name: str) -> dict[str, Any]:

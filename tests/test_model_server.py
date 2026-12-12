@@ -1397,6 +1397,29 @@ def test_a_server_started_on_weight_files_in_the_hub_cache_reads_that_repo_at_th
     spec = servers.specs()["org/vl"]
     model = ServerModel("org/vl", "vision-language", "cpu", {}, backend=spec, spec=spec, label="x", peer=False)
     assert model.find_revision() == "c" * 40
+    # An MLX model's folder, as mlx_lm names it, is that snapshot too; a path that leaves the cache is not.
+    (snapshot / "model.safetensors").write_bytes(b"\0" * 1000)
+    servers.register_specs({"org/mlx": parse_entry("org/mlx", {
+        "task": "text-generation", "cmd": ["mlx_lm.server", "--model", str(snapshot), "--port", "{port}"]})})
+    assert ServerModel.weights_source("org/mlx") == "org/vl-gguf"
+    assert hub.repo_of(snapshot / ".." / ".." / ".." / "x.gguf") is None
+
+
+def test_an_engine_s_path_is_given_as_named_so_a_link_in_the_hub_cache_keeps_its_name(tmp_path):
+    from models.servers.entries import EngineField
+
+    blob = tmp_path / "blobs" / "abc"
+    blob.parent.mkdir()
+    blob.write_bytes(b"\0")
+    link = tmp_path / "snapshots" / "x.gguf"
+    link.parent.mkdir()
+    link.symlink_to(blob)
+    field = EngineField(type="path", under=str(tmp_path))
+    assert field.value("model", str(link)) == str(link)
+    outside = tmp_path / "snapshots" / "out.gguf"
+    outside.symlink_to("/etc/hosts")
+    with pytest.raises(ValueError, match="must be inside"):
+        field.value("model", str(outside))
 
 
 def test_a_started_server_s_program_is_looked_for_on_the_path_its_entry_gives(tmp_path):
@@ -1431,9 +1454,14 @@ def test_a_server_that_did_not_answer_is_not_probed_again_for_a_while(monkeypatc
         assert all(isinstance(r, servers.NoBackend) and "nothing answers" in str(r) for r in results)
         # The requests that waited behind the first got its answer, not a probe each.
         assert len(probed) == 1 and time.monotonic() - started < 0.5
-        monkeypatch.setattr(servers.model, "UNANSWERED_S", 0)
+        # Entries applied again (an edit to it, its provider or its engine): probed again.
+        serve(**{"m": {"url": "http://127.0.0.1:9"}})
         with pytest.raises(servers.NoBackend):
             await mgr.run_inference("m", "text-generation", chat("hi"))
         assert len(probed) == 2
+        monkeypatch.setattr(servers.model, "UNANSWERED_S", 0)
+        with pytest.raises(servers.NoBackend):
+            await mgr.run_inference("m", "text-generation", chat("hi"))
+        assert len(probed) == 3
 
     run(scenario)

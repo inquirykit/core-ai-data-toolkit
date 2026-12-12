@@ -34,8 +34,8 @@ RETRY_AFTER = 30.0
 # A quick answer (a refused key, an unknown model) is not kept: a key saved then counts at once.
 UNANSWERED_S = PROBE_TIMEOUT
 SLOW_PROBE_S = 1.0
-# Entry ID -> (when a slow probe found it unavailable, the entry as it was, what was found).
-_unavailable: dict[str, tuple[float, ServerSpec, Probe]] = {}
+# Entry ID -> (when a slow probe found it unavailable, what was found); forgotten when the entries are applied again.
+_unavailable: dict[str, tuple[float, Probe]] = {}
 
 
 class NoBackend(CapacityError):
@@ -186,14 +186,14 @@ def _named_weights(cmd: tuple[str, ...]) -> tuple[str | None, str | None]:
 
 
 async def _probe_once(spec: ServerSpec) -> Probe:
-    """``probe(spec)``, or what a slow one found unavailable less than UNANSWERED_S ago, the entry unchanged."""
+    """``probe(spec)``, or what a slow one found unavailable less than UNANSWERED_S ago."""
     seen = _unavailable.get(spec.model_id)
-    if seen is not None and seen[1] == spec and time.monotonic() - seen[0] < UNANSWERED_S:
-        return seen[2]
+    if seen is not None and time.monotonic() - seen[0] < UNANSWERED_S:
+        return seen[1]
     started = time.monotonic()
     found = await probe(spec)
     if found.state == "unavailable" and time.monotonic() - started >= SLOW_PROBE_S:
-        _unavailable[spec.model_id] = (time.monotonic(), spec, found)
+        _unavailable[spec.model_id] = (time.monotonic(), found)
     else:
         _unavailable.pop(spec.model_id, None)
     return found

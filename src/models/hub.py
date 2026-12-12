@@ -5,6 +5,7 @@ its weights are (``commit_of``), so a loaded model can say what answered
 downloaded by the load itself, on first use.
 """
 
+import os
 import re
 import shutil
 from pathlib import Path
@@ -25,13 +26,13 @@ def repo_dir(repo_id: str) -> Path:
 
 
 def repo_of(path: Path) -> tuple[str, str] | None:
-    """The repo and commit whose snapshot in the Hub cache ``path`` is in (``<cache>/models--org--name/snapshots/
-    <commit>/...``, as ``hf download`` leaves it); None for a path outside the cache."""
+    """The repo and commit whose snapshot in the Hub cache ``path`` is, or is in (``<cache>/models--org--name/
+    snapshots/<commit>[/...]``, as ``hf download`` leaves it); None for a path outside the cache."""
     try:
-        parts = Path(path).expanduser().absolute().relative_to(cache_dir().absolute()).parts
-    except (ValueError, OSError):
+        parts = Path(os.path.abspath(Path(path).expanduser())).relative_to(os.path.abspath(cache_dir())).parts
+    except (ValueError, OSError, RuntimeError):
         return None
-    if len(parts) < 4 or not parts[0].startswith("models--") or parts[1] != "snapshots":
+    if len(parts) < 3 or not parts[0].startswith("models--") or parts[1] != "snapshots":
         return None
     return parts[0].removeprefix("models--").replace("--", "/"), parts[2]
 

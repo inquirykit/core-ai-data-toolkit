@@ -49,9 +49,11 @@ def serving(model_id: str) -> list[str]:
 
 def _register() -> None:
     """Serve ``_specs`` with ServerModel, registered last, so they win over model files claiming the same IDs."""
-    from .model import ServerModel
+    from .model import ServerModel, _unavailable
     from ..registry import ModelCard, register, unregister
 
+    # An entry, its provider or its engine may have changed: what a probe found no longer counts.
+    _unavailable.clear()
     unregister(ServerModel)
     for task in dict.fromkeys(s.task for s in _specs.values()):
         register(task=task, ids=[ModelCard(s.model_id, s.description, s.tags) for s in _specs.values()
@@ -90,15 +92,12 @@ def apply(providers: dict[str, Provider], specs: dict[str, ServerSpec], engines:
 
 @contextmanager
 def restored() -> Iterator[None]:
-    """When the block ends, the entries and providers in effect are those of when it began, served again, and no probe
-    is remembered: tests serve their own entries this way."""
-    from .model import _unavailable
-
+    """When the block ends, the entries and providers in effect are those of when it began, served again: tests serve
+    their own entries this way."""
     saved_specs, saved_providers, saved_engines = dict(_specs), dict(_providers), dict(_engines)
     try:
         yield
     finally:
-        _unavailable.clear()
         _specs.clear()
         _specs.update(saved_specs)
         _providers.clear()

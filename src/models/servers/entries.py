@@ -92,6 +92,8 @@ INHERITED = ("url", "health_path", "max_concurrency", "request_timeout", "on_evi
 ENGINE_SETTINGS = ("health_path", "max_concurrency", "startup_timeout", "request_timeout", "on_evict")
 # A field in an engine's command: {name}. {port} is the free port the server is started on.
 FIELD = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
+# The flag with which a server runs the Python a model's repo or folder brings (vLLM, SGLang, mlx-lm, TGI...).
+TRUSTS_REMOTE_CODE = "--trust-remote-code"
 
 
 def _base_url(value: str | None) -> str | None:
@@ -285,6 +287,13 @@ class Engine(BaseModel):
         unused = sorted(set(self.fields) - used)
         if unused:
             raise ValueError(f"fields {unused} are not in cmd")
+        # A text field takes any word, so /admin could name any repo or folder, and this flag would run its code.
+        words = [w for word in self.cmd for w in (word if isinstance(word, tuple) else (word,))]
+        text = sorted(name for name, spec in self.fields.items() if spec.type == "text")
+        if text and any(w.partition("=")[0].replace("_", "-") == TRUSTS_REMOTE_CODE for w in words):
+            raise ValueError(f"{TRUSTS_REMOTE_CODE} runs the code of what the server loads, and the text fields "
+                             f"{text} let /admin name anything: make them path fields (under a folder), or give such "
+                             "a model a cmd entry of its own")
         return self
 
     def values(self, args: dict[str, Any]) -> dict[str, str]:

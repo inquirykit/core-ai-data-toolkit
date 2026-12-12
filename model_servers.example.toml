@@ -65,6 +65,10 @@
 #                    A value is always one word and never starts with -
 #                    (an int may be negative only when min says so). A text
 #                    field is not checked as a path: a model's Hub ID, say.
+#                    So /admin may name any repo or folder in one, and an
+#                    engine with a text field cannot pass --trust-remote-code,
+#                    which would run that repo's code: take the model from a
+#                    path field, or give such a model a cmd entry.
 #   upstream_model   the "model" sent to the server, fields filled in, e.g.
 #                    "{model}" for a server that loads what a request names
 #   health_path, max_concurrency, startup_timeout, request_timeout, on_evict,

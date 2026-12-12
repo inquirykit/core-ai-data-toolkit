@@ -1208,12 +1208,22 @@ def test_an_engine_makes_the_command_from_an_entry_s_args(tmp_path):
     ({"cmd": ["srv", "--port", "{port}", "{port}"], "fields": {"port": {}}}, "not a field"),
     ({"cmd": ["srv", "--port", "{port}"], "upstream_model": "{model}"}, "not among the fields"),
     ({"cmd": ["srv", "--port", "{port}", "{m}"], "fields": {"m": {"type": "int", "default": "x"}}}, "whole number"),
+    ({"cmd": ["srv", "--port", "{port}", "{m}", "--trust-remote-code"], "fields": {"m": {}}}, "runs the code"),
+    ({"cmd": ["srv", "--port", "{port}", "{n}", ["--model", "{m}"], "--trust_remote_code=true"],
+      "fields": {"n": {"type": "int"}, "m": {"optional": True}}}, "text fields \\['m'\\]"),
 ])
 def test_an_engine_s_fields_and_command_must_agree(bad, message):
     from models.servers.entries import parse_engine
 
     with pytest.raises(ValueError, match=message):
         parse_engine("x", bad)
+
+
+def test_an_engine_that_runs_a_model_s_code_takes_the_model_from_a_folder_of_the_operator_s():
+    from models.servers.entries import parse_engine
+
+    parse_engine("x", {"cmd": ["srv", "--port", "{port}", "{m}", "--trust-remote-code"],
+                       "fields": {"m": {"type": "path", "under": "~/models"}}})
 
 
 def test_engines_are_the_file_s_and_admin_saves_entries_on_them_without_the_command_setting(tmp_path):

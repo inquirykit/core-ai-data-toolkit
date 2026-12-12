@@ -218,6 +218,35 @@ def test_a_key_runs_a_tables_actions_only_when_granted_act(client, keys):
     assert client.patch("/db/acts/posts/p1", json={"views": 9}, headers=actor).status_code == 403
 
 
+def test_a_key_granted_one_action_runs_that_one_only(client, keys):
+    """act:<name> lets a key run one of a table's actions, a create too, which needs no read: it answers only the
+    row the action made."""
+    viewer = key(keys, tables={"one.posts": ["read", "act:view"]})
+    poster = key(keys, tables={"one.posts": ["act:submit"]})
+    assert client.post("/db", json={"name": "one"}, headers=ADMIN).status_code == 201
+    fields = [{"name": "views", "type": "integer"}, {"name": "status", "type": "string"}]
+    assert client.post("/db/one", json={"name": "posts", "fields": fields}, headers=ADMIN).status_code == 201
+    actions = {"view": {"inc": {"views": 1}}, "publish": {"set": {"status": "published"}},
+               "submit": {"create": True, "set": {"status": "new", "views": 0}}}
+    assert client.put("/db/one/posts/_actions", json={"actions": actions}, headers=ADMIN).status_code == 200
+    assert client.put("/db/one/posts/p1", json={"views": 0}, headers=ADMIN).status_code == 201
+    assert client.post("/db/one/posts/p1/_actions/view", headers=viewer).status_code == 200
+    assert client.post("/db/one/posts/p1/_actions/publish", headers=viewer).status_code == 403
+    assert client.post("/db/one/posts/_actions/submit", headers=viewer).status_code == 403
+    r = client.post("/db/one/posts/_actions/submit", headers=poster)
+    assert r.status_code == 201 and r.json()["status"] == "new"
+    assert client.get(f"/db/one/posts/{r.json()['id']}", headers=poster).status_code == 403
+    assert client.post("/db/one/posts", json={"status": "published"}, headers=poster).status_code == 403
+    assert client.post("/db/one/posts/p1/_actions/view", headers=poster).status_code == 403
+
+
+def test_a_grant_names_one_action_by_its_name():
+    Grants(tables={"one.posts": ["act:view", "read"]})
+    for bad in ("act:", "act:1x", "act:a b", "view", "act:view:x"):
+        with pytest.raises(ValueError):
+            Grants(tables={"one.posts": [bad]})
+
+
 def test_a_key_not_given_a_broken_name_learns_nothing_of_what_it_names(client, keys):
     """A name that cannot run (another name's name) is the 503 of those allowed it; a key that is not gets its 403."""
     from models import servers

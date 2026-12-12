@@ -15,7 +15,8 @@ export type KeyState = Schemas["ClientKeyInfo"]["state"];
 export type KeyFilter = "" | KeyState;
 /** What a key may reach (access/grants.py): a field left null leaves that alone. */
 export type KeyGrants = Schemas["Grants"];
-export type GrantAction = NonNullable<KeyGrants["tables"]>[string][number];
+/** What a key may do at an entry; ``act:<name>`` in a key's grants runs only the action of that name. */
+export type GrantAction = Schemas["GrantAction"];
 
 /** A key's requests to one route over a range (GET /admin/keys/usage). */
 export type KeyUsageRow = Schemas["KeyUsageRow"];
@@ -49,8 +50,9 @@ const ACTION_LABELS: Record<GrantAction, string> = { read: "Read", write: "Write
 /** The actions, in the order the editor shows them, with their labels. */
 export const ACTIONS = (Object.keys(ACTION_LABELS) as GrantAction[]).map((value) => ({ value, label: ACTION_LABELS[value] }));
 
-/** One line of the editor: an entry (docs.notes, docs.*, *.*) and its actions. */
-export type GrantRow = { entry: string; actions: GrantAction[] };
+/** One line of the editor: an entry (docs.notes, docs.*, *.*), its actions, and with act the table's actions it may
+ * run, as typed, comma-separated ("" for all). */
+export type GrantRow = { entry: string; actions: GrantAction[]; only: string };
 /** A key's grants as the editor holds them: the models as typed, comma-separated, and each limit as typed ("": none). */
 export type GrantsForm = {
   limitTables: boolean;
@@ -63,7 +65,24 @@ export type GrantsForm = {
   inFlight: string;
 };
 
-const NEW_ROW: GrantRow = { entry: "", actions: ["read"] };
+export const NEW_ROW: GrantRow = { entry: "", actions: ["read"], only: "" };
+const ONE_ACTION = "act:";
+const isVerb = (a: string): a is GrantAction => ACTIONS.some((v) => v.value === a);
+
+/** An entry's grants as the editor's line: act:<name> ones are act, with their names in ``only``. */
+function grantRow(entry: string, granted: string[]): GrantRow {
+  const names = granted.filter((a) => a.startsWith(ONE_ACTION)).map((a) => a.slice(ONE_ACTION.length));
+  const verbs = granted.filter(isVerb);
+  const actions = names.length && !verbs.includes("act") ? [...verbs, "act" as const] : verbs;
+  return { entry, actions: ACTIONS.map((a) => a.value).filter((a) => actions.includes(a)), only: verbs.includes("act") ? "" : names.join(", ") };
+}
+
+/** A line's grants as the API takes them: with act and names in ``only``, act:<name> for each in place of act. */
+function rowGrants(row: GrantRow): string[] {
+  const names = row.only.split(",").map((n) => n.trim()).filter(Boolean);
+  if (!row.actions.includes("act") || !names.length) return row.actions;
+  return [...row.actions.filter((a) => a !== "act"), ...names.map((n) => ONE_ACTION + n)];
+}
 export const NO_GRANTS: GrantsForm = {
   limitTables: false,
   rows: [NEW_ROW],
@@ -77,7 +96,7 @@ export const NO_GRANTS: GrantsForm = {
 
 /** The editor's form for a key's grants. */
 export function grantsForm(grants: KeyGrants): GrantsForm {
-  const rows = Object.entries(grants.tables ?? {}).map(([entry, actions]) => ({ entry, actions }));
+  const rows = Object.entries(grants.tables ?? {}).map(([entry, actions]) => grantRow(entry, actions));
   return {
     limitTables: grants.tables != null,
     rows: rows.length ? rows : [NEW_ROW],
@@ -100,13 +119,15 @@ function limit(typed: string): number | null {
 }
 
 /** The grants the form says, as the API takes them. Entries add up, so a table named on two lines gets both lines'
- * actions. */
+ * actions (all of a table's actions, where one line says act for all of them). */
 export function grantsBody(form: GrantsForm): KeyGrants {
-  const tables: Record<string, GrantAction[]> = {};
+  const tables: Record<string, string[]> = {};
   for (const row of form.rows) {
     const entry = row.entry.trim();
-    const before = tables[entry] ?? [];
-    if (entry) tables[entry] = ACTIONS.map((a) => a.value).filter((a) => before.includes(a) || row.actions.includes(a));
+    if (!entry) continue;
+    const all = [...new Set([...(tables[entry] ?? []), ...rowGrants(row)])];
+    const verbs = ACTIONS.map((a) => a.value).filter((a) => all.includes(a));
+    tables[entry] = [...verbs, ...all.filter((a) => a.startsWith(ONE_ACTION) && !verbs.includes("act"))];
   }
   return {
     tables: form.limitTables ? tables : null,

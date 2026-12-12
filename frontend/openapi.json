@@ -6428,6 +6428,15 @@
         "title": "Gpu",
         "type": "object"
       },
+      "GrantAction": {
+        "enum": [
+          "read",
+          "write",
+          "delete",
+          "act"
+        ],
+        "type": "string"
+      },
       "Grants": {
         "additionalProperties": false,
         "description": "What a client key may reach, as it is made or changed with and as the list shows it.",
@@ -6465,13 +6474,16 @@
               {
                 "additionalProperties": {
                   "items": {
-                    "enum": [
-                      "read",
-                      "write",
-                      "delete",
-                      "act"
-                    ],
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/GrantAction"
+                      },
+                      {
+                        "maxLength": 52,
+                        "pattern": "^act:[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": "array"
                 },
@@ -6485,7 +6497,7 @@
                 "type": "null"
               }
             ],
-            "description": "workspace.table, workspace.* or *.* (workspace._evidence for its evidence) to the actions the key may take there; entries add up, and a table no entry names is shut. Null: every table",
+            "description": "workspace.table, workspace.* or *.* (workspace._evidence for its evidence) to the actions the key may take there (act:<name> runs only that one of the table's actions); entries add up, and a table no entry names is shut. Null: every table",
             "title": "Tables"
           }
         },

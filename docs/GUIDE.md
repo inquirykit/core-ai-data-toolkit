@@ -1391,10 +1391,12 @@ curl -X POST localhost:8000/db/blog/posts/0193…/_actions/publish
   that reads only new rows does not take a counted row again. A table's
   actions run one at a time, and one that meets another write of its row
   runs again, so no count is lost.
-- A client key runs them when granted `act` on the table; one that changes
-  a row takes `read` too, as the row is answered, and a create does not. So
-  a key may count views, or send forms, without being able to write the rows.
+- A client key runs them when granted `act` on the table, or `act:<name>`
+  for one (`{"blog.posts": ["read", "act:view"]}`); one that changes a row
+  takes `read` too, as the row is answered, and a create does not. So a key
+  may count views, or send forms, without being able to write the rows.
 - **In /admin.** A table's **Actions** tab edits them as JSON, and tries one.
+  A key's grants name the actions it may run beside **Act**.
 
 ### Vector fields: rows found by meaning
 

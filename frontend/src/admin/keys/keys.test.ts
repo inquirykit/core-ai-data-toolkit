@@ -62,9 +62,9 @@ describe("a key's grants", () => {
       ...NO_GRANTS,
       limitTables: true,
       rows: [
-        { entry: " docs.* ", actions: toggled(["read"], "write", true) },
-        { entry: "docs.notes", actions: ["delete" as const] },
-        { entry: "", actions: ["read" as const] },
+        { entry: " docs.* ", actions: toggled(["read"], "write", true), only: "" },
+        { entry: "docs.notes", actions: ["delete" as const], only: "" },
+        { entry: "", actions: ["read" as const], only: "" },
       ],
       limitModels: true,
       models: "a/b, my model:latest ,",
@@ -83,10 +83,23 @@ describe("a key's grants", () => {
 
   it("add up a table named twice, as the service does", () => {
     const rows = [
-      { entry: "docs.*", actions: ["write" as const] },
-      { entry: "docs.*", actions: ["read" as const] },
+      { entry: "docs.*", actions: ["write" as const], only: "" },
+      { entry: "docs.*", actions: ["read" as const], only: "" },
     ];
     expect(grantsBody({ ...NO_GRANTS, limitTables: true, rows }).tables).toEqual({ "docs.*": ["read", "write"] });
+  });
+
+  it("name the table's actions a key may run, and read them back as act with its names", () => {
+    const rows = [
+      { entry: "blog.posts", actions: ["read" as const, "act" as const], only: " view, like ," },
+      { entry: "blog.votes", actions: ["read" as const], only: "ignored without act" },
+    ];
+    const tables = { "blog.posts": ["read", "act:view", "act:like"], "blog.votes": ["read"] };
+    expect(grantsBody({ ...NO_GRANTS, limitTables: true, rows }).tables).toEqual(tables);
+    expect(grantsForm({ tables }).rows[0]).toEqual({ entry: "blog.posts", actions: ["read", "act"], only: "view, like" });
+    // A line that grants act for all of them wins over one that names some.
+    const both = [rows[0], { entry: "blog.posts", actions: ["act" as const], only: "" }];
+    expect(grantsBody({ ...NO_GRANTS, limitTables: true, rows: both }).tables).toEqual({ "blog.posts": ["read", "act"] });
   });
 
   it("can shut every table, or every model, and keep it so through the editor", () => {

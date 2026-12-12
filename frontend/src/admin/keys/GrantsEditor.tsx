@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Field } from "../../shared/components";
-import { ACTIONS, toggled, type GrantRow, type GrantsForm } from "./keys";
+import { ACTIONS, NEW_ROW, toggled, type GrantRow, type GrantsForm } from "./keys";
 
 export function GrantsEditor({ form, onChange }: { form: GrantsForm; onChange(form: GrantsForm): void }) {
   const set = (patch: Partial<GrantsForm>) => onChange({ ...form, ...patch });
@@ -34,18 +34,29 @@ export function GrantsEditor({ form, onChange }: { form: GrantsForm; onChange(fo
                     {a.label}
                   </Check>
                 ))}
+                {row.actions.includes("act") && (
+                  <Input
+                    value={row.only}
+                    aria-label="Only these actions"
+                    placeholder="every action"
+                    title="The table's actions it may run, comma-separated; empty for all of them"
+                    className="w-40 font-mono text-xs"
+                    onChange={(e) => setRow(i, { ...row, only: e.target.value })}
+                  />
+                )}
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove" onClick={() => set({ rows: form.rows.filter((_, j) => j !== i) })}>
                   <X aria-hidden="true" />
                 </Button>
               </div>
             ))}
-            <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => set({ rows: [...form.rows, { entry: "", actions: ["read"] }] })}>
+            <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => set({ rows: [...form.rows, NEW_ROW] })}>
               <Plus aria-hidden="true" /> Add
             </Button>
             <p className="text-xs text-muted-foreground">
               A table (<code>docs.notes</code>), a workspace (<code>docs.*</code>) or every one (<code>*.*</code>); entries add up, and a table no
               entry names is shut. Listing a workspace, transactions, edges and the graph, views and <code>_expand</code> take the workspace's
-              entry. <code>docs._evidence</code> is the workspace's evidence.
+              entry. <code>docs._evidence</code> is the workspace's evidence. Act runs the table's actions: all of them, or those named
+              beside it.
             </p>
           </>
         )}

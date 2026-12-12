@@ -6425,6 +6425,8 @@ export interface components {
             /** Total Gb */
             total_gb: number;
         };
+        /** @enum {string} */
+        GrantAction: "read" | "write" | "delete" | "act";
         /**
          * Grants
          * @description What a client key may reach, as it is made or changed with and as the list shows it.
@@ -6445,10 +6447,10 @@ export interface components {
             models?: string[] | null;
             /**
              * Tables
-             * @description workspace.table, workspace.* or *.* (workspace._evidence for its evidence) to the actions the key may take there; entries add up, and a table no entry names is shut. Null: every table
+             * @description workspace.table, workspace.* or *.* (workspace._evidence for its evidence) to the actions the key may take there (act:<name> runs only that one of the table's actions); entries add up, and a table no entry names is shut. Null: every table
              */
             tables?: {
-                [key: string]: ("read" | "write" | "delete" | "act")[];
+                [key: string]: (components["schemas"]["GrantAction"] | string)[];
             } | null;
         };
         /**

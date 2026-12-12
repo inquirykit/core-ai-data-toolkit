@@ -4,9 +4,10 @@ What a client key may reach: its grants, set by the admin when the key is made o
 of its own, and nothing is read from the database (the grants are kept with the key, in memory).
 
 ``tables`` maps ``workspace.table``, ``workspace.*`` or ``*.*`` to the actions a key may take there: read, write,
-delete, and act (run the table's actions, db/actions.py, which change or make a row only as the admin declared).
-Entries add up: a key may do what any entry naming the table, its workspace or every workspace allows, and a table
-no entry names is shut. A request on one table (its rows, a bucket's files) needs its action there. One that
+delete, and act (run the table's actions, db/actions.py, which change or make a row only as the admin declared;
+``act:<name>`` runs only the action of that name, whose name the route's path holds). Entries add
+up: a key may do what any entry naming the table, its workspace or every workspace allows, and a table no entry names
+is shut. A request on one table (its rows, a bucket's files) needs its action there. One that
 reaches every table of a workspace (a listing, a transaction, edges, the graph, a row's walks, a view, ``_expand``)
 needs it on ``workspace.*`` or ``*.*``. Evidence is ``workspace._evidence``. Deleting a row that other rows cascade
 from is the schema's: the admin chose that, as PostgreSQL runs a foreign key's actions with the owner's rights.
@@ -28,11 +29,15 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 from core.errors import Forbidden
 from db.tables import DEFAULT, MAX_NAME, NAME
 
-Action = Literal["read", "write", "delete", "act"]
+# Named, so the schema holds it apart from act:<name> and the pages key their labels by it.
+type GrantAction = Literal["read", "write", "delete", "act"]
 # The pseudo-table of a workspace's evidence (names never start with _, so it is no table's).
 EVIDENCE = "_evidence"
 _NAME = NAME.pattern.strip("^$")
 _ENTRY = re.compile(rf"^(?:\*\.\*|{_NAME}\.(?:\*|{_NAME}|{EVIDENCE}))$")
+# Leave to run one of a table's actions only: act:<its name>.
+ACT_ONE = re.compile(rf"^act:{_NAME}$")
+OneAction = Annotated[str, StringConstraints(max_length=MAX_NAME + 4, pattern=ACT_ONE.pattern)]
 
 
 def _entry(value: str) -> str:
@@ -60,10 +65,11 @@ class Grants(BaseModel):
     """What a client key may reach, as it is made or changed with and as the list shows it."""
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    tables: dict[Entry, list[Action]] | None = Field(
+    tables: dict[Entry, list[GrantAction | OneAction]] | None = Field(
         None, max_length=200, description="workspace.table, workspace.* or *.* (workspace._evidence for its evidence) "
-                                          "to the actions the key may take there; entries add up, and a table no "
-                                          "entry names is shut. Null: every table")
+                                          "to the actions the key may take there (act:<name> runs only that one of "
+                                          "the table's actions); entries add up, and a table no entry names is shut. "
+                                          "Null: every table")
     models: list[Annotated[str, StringConstraints(min_length=1, max_length=256)]] | None = Field(
         None, max_length=500, description="The only models the key may use, within ALLOWED_MODELS. Null: any it allows")
     manage_models: bool = Field(False, description="The key may load, unload and pin models (its own, with models)")
@@ -80,7 +86,7 @@ R, W, D = ("read",), ("write",), ("delete",)
 # that reaches no table. Any of them given _expand reaches the whole workspace. A key held to tables is refused a
 # client route missing here, and tests/test_access.py fails on a client route the app has that is not here (or one
 # here the app no longer has); what a route reaches past its path (a body, a query parameter) is written here by hand.
-ROUTES: dict[str, tuple[tuple[Action, ...], Where] | None] = {
+ROUTES: dict[str, tuple[tuple[GrantAction, ...], Where] | None] = {
     # The models
     "POST /inference": None, "POST /inference/batch": None, "GET /tasks": None,
     "GET /models/catalog": None, "GET /models/list": None, "GET /models/types": None, "GET /metrics": None,
@@ -164,6 +170,9 @@ def check(grants: Grants, method: str, route: str, params: Mapping[str, str], qu
     actions, where = needs
     workspace, table = reach(where, params, query)
     for action in actions:
+        # A route running one action names it in its path: act:<name> lets that one through.
+        if action == "act" and "name" in params and allows(tables, workspace, table, f"act:{params['name']}"):
+            continue
         if not allows(tables, workspace, table, action):
             raise Forbidden(f"This key may not {action} {workspace}.{table}")
 

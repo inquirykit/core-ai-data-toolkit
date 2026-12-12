@@ -877,9 +877,9 @@ def test_a_retry_is_queued_without_a_word_to_the_kind_which_hears_only_the_last_
 @pytest.mark.parametrize("through_stoppable", [True, False])
 def test_a_cancelled_error_of_the_runs_own_is_a_failure_not_a_stop_of_the_service(store, monkeypatch, resume,
                                                                                     through_stoppable):
-    """Work a run awaits may be cancelled by something else: the run fails as for any error, and is retried, rather
-    than taken for the service stopping under it (which a resumable kind would resume at once, without end), or, through
-    stoppable, for a cancel."""
+    """Work a run awaits may be cancelled by something else: the run fails as for any error its kind did not foresee,
+    and is not retried, rather than taken for the service stopping under it (which a resumable kind would resume at
+    once, without end), or, through stoppable, for a cancel."""
     monkeypatch.setattr(store_module, "retry_delay", lambda row: 0.01)
     starts = []
 
@@ -900,7 +900,7 @@ def test_a_cancelled_error_of_the_runs_own_is_a_failure_not_a_stop_of_the_servic
         return await tasks.get(task["id"])
 
     failed = asyncio.run(scenario())
-    assert len(starts) == 2 and failed["retried"] == 1 and failed["error"].startswith("CancelledError")
+    assert len(starts) == 1 and failed["retried"] == 0 and failed["error"].startswith("CancelledError")
 
 
 def test_a_run_whose_result_is_not_json_fails_and_its_kind_hears_it(store):

@@ -34,7 +34,8 @@ checkpoint of work done (``progressed``) starts the count again, so a long run
 that a busy model stops now and then is not ended while each try gets further. A cancel is
 not retried, nor a stop of the service, nor a failure the run says a retry
 cannot fix (``TaskFailed(retry=False)``), nor a refusal but "not now"
-(Unavailable, Conflict). The kind hears only of the last
+(Unavailable, Conflict), nor an error the kind did not foresee, which a retry
+would meet again. The kind hears only of the last
 outcome (``finished``).
 
 What a run's end makes of its task is one rule, the store's (``after`` in
@@ -552,7 +553,8 @@ class TaskRunner:
     def _outcome(self, row: dict[str, Any], running: Running, e: BaseException) -> Ended:
         """How a run that raised ``e`` ended: as it was stopped, if it was (its timeout: failed; a cancel: cancelled),
         else as it says (TaskCancelled, TaskFailed), else failed. A refusal (core/errors.py) fails in its own words,
-        tried again only when it said "not now" (Unavailable, Conflict): any other would be refused again."""
+        tried again only when it said "not now" (Unavailable, Conflict): any other would be refused again. Any other
+        error is one its kind did not foresee, which a retry would meet again: never tried again."""
         if running.why == "timeout":
             return Ended("failed", error=self._timeout_error(row))
         if running.why == "cancel" or isinstance(e, TaskCancelled):
@@ -561,7 +563,7 @@ class TaskRunner:
             return Ended("failed", error=str(e), retry=e.retry)
         if isinstance(e, ServiceError):
             return Ended("failed", error=str(e), retry=isinstance(e, (Unavailable, Conflict)))
-        return Ended("failed", error=f"{type(e).__name__}: {e}")
+        return Ended("failed", error=f"{type(e).__name__}: {e}", retry=False)
 
     async def _settle(self, kind: Kind, id: str, ended: Ended) -> dict[str, Any] | None:
         """The task as the store made it of how its run ended (tasks/store.py's ``after``); None when it is gone."""

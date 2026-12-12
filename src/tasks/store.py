@@ -125,7 +125,8 @@ class Ended:
     how: Literal["succeeded", "failed", "cancelled", "interrupted"]
     result: Any = None
     error: str | None = None
-    # A failure a retry may fix: False for TaskFailed(retry=False), and for a refusal but Unavailable or Conflict.
+    # A failure a retry may fix: False for TaskFailed(retry=False), for a refusal but Unavailable or Conflict, and for
+    # an error unforeseen.
     retry: bool = True
     # Interrupted, of a kind that resumes (on_interrupt="resume"); and by a death, which counts against MAX_RESUMES.
     resume: bool = False

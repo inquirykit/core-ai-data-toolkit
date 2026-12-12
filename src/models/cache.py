@@ -85,15 +85,9 @@ class Entry:
     priority: int = HIGH
     # When its last request finished (time.monotonic()).
     idle_since: float = 0.0
-    # Taken by a load that outranks its work (``draining``).
-    drained: bool = False
-    # The unloads waiting for its requests to finish (remove_model; ``draining``).
-    removing: int = 0
-
-    @property
-    def draining(self) -> bool:
-        """Drained by a load, or being unloaded: new requests wait, and it goes once idle."""
-        return self.drained or self.removing > 0
+    # How many take it: a load that outranks its work, unloads (remove_model). While any does, new requests wait, and
+    # it goes once idle.
+    draining: int = 0
 
     @property
     def pool(self) -> str:
@@ -186,7 +180,7 @@ class ModelCache:
             if entry.pinned or entry.draining or entry.pool != pool:
                 continue
             if entry.priority < priority or (entry.priority == priority and turn):
-                entry.drained = True
+                entry.draining += 1
                 logger.info("Draining %s for a waiting load", key)
                 return key, entry
         return None
@@ -344,10 +338,11 @@ class ModelCache:
 
     async def _leave(self, me: object, drained: tuple[str, Entry] | None) -> None:
         """A load stops waiting for room (it has it, or gave up): the next may go, and the model it drained, if still
-        loaded, takes requests again."""
-        self._waiting.pop(me, None)
+        loaded, takes requests again. Once: the room's ``finally`` calls it again."""
+        if self._waiting.pop(me, None) is None:
+            return
         if drained is not None and self.entries.get(drained[0]) is drained[1]:
-            drained[1].drained = False
+            drained[1].draining -= 1
         await self._notify()
 
     async def _evict(self, need: int, device: str, priority: int, since: float, drained: tuple[str, Entry] | None
@@ -418,7 +413,7 @@ class ModelCache:
         entry = self.entries.get(key)
         if entry is None:
             raise KeyError(f"Model {key} not found in cache")
-        entry.removing += 1
+        entry.draining += 1
         try:
             while True:
                 await self._wait_idle(key)
@@ -430,7 +425,7 @@ class ModelCache:
                         await self._unload(key, kind, detail)
                         return
         finally:
-            entry.removing -= 1
+            entry.draining -= 1
             if not entry.draining and self.entries.get(key) is entry:  # cancelled: it takes requests again
                 await self._notify()
 

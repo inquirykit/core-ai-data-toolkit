@@ -17,16 +17,12 @@ from collections.abc import Callable
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo
 
-# Where job input files live (DATA_DIR/datasets). The service and the worker
-# both read it from the environment, which the runner sets in both.
+# Where job input files live (DATA_DIR/datasets): in the worker's environment, which the runner sets. The service
+# checks a job's params with its own folder as the validation context's ``data_dir`` instead.
 DATA_DIR_ENV = "JOB_DATA_DIR"
 # A job's progress goes to the service at most this often (seconds): a job may report once per row of millions, and
 # each report is a line through the pipe the service reads.
 PROGRESS_EVERY = 0.25
-
-
-def data_dir() -> Path:
-    return Path(os.environ[DATA_DIR_ENV]).resolve()
 
 
 # The validation context the worker reads a job's params with: its DataFiles become absolute paths.
@@ -34,11 +30,12 @@ RESOLVED = {"resolve_data_files": True}
 
 
 def _inside_data_dir(value: str, info: ValidationInfo) -> str:
-    base = data_dir()
+    context = info.context or {}
+    base = Path(context.get("data_dir") or os.environ[DATA_DIR_ENV]).resolve()
     path = (base / value).resolve()
     if not path.is_relative_to(base) or not path.is_file():
         raise ValueError(f"{value!r} must be a file inside DATA_DIR/datasets")
-    if info.context == RESOLVED:
+    if context.get("resolve_data_files"):
         return str(path)
     return path.relative_to(base).as_posix()
 

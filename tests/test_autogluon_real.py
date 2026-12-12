@@ -51,12 +51,8 @@ def run(place: Path, id: str, job: str, params: dict) -> dict:
     # The params as the runner writes them: checked (input files inside this datasets folder), with every default.
     from jobs import registry
 
-    was = os.environ.get("JOB_DATA_DIR")
-    os.environ["JOB_DATA_DIR"] = str(place / "datasets")
-    try:
-        checked = registry.get(f"autogluon-{job}").cls.Params.model_validate(params)
-    finally:
-        os.environ["JOB_DATA_DIR"] = was or ""
+    checked = registry.get(f"autogluon-{job}").cls.Params.model_validate(params,
+                                                                         context={"data_dir": place / "datasets"})
     (workdir / "params.json").write_text(checked.model_dump_json())
     env = {**os.environ, "JOB_DATA_DIR": str(place / "datasets"), "JOB_NUM_CPUS": "2", "JOB_DEVICE": "cpu",
            "PYTHONPATH": str(SOURCE_ROOT)}

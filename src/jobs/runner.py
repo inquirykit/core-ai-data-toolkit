@@ -36,7 +36,7 @@ from tasks.runner import FINISHED, Kind, TaskFailed, TaskRunner, retry_policy
 from tasks.schedule import Schedulable, Scheduler
 
 from . import registry
-from .base import DATA_DIR_ENV
+from .base import DATA_DIR_ENV, JobParams
 from .data import DataFiles, existing, listing
 from .envs.setup import ready_contents
 
@@ -81,9 +81,6 @@ class JobRunner:
         self.jobs_dir = Path(jobs_dir)
         self.envs_dir = Path(envs_dir)
         self.data_dir = Path(data_dir)
-        # The job files check their params' input files against it here too, not only in the worker (jobs/base.py,
-        # which imports nothing of the service's).
-        os.environ[DATA_DIR_ENV] = str(self.data_dir)
         # The input files there, as the routes upload, list and summarize them (data.py).
         self.data = DataFiles(self.data_dir, max_upload_bytes)
         self.max_running = max(1, max_running)
@@ -93,12 +90,15 @@ class JobRunner:
         tasks.add(Kind("job", run=self._run, concurrency=self.max_running, event="job.finished"))
         scheduler.add(Schedulable("job", check=self._check_scheduled, submit=self.submit, delete=self._let_go))
 
-    @staticmethod
-    def _check_scheduled(name: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    def _check_scheduled(self, name: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         """A schedule's job and params, checked: UnknownJob (a Refused) for a name that is not a job, the params'
         ValidationError for params its schema rejects."""
         job = registry.get(name)
-        return job.name, job.cls.Params.model_validate(params).model_dump(mode="json")
+        return job.name, self._checked(job, params).model_dump(mode="json")
+
+    def _checked(self, job: registry.JobType, params: dict[str, Any]) -> JobParams:
+        """The job's params, validated as its worker will: their input files checked in this runner's folder."""
+        return job.cls.Params.model_validate(params, context={"data_dir": self.data_dir})
 
     # -------------------------------------------------------------- queries
     def python_for(self, env: str) -> str | None:
@@ -176,7 +176,7 @@ class JobRunner:
         (tasks/runner.py)."""
         job = registry.get(name)
         try:
-            checked = job.cls.Params.model_validate(params or {})
+            checked = self._checked(job, params or {})
             policy = retry_policy(retries, retry_delay_s, timeout_s)
         except ValueError as e:  # the params' ValidationError, or the retries
             raise Refused(str(e)) from e

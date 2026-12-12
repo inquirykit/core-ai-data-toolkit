@@ -104,6 +104,8 @@ def test_progress_reported_once_per_row_reaches_the_service_a_few_times_and_ends
 
 def test_a_data_file_is_kept_relative_so_a_schedule_finds_it_after_the_folder_moved(client, tmp_path, monkeypatch):
     from jobs.base import DATA_DIR_ENV
+    # The service checks a data file against its runner's folder; the variable is the worker's, not set here.
+    assert DATA_DIR_ENV not in os.environ
     assert client.post("/jobs/data", params={"name": "moved.csv"}, content=b"a\n1\n").status_code == 201
     made = client.post("/jobs/schedules", json={"job": "test-echo", "name": "moves", "params": {"text": "x", "data": "moved.csv"},
                                                 "interval_s": 3600})
@@ -114,7 +116,6 @@ def test_a_data_file_is_kept_relative_so_a_schedule_finds_it_after_the_folder_mo
     assert client.get(f"/jobs/{old}").json()["params"]["data"] == "moved.csv"
     wait(client, old)
     (tmp_path / "moved.csv").write_bytes(b"a\n1\n2\n")
-    monkeypatch.setenv(DATA_DIR_ENV, str(tmp_path))  # where the service checks it, and the worker finds it
     monkeypatch.setattr(client.app.state.jobs, "data_dir", tmp_path)
     try:
         run = client.post(f"/jobs/schedules/{made.json()['id']}/run")

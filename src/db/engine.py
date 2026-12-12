@@ -102,6 +102,13 @@ def _plain(value: Any, kind: str) -> Any:
     return value
 
 
+def _decoded(description: Any, rows: list[tuple]) -> list[dict[str, Any]]:
+    if description is None:
+        return []
+    columns = [(d[0], str(d[1])) for d in description]
+    return [{name: _plain(value, kind) for (name, kind), value in zip(columns, row)} for row in rows]
+
+
 class DatabaseFailed(Unavailable):
     """DuckDB met an error it cannot go on from, and the database is opened again: what was being written is not
     kept."""
@@ -151,30 +158,39 @@ class Conn:
             pass
         return True
 
+    def _read[T](self, sql: str, params: dict[str, Any] | None, read: Callable[[Any, Any], T]) -> T:
+        """``read(result, description)`` of the statement's result. Another thread's failure (``Database.failed``)
+        that closed the database between the statement's end and the read leaves nothing to read: DatabaseFailed,
+        never an empty answer."""
+        result = self._run(sql, params)
+        try:
+            description = result.description
+            if description is not None or self.generation == self.database.generation:
+                return read(result, description)
+        except (duckdb.Error, TypeError):
+            if self.generation == self.database.generation:
+                raise
+        raise DatabaseFailed("The database was opened again as this statement ended, after another call's error it "
+                             "could not go on from, so its answer was lost; send it again") from None
+
     def rows(self, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """The rows a query returns, as dicts: JSON columns read, vectors as lists."""
-        result = self._run(sql, params)
-        if result.description is None:
-            return []
-        columns = [(d[0], str(d[1])) for d in result.description]
-        return [{name: _plain(value, kind) for (name, kind), value in zip(columns, row)} for row in result.fetchall()]
+        return self._read(sql, params, lambda result, description: _decoded(description, result.fetchall()))
 
     def first(self, sql: str, params: dict[str, Any] | None, n: int) -> list[dict[str, Any]]:
         """The first ``n`` rows a query returns, as ``rows`` gives them; the rest are never read."""
-        result = self._run(sql, params)
-        if result.description is None:
-            return []
-        columns = [(d[0], str(d[1])) for d in result.description]
-        return [{name: _plain(value, kind) for (name, kind), value in zip(columns, row)} for row in result.fetchmany(n)]
+        return self._read(sql, params, lambda result, description: _decoded(description, result.fetchmany(n)))
 
     def execute(self, sql: str, params: dict[str, Any] | None = None) -> int:
         """Run a statement; how many rows it changed (0 for one that changes no rows)."""
-        result = self._run(sql, params)
-        description = result.description
-        if description and len(description) == 1 and description[0][0] == "Count":
-            found = result.fetchall()
-            return int(found[0][0]) if found else 0
-        return 0
+
+        def changed(result: Any, description: Any) -> int:
+            if description and len(description) == 1 and description[0][0] == "Count":
+                found = result.fetchall()
+                return int(found[0][0]) if found else 0
+            return 0
+
+        return self._read(sql, params, changed)
 
     @contextmanager
     def transaction(self, read_only: bool = False) -> Iterator[Conn]:
@@ -273,9 +289,10 @@ class Database:
             if self._con is None or generation != self._generation:
                 return
             logger.error("The database met an error it cannot go on from and is opened again: %s", error)
+            # Marked closed before it is: a reader whose result the close takes then knows why (Conn._read).
+            con, self._con = self._con, None
             with suppress(duckdb.Error):
-                self._con.close()
-            self._con = None
+                con.close()
 
     def _connect(self) -> Any:
         folder = os.path.dirname(os.path.abspath(self.path))
@@ -291,15 +308,16 @@ class Database:
         try:
             con.execute("INSTALL fts")
             con.execute("LOAD fts")
-        except duckdb.FatalException as e:
-            con.close()
-            raise DatabaseFailed("The database is opened again once the statements running as it failed have "
-                                 f"ended; send it again ({str(e).splitlines()[0]})") from None
         except duckdb.Error as e:
             con.close()
-            raise Unavailable(f"The database needs DuckDB's full-text extension (fts), which could not be loaded: "
-                              f"{e}. It is downloaded the first time; offline, install it once with network "
-                              "(python -c \"import duckdb; duckdb.connect().execute('INSTALL fts')\")") from None
+            # The last opening, which a cursor still running keeps alive, given back: invalidated, or with access to
+            # files already off.
+            if not isinstance(e, (duckdb.FatalException, duckdb.PermissionException)):
+                raise Unavailable("The database needs DuckDB's full-text extension (fts), which could not be "
+                                  f"loaded: {e}. It is downloaded the first time; offline, install it once with network "
+                                  "(python -c \"import duckdb; duckdb.connect().execute('INSTALL fts')\")") from None
+            raise DatabaseFailed("The database is opened again once the statements running as it failed have "
+                                 f"ended; send it again ({str(e).splitlines()[0]})") from None
         # Times in UTC whatever the host's zone, for every cursor (Database.open's included): a time written without
         # a zone ('2026-12-05 10:00'::TIMESTAMPTZ), now() and date_trunc in a view's SQL, and a Parquet file's
         # TIMESTAMPTZ read the same on every machine, as the service's own times (seconds since 1970) do.
@@ -360,9 +378,14 @@ class Database:
             pool.shutdown(wait=True, cancel_futures=True)
         with self._open_lock:
             if self._con is not None:
-                self._con.close()
-                self._con = None
+                con, self._con = self._con, None
                 self._generation += 1
+                try:
+                    con.close()
+                except duckdb.Error as e:
+                    # A thread not of the pool (a background writer that outlived its wait) is mid-statement: the
+                    # database is let go as ``failed`` lets it go, and that statement may not be kept.
+                    logger.warning("The database was closed while a statement still ran: %s", e)
 
 
 def _index_columns(expressions: Any) -> list[str]:

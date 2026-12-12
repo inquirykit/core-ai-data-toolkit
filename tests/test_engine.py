@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from contextlib import suppress
 
 import duckdb
@@ -211,6 +212,49 @@ def test_a_database_that_meets_a_fatal_error_is_opened_again(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("lsof") is None, reason="lsof tells which process has a file open")
+def test_a_result_the_database_was_closed_under_is_database_failed(own_db):
+    """Another thread's fatal error closes the database between a statement's end and the read of its result: the
+    read is DatabaseFailed, never an empty answer, a count of 0 or a raw error."""
+    from db.engine import DatabaseFailed
+
+    own_db.open().execute("CREATE TABLE main.tk_one AS SELECT 1 AS x")
+    for statement in (lambda db: db.rows("SELECT x FROM main.tk_one"),
+                      lambda db: db.execute("UPDATE main.tk_one SET x = 1")):
+        db = own_db.open()
+        run = db._run
+
+        def closed_after(sql, params, db=db, run=run):
+            result = run(sql, params)
+            own_db.failed(db.generation, RuntimeError("another thread's fatal error"))
+            return result
+
+        db._run = closed_after
+        with pytest.raises(DatabaseFailed):
+            statement(db)
+    assert own_db.open().rows("SELECT x FROM main.tk_one") == [{"x": 1}]
+
+
+def test_a_close_while_another_thread_runs_a_statement_still_closes(own_db):
+    """A background writer that outlived shutdown's wait for it is mid-statement: the database closes all the same,
+    and opens again afterwards."""
+    own_db.open().execute("CREATE TABLE main.tk_kept AS SELECT 1 AS x")
+    running: list = []
+
+    def slow():
+        running.append(own_db.open())
+        with suppress(duckdb.Error):
+            running[0].rows("SELECT count(*) FROM range(3000000000) AS r(i) WHERE i % 7 = 3")
+
+    thread = threading.Thread(target=slow)
+    thread.start()
+    until(lambda: running)
+    time.sleep(0.3)
+    own_db.close()
+    running[0].cursor.interrupt()
+    thread.join(30)
+    assert own_db.has_table("main", "tk_kept")
+
+
 def test_another_process_that_has_the_database_open_is_found_with_its_pid(tmp_path):
     """What main.py's banner says when the service is already running: that the file is open elsewhere, and by whom."""
     import main

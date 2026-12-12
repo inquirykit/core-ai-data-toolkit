@@ -467,9 +467,9 @@ while `ADMIN_API_KEY` is not set.
 
 #### What a key may reach: grants
 A key made without grants reaches every table and model a client key does. Its `grants` narrow that: `tables`
-maps `workspace.table`, `workspace.*` or `*.*` to the actions it may take there (`read`, `write`, `delete`), `models`
-lists the only models it may run, and `manage_models` lets it load, unload and pin those models. A field left out
-(null) leaves that alone.
+maps `workspace.table`, `workspace.*` or `*.*` to the actions it may take there (`read`, `write`, `delete`, and
+`act`, to run a table's actions), `models` lists the only models it may run, and `manage_models` lets it load,
+unload and pin those models. A field left out (null) leaves that alone.
 
 ```bash
 # An indexer: reads and writes the docs workspace, deletes only in docs.chunks,
@@ -1835,7 +1835,9 @@ parameters and a display: SQL as `_query` takes it, a table's rows as its
 list gives them, or a table's nearest rows as `_search` finds them, drawn as
 a table, a number, a line, bar or pie chart, a graph or a bucket's files. The
 admin writes views; a client key runs them, so a view is how the admin
-chooses what a client may read without handing it `_query`. A **dashboard**
+chooses what a client may read without handing it `_query`. A key held to
+some tables by its grants runs a view only with `read` on its whole
+workspace (`shop.*`), since a view's SQL may read any of it. A **dashboard**
 lays a workspace's views out on a page, sharing their parameters and
 refreshing them together. Both are kept beside the workspace and go when it
 is dropped.
@@ -1845,7 +1847,7 @@ Say the `shop` workspace holds orders:
 ```bash
 ADMIN=admin-key; CLIENT=client-key
 curl -X POST localhost:8000/db -H "X-API-Key: $ADMIN" -H 'Content-Type: application/json' -d '{"name": "shop"}'
-curl -X PUT localhost:8000/db/shop/orders/_schema -H "X-API-Key: $CLIENT" -H 'Content-Type: application/json' -d '{"fields": [
+curl -X PUT localhost:8000/db/shop/orders/_schema -H "X-API-Key: $ADMIN" -H 'Content-Type: application/json' -d '{"fields": [
   {"name": "region", "type": "string"}, {"name": "year", "type": "integer"}, {"name": "total", "type": "integer"}]}'
 curl -X PUT localhost:8000/db/shop/orders/_bulk -H "X-API-Key: $CLIENT" -H 'Content-Type: application/json' -d '{"rows": [
   {"id": "o1", "region": "north", "year": 2025, "total": 120},

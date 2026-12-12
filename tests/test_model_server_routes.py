@@ -141,7 +141,7 @@ def test_dashboard_adds_a_provider_and_a_model_on_it(client):
     assert client.delete("/admin/model-servers/providers/lmstudio").status_code == 409
     assert client.delete("/admin/model-servers/models/qwen3.5-4b").status_code == 200
     assert client.delete("/admin/model-servers/providers/lmstudio").status_code == 200
-    assert not "qwen3.5-4b" in servers.specs()
+    assert "qwen3.5-4b" not in servers.specs()
 
 
 def test_dashboard_cannot_add_commands_unless_allowed(client, monkeypatch):

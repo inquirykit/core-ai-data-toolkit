@@ -586,7 +586,7 @@ class ServerStore:
         its URL, so Conflict for a new URL while it has one, and for a new provider whose key is already set, which was
         given for no URL here: such a provider goes in the file."""
         if not PROVIDER_NAME.match(name):
-            raise Refused(PROVIDER_NAME_RULE.capitalize())
+            raise Refused(f"{name}: {PROVIDER_NAME_RULE}")
         effective = self.effective()
         if any(other != name and key_variable(other) == key_variable(name) for other in effective.providers):
             raise Conflict(f"{name} would share its API key with a provider of nearly the same name: choose another")
@@ -631,7 +631,7 @@ class ServerStore:
         nor the one in effect gives, unless ``allow_commands`` (MODEL_SERVERS_ALLOW_COMMANDS): commands run on this
         host."""
         if not MODEL_ID.match(model_id):
-            raise Refused(MODEL_ID_RULE.capitalize())
+            raise Refused(f"{model_id}: {MODEL_ID_RULE}")
         effective = self.effective()
         spec = draft(model_id, entry)
         if problem := effective.problem(spec):

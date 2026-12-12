@@ -172,6 +172,19 @@ async def _probe_same(spec: ServerSpec, checked: Probe, engines: dict[str, Engin
     return checked
 
 
+def _named_weights(cmd: tuple[str, ...]) -> tuple[str | None, str | None]:
+    """The weights a command names (a GGUF, an MLX folder; the first of them) and their commit: the Hub repo and
+    snapshot they are in, as ``hf download`` leaves them, else their path and none. (None, None) when it names none."""
+    from ..hub import repo_of
+
+    files = memory.command_weight_files(cmd)
+    if not files:
+        return None, None
+    path = next(iter(files))
+    in_cache = repo_of(path)
+    return in_cache if in_cache is not None else (str(path), None)
+
+
 async def _probe_once(spec: ServerSpec) -> Probe:
     """``probe(spec)``, or what a slow one found unavailable less than UNANSWERED_S ago, the entry unchanged."""
     seen = _unavailable.get(spec.model_id)
@@ -293,8 +306,8 @@ class ServerModel(BaseModel):
     @classmethod
     def weights_source(cls, model_id: str) -> str | None:
         """The weights the entry's backend loads on this machine, as the model that runs a hub backend finds them (a
-        trained classifier's folder), or the first weight file a started server's command names (a GGUF); None for a
-        server elsewhere."""
+        trained classifier's folder), or the weights a started server's command names (``_named_weights``); None for
+        a server elsewhere."""
         from .. import registry
 
         spec = _specs.get(model_id)
@@ -305,8 +318,7 @@ class ServerModel(BaseModel):
                 backend = filled(spec, _providers, _engines)
             except (KeyError, ValueError):
                 return spec.upstream_model or model_id
-            files = memory.command_weight_files(backend.cmd)
-            return str(next(iter(files))) if files else backend.upstream_model or model_id
+            return _named_weights(backend.cmd)[0] or backend.upstream_model or model_id
         try:
             runs_it = registry.resolve(spec.hub, spec.task)
         except registry.UnsupportedModel:
@@ -314,10 +326,13 @@ class ServerModel(BaseModel):
         return spec.hub if runs_it is ServerModel else runs_it.weights_source(spec.hub)
 
     def find_revision(self) -> str | None:
-        """The weights of the server this service starts, in the Hub cache; none for a server elsewhere, or one whose
-        command names its weight files (a GGUF)."""
-        if not self.server.cmd or memory.command_weight_files(self.server.cmd):
+        """The weights of the server this service starts, in the Hub cache: its upstream model's, or the snapshot the
+        weight files its command names are in. None for a server elsewhere, or for files of their own."""
+        if not self.server.cmd:
             return None
+        source, commit = _named_weights(self.server.cmd)
+        if source:
+            return commit
         from ..hub import commit_of
 
         return commit_of(self._upstream)

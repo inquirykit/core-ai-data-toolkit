@@ -150,8 +150,10 @@ def cached_weights(cache_dir: Path | None = None) -> dict[str, int]:
 
 
 def local_weights(model_id: str) -> int:
-    """Bytes of weight files when ``model_id`` is a local directory, else 0."""
+    """Bytes of weight files when ``model_id`` is a local directory or weight file (a GGUF), else 0."""
     path = Path(model_id).expanduser()
+    if path.is_file():
+        return path.stat().st_size if path.name.endswith(_WEIGHT_SUFFIXES) else 0
     if not path.is_dir():
         return 0
     return sum(f.stat().st_size for f in path.iterdir() if f.is_file() and f.name.endswith(_WEIGHT_SUFFIXES))

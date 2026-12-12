@@ -1381,6 +1381,22 @@ def test_a_server_started_on_weight_files_has_no_hub_revision_and_its_files_are_
             await ModelManager(device="cpu").delete_weights("org/vl", "vision-language")
 
     run(scenario)
+    assert memory.local_weights(str(gguf)) == 1000  # what the catalog shows on disk
+
+
+def test_a_server_started_on_weight_files_in_the_hub_cache_reads_that_repo_at_that_commit(tmp_path, monkeypatch):
+    from models import hub
+
+    monkeypatch.setattr(hub, "cache_dir", lambda: tmp_path)
+    snapshot = tmp_path / "models--org--vl-gguf" / "snapshots" / ("c" * 40)
+    snapshot.mkdir(parents=True)
+    (snapshot / "x.gguf").write_bytes(b"\0" * 1000)
+    servers.register_specs({"org/vl": parse_entry("org/vl", {
+        "task": "vision-language", "cmd": ["llama-server", "--model", str(snapshot / "x.gguf"), "--port", "{port}"]})})
+    assert ServerModel.weights_source("org/vl") == "org/vl-gguf"
+    spec = servers.specs()["org/vl"]
+    model = ServerModel("org/vl", "vision-language", "cpu", {}, backend=spec, spec=spec, label="x", peer=False)
+    assert model.find_revision() == "c" * 40
 
 
 def test_a_started_server_s_program_is_looked_for_on_the_path_its_entry_gives(tmp_path):

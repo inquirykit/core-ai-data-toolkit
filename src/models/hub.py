@@ -24,6 +24,18 @@ def repo_dir(repo_id: str) -> Path:
     return cache_dir() / repo_folder_name(repo_id=repo_id, repo_type="model")
 
 
+def repo_of(path: Path) -> tuple[str, str] | None:
+    """The repo and commit whose snapshot in the Hub cache ``path`` is in (``<cache>/models--org--name/snapshots/
+    <commit>/...``, as ``hf download`` leaves it); None for a path outside the cache."""
+    try:
+        parts = Path(path).expanduser().absolute().relative_to(cache_dir().absolute()).parts
+    except (ValueError, OSError):
+        return None
+    if len(parts) < 4 or not parts[0].startswith("models--") or parts[1] != "snapshots":
+        return None
+    return parts[0].removeprefix("models--").replace("--", "/"), parts[2]
+
+
 def commit_of(repo_id: str, revision: str | None = None) -> str | None:
     """The commit of ``repo_id`` that ``revision`` (a branch or tag, the default branch when None) names in the Hub
     cache: the one a load from the cache reads. A commit given is itself; None for a local path, a repo not in the

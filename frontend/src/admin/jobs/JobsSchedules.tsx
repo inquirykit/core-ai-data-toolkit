@@ -19,7 +19,6 @@ import type { SchemaFormHandle } from "../../shared/schema-form";
 import type { JobType, Priority, Schedule } from "../../shared/types";
 import {
   EMPTY_SCHEDULE_FORM,
-  fmtUntil,
   formFromSchedule,
   SCHEDULES,
   scheduleBody,
@@ -30,7 +29,7 @@ import {
 } from "./jobs";
 import { JobFields, RetryFields } from "./JobsSubmit";
 import { LoadedCard } from "../layout";
-import { describeCadence, PRIORITY_OPTIONS } from "../../shared/tasks";
+import { describeCadence, fmtUntil, PRIORITY_OPTIONS } from "../../shared/tasks";
 import { JOB_CHANGES } from "../../shared/keys";
 
 export function SchedulesCard(props: {

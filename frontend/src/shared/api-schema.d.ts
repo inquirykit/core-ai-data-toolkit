@@ -3228,6 +3228,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/queue/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Schedules
+         * @description Every schedule of every kind, with its next and last run and the last task's status: a job's, an eval run's
+         *     (``job`` is its dataset), a workflow's trigger (``job`` is the workflow) and the backup's. Each is changed where it
+         *     is made: /jobs/schedules, /admin/evals/schedules, its workflow, /admin/backups/schedule.
+         */
+        get: operations["list_schedules_queue_schedules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/queue/webhooks": {
         parameters: {
             query?: never;
@@ -19755,6 +19777,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Queue"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    list_schedules_queue_schedules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedules"];
                 };
             };
             /** @description The body or a parameter does not fit */

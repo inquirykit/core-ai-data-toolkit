@@ -3,6 +3,7 @@ import {
   cadenceBody,
   cadenceForm,
   describeCadence,
+  fmtUntil,
   intervalParts,
   intervalSeconds,
   isActive,
@@ -82,5 +83,15 @@ describe("a cadence", () => {
     expect(cadenceBody({ ...form, kind: "cron", cron: "  " })).toMatch(/cron/);
     expect(cadenceBody({ ...form, kind: "interval", amount: "x" })).toMatch(/number of minutes/);
     expect(cadenceBody({ ...form, kind: "interval", amount: "0" })).toMatch(/number of minutes/);
+  });
+});
+
+describe("fmtUntil", () => {
+  it("says when the next run is", () => {
+    expect(fmtUntil(1000, 1000)).toBe("now");
+    expect(fmtUntil(1000, 1010)).toBe("now");
+    expect(fmtUntil(1300, 1000)).toBe("in 5 min");
+    expect(fmtUntil(1000 + 7200, 1000)).toBe("in 2.0 h");
+    expect(fmtUntil(1000 + 86400 * 2, 1000)).toBe("in 2.0 d");
   });
 });

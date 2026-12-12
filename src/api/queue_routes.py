@@ -39,6 +39,14 @@ async def list_tasks(
     return responses.page("tasks", [public(row) for row in rows], after)
 
 
+@router.get("/schedules", **responses.answering(responses.Schedules))
+async def list_schedules(scheduler: deps.Schedules):
+    """Every schedule of every kind, with its next and last run and the last task's status: a job's, an eval run's
+    (``job`` is its dataset), a workflow's trigger (``job`` is the workflow) and the backup's. Each is changed where it
+    is made: /jobs/schedules, /admin/evals/schedules, its workflow, /admin/backups/schedule."""
+    return {"schedules": await scheduler.list()}
+
+
 @router.post("/{id}/cancel", **responses.answering(responses.Task))
 async def cancel_task(tasks: deps.Tasks, id: str):
     """Cancel a queued task, or stop a running one and wait for it to end; one that ended is left as it is. A kind's

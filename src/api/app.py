@@ -546,6 +546,7 @@ def create_app() -> FastAPI:
     app.state.jobs = jobs
     app.state.backups = backups
     app.state.tasks = tasks
+    app.state.scheduler = scheduler
     app.state.webhooks = webhooks
     app.state.alerts = alerts
     app.state.enrichers = enrichers

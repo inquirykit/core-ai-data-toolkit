@@ -153,6 +153,22 @@ def test_schedules_are_created_run_and_deleted(client, monkeypatch):
     assert client.get("/jobs/schedules").json()["schedules"] == []
 
 
+def test_every_kinds_schedules_are_in_one_list(client):
+    """GET /queue/schedules holds a job's schedule and the backup's alike, each with its kind; a kind's own list keeps
+    to its own."""
+    job = client.post("/jobs/schedules", json={"name": "all", "job": "test-echo", "params": {"text": "hi"},
+                                               "cron": "0 3 * * *"}).json()
+    backup = client.put("/admin/backups/schedule", json={"interval_s": 3600}).json()["schedule"]
+    try:
+        listed = {s["id"]: s for s in client.get("/queue/schedules").json()["schedules"]}
+        assert (listed[job["id"]]["kind"], listed[job["id"]]["job"]) == ("job", "test-echo")
+        assert listed[backup["id"]]["kind"] == "backup" and listed[backup["id"]]["next_run"] > time.time()
+        assert backup["id"] not in {s["id"] for s in client.get("/jobs/schedules").json()["schedules"]}
+    finally:
+        client.delete(f"/jobs/schedules/{job['id']}")
+        client.put("/admin/backups/schedule", json={})
+
+
 def test_a_change_that_leaves_the_cadence_keeps_the_next_run(client, monkeypatch):
     monkeypatch.setattr(client.app.state.webhooks, "allow_private", True)  # its webhook_url is this host's
     """Each save pushed the next run a whole period out: an hourly schedule saved more often never ran."""

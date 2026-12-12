@@ -43,6 +43,7 @@ from evals import EvalStore, RunExecutor
 from evidence import EvidenceStore, Tsa
 from jobs.runner import JobRunner
 from tasks.runner import TaskRunner
+from tasks.schedule import Scheduler
 from models import ModelManager, registry
 from models.events import request_context
 from monitoring import AuditLog, LogBuffer, MonitoringStore
@@ -228,6 +229,7 @@ Jobs = Annotated[JobRunner, _state("jobs")]
 Backups = Annotated[backup.Backups, _state("backups")]
 Alerts = Annotated[alerts.Alerts, _state("alerts")]
 Tasks = Annotated[TaskRunner, _state("tasks")]
+Schedules = Annotated[Scheduler, _state("scheduler")]
 Tables = Annotated[GraphStore, _state("tables")]
 Buckets = Annotated[BucketFiles, _state("buckets")]
 Remotes = Annotated[buckets.Remotes, _state("remotes")]

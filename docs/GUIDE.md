@@ -425,6 +425,10 @@ however many tasks came since. A kind's own routes say more (a job's log, a run'
 stops its judging too. A webhook delivery under way is let finish, and a cancelled copy is asked for again at the
 bucket's next upload or the hourly check while its files wait.
 
+What runs by itself is listed in one place too: `GET /queue/schedules` answers every schedule of every kind (a job's,
+an eval run's, a workflow's trigger, the backup's), each with its `kind`, cadence, next run and its last task's status,
+and the Running section shows them, the soonest first. Each is changed where it was made, which its row links to.
+
 ### Client keys: one per machine
 `ADMIN_API_KEY` is the superadmin key: it opens every route, and nothing in
 `/admin` can revoke it. Each server or machine that calls the service gets a

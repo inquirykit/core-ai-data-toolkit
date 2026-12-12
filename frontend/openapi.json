@@ -33643,6 +33643,56 @@
         ]
       }
     },
+    "/queue/schedules": {
+      "get": {
+        "description": "Every schedule of every kind, with its next and last run and the last task's status: a job's, an eval run's\n(``job`` is its dataset), a workflow's trigger (``job`` is the workflow) and the backup's. Each is changed where it\nis made: /jobs/schedules, /admin/evals/schedules, its workflow, /admin/backups/schedule.",
+        "operationId": "list_schedules_queue_schedules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedules"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Schedules",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
     "/queue/webhooks": {
       "get": {
         "description": "Where events go and how: WEBHOOK_URLS (told of every event), whether WEBHOOK_SECRET is set, the endpoints saved\nhere with the events each is told of, the event names, and the latest deliveries with how each went (those still\nretried are queued, with the last try's error), each delivery a task of its own.",

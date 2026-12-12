@@ -38,6 +38,15 @@ export function progressValue(task: Pick<Task, "status" | "progress">): number |
 }
 
 // ---------------------------------------------------------------- cadence
+/** A future Unix time as "in 5 min" or "in 2.0 h"; "now" once it has passed. */
+export function fmtUntil(ts: number, now = Date.now() / 1000): string {
+  const s = ts - now;
+  if (s < 30) return "now";
+  if (s < 3600) return `in ${Math.round(s / 60)} min`;
+  if (s < 86400) return `in ${(s / 3600).toFixed(1)} h`;
+  return `in ${(s / 86400).toFixed(1)} d`;
+}
+
 export type IntervalUnit = "minutes" | "hours" | "days";
 
 export const INTERVAL_UNITS: [IntervalUnit, string][] = [

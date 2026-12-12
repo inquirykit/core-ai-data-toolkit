@@ -1,6 +1,7 @@
 // /admin#/running: the models in memory and used in the window, with a form
-// that loads one (ModelsCard), the memory limits (LimitsCard), and the
-// background work of every kind on the one queue (QueueCard).
+// that loads one (ModelsCard), the memory limits (LimitsCard), the
+// background work of every kind on the one queue (QueueCard), and every
+// kind's schedules (SchedulesCard).
 import { useEffect, useState, type FormEvent } from "react";
 import { Boxes, Gauge, Pin, PinOff, X } from "lucide-react";
 import { toast } from "sonner";
@@ -11,14 +12,14 @@ import { useAction } from "../shared/action";
 import { useApi } from "../shared/api";
 import { useTaskLabels } from "../shared/categories";
 import { ConfirmButton, Field, Notice, SelectField, StatusLabel, SubmitButton, StatusBadge } from "../shared/components";
-import { fmtAgo, fmtGB, fmtInt, fmtMs } from "../shared/format";
+import { fmtAgo, fmtClock, fmtGB, fmtInt, fmtMs } from "../shared/format";
 import { DataGrid, type GridColumn } from "../shared/grid";
 import { LOADING_CHANGES } from "../shared/model-browser/catalog";
 import { errorText, poll } from "../shared/query";
-import type { LoadedModel, ModelStats, Stats, Status, Task } from "../shared/types";
+import type { LoadedModel, ModelStats, Schedule, Stats, Status, Task } from "../shared/types";
 import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
 import { LoadedCard } from "./layout";
-import { isActive, pollInterval } from "../shared/tasks";
+import { describeCadence, fmtUntil, isActive, pollInterval, POLL_IDLE_MS } from "../shared/tasks";
 import { key } from "../shared/api";
 import { QUEUE } from "../shared/keys";
 
@@ -30,6 +31,7 @@ export function RunningSection(props: { stats: Stats | null; catalog: CatalogInf
       <ModelsCard stats={stats} catalog={catalog} />
       <LimitsCard stats={stats} />
       <QueueCard />
+      <SchedulesCard />
     </>
   );
 }
@@ -117,6 +119,92 @@ function TaskSelect(props: { tasks: string[]; label(task: string): string; value
       onChange={props.onChange}
       options={props.tasks.map((t) => ({ value: t, label: props.label(t) }))}
     />
+  );
+}
+
+// -------------------------------------------------------------- schedules
+/** Each kind of schedule's name, and where one is changed: the section it was made in. */
+const SCHEDULE_KINDS: Record<string, { label: string; href(job: string): string }> = {
+  job: { label: "Job", href: () => "#/jobs" },
+  run: { label: "Eval run", href: (dataset) => `#/evals/${encodeURIComponent(dataset)}` },
+  workflow: { label: "Workflow", href: (workflow) => `#/workflows/${encodeURIComponent(workflow)}` },
+  backup: { label: "Backup", href: () => "#/backups" },
+};
+
+/** Where a schedule is changed; null for a kind this build does not know. */
+export function scheduleHref(s: Pick<Schedule, "kind" | "job">): string | null {
+  return SCHEDULE_KINDS[s.kind]?.href(s.job) ?? null;
+}
+
+/** The soonest next run first; those paused or with none after, by name. */
+export function sortByNextRun(schedules: Schedule[]): Schedule[] {
+  const next = (s: Schedule) => (s.enabled && s.next_run != null ? s.next_run : Infinity);
+  return [...schedules].sort((a, b) => next(a) - next(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+/** Every schedule of every kind (GET /queue/schedules): what runs by itself, and when. Each is changed where it was made. */
+function SchedulesCard() {
+  const client = useApi();
+  const query = client.useQuery("get", "/queue/schedules", {}, { select: (d) => sortByNextRun(d.schedules), ...poll(POLL_IDLE_MS) });
+  const columns: GridColumn<Schedule>[] = [
+    {
+      key: "name",
+      label: "Name",
+      className: "font-medium [overflow-wrap:anywhere]",
+      render: (s) => {
+        const href = scheduleHref(s);
+        return href ? (
+          <a href={href} className="hover:underline">
+            {s.name}
+          </a>
+        ) : (
+          s.name
+        );
+      },
+    },
+    { key: "kind", label: "Kind", render: (s) => SCHEDULE_KINDS[s.kind]?.label ?? s.kind },
+    { key: "cadence", label: "Cadence", className: "font-mono text-xs whitespace-nowrap", render: (s) => describeCadence(s) },
+    {
+      key: "next",
+      label: "Next run",
+      className: "whitespace-nowrap",
+      render: (s) =>
+        !s.enabled ? (
+          <span className="text-muted-foreground">paused</span>
+        ) : s.next_run ? (
+          <>
+            <span className="tabular-nums">{fmtClock(s.next_run, true)}</span>
+            <div className="text-xs text-muted-foreground">{fmtUntil(s.next_run)}</div>
+          </>
+        ) : (
+          <span className="text-muted-foreground">–</span>
+        ),
+    },
+    {
+      key: "last",
+      label: "Last run",
+      className: "whitespace-nowrap",
+      render: (s) =>
+        s.last_run ? (
+          <span className="flex items-center gap-2">
+            <span className="text-muted-foreground">{fmtAgo(s.last_run)}</span>
+            {s.last_status && <StatusBadge status={s.last_status} />}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">never</span>
+        ),
+    },
+  ];
+  return (
+    <LoadedCard
+      title="Schedules"
+      description="What runs by itself: jobs, eval runs, workflow triggers and the backup, the soonest first. Each is changed where it was made"
+      data={query.data ?? null}
+      error={errorText(query.error)}
+      onRefresh={() => void query.refetch()}
+    >
+      {(schedules) => <DataGrid columns={columns} rows={schedules} rowKey={(s) => s.id} empty="Nothing is scheduled" />}
+    </LoadedCard>
   );
 }
 

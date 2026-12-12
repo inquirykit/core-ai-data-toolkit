@@ -8,7 +8,6 @@ import {
   trainedModelHref,
   EMPTY_SCHEDULE_FORM,
   fmtDeliveryTries,
-  fmtUntil,
   fmtWebhookTest,
   formFromSchedule,
   jobDuration,
@@ -96,16 +95,6 @@ describe("job rows", () => {
     expect(scheduleName(job(), [schedule()])).toBeNull();
     expect(scheduleName(job({ schedule_id: "s1" }), [schedule()])).toBe("nightly");
     expect(scheduleName(job({ schedule_id: "gone" }), [schedule()])).toBe("gone");
-  });
-});
-
-describe("cadence", () => {
-  it("says when the next run is", () => {
-    expect(fmtUntil(1000, 1000)).toBe("now");
-    expect(fmtUntil(1000, 1010)).toBe("now");
-    expect(fmtUntil(1300, 1000)).toBe("in 5 min");
-    expect(fmtUntil(1000 + 7200, 1000)).toBe("in 2.0 h");
-    expect(fmtUntil(1000 + 86400 * 2, 1000)).toBe("in 2.0 d");
   });
 });
 

@@ -7,7 +7,7 @@
 // (JobFields, shared/schema-form.tsx).
 
 import { AUTOGLUON_PREFIX, modelHref, TRAINED_PREFIX } from "../../shared/model-browser/catalog";
-import { cadenceBody, cadenceForm, type CadenceForm } from "../../shared/tasks";
+import { cadenceBody, cadenceForm, fmtUntil, type CadenceForm } from "../../shared/tasks";
 import type { Job, JobType, ModelEntry, ModelServerInfo, Priority, Schedule } from "../../shared/types";
 import type { Schemas } from "../../shared/api";
 import { key } from "../../shared/api";
@@ -261,15 +261,6 @@ export function fmtDeliveryTries(d: Pick<WebhookDelivery, "status" | "retried" |
   if (d.status !== "queued") return counted;
   if (!tries) return "waiting";
   return d.not_before && d.not_before > now ? `${counted} · next ${fmtUntil(d.not_before, now)}` : `${counted} · next now`;
-}
-
-/** A future Unix time as "in 5 min" or "in 2.0 h"; "now" once it has passed. */
-export function fmtUntil(ts: number, now = Date.now() / 1000): string {
-  const s = ts - now;
-  if (s < 30) return "now";
-  if (s < 3600) return `in ${Math.round(s / 60)} min`;
-  if (s < 86400) return `in ${(s / 3600).toFixed(1)} h`;
-  return `in ${(s / 86400).toFixed(1)} d`;
 }
 
 // ------------------------------------------------------------ endpoints

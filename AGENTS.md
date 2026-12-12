@@ -51,8 +51,7 @@ frontend    React pages, typed from the API's schema                          th
   re-exports `db/schema.py`'s, `tasks/runner.py` `tasks/store.py`'s).
 - Domain packages don't import each other. When one needs another, the caller passes it in as an argument: the
   capture route hands `evidence/enrich.py` the enrichers' service (`api/evidence_routes.py`).
-- Only `api/`, `main.py`, `core/` and `models/` (request limits in the contracts, the model servers' files, the
-  trained models' folders) read `core.config`. `create_app()` passes every other package its settings as arguments.
+- Only `api/`, `main.py`, `core/` and `models/` read `core.config`. `create_app()` passes every other package its settings as arguments.
 - Domain logic lives in the domain package; a route parses the request, calls the service and shapes the reply.
 
 ## Wiring

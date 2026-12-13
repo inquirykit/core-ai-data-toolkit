@@ -102,6 +102,14 @@ describe("a key's grants", () => {
     expect(grantsBody({ ...NO_GRANTS, limitTables: true, rows: both }).tables).toEqual({ "blog.posts": ["read", "act"] });
   });
 
+  it("name a workspace's views a key may run, with read on its _views", () => {
+    const rows = [{ entry: "blog._views", actions: ["read" as const], only: "top, by_day" }];
+    const tables = { "blog._views": ["view:top", "view:by_day"] };
+    expect(grantsBody({ ...NO_GRANTS, limitTables: true, rows }).tables).toEqual(tables);
+    expect(grantsForm({ tables }).rows[0]).toEqual({ entry: "blog._views", actions: ["read"], only: "top, by_day" });
+    expect(grantsBody({ ...NO_GRANTS, limitTables: true, rows: [{ ...rows[0], only: "" }] }).tables).toEqual({ "blog._views": ["read"] });
+  });
+
   it("can shut every table, or every model, and keep it so through the editor", () => {
     const none = { tables: {}, models: [], manage_models: false, limits: unlimited };
     expect(grantsBody({ ...NO_GRANTS, limitTables: true, rows: [], limitModels: true })).toEqual(none);

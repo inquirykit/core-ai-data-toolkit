@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Field } from "../../shared/components";
-import { ACTIONS, NEW_ROW, toggled, type GrantRow, type GrantsForm } from "./keys";
+import { ACTIONS, NEW_ROW, namedBy, toggled, type GrantRow, type GrantsForm } from "./keys";
 
 export function GrantsEditor({ form, onChange }: { form: GrantsForm; onChange(form: GrantsForm): void }) {
   const set = (patch: Partial<GrantsForm>) => onChange({ ...form, ...patch });
@@ -20,43 +20,47 @@ export function GrantsEditor({ form, onChange }: { form: GrantsForm; onChange(fo
         </Check>
         {form.limitTables && (
           <>
-            {form.rows.map((row, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-3">
-                <Input
-                  value={row.entry}
-                  aria-label="Workspace and table"
-                  placeholder="docs.notes"
-                  className="w-56 font-mono text-xs"
-                  onChange={(e) => setRow(i, { ...row, entry: e.target.value })}
-                />
-                {ACTIONS.map((a) => (
-                  <Check key={a.value} checked={row.actions.includes(a.value)} onChange={(on) => setRow(i, { ...row, actions: toggled(row.actions, a.value, on) })}>
-                    {a.label}
-                  </Check>
-                ))}
-                {row.actions.includes("act") && (
+            {form.rows.map((row, i) => {
+              const named = namedBy(row.entry);
+              return (
+                <div key={i} className="flex flex-wrap items-center gap-3">
                   <Input
-                    value={row.only}
-                    aria-label="Only these actions"
-                    placeholder="every action"
-                    title="The table's actions it may run, comma-separated; empty for all of them"
-                    className="w-40 font-mono text-xs"
-                    onChange={(e) => setRow(i, { ...row, only: e.target.value })}
+                    value={row.entry}
+                    aria-label="Workspace and table"
+                    placeholder="docs.notes"
+                    className="w-56 font-mono text-xs"
+                    onChange={(e) => setRow(i, { ...row, entry: e.target.value })}
                   />
-                )}
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove" onClick={() => set({ rows: form.rows.filter((_, j) => j !== i) })}>
-                  <X aria-hidden="true" />
-                </Button>
-              </div>
-            ))}
+                  {ACTIONS.map((a) => (
+                    <Check key={a.value} checked={row.actions.includes(a.value)} onChange={(on) => setRow(i, { ...row, actions: toggled(row.actions, a.value, on) })}>
+                      {a.label}
+                    </Check>
+                  ))}
+                  {row.actions.includes(named.verb) && (
+                    <Input
+                      value={row.only}
+                      aria-label={`Only these ${named.what}`}
+                      placeholder={`every ${named.what.slice(0, -1)}`}
+                      title={`The ${named.what === "views" ? "workspace's views" : "table's actions"} it may run, comma-separated; empty for all of them`}
+                      className="w-40 font-mono text-xs"
+                      onChange={(e) => setRow(i, { ...row, only: e.target.value })}
+                    />
+                  )}
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove" onClick={() => set({ rows: form.rows.filter((_, j) => j !== i) })}>
+                    <X aria-hidden="true" />
+                  </Button>
+                </div>
+              );
+            })}
             <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => set({ rows: [...form.rows, NEW_ROW] })}>
               <Plus aria-hidden="true" /> Add
             </Button>
             <p className="text-xs text-muted-foreground">
               A table (<code>docs.notes</code>), a workspace (<code>docs.*</code>) or every one (<code>*.*</code>); entries add up, and a table no
-              entry names is shut. Listing a workspace, transactions, edges and the graph, views and <code>_expand</code> take the workspace's
+              entry names is shut. Listing a workspace, transactions, edges and the graph, and <code>_expand</code> take the workspace's
               entry. <code>docs._evidence</code> is the workspace's evidence. Act runs the table's actions: all of them, or those named
-              beside it; one on a row answers the row, so it takes Read too, and one that makes a row takes Act alone.
+              beside it; one on a row answers the row, so it takes Read too, and one that makes a row takes Act alone. Read on{" "}
+              <code>docs._views</code> runs the workspace's views (all, or those named beside it) without reading their tables.
             </p>
           </>
         )}

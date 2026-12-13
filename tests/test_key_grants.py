@@ -63,6 +63,7 @@ def test_what_a_route_reaches():
     assert reach("workspace", {}, {}) == ("*", "*")
     assert reach("evidence", {}, {}) == ("default", "_evidence")
     assert reach("evidence", {}, {"workspace": "crm"}) == ("crm", "_evidence")
+    assert reach("view", {"workspace": "crm", "name": "deals"}, {}) == ("crm", "_views")
     assert ROUTES["GET /db/{workspace}/{table}/{row_id}/_neighbors"] == (("read",), "workspace")
     assert ROUTES["GET /evidence/public-key"] is None and ROUTES["POST /inference"] is None
 
@@ -193,7 +194,6 @@ def test_grants_are_made_changed_and_kept(client, keys, own_db):
     {"tables": {"*.notes": ["read"]}},  # a table of every workspace is not an entry
     {"tables": {"docs": ["read"]}},
     {"tables": {"docs.notes": ["drop"]}},
-    {"tables": {"docs._views": ["read"]}},
     {"manage": True},
 ])
 def test_bad_grants_are_refused(client, keys, grants):
@@ -245,6 +245,41 @@ def test_a_grant_names_one_action_by_its_name():
     for bad in ("act:", "act:1x", "act:a b", "view", "act:view:x"):
         with pytest.raises(ValueError):
             Grants(tables={"one.posts": [bad]})
+
+
+def test_a_key_granted_views_runs_them_without_the_tables(client, keys):
+    """workspace._views read runs every view of the workspace, view:<name> that one: with the admin's rights, so the
+    key reads none of the tables, nor anything else of the workspace."""
+    every = key(keys, tables={"seen._views": ["read"]})
+    one = key(keys, tables={"seen._views": ["view:total"]})
+    workspace = key(keys, tables={"seen.*": ["read"]})
+    assert client.post("/db", json={"name": "seen"}, headers=ADMIN).status_code == 201
+    assert client.put("/db/seen/sales/s1", json={"total": 5}, headers=ADMIN).status_code == 201
+    for name, source in (("total", {"kind": "sql", "query": "SELECT count(*) AS t FROM seen.sales"}),
+                         ("rows", {"kind": "rows", "table": "sales"})):
+        r = client.put(f"/db/seen/_views/{name}", json={"name": name, "source": source}, headers=ADMIN)
+        assert r.status_code == 200, r.text
+    run = {"json": {"params": {}}}
+    for headers in (every, workspace):
+        r = client.post("/db/seen/_views/total", headers=headers, **run)
+        assert r.status_code == 200 and r.json()["rows"] == [{"t": 1}], r.text
+        assert client.post("/db/seen/_views/rows", headers=headers, **run).status_code == 200
+    assert client.post("/db/seen/_views/total", headers=one, **run).json()["rows"] == [{"t": 1}]
+    assert client.post("/db/seen/_views/rows", headers=one, **run).status_code == 403
+    assert client.post("/db/default/_views/total", headers=every, **run).status_code == 403
+    for headers in (every, one):
+        for path in ("/db/seen/sales", "/db/seen/sales/s1", "/db/seen", "/db"):
+            assert client.get(path, headers=headers).status_code == 403, path
+        assert client.post("/db/seen/_transaction", json={"puts": {"sales": [{"id": "s2"}]}},
+                           headers=headers).status_code == 403
+
+
+def test_a_workspaces_views_take_read_or_view_names_only():
+    Grants(tables={"crm._views": ["read", "view:deals"], "crm.*": ["read"]})
+    for entry, bad in (("crm._views", "write"), ("crm._views", "act:x"), ("crm._views", "delete"),
+                       ("crm.deals", "view:x"), ("crm.*", "view:x"), ("*.*", "view:x"), ("crm._views", "view:")):
+        with pytest.raises(ValueError):
+            Grants(tables={entry: [bad]})
 
 
 def test_a_key_not_given_a_broken_name_learns_nothing_of_what_it_names(client, keys):

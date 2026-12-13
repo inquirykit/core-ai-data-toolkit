@@ -495,8 +495,11 @@ curl -X DELETE localhost:8000/db/docs/notes/n1 -H "Authorization: Bearer aitk_3f
 Entries add up: a key may do what any entry naming the table (`docs.chunks`), its workspace (`docs.*`) or every
 workspace (`*.*`) allows, and a table no entry names is shut. A request on one table (its rows, a bucket's files)
 needs the action there. One that reaches past one table needs it on the workspace's own entry (`docs.*` or `*.*`):
-listing the workspace's tables, a transaction, edges and the graph, a row's walks, a view, `_expand`. Listing every
-workspace (`GET /db`) needs `*.*`. A workspace's evidence is `workspace._evidence`. `PATCH` on a row answers the
+listing the workspace's tables, a transaction, edges and the graph, a row's walks, `_expand`. Listing every
+workspace (`GET /db`) needs `*.*`. A workspace's evidence is `workspace._evidence`. Its views are
+`workspace._views`: `read` there runs every view of the workspace and `view:<name>` only that one
+(`{"docs._views": ["view:top_tags"]}`), without the tables they read, since a view is the admin's choice of what a
+client may see (`read` on `docs.*` runs them too). `PATCH` on a row answers the
 whole row, so it takes `read` as well as `write`. A delete that cascades follows the table's schema, which the admin
 chose. The service's own workspaces still need the admin key.
 
@@ -1863,8 +1866,9 @@ list gives them, or a table's nearest rows as `_search` finds them, drawn as
 a table, a number, a line, bar or pie chart, a graph or a bucket's files. The
 admin writes views; a client key runs them, so a view is how the admin
 chooses what a client may read without handing it `_query`. A key held to
-some tables by its grants runs a view only with `read` on its whole
-workspace (`shop.*`), since a view's SQL may read any of it. A **dashboard**
+some tables by its grants runs a workspace's views with `read` on
+`shop._views`, or only those it names (`view:<name>`), and reads none of
+their tables; `read` on the whole workspace (`shop.*`) runs them too. A **dashboard**
 lays a workspace's views out on a page, sharing their parameters and
 refreshing them together. Both are kept beside the workspace and go when it
 is dropped.

@@ -6450,7 +6450,7 @@ export interface components {
             models?: string[] | null;
             /**
              * Tables
-             * @description workspace.table, workspace.* or *.* (workspace._evidence for its evidence) to the actions the key may take there (act:<name> runs only that one of the table's actions); entries add up, and a table no entry names is shut. Null: every table
+             * @description workspace.table, workspace.* or *.* (workspace._evidence for its evidence, workspace._views for its views) to the actions the key may take there (act:<name> runs only that one of the table's actions, view:<name> only that view); entries add up, and a table no entry names is shut. Null: every table
              */
             tables?: {
                 [key: string]: (components["schemas"]["GrantAction"] | string)[];

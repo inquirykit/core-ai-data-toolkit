@@ -50,8 +50,8 @@ const ACTION_LABELS: Record<GrantAction, string> = { read: "Read", write: "Write
 /** The actions, in the order the editor shows them, with their labels. */
 export const ACTIONS = (Object.keys(ACTION_LABELS) as GrantAction[]).map((value) => ({ value, label: ACTION_LABELS[value] }));
 
-/** One line of the editor: an entry (docs.notes, docs.*, *.*), its actions, and with act the table's actions it may
- * run, as typed, comma-separated ("" for all). */
+/** One line of the editor: an entry (docs.notes, docs.*, *.*, docs._views), its actions, and with act the table's
+ * actions it may run (with read, a docs._views line's views), as typed, comma-separated ("" for all). */
 export type GrantRow = { entry: string; actions: GrantAction[]; only: string };
 /** A key's grants as the editor holds them: the models as typed, comma-separated, and each limit as typed ("": none). */
 export type GrantsForm = {
@@ -66,22 +66,30 @@ export type GrantsForm = {
 };
 
 export const NEW_ROW: GrantRow = { entry: "", actions: ["read"], only: "" };
-const ONE_ACTION = "act:";
 const isVerb = (a: string): a is GrantAction => ACTIONS.some((v) => v.value === a);
 
-/** An entry's grants as the editor's line: act:<name> ones are act, with their names in ``only``. */
-function grantRow(entry: string, granted: string[]): GrantRow {
-  const names = granted.filter((a) => a.startsWith(ONE_ACTION)).map((a) => a.slice(ONE_ACTION.length));
-  const verbs = granted.filter(isVerb);
-  const actions = names.length && !verbs.includes("act") ? [...verbs, "act" as const] : verbs;
-  return { entry, actions: ACTIONS.map((a) => a.value).filter((a) => actions.includes(a)), only: verbs.includes("act") ? "" : names.join(", ") };
+/** What an entry's ``only`` names, and the action naming them stands in for: a workspace's views (docs._views) are
+ * run by read, or view:<name> for one; a table's actions by act, or act:<name>. */
+export function namedBy(entry: string): { verb: GrantAction; prefix: string; what: string } {
+  return entry.trim().endsWith("._views") ? { verb: "read", prefix: "view:", what: "views" } : { verb: "act", prefix: "act:", what: "actions" };
 }
 
-/** A line's grants as the API takes them: with act and names in ``only``, act:<name> for each in place of act. */
+/** An entry's grants as the editor's line: act:<name> ones (view:<name>) are act (read), with their names in ``only``. */
+function grantRow(entry: string, granted: string[]): GrantRow {
+  const { verb, prefix } = namedBy(entry);
+  const names = granted.filter((a) => a.startsWith(prefix)).map((a) => a.slice(prefix.length));
+  const verbs = granted.filter(isVerb);
+  const actions = names.length && !verbs.includes(verb) ? [...verbs, verb] : verbs;
+  return { entry, actions: ACTIONS.map((a) => a.value).filter((a) => actions.includes(a)), only: verbs.includes(verb) ? "" : names.join(", ") };
+}
+
+/** A line's grants as the API takes them: with act (read of views) and names in ``only``, act:<name> (view:<name>)
+ * for each in its place. */
 function rowGrants(row: GrantRow): string[] {
+  const { verb, prefix } = namedBy(row.entry);
   const names = row.only.split(",").map((n) => n.trim()).filter(Boolean);
-  if (!row.actions.includes("act") || !names.length) return row.actions;
-  return [...row.actions.filter((a) => a !== "act"), ...names.map((n) => ONE_ACTION + n)];
+  if (!row.actions.includes(verb) || !names.length) return row.actions;
+  return [...row.actions.filter((a) => a !== verb), ...names.map((n) => prefix + n)];
 }
 export const NO_GRANTS: GrantsForm = {
   limitTables: false,
@@ -125,9 +133,10 @@ export function grantsBody(form: GrantsForm): KeyGrants {
   for (const row of form.rows) {
     const entry = row.entry.trim();
     if (!entry) continue;
+    const { verb, prefix } = namedBy(entry);
     const all = [...new Set([...(tables[entry] ?? []), ...rowGrants(row)])];
     const verbs = ACTIONS.map((a) => a.value).filter((a) => all.includes(a));
-    tables[entry] = [...verbs, ...all.filter((a) => a.startsWith(ONE_ACTION) && !verbs.includes("act"))];
+    tables[entry] = [...verbs, ...all.filter((a) => a.startsWith(prefix) && !verbs.includes(verb))];
   }
   return {
     tables: form.limitTables ? tables : null,

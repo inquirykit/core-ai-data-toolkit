@@ -6477,8 +6477,8 @@
                         "$ref": "#/components/schemas/GrantAction"
                       },
                       {
-                        "maxLength": 52,
-                        "pattern": "^act:[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$",
+                        "maxLength": 53,
+                        "pattern": "^(act|view):[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$",
                         "type": "string"
                       }
                     ]
@@ -6495,7 +6495,7 @@
                 "type": "null"
               }
             ],
-            "description": "workspace.table, workspace.* or *.* (workspace._evidence for its evidence) to the actions the key may take there (act:<name> runs only that one of the table's actions); entries add up, and a table no entry names is shut. Null: every table",
+            "description": "workspace.table, workspace.* or *.* (workspace._evidence for its evidence, workspace._views for its views) to the actions the key may take there (act:<name> runs only that one of the table's actions, view:<name> only that view); entries add up, and a table no entry names is shut. Null: every table",
             "title": "Tables"
           }
         },

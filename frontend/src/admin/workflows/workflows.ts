@@ -172,20 +172,6 @@ export function nextNodeId(taken: Iterable<string>): string {
   for (let n = 0; ; n++) if (!used.has(letters(n))) return letters(n);
 }
 
-/** Whether the edges lead from ``from`` to ``to``. */
-export function reaches(edges: Pick<StepEdge, "source" | "target">[], from: string, to: string): boolean {
-  const seen = new Set<string>();
-  const stack = [from];
-  while (stack.length) {
-    const id = stack.pop()!;
-    if (id === to) return true;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    for (const e of edges) if (e.source === id) stack.push(e.target);
-  }
-  return false;
-}
-
 /** A connection being drawn: React Flow's, from an output handle to a node. */
 export interface Link {
   source: string | null;
@@ -202,7 +188,7 @@ export function linkProblem(link: Link, nodes: StepNode[], edges: StepEdge[], ty
   const into = nodes.find((n) => n.id === target);
   if (into && types[into.data.type]?.source) return `${target} reads the table: nothing goes into it`;
   if (edges.some((e) => e.source === source && (e.sourceHandle ?? "out") === output && e.target === target)) return "That edge is there already";
-  if (reaches(edges, target, source)) return "That edge would go round in a circle";
+  if (nodesBefore(source, edges).has(target)) return "That edge would go round in a circle";
   return null;
 }
 

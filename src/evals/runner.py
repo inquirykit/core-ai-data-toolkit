@@ -71,7 +71,7 @@ from core.bodies import NoExtra
 from core.errors import Forbidden, Refused, Unavailable
 from models import ModelManager
 from tasks.runner import (CANCELLED, FAILED, FINISHED, ON_BUSY, QUEUED, RUNNING, Kind, TaskCancelled, TaskFailed,
-                          TaskRunner)
+                          TaskRunner, retryable)
 from tasks.schedule import Schedulable, ScheduleSpec, Scheduler
 
 from . import scoring
@@ -361,13 +361,11 @@ class RunExecutor:
             elif isinstance(e, Forbidden):
                 error = f"The model is refused ({e}); allow it again and resume the run to go on from here"
                 logger.warning("Run %s stopped: %s", run_id, error)
-            elif isinstance(e, TaskFailed):
-                error = str(e)
             else:
                 error = str(e)
-                logger.exception("Run %s failed", run_id)
-            # Only a busy model is worth a retry (ON_BUSY): anything else would fail the same way again.
-            raise TaskFailed(error[:500], retry=isinstance(e, Unavailable)) from e
+                if not isinstance(e, TaskFailed):
+                    logger.exception("Run %s failed", run_id)
+            raise TaskFailed(error[:500], retry=retryable(e)) from e
 
     async def _as_ended(self, task: dict[str, Any]) -> dict[str, Any]:
         """The run a task of it ended as: what its run.finished tells (NotFound: deleted)."""

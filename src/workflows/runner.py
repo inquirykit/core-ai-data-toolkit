@@ -55,7 +55,7 @@ from core.errors import Conflict, Forbidden, NotFound, ServiceError, Unavailable
 from db.graph import GraphStore
 from models import ModelManager
 from models.events import on_behalf
-from tasks.runner import ON_BUSY, QUEUED, Kind, TaskFailed, TaskRunner
+from tasks.runner import ON_BUSY, QUEUED, Kind, TaskFailed, TaskRunner, retryable
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
 from .nodes import NODE_TYPES, NodeFailed, Scope, Step, described
@@ -292,14 +292,9 @@ class WorkflowRunner:
                 try:
                     counts = await self.tasks.stoppable(task, self._page(graph, _keyed(rows), write=True, run=run_id,
                                                                          scope=scope))
-                except NodeFailed as e:
-                    raise TaskFailed(f"{e}; the run stopped after {state['rows']} rows", retry=False) from e
-                except Forbidden as e:
-                    raise TaskFailed(f"The model is refused ({e}); the run stopped after {state['rows']} rows",
-                                     retry=False) from e
-                except Unavailable as e:  # busy: a retry may get through
-                    raise TaskFailed(f"The service could not go on ({e}); the run stopped after {state['rows']} "
-                                     "rows") from e
+                except ServiceError as e:  # a node's, a refused model's, or a busy service's (NodeFailed is one)
+                    why = f"The model is refused ({e})" if isinstance(e, Forbidden) else str(e)
+                    raise TaskFailed(f"{why}; the run stopped after {state['rows']} rows", retry=retryable(e)) from e
                 _add_counts(state, counts)
                 state.update(cursor=last, rows=state["rows"] + len(rows), pages=state["pages"] + 1)
                 await self.tasks.checkpoint(run_id, state, None, f"{state['rows']} rows", progressed=True)

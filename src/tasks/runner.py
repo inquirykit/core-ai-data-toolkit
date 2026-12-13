@@ -137,6 +137,12 @@ class TaskCancelled(Exception):
     """A task's work stopped because it was cancelled."""
 
 
+def retryable(e: BaseException) -> bool:
+    """Whether a task that failed with ``e`` is worth another try: a refusal that said "not now" (Unavailable,
+    Conflict). Any other refusal would be refused again, and an error its kind did not foresee met again."""
+    return isinstance(e, (Unavailable, Conflict))
+
+
 @dataclass
 class Kind:
     """One kind of task, declared once, by the package whose work it is: ``tasks.add(Kind(...))``."""
@@ -572,8 +578,7 @@ class TaskRunner:
     def _outcome(self, row: dict[str, Any], running: Running, e: BaseException) -> Ended:
         """How a run that raised ``e`` ended: as it was stopped, if it was (its timeout: failed; a cancel: cancelled),
         else as it says (TaskCancelled, TaskFailed), else failed. A refusal (core/errors.py) fails in its own words,
-        tried again only when it said "not now" (Unavailable, Conflict): any other would be refused again. Any other
-        error is one its kind did not foresee, which a retry would meet again: never tried again."""
+        tried again only when ``retryable``; any other error is one its kind did not foresee: never tried again."""
         if running.why == "timeout":
             return Ended("failed", error=self._timeout_error(row))
         if running.why == "cancel" or isinstance(e, TaskCancelled):
@@ -581,7 +586,7 @@ class TaskRunner:
         if isinstance(e, TaskFailed):
             return Ended("failed", error=str(e), retry=e.retry)
         if isinstance(e, ServiceError):
-            return Ended("failed", error=str(e), retry=isinstance(e, (Unavailable, Conflict)))
+            return Ended("failed", error=str(e), retry=retryable(e))
         return Ended("failed", error=f"{type(e).__name__}: {e}", retry=False)
 
     async def _settle(self, kind: Kind, id: str, ended: Ended) -> dict[str, Any] | None:

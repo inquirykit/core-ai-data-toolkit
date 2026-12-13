@@ -64,10 +64,10 @@ from typing import Any
 from collections.abc import AsyncIterator
 
 from core.datafiles import Rows, Unreadable
-from core.errors import Conflict, NotFound, Refused, ServiceError, TooLarge, Unavailable
+from core.errors import NotFound, Refused, ServiceError, TooLarge
 from core.uploads import receive
 from db.tables import TableStore
-from tasks.runner import FINISHED, ON_BUSY, Kind, TaskFailed, TaskRunner
+from tasks.runner import FINISHED, ON_BUSY, Kind, TaskFailed, TaskRunner, retryable
 
 from . import cells
 from .parquet import MEDIA_TYPE, ParquetRows
@@ -244,7 +244,7 @@ class Imports:
                                             progressed=True)
         except ServiceError as e:
             written = f"{e} ({counts['written']} rows written before)"
-            raise TaskFailed(written, retry=isinstance(e, (Unavailable, Conflict))) from None
+            raise TaskFailed(written, retry=retryable(e)) from None
         finally:
             await asyncio.to_thread(reader.close)
         return {**counts, "errors": errors}

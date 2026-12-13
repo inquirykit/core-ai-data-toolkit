@@ -367,8 +367,6 @@ async def _check_file(step: Step) -> None:
 
 async def _file(step: Step, items: list[Row]) -> Outputs:
     s = step.settings
-    if step.runner.read_file is None:
-        raise NodeFailed(step.id, "This service reads no bucket files")
     reading = asyncio.Semaphore(FILE_READS)
 
     async def one(row: Row) -> dict[str, Any]:

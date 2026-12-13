@@ -394,7 +394,7 @@ def create_app() -> FastAPI:
     # Workflows: a table's rows through a graph of models, enrichers and conditions, written back; a kind of task, each
     # trigger a schedule. They read and write tables as the admin does through /db, and a bucket's files whole.
     # Script nodes run their code sandboxed, in a job environment's Python, only if the operator turned them on.
-    scripts = ScriptHost(Config.WORKFLOW_SCRIPTS, Config.JOB_ENVS_DIR, Config.SCRIPT_PROCESSES, Config.SCRIPTS_DIR)
+    scripts = ScriptHost(Config.WORKFLOW_SCRIPTS, Config.JOB_ENVS_DIR, Config.SCRIPT_PROCESSES, work_dir=Config.SCRIPTS_DIR)
     workflows = WorkflowRunner(WorkflowStore(database), tables, model_manager, tasks, scheduler,
                                enrich=enrichers.enrich, check_enrichers=enrichers.check_names, debug=Config.DEBUG,
                                keep_days=Config.WORKFLOW_RUN_DAYS, read_file=buckets.read, scripts=scripts)

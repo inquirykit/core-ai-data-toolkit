@@ -74,8 +74,6 @@ class Backups:
     def __init__(self, database: Database, tasks: TaskRunner, scheduler: Scheduler, data_dir: Path, folder: Path,
                  keep: int, version: str, settings_file: Path | None = None,
                  recipients: list[str] | None = None, saved_keys: Callable[[], dict[str, str]] = dict):
-        if not database.snapshot_dir:
-            raise ValueError("The database must be opened with a snapshot folder to take backups")
         self.database, self.tasks, self.scheduler = database, tasks, scheduler
         self.data_dir, self.folder, self.keep, self.version = data_dir, folder, keep, version
         # The .env file, inside DATA_DIR in the image: its keys are in plain text, so it is never packed.

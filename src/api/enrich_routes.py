@@ -12,7 +12,6 @@ from pydantic import Field
 
 from core.bodies import NoExtra
 from enrichers import EnricherSpec, EntityType
-from enrichers.spec import NAME
 from core.errors import Refused
 from . import audit, deps
 from . import responses
@@ -69,8 +68,6 @@ async def get_enricher(service: deps.Enrichers, name: str) -> dict[str, Any]:
 async def put_enricher(service: deps.Enrichers, name: str, spec: EnricherSpec) -> dict[str, Any]:
     """Create or replace an enricher. A built-in's name keeps the built-in, changed. 400 for a ``secret`` that is one of
     the service's settings, a provider's key or a variable its child processes get."""
-    if not NAME.match(name):
-        raise Refused("Names are lower case letters, digits and _")
     if spec.name != name:
         raise Refused(f"The body names {spec.name!r}, the path {name!r}")
     return service.describe(await service.save(spec))

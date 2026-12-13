@@ -84,16 +84,16 @@ class WorkflowRunner:
     written to ``tables`` (the TableStore, as an admin writes through /db: never a table the service keeps), models
     run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich`` (``check_enrichers`` its
     ``check_names``), ``read_file`` the buckets'
-    ``BucketFiles.read`` (a File node's; None: none can run), and ``scripts`` runs Script nodes' code (off unless the
+    ``BucketFiles.read`` (a File node's), and ``scripts`` runs Script nodes' code (off unless the
     operator turned them on)."""
 
     def __init__(self, store: WorkflowStore, tables: GraphStore, manager: ModelManager, tasks: TaskRunner,
                  scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]],
                  check_enrichers: Callable[[list[str]], Awaitable[None]], debug: bool = False,
-                 keep_days: float = 0, read_file: ReadFile | None = None, scripts: ScriptHost | None = None):
+                 keep_days: float = 0, *, read_file: ReadFile, scripts: ScriptHost):
         self.store = store
         self.read_file = read_file
-        self.scripts = scripts or ScriptHost()
+        self.scripts = scripts
         # DEBUG: an invoke's rows say the text of an error nobody expected, as the service's answers do.
         self.debug = debug
         self.tables = tables

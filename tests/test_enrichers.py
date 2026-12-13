@@ -123,9 +123,7 @@ REPLIES = ["plain text", [1, "two", {"three": 3}], {"nested": {"deep": [None, 1.
 def cache(own_db):
     from db.tables import TableStore
 
-    store = ResultCache(own_db, TableStore(own_db))
-    yield store
-    store.close()
+    return ResultCache(own_db, TableStore(own_db))
 
 
 def test_cache_keeps_a_reply_as_it_came(cache):

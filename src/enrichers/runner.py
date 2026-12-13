@@ -390,7 +390,6 @@ class EnrichService:
         if self._client is not None:
             await self._client.aclose()
             self._client = None
-        self.cache.close()
 
 
 def _full_url(rendered: dict[str, Any]) -> str:

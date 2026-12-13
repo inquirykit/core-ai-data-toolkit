@@ -16,8 +16,8 @@ import json
 import time
 from typing import Any
 
-from db import Database, DocumentStore, on_pool
-from db.tables import TableSchema, TableStore, schema_of, table_type
+from db import DocumentStore, on_pool
+from db.tables import TableSchema, schema_of, table_type
 
 WORKSPACE = "enrichers"
 TABLES: dict[str, TableSchema] = {
@@ -58,9 +58,6 @@ class ResultCache(DocumentStore):
     OWNER = "the enrichers' result cache: it fills itself"
     TABLES = TABLES
 
-    def __init__(self, database: Database, tables: TableStore):
-        super().__init__(database, tables)
-
     @on_pool
     def get(self, enricher: str, type_: str, value: str) -> dict[str, Any] | None:
         return _result(self._one(f"SELECT * FROM {RESULT} WHERE id = $id", {"id": _id(enricher, type_, value)}))
@@ -82,6 +79,3 @@ class ResultCache(DocumentStore):
     def prune(self) -> int:
         """Delete the expired rows; how many went."""
         return self._delete_older(RESULT, "expires_at", time.time())
-
-    def close(self) -> None:
-        """Nothing to close: the database is shared (api/app.py closes it)."""

@@ -47,8 +47,7 @@ class ScriptHost:
     environments of ``envs_dir`` (JOB_ENVS_DIR), ``processes`` at once (SCRIPT_PROCESSES), each in a folder of its own
     in ``work_dir`` (DATA_DIR/.scripts)."""
 
-    def __init__(self, enabled: bool = False, envs_dir: Path | None = None, processes: int = 4,
-                 work_dir: Path | None = None):
+    def __init__(self, enabled: bool, envs_dir: Path, processes: int = 4, *, work_dir: Path):
         self.enabled = enabled
         self.envs_dir = envs_dir
         self.work_dir = work_dir
@@ -64,14 +63,12 @@ class ScriptHost:
     def check(self, env: str) -> Path:
         """The Python of environment ``env``; Forbidden while scripts are off, Unavailable until it is set up."""
         self.allowed()
-        if self.work_dir is None:
-            raise Unavailable("Scripts have no folder to run in")
         # macOS's sandbox lets a process whose folder is under the system's per-user temporary folders
         # (/var/folders) look names up in DNS, a way out for what it read: never there.
         if sys.platform == "darwin" and self.work_dir.resolve().is_relative_to("/private/var/folders"):
             raise Unavailable(f"Scripts cannot run in {self.work_dir}: under /var/folders, macOS's sandbox lets them "
                               "use DNS. Set DATA_DIR elsewhere")
-        python = procs.env_python(self.envs_dir, env) if self.envs_dir else None
+        python = procs.env_python(self.envs_dir, env)
         if python is None:
             raise Unavailable(f"The {env} environment is not set up: run the setup-env job with name {env} (/admin, "
                               f"Jobs), or scripts/setup_job_env.sh {env}")

@@ -348,11 +348,10 @@ class Webhooks:
         name may resolve elsewhere since. WEBHOOK_URLS are the host's, and may be any."""
         p = task["params"]
         body = p["body"].encode()
-        if p["url"] not in self.urls:
-            try:
-                await self.check_url(p["url"])
-            except ValueError as e:
-                raise TaskFailed(str(e)) from None
+        try:
+            await self.check_url(p["url"])
+        except ValueError as e:
+            raise TaskFailed(str(e)) from None
         url = p["url"]
         # A last retry is sent whatever: a skip would end the delivery unsent.
         if url in self._slow and self._trying[url] and task["retried"] < task["retries"]:

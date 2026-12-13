@@ -67,8 +67,9 @@ class JobRunner:
         max_running: int = 1,
         num_cpus: int = 0,
         device: str = "cpu",
-        unload: Callable[[str, str], Awaitable[Any]] | None = None,
-        serving: Callable[[str], list[str]] | None = None,
+        *,
+        unload: Callable[[str, str], Awaitable[Any]],
+        serving: Callable[[str], list[str]],
     ):
         self.tasks = tasks
         # Unloads a model (its ID and task; NotFound when it is not loaded): a job deleted takes the model it trained.
@@ -215,16 +216,15 @@ class JobRunner:
         if row["status"] not in FINISHED:
             raise Conflict("Cancel the job before deleting it")
         trained = row["result"].get("model_id") if isinstance(row.get("result"), dict) else None
-        if trained and self.serving is not None and (names := self.serving(trained)):
+        if trained and (names := self.serving(trained)):
             entries = "that entry" if len(names) == 1 else "those entries"
             raise Conflict(f"{trained} is served as {', '.join(names)}: point {entries} at another model, or delete "
                            f"{'it' if len(names) == 1 else 'them'}, before the job")
         await asyncio.to_thread(shutil.rmtree, self.workdir(id), ignore_errors=True)
         await self.tasks.delete(id)
-        result = row.get("result")
-        if self.unload is not None and isinstance(result, dict) and result.get("model_id") and result.get("task"):
+        if trained and row["result"].get("task"):
             with contextlib.suppress(NotFound):  # not loaded
-                await self.unload(result["model_id"], result["task"])
+                await self.unload(trained, row["result"]["task"])
         return row
 
     async def _let_go(self, row: dict[str, Any]) -> None:

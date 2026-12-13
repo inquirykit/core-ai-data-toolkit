@@ -3079,9 +3079,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "CustomBatchInferenceResponse",
         "type": "object"
@@ -3176,9 +3176,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "CustomInferenceResponse",
         "type": "object"
@@ -3708,9 +3708,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "DecisionBatchInferenceResponse",
         "type": "object"
@@ -3805,9 +3805,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "DecisionInferenceResponse",
         "type": "object"
@@ -4335,9 +4335,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "EmbeddingBatchInferenceResponse",
         "type": "object"
@@ -4432,9 +4432,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "EmbeddingInferenceResponse",
         "type": "object"
@@ -9840,9 +9840,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "QuestionAnsweringBatchInferenceResponse",
         "type": "object"
@@ -9937,9 +9937,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "QuestionAnsweringInferenceResponse",
         "type": "object"
@@ -10752,9 +10752,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "RerankBatchInferenceResponse",
         "type": "object"
@@ -10849,9 +10849,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "RerankInferenceResponse",
         "type": "object"
@@ -13542,9 +13542,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "SpeechToTextBatchInferenceResponse",
         "type": "object"
@@ -13639,9 +13639,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "SpeechToTextInferenceResponse",
         "type": "object"
@@ -14242,9 +14242,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "TabularPredictionBatchInferenceResponse",
         "type": "object"
@@ -14339,9 +14339,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "TabularPredictionInferenceResponse",
         "type": "object"
@@ -14850,9 +14850,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "TextClassificationBatchInferenceResponse",
         "type": "object"
@@ -14947,9 +14947,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "TextClassificationInferenceResponse",
         "type": "object"
@@ -15098,9 +15098,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "TextGenerationBatchInferenceResponse",
         "type": "object"
@@ -15195,9 +15195,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "TextGenerationInferenceResponse",
         "type": "object"
@@ -15607,9 +15607,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "TimeseriesForecastBatchInferenceResponse",
         "type": "object"
@@ -15704,9 +15704,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "TimeseriesForecastInferenceResponse",
         "type": "object"
@@ -15928,9 +15928,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "TokenClassificationBatchInferenceResponse",
         "type": "object"
@@ -16025,9 +16025,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "TokenClassificationInferenceResponse",
         "type": "object"
@@ -16833,9 +16833,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "UntypedBatchInferenceResponse",
         "type": "object"
@@ -16965,9 +16965,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "UntypedInferenceResponse",
         "type": "object"
@@ -17829,9 +17829,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "VisionLanguageBatchInferenceResponse",
         "type": "object"
@@ -17926,9 +17926,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "VisionLanguageInferenceResponse",
         "type": "object"
@@ -19190,9 +19190,9 @@
         },
         "required": [
           "task",
-          "results",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "results"
         ],
         "title": "ZeroShotClassificationBatchInferenceResponse",
         "type": "object"
@@ -19287,9 +19287,9 @@
         },
         "required": [
           "task",
-          "result",
           "model_used",
-          "processing_time"
+          "processing_time",
+          "result"
         ],
         "title": "ZeroShotClassificationInferenceResponse",
         "type": "object"

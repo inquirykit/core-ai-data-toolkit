@@ -28,9 +28,10 @@ def model_dir(model_id: str, task: str = TASK) -> Path | None:
     return found.workdir / MODEL_DIR if found is not None and found.task == task else None
 
 
-@register(task=TASK, match=f"{MODEL_ID_PREFIX}*")
-class TrainedClassifier(TransformersModel):
-    """A text classifier fine-tuned by a job here, loaded from the job's folder."""
+class Trained:
+    """The registry's hooks of a model a job here trained for ``TRAINED_TASK``, loaded from the job's folder."""
+
+    TRAINED_TASK = TASK
 
     @classmethod
     def listed(cls, task: str) -> list[ModelCard]:
@@ -38,9 +39,14 @@ class TrainedClassifier(TransformersModel):
 
     @classmethod
     def weights_source(cls, model_id: str) -> str | None:
-        path = model_dir(model_id)
+        path = model_dir(model_id, cls.TRAINED_TASK)
         return str(path) if path else None
 
     @classmethod
     def operator_chose(cls, model_id: str) -> bool:
-        return model_dir(model_id) is not None  # a job here trained it, and only an admin starts jobs
+        return model_dir(model_id, cls.TRAINED_TASK) is not None  # a job here trained it; only an admin starts jobs
+
+
+@register(task=TASK, match=f"{MODEL_ID_PREFIX}*")
+class TrainedClassifier(Trained, TransformersModel):
+    """A text classifier fine-tuned by a job here."""

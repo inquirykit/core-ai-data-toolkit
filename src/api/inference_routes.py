@@ -49,31 +49,27 @@ class UntypedBatchInferenceRequest(BaseModel):
     inputs: list[Any] = Inputs
 
 
-class InferenceResponse[T](BaseModel):
+class _Served(BaseModel):
+    """What every inference answer says of the model that served it."""
+
     model_config = ConfigDict(protected_namespaces=())
 
     task: str
-    result: T
     model_used: str
     processing_time: float
     cold_start: bool = Field(False, description="True when this request had to load the model first")
     backend: str | None = Field(None, description="What served a model server entry, e.g. \"ollama: qwen3.5:4b\"")
     revision: str | None = Field(None, description="The Hub commit of the weights that answered; null when they "
                                                       "are not from the Hub cache")
+
+
+class InferenceResponse[T](_Served):
+    result: T
     trace_id: str | None = Field(None, description="This request's trace (GET /admin/traces/{id}), when tracing is on")
 
 
-class BatchInferenceResponse[T](BaseModel):
-    model_config = ConfigDict(protected_namespaces=())
-
-    task: str
+class BatchInferenceResponse[T](_Served):
     results: list[T] = Field(..., description="One result per input, in the same order")
-    model_used: str
-    processing_time: float
-    cold_start: bool = Field(False, description="True when this request had to load the model first")
-    backend: str | None = Field(None, description="What served a model server entry, e.g. \"ollama: qwen3.5:4b\"")
-    revision: str | None = Field(None, description="The Hub commit of the weights that answered; null when they "
-                                                      "are not from the Hub cache")
     trace_ids: list[str] = Field(
         default_factory=list, description="Each input's trace (GET /admin/traces/{id}), in order, when tracing is on"
     )

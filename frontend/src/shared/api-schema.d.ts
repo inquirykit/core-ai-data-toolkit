@@ -7708,22 +7708,22 @@ export interface components {
         /** ProcessInfo */
         ProcessInfo: {
             /** Cpu Count */
-            cpu_count?: number | null;
+            cpu_count: number | null;
             /** Cpu Percent */
-            cpu_percent?: number | null;
+            cpu_percent: number;
             /** Cpu Seconds */
-            cpu_seconds?: number | null;
+            cpu_seconds: number;
             /** Device */
             device: string;
             /** Gpus */
             gpus: components["schemas"]["Gpu"][];
-            host_memory?: components["schemas"]["HostMemory"] | null;
+            host_memory: components["schemas"]["HostMemory"];
             /** Pid */
             pid: number;
             /** Python */
             python: string;
             /** Rss Gb */
-            rss_gb?: number | null;
+            rss_gb: number;
             /** Uptime S */
             uptime_s: number;
         };

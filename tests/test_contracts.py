@@ -212,9 +212,8 @@ def test_describe_gives_json_schema():
     assert "answer" in described["output"]["properties"]
 
 
-def test_audio_decodes_wav_without_soundfile(monkeypatch):
+def test_audio_decodes_wav_and_resamples():
     import io
-    import sys
     import wave
 
     import numpy as np
@@ -227,11 +226,10 @@ def test_audio_decodes_wav_without_soundfile(monkeypatch):
         w.setsampwidth(2)
         w.setframerate(8000)
         w.writeframes(np.array([[16384, -16384]] * 80, dtype=np.int16).tobytes())
-    monkeypatch.setitem(sys.modules, "soundfile", None)  # as if not installed
     samples, rate = decode_audio(buf.getvalue())
     assert rate == 8000 and samples.shape == (80,) and abs(samples).max() < 1e-6  # the channels cancel out
     assert resample(np.ones(80, np.float32), 8000, 16000).shape == (160,)
-    with pytest.raises(ValueError, match="only PCM WAV"):
+    with pytest.raises(ValueError, match="could not be decoded"):
         decode_audio(b"ID3 not a wav")
 
 

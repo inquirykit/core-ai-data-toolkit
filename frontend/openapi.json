@@ -9538,26 +9538,12 @@
             "title": "Cpu Count"
           },
           "cpu_percent": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Percent"
+            "title": "Cpu Percent",
+            "type": "number"
           },
           "cpu_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Seconds"
+            "title": "Cpu Seconds",
+            "type": "number"
           },
           "device": {
             "title": "Device",
@@ -9571,14 +9557,7 @@
             "type": "array"
           },
           "host_memory": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HostMemory"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/HostMemory"
           },
           "pid": {
             "title": "Pid",
@@ -9589,15 +9568,8 @@
             "type": "string"
           },
           "rss_gb": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rss Gb"
+            "title": "Rss Gb",
+            "type": "number"
           },
           "uptime_s": {
             "title": "Uptime S",
@@ -9609,7 +9581,12 @@
           "pid",
           "python",
           "uptime_s",
-          "gpus"
+          "gpus",
+          "cpu_percent",
+          "cpu_seconds",
+          "cpu_count",
+          "rss_gb",
+          "host_memory"
         ],
         "title": "ProcessInfo",
         "type": "object"

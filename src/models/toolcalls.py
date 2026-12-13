@@ -209,10 +209,8 @@ def validate_json(value: str, schema: dict[str, Any] | None) -> str | None:
     """Why ``value`` does not match ``schema``, or None if it does (or there is no schema)."""
     if not schema:
         return None
-    try:
-        import jsonschema
-    except ImportError:  # the check is best effort without it
-        return None
+    import jsonschema
+
     try:
         jsonschema.validate(json.loads(value), schema)
     except jsonschema.SchemaError as e:

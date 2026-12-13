@@ -110,12 +110,9 @@ def device_bytes(device: str) -> int:
 
 
 def rss_bytes() -> int:
-    try:
-        import psutil
+    import psutil
 
-        return psutil.Process(os.getpid()).memory_info().rss
-    except ImportError:
-        return 0
+    return psutil.Process(os.getpid()).memory_info().rss
 
 
 def free_bytes(device: str) -> int | None:
@@ -132,12 +129,9 @@ def free_bytes(device: str) -> int | None:
             return None  # the RAM free says nothing of the GPU's
         free, _total = torch.cuda.mem_get_info()
         return free
-    try:
-        import psutil
+    import psutil
 
-        return psutil.virtual_memory().available
-    except ImportError:
-        return None
+    return psutil.virtual_memory().available
 
 
 def describe(device: str) -> dict[str, Any]:

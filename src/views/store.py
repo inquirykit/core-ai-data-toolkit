@@ -140,9 +140,10 @@ class Views(SpecStore):
             raise NotFound(f"No {kind} named {name!r} in {workspace!r}")
         return found
 
-    def _list(self, workspace: str, kind: str, limit: int, offset: int) -> tuple[list[dict[str, Any]], str | None]:
+    def _list(self, workspace: str, kind: str, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]],
+                                                                                        str | None]:
         self._check_workspace(workspace)
-        return self._page(_scope(workspace, kind), limit, offset)
+        return self._page(_scope(workspace, kind), limit, cursor)
 
     def _put(self, workspace: str, kind: str, name: str, spec: dict[str, Any]) -> dict[str, Any]:
         # Once before the lock, so the workspaces are loaded (which takes the table store's schema lock, under which
@@ -176,11 +177,11 @@ class Views(SpecStore):
         return [r["name"] for r in rows]
 
     # --------------------------------------------------------------- views
-    async def list_views(self, workspace: str, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]],
-                                                                                          str | None]:
-        """A page of the workspace's views by name, each its spec with when it was made and changed, and the next
-        page's cursor (None on the last)."""
-        return await self._run(self._list, workspace, VIEW_KIND, min(limit, MAX_PAGE), offset)
+    async def list_views(self, workspace: str, limit: int = 100,
+                         cursor: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
+        """A page of the workspace's views by name, going on after the one the ``cursor`` names, each its spec with
+        when it was made and changed, and the next page's cursor (None on the last)."""
+        return await self._run(self._list, workspace, VIEW_KIND, min(limit, MAX_PAGE), cursor)
 
     async def get_view(self, workspace: str, name: str) -> dict[str, Any]:
         """The view's spec, with when it was made and changed; NotFound for none."""
@@ -216,10 +217,11 @@ class Views(SpecStore):
             await self._run(self._delete, workspace, VIEW_KIND, name)
 
     # ---------------------------------------------------------- dashboards
-    async def list_dashboards(self, workspace: str, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]],
-                                                                                               str | None]:
-        """A page of the workspace's dashboards by name, and the next page's cursor (None on the last)."""
-        return await self._run(self._list, workspace, DASHBOARD_KIND, min(limit, MAX_PAGE), offset)
+    async def list_dashboards(self, workspace: str, limit: int = 100,
+                              cursor: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
+        """A page of the workspace's dashboards by name, going on after the one the ``cursor`` names, and the next
+        page's cursor (None on the last)."""
+        return await self._run(self._list, workspace, DASHBOARD_KIND, min(limit, MAX_PAGE), cursor)
 
     async def get_dashboard(self, workspace: str, name: str) -> dict[str, Any]:
         return await self._run(self._get, workspace, DASHBOARD_KIND, name)
@@ -315,7 +317,7 @@ class Views(SpecStore):
             query = self._resolved(RowsQuery, source, params)
             limit = min(query.limit or cap, cap)
             rows, after = await self.tables.list(workspace, source.table, list(query.filters.items()),
-                                                 sort_keys(query.sort), limit, 0, query.search)
+                                                 sort_keys(query.sort), limit, None, query.search)
             # Cut by the cap only when the cap is what limited it: a limit of the view's own is its choice.
             truncated = after is not None and (query.limit is None or query.limit > cap)
         else:

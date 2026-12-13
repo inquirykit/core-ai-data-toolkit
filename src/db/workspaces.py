@@ -23,7 +23,7 @@ from .actions import ActionSpec
 from .engine import Database, Gate, Store, on_pool, quote
 from .schema import (edges_of, row_type,
     check_name, check_workspace_name, Conflict, EDGES, EMPTY,
-    encode_cursor, Field, WORKSPACES, NotFound,
+    decode_place, encode_place, Field, WORKSPACES, NotFound,
     TableError, TABLES, TableSchema)
 
 if TYPE_CHECKING:
@@ -454,23 +454,24 @@ class Workspaces(Store):
 
     workspace = on_pool(_describe)
 
-    def _listing(self, managed: bool = False, offset: int = 0,
+    def _listing(self, managed: bool = False, cursor: str | None = None,
                  limit: int = 1000) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the workspaces (those no part of the service keeps; with ``managed``, the service's own
-        too), by name: each with its label, when it was made, what keeps it, and its tables (``_table_entry``) and
+        too), by name, going on after the one the ``cursor`` names: each with its label, when it was made, what keeps it, and its tables (``_table_entry``) and
         edge types by name, as the store holds them in memory, so a page costs one query, however many tables
         there are; and the next page's cursor (None on the last). ``_describe`` counts and sizes one."""
         # Makes the workspace type on a fresh database, before it is read.
         known = self._load()
-        names = [n for n in sorted(known) if managed or self.owner_of(n) is None]
-        page = names[offset:offset + limit]
+        after = decode_place(cursor, str)[0] if cursor else None
+        names = [n for n in sorted(known) if (managed or self.owner_of(n) is None) and (after is None or n > after)]
+        page = names[:limit]
         records = {r["name"]: r for r in self._query(f"SELECT name, created, label FROM {WORKSPACES} WHERE "
                                                      "name = ANY($n)", {"n": page})} if page else {}
         listed = [{"name": n, "label": records.get(n, {}).get("label"), "created": records.get(n, {}).get("created"),
                    "managed": self.owner_of(n),
                    "tables": [self._table_entry(t, schema) for t, schema in sorted(known.get(n, {}).items())],
                    "edges": [{"name": e} for e in sorted(self._edges_of(n))]} for n in page]
-        return listed, (encode_cursor(offset + limit) if len(names) > offset + limit else None)
+        return listed, (encode_place(page[-1]) if len(names) > limit else None)
 
     listing = on_pool(_listing)
 

@@ -125,8 +125,8 @@ class WorkflowRunner:
         return graph
 
     # ----------------------------------------------------------- workflows
-    async def list(self, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
-        return await self.store.list(limit, offset)
+    async def list(self, limit: int = 100, cursor: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
+        return await self.store.list(limit, cursor)
 
     async def get(self, id: str) -> dict[str, Any]:
         return await self.store.get(id)

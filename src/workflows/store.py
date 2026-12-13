@@ -40,9 +40,10 @@ class WorkflowStore(SpecStore):
         return found
 
     @on_pool
-    def list(self, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
-        """A page of the workflows by name, and the next page's cursor (None on the last)."""
-        return self._page("", min(limit, MAX_PAGE), offset)
+    def list(self, limit: int = 100, cursor: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
+        """A page of the workflows by name, going on after the one the ``cursor`` names, and the next page's cursor
+        (None on the last)."""
+        return self._page("", min(limit, MAX_PAGE), cursor)
 
     @on_pool
     def create(self, spec: dict[str, Any]) -> dict[str, Any]:

@@ -11,7 +11,6 @@ from fastapi import APIRouter, Path, Query, Response
 from pydantic import Field
 
 from core.bodies import NoExtra
-from db.tables import decode_cursor
 from core.priorities import Priority
 from workflows import WorkflowSpec
 from workflows.runner import DRY_RUN_ROWS, INVOKE_ROWS
@@ -50,7 +49,7 @@ class StartRun(NoExtra):
 async def list_workflows(workflows: deps.Workflows, limit: int = Query(100, ge=1, le=MAX_PAGE),
                          cursor: deps.Cursor = None):
     """A page of the workflows, by name: each its spec, with its id and when it was made and changed."""
-    return responses.page("workflows", *await workflows.list(limit, decode_cursor(cursor) if cursor else 0))
+    return responses.page("workflows", *await workflows.list(limit, cursor))
 
 
 @admin_router.post("", **responses.answering(responses.WorkflowInfo), status_code=201)

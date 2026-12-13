@@ -42,7 +42,7 @@ from collections.abc import Sequence
 
 from core.errors import Conflict, NotFound, Refused  # noqa: F401 (the tables' NotFound and Conflict, raised by tables.py)
 
-from .engine import quote
+from .engine import Key, quote
 
 if TYPE_CHECKING:
     from .actions import ActionSpec
@@ -695,7 +695,7 @@ def decode_cursor(cursor: str, key: str = "o") -> int:
     return position
 
 
-def encode_place(*values: float | str) -> str:
+def encode_place(*values: Any) -> str:
     """A page's next as the last row's place in an order of several columns: its values of them, which the next page
     goes on after (``Where.after``), whatever was deleted or added before it."""
     return _encoded({"p": list(values)})
@@ -710,6 +710,45 @@ def decode_place(cursor: str, *types: type) -> tuple:
     return tuple(place)
 
 
+# The Python type of a value of each DuckDB type a list is ordered by.
+PLACE_TYPES: dict[str, type] = {"VARCHAR": str, "BIGINT": int, "DOUBLE": float, "BOOLEAN": bool}
+
+
+def placed(keys: Sequence[Key]) -> str:
+    """The columns that give a row's values of ``keys``, to be selected beside it: ``_k0``, ``_k1``..."""
+    return "".join(f", {key.expr} AS _k{i}" for i, key in enumerate(keys))
+
+
+def next_place(rows: Sequence[dict[str, Any]], keys: Sequence[Key], limit: int) -> str | None:
+    """The next page's cursor when ``rows`` (read with ``placed``, one past ``limit``) hold more than a page: the
+    page's last row's values of the keys. None on the last page."""
+    if len(rows) <= limit:
+        return None
+    return encode_place(*(rows[limit - 1][f"_k{i}"] for i in range(len(keys))))
+
+
+def place_of(cursor: str | None, keys: Sequence[Key]) -> tuple | None:
+    """The place a page's ``next`` names (``next_place``): a value of each key's type, or null where the key may be
+    one; None for no cursor; TableError (400) for anything else."""
+    if cursor is None:
+        return None
+    place = _decoded(cursor).get("p")
+    if not isinstance(place, list) or len(place) != len(keys) or not all(map(_placeable, place, keys)):
+        raise TableError(BAD_CURSOR)
+    return tuple(place)
+
+
+def _placeable(value: Any, key: Key, kind: str | None = None) -> bool:
+    """Whether ``value`` may be a place's value of ``key`` (of ``kind``, an item's type for a list's items)."""
+    kind = kind or key.kind
+    if value is None:
+        return key.nulls is not None
+    if kind.endswith("[]"):
+        return isinstance(value, list) and all(_placeable(v, key, kind[:-2]) for v in value)
+    wanted = PLACE_TYPES.get(kind)
+    return wanted is not None and _is_a(value, wanted) and (wanted is bool or not isinstance(value, bool))
+
+
 def _is_a(value: Any, kind: type) -> bool:
     """Whether ``value`` is of ``kind`` and fits the database: a whole number its integers hold, a string without a
     lone surrogate (a bad escape in the cursor's JSON)."""
@@ -717,6 +756,8 @@ def _is_a(value: Any, kind: type) -> bool:
         return isinstance(value, float) or (isinstance(value, int) and not isinstance(value, bool) and abs(value) < 2 ** 63)
     if kind is str:
         return isinstance(value, str) and value.encode("utf-8", "replace").decode() == value
+    if kind is int:
+        return isinstance(value, int) and not isinstance(value, bool) and -2 ** 63 <= value < 2 ** 63
     return isinstance(value, kind)
 
 

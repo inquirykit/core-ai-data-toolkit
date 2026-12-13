@@ -19,8 +19,11 @@ from typing import Any
 
 import duckdb
 
-from .engine import Clash, DocumentStore
-from .schema import encode_cursor
+from .engine import Clash, DocumentStore, Key, Where
+from .schema import next_place, place_of, placed
+
+# The order specs are listed in: by the name each gives itself, then by the name the store keeps it by (unique).
+ORDER = (Key("coalesce(spec->>'name', '')", nulls=None), Key("name", nulls=None))
 
 
 class SpecStore(DocumentStore):
@@ -52,12 +55,13 @@ class SpecStore(DocumentStore):
         rows = self._select(f"SELECT * FROM {self.TABLE} WHERE scope = $s ORDER BY spec->>'name', name", {"s": scope})
         return [self._spec(r) for r in rows]
 
-    def _page(self, scope: str, limit: int, offset: int) -> tuple[list[dict[str, Any]], str | None]:
-        """A page of the scope's specs by the name each gives itself, and the next page's cursor (None on the last)."""
-        rows = self._select(f"SELECT * FROM {self.TABLE} WHERE scope = $s ORDER BY spec->>'name', name "
-                            "LIMIT $l OFFSET $o", {"s": scope, "l": limit + 1, "o": offset})
-        found = [self._spec(r) for r in rows[:limit]]
-        return found, (encode_cursor(offset + limit) if len(rows) > limit else None)
+    def _page(self, scope: str, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
+        """A page of the scope's specs by the name each gives itself, going on after the one the ``cursor`` names,
+        and the next page's cursor (None on the last)."""
+        where = Where("scope = $s").beyond(ORDER, place_of(cursor, ORDER))
+        rows = self._select(f"SELECT *{placed(ORDER)} FROM {self.TABLE}{where} ORDER BY {', '.join(map(str, ORDER))} "
+                            "LIMIT $l", {**where.params, "s": scope, "l": limit + 1})
+        return [self._spec(r) for r in rows[:limit]], next_place(rows, ORDER, limit)
 
     def _save(self, scope: str, name: str, spec: dict[str, Any], create: bool = True) -> dict[str, Any] | None:
         """Create or replace the spec, keeping when it was made and its extras; the spec as stored. With ``create``

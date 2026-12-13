@@ -23,7 +23,6 @@ from pydantic import Field
 
 from core.bodies import NoExtra
 from core.errors import Refused
-from db.tables import decode_cursor
 from views import DashboardSpec, ViewSpec
 from views.store import MAX_PAGE
 from . import audit, deps
@@ -57,7 +56,7 @@ def _named(path: str, body: str) -> None:
 async def list_views(views: deps.Views, workspace: str, limit: int = LIMIT, cursor: str | None = CURSOR):
     """A page of the workspace's views, by name: each its spec, with when it was made and changed. 404 for a
     workspace that is not there."""
-    return responses.page("views", *await views.list_views(workspace, limit, decode_cursor(cursor) if cursor else 0))
+    return responses.page("views", *await views.list_views(workspace, limit, cursor))
 
 
 @admin_router.post("/{workspace}/_views/_try", **responses.answering(responses.ViewResult))
@@ -108,7 +107,7 @@ async def run_view(views: deps.Views, workspace: str, name: str, body: RunView):
 @admin_router.get("/{workspace}/_dashboards", **responses.answering(responses.DashboardList))
 async def list_dashboards(views: deps.Views, workspace: str, limit: int = LIMIT, cursor: str | None = CURSOR):
     """A page of the workspace's dashboards, by name: each its spec, with when it was made and changed."""
-    return responses.page("dashboards", *await views.list_dashboards(workspace, limit, decode_cursor(cursor) if cursor else 0))
+    return responses.page("dashboards", *await views.list_dashboards(workspace, limit, cursor))
 
 
 @admin_router.get("/{workspace}/_dashboards/{name}", **responses.answering(responses.DashboardInfo))

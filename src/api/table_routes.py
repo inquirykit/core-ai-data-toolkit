@@ -42,7 +42,7 @@ from db.tables import (
     BACK_LIMIT, DIRECTIONS, EXPAND_DEPTH, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, MAX_DIMENSIONS,
     MAX_K, MAX_PROMPT, MAX_SEARCH, ON_DELETE, SIMILARITIES, TYPES, ActionName, ActionSpec,
     Field as SchemaField, TableSchema,
-    Filters, QueryText, check_id, decode_cursor, make_schema, sort_keys,
+    Filters, QueryText, check_id, make_schema, sort_keys,
 )
 from core.config import Config
 from core.errors import Refused
@@ -257,10 +257,6 @@ def _filters(request: Request, allowed: set) -> Filters:
     return [(key, QueryText(raw)) for key, raw in items if not key.startswith("_")]
 
 
-def _offset(cursor: str | None) -> int:
-    return 0 if cursor is None else decode_cursor(cursor)
-
-
 def _with_id(row: Row, row_id: str) -> Row:
     if "id" in row and row["id"] != row_id:
         raise Refused(f"The row's id {row['id']!r} is not the path's {row_id!r}")
@@ -285,7 +281,7 @@ async def list_workspaces(
     _refuse_unknown(request.query_params, {"all", "_limit", "_cursor"})
     if everything:
         deps.check_admin(request)
-    listed, after = await store.listing(managed=everything, offset=_offset(cursor), limit=limit)
+    listed, after = await store.listing(managed=everything, cursor=cursor, limit=limit)
     return responses.page("workspaces", listed, after)
 
 
@@ -428,7 +424,7 @@ async def list_edges(
     list (``role=CTO``, ``since:gte=2020``, ``code="30"`` for the text). Sorted by an end, its table then its id.
     ``next`` is the next page's cursor, absent on the last page. 404 for an edge type the workspace lacks."""
     filters = _filters(request, EDGE_LIST_PARAMS)
-    edges, after = await store.edge_page(workspace, edge_type, filters, sort_keys(sort), limit, _offset(cursor))
+    edges, after = await store.edge_page(workspace, edge_type, filters, sort_keys(sort), limit, cursor)
     return responses.page("edges", edges, after)
 
 
@@ -697,7 +693,7 @@ async def list_rows(
     many rows, saying how many it reads at most.
     """
     filters = _filters(request, LIST_PARAMS)
-    rows, after = await store.list(workspace, table, filters, sort_keys(sort), limit, _offset(cursor), search,
+    rows, after = await store.list(workspace, table, filters, sort_keys(sort), limit, cursor, search,
                                    expand)
     return responses.page("rows", rows, after)
 
@@ -739,7 +735,7 @@ async def row_edges(
     ``{type, from, to, ...properties}``. 404 unless the row is in a graph table."""
     types = _edge_types(request, EDGE_PARAMS)
     check_id(row_id)
-    edges, after = await store.edges(workspace, table, row_id, types, direction, limit, _offset(cursor))
+    edges, after = await store.edges(workspace, table, row_id, types, direction, limit, cursor)
     return responses.page("edges", edges, after)
 
 
@@ -755,7 +751,7 @@ async def row_neighbors(
     per edge."""
     types = _edge_types(request, EDGE_PARAMS)
     check_id(row_id)
-    found, after = await store.neighbors(workspace, table, row_id, types, direction, limit, _offset(cursor))
+    found, after = await store.neighbors(workspace, table, row_id, types, direction, limit, cursor)
     return responses.page("neighbors", found, after)
 
 

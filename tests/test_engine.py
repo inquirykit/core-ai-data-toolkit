@@ -288,8 +288,6 @@ def test_a_spec_store_keeps_specs_by_scope_and_name(own_db):
     time; a scope is forgotten whole."""
     import time as clock
 
-    from db.schema import decode_cursor
-
     class Things(SpecStore):
         TABLE = "tk_test_thing"
         EXTRA = {"seen": "BIGINT"}
@@ -303,9 +301,12 @@ def test_a_spec_store_keeps_specs_by_scope_and_name(own_db):
     assert again == {"name": "beta", "n": 2, "created": first["created"], "updated": again["updated"], "seen": 3}
     assert again["updated"] > first["created"]
     assert things._save("w", "c", {"name": "gamma"}, create=False) is None and things._find("w", "c") is None
-    page, after = things._page("w", 1, 0)
-    assert [s["name"] for s in page] == ["alpha"] and decode_cursor(after) == 1
-    assert [s["name"] for s in things._page("w", 1, 1)[0]] == ["beta"] and things._page("w", 1, 1)[1] is None
+    page, after = things._page("w", 1, None)
+    assert [s["name"] for s in page] == ["alpha"] and after is not None
+    # A page goes on after the last one's place, whatever went before it meanwhile.
+    things._save("w", "a0", {"name": "aardvark"})
+    assert things._page("w", 1, after) == ([things._find("w", "b")], None)
+    assert things._remove("w", "a0")
     things._save("other", "a", {"name": "elsewhere"})
     assert things._remove("w", "a") and not things._remove("w", "a")
     assert things._forget("w") == 1 and things._all("w") == [] and len(things._all("other")) == 1

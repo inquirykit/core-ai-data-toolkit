@@ -56,10 +56,10 @@ import duckdb
 from core.errors import Refused
 
 from .actions import ActionSpec, check_inc, described, resolved
-from .engine import SEQUENCE, Clash, Conn, last_try, on_pool, quote, retried
+from .engine import SEQUENCE, Clash, Conn, Key, Where, last_try, on_pool, quote, retried
 from .workspaces import Workspaces
 from .refs import expand_tree
-from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
+from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, next_place, place_of, placed,
     Field, filter_by, filter_in, IGNORE, MAX_ANY_WORDS, merge_patch, OPERATORS, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
 import builtins
 
@@ -200,11 +200,17 @@ class Rows(Workspaces):
         """The table's rows ``rest`` selects (its WHERE, ORDER BY, LIMIT), decoded; without the vector field, whose
         hundreds of numbers a row are read only with the row alone (``_get``), unless ``vector``. ``source`` is what
         they are read from, when not the table itself (a search's, which adds its score)."""
+        rows, leave_out = self._raw_rows(workspace, table, rest, params, vector=vector, source=source)
+        return [decoded(r, leave_out) for r in rows]
+
+    def _raw_rows(self, workspace: str, table: str, rest: str, params: dict[str, Any], *, vector: bool = False,
+                  source: str | None = None, also: str = "") -> tuple[list[dict[str, Any]], str | None]:
+        """``_read_rows``'s rows as the database gives them, with the columns ``also`` adds (``, expr AS _name``,
+        which ``decoded`` leaves out), and the vector field left out (None when none)."""
         field = self._schema(workspace, table).vector
         leave_out = field.name if field is not None and not vector else None
         columns = f"* EXCLUDE ({quote(leave_out)})" if leave_out else "*"
-        rows = self._query(f"SELECT {columns} FROM {source or row_type(workspace, table)}{rest}", params)
-        return [decoded(r, leave_out) for r in rows]
+        return self._query(f"SELECT {columns}{also} FROM {source or row_type(workspace, table)}{rest}", params), leave_out
 
     def _encoded(self, workspace: str, table: str, rows: Sequence[Row]) -> tuple[str, list[str], dict[str, Any]]:
         """The rows as one INSERT takes them: ``INSERT INTO … SELECT`` each column's values as a list, unnested
@@ -351,16 +357,18 @@ class Rows(Workspaces):
                 f"::DOUBLE END) {sign} ${param}")
 
     @staticmethod
-    def _sort_keys(schema: TableSchema, name: str, desc: bool, rest: str = "_rest") -> list[str]:
-        """A field to sort by, as ORDER BY keys: its column; an undeclared one's (in ``rest``: ``_rest``, or an edge's
-        ``props``) numbers by their value, then its other values by their text."""
+    def _sort_keys(schema: TableSchema, name: str, desc: bool, rest: str = "_rest") -> list[Key]:
+        """A field to sort by, as the keys of an order: its column (a JSON one's by its text, as DuckDB orders it); an
+        undeclared one's (in ``rest``: ``_rest``, or an edge's ``props``) numbers by their value, then its other
+        values by their text."""
         check_field(name)
-        way = " DESC" if desc else ""
-        if name in schema.fields:
-            return [f"{quote(name)}{way}"]
+        f = schema.fields.get(name)
+        if f is not None:
+            kind = column_type(f)
+            return [Key(f"{quote(name)}::VARCHAR", "VARCHAR", desc) if kind == "JSON" else Key(quote(name), kind, desc)]
         value = f"({rest} -> '$.\"{name}\"')"
         number = f"(CASE WHEN json_type({value}) IN ('UBIGINT', 'BIGINT', 'DOUBLE') THEN ({value} ->> '$')::DOUBLE END)"
-        return [f"{number}{way}", f"({value} ->> '$'){way}"]
+        return [Key(number, "DOUBLE", desc), Key(f"({value} ->> '$')", "VARCHAR", desc)]
 
     # -------------------------------------------------------------- full-text
     def _fulltext_lock(self, workspace: str, table: str) -> threading.Lock:
@@ -496,36 +504,40 @@ class Rows(Workspaces):
         return rows[0]["n"] if rows else 0
 
     def _list(self, workspace: str, table: str, filters: Filters = (), sort: Sort = (), limit: int = 100,
-              offset: int = 0, search: str | None = None,
+              cursor: str | None = None, search: str | None = None,
               expand: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
-        """One page of rows the filters (and the search, the best match first unless sorted) select, each with what
-        its ``expand`` paths reach (refs.py), and the cursor of the next page (None on the last)."""
+        """One page of rows the filters (and the search, the best match first unless sorted) select, going on after
+        the row the ``cursor`` names, each with what its ``expand`` paths reach (refs.py), and the cursor of the next
+        page (None on the last): the page's last row's place in the order, so a row added or deleted before it never
+        makes the next page skip or repeat one."""
         if not self._has(workspace, table):
             return [], None
         schema = self._schema(workspace, table)
-        source, where, params = self._filtered(workspace, table, filters, search)
         if schema.vector is not None and any(f == schema.vector.name for f, _ in sort):
             raise TableError(f"{schema.vector.name} is a vector field: rows are not sorted by it")
         keys = [key for f, desc in sort if f != "id" for key in self._sort_keys(schema, f, desc)]
         if search is not None and not sort:
-            keys.append("_score DESC NULLS FIRST")
-        # id last breaks ties, so pages never overlap or skip a row.
-        id_desc = next((desc for f, desc in sort if f == "id"), False)
-        keys.append("id DESC" if id_desc else "id")
-        params.update(_skip=offset, _limit=limit + 1)
+            keys.append(Key("_score", "DOUBLE", desc=True, nulls="first"))
+        # id last breaks ties, so the order is total and a place names one row.
+        keys.append(Key("id", desc=next((desc for f, desc in sort if f == "id"), False), nulls=None))
+        place = place_of(cursor, keys)
+        source, where, params = self._filtered(workspace, table, filters, search)
+        past = Where().beyond(keys, place)
+        if past.terms:
+            where = f"{where} AND {past.terms[0]}" if where else f" WHERE {past.terms[0]}"
+        params.update(past.params, _limit=limit + 1)
         plan = self._plan(workspace, table, expand_tree(expand)) if expand else []
-        rows = self._read_rows(workspace, table, f"{where} ORDER BY {', '.join(keys)} LIMIT $_limit OFFSET $_skip",
-                               params, source=source)
-        more = len(rows) > limit
-        page = [ordered(r) for r in rows[:limit]]
+        raw, leave_out = self._raw_rows(workspace, table, f"{where} ORDER BY {', '.join(map(str, keys))} LIMIT $_limit",
+                                        params, source=source, also=placed(keys))
+        page = [ordered(decoded(r, leave_out)) for r in raw[:limit]]
         self._expand_rows(workspace, page, plan, [0])
-        return page, (encode_cursor(offset + limit) if more else None)
+        return page, next_place(raw, keys, limit)
 
     async def list(self, workspace: str, table: str, filters: Filters = (), sort: Sort = (), limit: int = 100,
-                   offset: int = 0, search: str | None = None,
+                   cursor: str | None = None, search: str | None = None,
                    expand: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
         """``_list``; one with a ``search`` is a long call (Database), since it may rebuild the table's index first."""
-        return await self._run(functools.partial(self._list, workspace, table, filters, sort, limit, offset, search,
+        return await self._run(functools.partial(self._list, workspace, table, filters, sort, limit, cursor, search,
                                                  expand), long=search is not None)
 
     async def count(self, workspace: str, table: str, filters: Filters = (), search: str | None = None) -> int:

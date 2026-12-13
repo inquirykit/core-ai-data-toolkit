@@ -512,6 +512,20 @@ class Gate:
                 self._turn.notify_all()
 
 
+class Key(NamedTuple):
+    """One key of a list's order: SQL ``expr``, the DuckDB type of its values (a cursor's are cast back to it), whether
+    it descends, and where its nulls go ("last", DuckDB's default, or "first"; None for a key never null)."""
+    expr: str
+    kind: str = "VARCHAR"
+    desc: bool = False
+    nulls: str | None = "last"
+
+    def __str__(self) -> str:
+        """The key as ORDER BY takes it."""
+        nulls = f" NULLS {self.nulls.upper()}" if self.nulls else ""
+        return f"{self.expr}{' DESC' if self.desc else ''}{nulls}"
+
+
 class Where:
     """A query's conditions, added one at a time, each value a parameter of its own (``$_w0``, ``$_w1``...). A value
     that is None or "" adds nothing, so each of a list's filters is one call: ``f"SELECT * FROM t{where} ..."``
@@ -539,6 +553,31 @@ class Where:
         does not make the page skip or repeat one. Unless there is no place."""
         if place is not None:
             self.terms.append(f"({', '.join(columns)}) > ({', '.join(self._param(v) for v in place)})")
+        return self
+
+    def beyond(self, keys: Sequence[Key], place: Sequence[Any] | None) -> Where:
+        """The row comes after ``place`` (the last row's values of ``keys``) in their order, each key either way and
+        with its nulls first or last: as ``after``, a page that goes on from where the one before stopped. A row is
+        past the place when it equals it on the keys before one and is past it on that one. Unless there is no
+        place."""
+        if place is None:
+            return self
+        past, same = [], []
+        for key, value in zip(keys, place, strict=True):
+            column = key.expr
+            if value is None:
+                beyond = f"{column} IS NOT NULL" if key.nulls == "first" else None
+                equal = f"{column} IS NULL"
+            else:
+                given = f"CAST({self._param(value)} AS {key.kind})"
+                beyond = f"{column} {'<' if key.desc else '>'} {given}"
+                if key.nulls == "last":
+                    beyond = f"({beyond} OR {column} IS NULL)"
+                equal = f"{column} = {given}"
+            if beyond:
+                past.append(" AND ".join([*same, beyond]))
+            same.append(equal)
+        self.terms.append("(" + " OR ".join(f"({p})" for p in past) + ")" if past else "false")
         return self
 
     def contains(self, column: str, value: Any) -> Where:

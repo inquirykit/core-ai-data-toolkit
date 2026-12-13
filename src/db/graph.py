@@ -37,16 +37,18 @@ import duckdb
 
 from core.errors import Unavailable
 
-from .engine import SEQUENCE, Conn, db_message, on_long_pool, on_pool, quote
+from .engine import SEQUENCE, Conn, Key, Where, db_message, on_long_pool, on_pool, quote
 from .schema import (EMPTY, edges_of, ordered, check_direction, check_filter, check_id,
-    check_name, Conflict, EdgeRef, encode_cursor, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, NotFound, QueryText,
-    TableError)
+    check_name, Conflict, EdgeRef, GRAPH_MAX_EDGES, GRAPH_MAX_NODES, MAX_DEPTH, NotFound, QueryText,
+    TableError, next_place, place_of, placed)
 from .ddl import SCAN_BATCH
 from .rows import Filters, Sort
 from .tables import TableStore
 
 # An edge's ends, as its filters and sorts name them: the columns of its table and of its row's id.
 ENDS = {"from": ("from_table", "from_id"), "to": ("to_table", "to_id")}
+# The last key of every order of edges: as they were first written, one number each.
+SEQ = Key("_seq", "BIGINT", nulls=None)
 
 
 class GraphStore(TableStore):
@@ -144,19 +146,20 @@ class GraphStore(TableStore):
         return {"out": out, "in": into, "both": f"({out} OR {into})"}[check_direction(direction)]
 
     def _edges(self, workspace: str, table: str, row_id: str, types: Sequence[str] = (), direction: str = "both",
-               limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
+               limit: int = 100, cursor: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the row's edges, of these types (all when none) and in this direction, the first made first,
-        and the next cursor."""
+        going on after the edge the ``cursor`` names, and the next cursor."""
+        keys = [SEQ]
+        place = place_of(cursor, keys)
         if not self._has(workspace, table) or not self._schema(workspace, table).graph:
             raise NotFound(f"No graph table {table!r} in {workspace!r}")
         if self._get(workspace, table, row_id) is None:
             raise NotFound(f"No row {row_id!r} in {workspace}/{table}")
         kinds, params = self._types(workspace, types)
-        rows = self._query(f"SELECT * FROM {edges_of(workspace)} WHERE {kinds} AND {self._at(direction)} "
-                           "ORDER BY _seq LIMIT $_limit OFFSET $_skip",
-                           {**params, "t": table, "id": row_id, "_skip": offset, "_limit": limit + 1})
-        more = len(rows) > limit
-        return [self._as_edge(r) for r in rows[:limit]], (encode_cursor(offset + limit) if more else None)
+        where = Where(kinds, self._at(direction)).beyond(keys, place)
+        rows = self._query(f"SELECT *{placed(keys)} FROM {edges_of(workspace)}{where} ORDER BY _seq LIMIT $_limit",
+                           {**params, **where.params, "t": table, "id": row_id, "_limit": limit + 1})
+        return [self._as_edge(r) for r in rows[:limit]], next_place(rows, keys, limit)
 
     edges = on_pool(_edges)
 
@@ -187,28 +190,33 @@ class GraphStore(TableStore):
         more, more_params = self._where(props, EMPTY, rest="props", ids=False)
         return " WHERE " + " AND ".join(terms + more), {**params, **more_params}
 
-    def _edge_order(self, sort: Sort) -> str:
-        """The ORDER BY of an edge type's edges: by the sort's ends (their table, then id) and properties, then as
-        they were first written (``_seq``), so pages never overlap or skip one."""
+    def _edge_order(self, sort: Sort) -> list[Key]:
+        """The order of an edge type's edges: by the sort's ends (their table, then id) and properties, then as they
+        were first written (``_seq``), so the order is total and a place names one edge."""
         keys = []
         for name, desc in sort:
             if name == "type":
                 raise TableError("The edges listed are all of one type: sort by from, to or a property")
-            way = " DESC" if desc else ""
-            keys += [c + way for c in ENDS[name]] if name in ENDS else self._sort_keys(EMPTY, name, desc, rest="props")
-        return ", ".join([*keys, "_seq"])
+            keys += ([Key(c, desc=desc, nulls=None) for c in ENDS[name]] if name in ENDS
+                     else self._sort_keys(EMPTY, name, desc, rest="props"))
+        return [*keys, SEQ]
 
     @on_long_pool
     def edge_page(self, workspace: str, edge_type: str, filters: Filters = (), sort: Sort = (), limit: int = 100,
-                  offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
+                  cursor: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the edge type's edges the filters select, in the sort's order (as they were first written
-        when none), each ``{type, from, to, ...properties}``, and the next page's cursor (None on the last). A scan
-        of the type's edges when a filter or the sort reads their properties, so a long call."""
+        when none), going on after the edge the ``cursor`` names, each ``{type, from, to, ...properties}``, and the
+        next page's cursor (None on the last). A scan of the type's edges when a filter or the sort reads their
+        properties, so a long call."""
+        keys = self._edge_order(sort)
+        place = place_of(cursor, keys)
         where, params = self._edge_where(workspace, edge_type, filters)
-        rows = self._query(f"SELECT * FROM {edges_of(workspace)}{where} ORDER BY {self._edge_order(sort)} "
-                           "LIMIT $_limit OFFSET $_skip", {**params, "_limit": limit + 1, "_skip": offset})
-        more = len(rows) > limit
-        return [self._as_edge(r) for r in rows[:limit]], (encode_cursor(offset + limit) if more else None)
+        past = Where().beyond(keys, place)
+        if past.terms:
+            where = f"{where} AND {past.terms[0]}"
+        rows = self._query(f"SELECT *{placed(keys)} FROM {edges_of(workspace)}{where} ORDER BY "
+                           f"{', '.join(map(str, keys))} LIMIT $_limit", {**params, **past.params, "_limit": limit + 1})
+        return [self._as_edge(r) for r in rows[:limit]], next_place(rows, keys, limit)
 
     @on_long_pool
     def edge_count(self, workspace: str, edge_type: str, filters: Filters = ()) -> int:
@@ -230,9 +238,10 @@ class GraphStore(TableStore):
 
     @on_pool
     def neighbors(self, workspace: str, table: str, row_id: str, types: Sequence[str] = (), direction: str = "both",
-                  limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], str | None]:
-        """A page of the rows one edge away (with the edge each is reached by), and the next cursor."""
-        edges, after = self._edges(workspace, table, row_id, types, direction, limit, offset)
+                  limit: int = 100, cursor: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
+        """A page of the rows one edge away (with the edge each is reached by), as ``_edges`` pages them, and the next
+        cursor."""
+        edges, after = self._edges(workspace, table, row_id, types, direction, limit, cursor)
         me = f"{table}/{row_id}"
         others = [e["to"] if e["from"] == me else e["from"] for e in edges]
         rows = self._rows_by_ref(workspace, others)

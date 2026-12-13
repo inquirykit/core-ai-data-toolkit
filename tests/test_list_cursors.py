@@ -1,6 +1,9 @@
 """/db's lists page by place: a page's ``next`` names its last row's place in the order, so the next page goes on
 from there, whatever was added or deleted before it (db/engine.py's Key and Where.beyond, db/schema.py's place_of)."""
 
+import base64
+import json
+
 import pytest
 
 from db.schema import encode_cursor, encode_place
@@ -82,9 +85,17 @@ def test_a_page_goes_on_where_the_last_stopped_while_rows_come_and_go(client, pa
 
 
 def test_a_cursor_that_does_not_fit_the_order_is_refused(client, paged):
-    for cursor, sort in ((encode_cursor(2), ""), (encode_place("a"), "n"),
-                         (encode_place(None), ""), (encode_place("x", "a"), "n"), (encode_place(True, "a"), "n"),
-                         (encode_place([1], "a"), "tags"), (encode_place(2 ** 63, "a"), "n"), ("@@", "")):
+    def made(sort, **change):
+        """A cursor the list gave for ``sort``, with ``change`` made to what it holds."""
+        cursor = client.get(f"/db/{WS}/t", params={"_limit": 1, **({"_sort": sort} if sort else {})}).json()["next"]
+        return base64.urlsafe_b64encode(json.dumps({**json.loads(base64.urlsafe_b64decode(cursor + "==")),
+                                                    **change}).encode()).decode()
+
+    assert client.get(f"/db/{WS}/t", params={"_sort": "n", "_cursor": made("n", p=[1, "a"])}).status_code == 200
+    for cursor, sort in ((encode_cursor(2), ""), (encode_place("a"), ""), (made("n", p=["a"]), "n"),
+                         (made("", p=[None]), ""), (made("n", p=["x", "a"]), "n"), (made("n", p=[True, "a"]), "n"),
+                         (made("tags", p=[[1], "a"]), "tags"), (made("n", p=[2 ** 63, "a"]), "n"),
+                         (made("", r=None), ""), (made("", r=5), ""), ("@@", "")):
         r = client.get(f"/db/{WS}/t", params={"_cursor": cursor, **({"_sort": sort} if sort else {})})
         assert r.status_code == 400 and "Bad cursor" in r.text, (cursor, sort, r.text)
 
@@ -118,3 +129,38 @@ def test_workspaces_and_views_page_by_name(client, paged):
         spec = {"name": name, "source": {"kind": "sql", "query": "SELECT 1 AS one"}}
         assert client.put(f"/db/{WS}/_views/{name}", json=spec).status_code == 200
     assert [v["name"] for v in walk(client, f"/db/{WS}/_views", key="views", limit=1)] == ["v1", "v2", "v3"]
+
+
+def test_a_cursor_of_another_order_is_refused(client, paged):
+    after = client.get(f"/db/{WS}/t", params={"_sort": "n", "_limit": 2}).json()["next"]
+    assert client.get(f"/db/{WS}/t", params={"_sort": "n", "_cursor": after}).status_code == 200
+    for sort in ("-n", "s", "u"):
+        r = client.get(f"/db/{WS}/t", params={"_sort": sort, "_cursor": after})
+        assert r.status_code == 400 and "Bad cursor" in r.text, sort
+
+
+def test_a_long_value_sorted_by_is_named_by_its_row(client, paged):
+    table = f"/db/{WS}/long"
+    rows = [{"id": f"r{i}", "body": chr(ord("a") + i) * 60000, "note": chr(ord("z") - i) * 60000} for i in range(4)]
+    assert client.put(f"{table}/_bulk", json={"rows": rows}).status_code == 204
+    try:
+        for sort in ("body", "-body", "note"):
+            whole = ids(client.get(table, params={"_sort": sort, "_limit": 100}).json()["rows"])
+            first = client.get(table, params={"_sort": sort, "_limit": 1}).json()
+            assert len(first["next"]) < 200
+            assert ids(walk(client, table, limit=1, _sort=sort)) == whole, sort
+        # The row it names gone, the walk cannot go on from it: start again.
+        first = client.get(table, params={"_sort": "body", "_limit": 1}).json()
+        assert client.delete(f"{table}/r0").status_code == 204
+        r = client.get(table, params={"_sort": "body", "_cursor": first["next"]})
+        assert r.status_code == 409 and "first page" in r.text, r.text
+        # An edge type's edges sorted by a long property, too.
+        edges = [{"type": "longer", "from": f"long/r{i}", "to": "long/r1", "p": chr(ord("a") + i) * 60000}
+                 for i in (1, 2, 3)]
+        r = client.put(f"/db/{WS}/_edges", json={"edges": edges})
+        assert r.status_code == 204, r.text
+        whole = client.get(f"/db/{WS}/_edges/longer", params={"_sort": "-p", "_limit": 100}).json()["edges"]
+        assert [e["from"] for e in walk(client, f"/db/{WS}/_edges/longer", key="edges", limit=1, _sort="-p")] == \
+            [e["from"] for e in whole] == ["long/r3", "long/r2", "long/r1"]
+    finally:
+        client.delete(table)

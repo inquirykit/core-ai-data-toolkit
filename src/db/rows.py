@@ -520,9 +520,15 @@ class Rows(Workspaces):
             keys.append(Key("_score", "DOUBLE", desc=True, nulls="first"))
         # id last breaks ties, so the order is total and a place names one row.
         keys.append(Key("id", desc=next((desc for f, desc in sort if f == "id"), False), nulls=None))
-        place = place_of(cursor, keys)
         source, where, params = self._filtered(workspace, table, filters, search)
-        past = Where().beyond(keys, place)
+        read = source or row_type(workspace, table)
+
+        def row_place(row_id: str) -> list[Any] | None:
+            found = self._query(f"SELECT {placed(keys)[2:]} FROM {read}{where or ' WHERE true'} AND id = $_at",
+                                {**params, "_at": row_id})
+            return [found[0][f"_k{i}"] for i in range(len(keys))] if found else None
+
+        past = Where().beyond(keys, place_of(cursor, keys, row_place))
         if past.terms:
             where = f"{where} AND {past.terms[0]}" if where else f" WHERE {past.terms[0]}"
         params.update(past.params, _limit=limit + 1)

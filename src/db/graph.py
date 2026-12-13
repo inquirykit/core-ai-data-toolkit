@@ -209,9 +209,14 @@ class GraphStore(TableStore):
         next page's cursor (None on the last). A scan of the type's edges when a filter or the sort reads their
         properties, so a long call."""
         keys = self._edge_order(sort)
-        place = place_of(cursor, keys)
         where, params = self._edge_where(workspace, edge_type, filters)
-        past = Where().beyond(keys, place)
+
+        def edge_place(seq: int) -> list[Any] | None:
+            found = self._query(f"SELECT {placed(keys)[2:]} FROM {edges_of(workspace)}{where} AND _seq = $_at",
+                                {**params, "_at": seq})
+            return [found[0][f"_k{i}"] for i in range(len(keys))] if found else None
+
+        past = Where().beyond(keys, place_of(cursor, keys, edge_place))
         if past.terms:
             where = f"{where} AND {past.terms[0]}"
         rows = self._query(f"SELECT *{placed(keys)} FROM {edges_of(workspace)}{where} ORDER BY "

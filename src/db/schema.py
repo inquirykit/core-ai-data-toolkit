@@ -35,10 +35,11 @@ import json
 import math
 import re
 import unicodedata
+import zlib
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from core.errors import Conflict, NotFound, Refused  # noqa: F401 (the tables' NotFound and Conflict, raised by tables.py)
 
@@ -710,6 +711,8 @@ def decode_place(cursor: str, *types: type) -> tuple:
     return tuple(place)
 
 
+# The longest cursor that holds a place's values; past it, it names the row by its last key (``next_place``).
+MAX_CURSOR = 2048
 # The Python type of a value of each DuckDB type a list is ordered by.
 PLACE_TYPES: dict[str, type] = {"VARCHAR": str, "BIGINT": int, "DOUBLE": float, "BOOLEAN": bool}
 
@@ -719,20 +722,41 @@ def placed(keys: Sequence[Key]) -> str:
     return "".join(f", {key.expr} AS _k{i}" for i, key in enumerate(keys))
 
 
+def _order(keys: Sequence[Key]) -> int:
+    """A number that tells one order from another, so a cursor is taken only by the order it was made in."""
+    return zlib.crc32(", ".join(map(str, keys)).encode())
+
+
 def next_place(rows: Sequence[dict[str, Any]], keys: Sequence[Key], limit: int) -> str | None:
     """The next page's cursor when ``rows`` (read with ``placed``, one past ``limit``) hold more than a page: the
-    page's last row's values of the keys. None on the last page."""
+    page's last row's values of the keys, and its order's number. When they are longer than MAX_CURSOR (a long text
+    sorted by), it names the row by its value of the last key instead (id, unique), and its place is looked up
+    (``place_of``). None on the last page."""
     if len(rows) <= limit:
         return None
-    return encode_place(*(rows[limit - 1][f"_k{i}"] for i in range(len(keys))))
+    last = rows[limit - 1]
+    cursor = _encoded({"p": [last[f"_k{i}"] for i in range(len(keys))], "o": _order(keys)})
+    return cursor if len(cursor) <= MAX_CURSOR else _encoded({"r": last[f"_k{len(keys) - 1}"], "o": _order(keys)})
 
 
-def place_of(cursor: str | None, keys: Sequence[Key]) -> tuple | None:
+def place_of(cursor: str | None, keys: Sequence[Key],
+             row_place: Callable[[Any], Sequence[Any] | None] | None = None) -> tuple | None:
     """The place a page's ``next`` names (``next_place``): a value of each key's type, or null where the key may be
-    one; None for no cursor; TableError (400) for anything else."""
+    one; for a cursor naming its row, that row's place, from ``row_place`` (None when the row is gone: Conflict, to
+    start again). None for no cursor; TableError (400) for anything else, a cursor of another order among it."""
     if cursor is None:
         return None
-    place = _decoded(cursor).get("p")
+    value = _decoded(cursor)
+    if value.get("o") != _order(keys):
+        raise TableError(BAD_CURSOR)
+    if "r" in value:
+        if row_place is None or value["r"] is None or not _placeable(value["r"], keys[-1]):
+            raise TableError(BAD_CURSOR)
+        found = row_place(value["r"])
+        if found is None:
+            raise Conflict("The row this page went on from is gone: start again from the first page")
+        return tuple(found)
+    place = value.get("p")
     if not isinstance(place, list) or len(place) != len(keys) or not all(map(_placeable, place, keys)):
         raise TableError(BAD_CURSOR)
     return tuple(place)

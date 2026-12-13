@@ -5,6 +5,10 @@ import pytest
 from models import BaseModel, registry, contracts
 from models.contracts import ContractViolation, TaskInput, TaskOutput, define_task
 from tests.fakes import registered
+from types import SimpleNamespace
+import base64
+import io
+import wave
 
 
 class ShoutInput(TaskInput):
@@ -213,9 +217,6 @@ def test_describe_gives_json_schema():
 
 
 def test_audio_decodes_wav_and_resamples():
-    import io
-    import wave
-
     import numpy as np
 
     from models.media import decode_audio, resample
@@ -234,11 +235,6 @@ def test_audio_decodes_wav_and_resamples():
 
 
 def test_speech_segments_and_a_model_that_cannot_time():
-    import base64
-    import io
-    import wave
-    from types import SimpleNamespace
-
     from core.errors import Refused
     from models.families.generic.speech_model import SpeechToTextModel, _segment
 
@@ -262,11 +258,6 @@ def test_speech_segments_and_a_model_that_cannot_time():
 
 
 def test_whisper_says_the_language_it_heard_and_times_its_segments():
-    import base64
-    import io
-    import wave
-    from types import SimpleNamespace
-
     from models.families.generic.speech_model import SpeechToTextModel
 
     class Whisper:

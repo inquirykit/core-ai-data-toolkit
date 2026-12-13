@@ -19,6 +19,7 @@ from models import servers
 from models.servers.entries import parse_entry
 from tests.fakes import FakeModel, registered
 from tests.waits import until
+from workflows.nodes import chunks
 
 TICKETS = [
     {"id": "1", "body": "great service", "domain": "a.example"},
@@ -864,8 +865,6 @@ def test_a_file_node_reads_a_pdfs_text_and_sends_a_locked_one_the_error_way(clie
 
 
 def test_a_text_is_cut_at_paragraph_sentence_and_word_ends_within_the_size_with_its_overlap():
-    from workflows.nodes import chunks
-
     text = "First paragraph here.\n\nThe second one says more. It has two sentences.\n\nEnd."
     # A paragraph's end in a chunk's second half, else a sentence's.
     assert chunks(text, 40, 0, "paragraph", 100) == [
@@ -944,8 +943,6 @@ def test_a_splits_chunks_are_not_written_over_each_other_by_their_rows_id(client
 
 
 def test_a_split_breaks_at_a_blank_line_as_windows_ends_lines_too():
-    from workflows.nodes import chunks
-
     # The blank line, not the later line end, ends the first chunk (a break is looked for in a chunk's second half).
     text = "A first paragraph that runs on for a while.\r\n\r\nNext one\r\nline two goes on and on for some time after."
     assert [c for _, c in chunks(text, 70, 0, "paragraph", 10)] == [

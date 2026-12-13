@@ -11,6 +11,7 @@ from models.manager import ModelManager
 from monitoring import LogBuffer, MonitoringStore, summarize
 from monitoring.store import ACCURACY, HOUR, HOURS_KEPT_DAYS, REQUEST, latency_bucket, percentile
 from tests.fakes import FakeModel, registered
+import threading
 
 
 @pytest.fixture
@@ -355,7 +356,6 @@ def test_feedback_on_a_trace_never_written_holds_no_thread(store, monkeypatch):
     loop, then is a 404; meanwhile the database's pool is free for every other store's reads, and the loop's default
     executor (uploads, bucket files, /metrics) for its other work."""
     import os
-    import threading
 
     from core.errors import NotFound
     from monitoring import store as store_module
@@ -385,7 +385,6 @@ def test_feedback_on_a_trace_never_written_holds_no_thread(store, monkeypatch):
 def test_waits_for_the_writer_share_one_marker_and_do_not_poll(own_db, monkeypatch):
     """A burst of waits while the writer is stuck (made-up trace ids) queues one marker, not one each, so the markers
     take no row's place, and the waits sleep until the writer wakes them rather than polling the loop."""
-    import threading
 
     store = MonitoringStore(own_db, max_queue=100)
     release = threading.Event()

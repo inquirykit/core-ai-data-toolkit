@@ -1,6 +1,9 @@
 """Graph tables of /db: rows joined by edges, read back by neighbors, traversal and queries."""
 
 import pytest
+from core.config import Config
+from db.tables import TableError
+import threading
 
 
 def edge(type_, from_, to, **props):
@@ -247,8 +250,6 @@ def test_graph_tables_survive_a_reload(client):
 
 
 def test_graph_writes_need_the_client_key_and_drops_the_admin_key(client, monkeypatch):
-    from core.config import Config
-
     monkeypatch.setattr(Config, "API_KEY", "client-key")
     monkeypatch.setattr(Config, "ADMIN_API_KEY", "admin-key")
     as_client = {"X-API-Key": "client-key"}
@@ -347,7 +348,6 @@ def test_an_edge_type_can_be_made_before_its_first_edge(client):
 
 def test_queries_need_the_admin_key_since_they_can_reach_other_workspaces(client, monkeypatch):
     """A query reads its workspace's tables by their bare names, but SQL can name any schema."""
-    from core.config import Config
 
     assert client.post("/db", json={"name": "other"}).status_code == 201
     assert client.put("/db/other/secret/s1", json={"token": "hunter2"}).status_code == 201
@@ -408,8 +408,6 @@ def _paused(method, inside, go):
 
 
 def test_a_delete_that_waited_for_its_table_s_drop_deletes_nothing(store, monkeypatch):
-    import threading
-
     store._upsert("w", "t", {"id": "a"})
     inside, go, out = threading.Event(), threading.Event(), []
 
@@ -437,7 +435,6 @@ def test_a_delete_that_waited_for_its_table_s_drop_deletes_nothing(store, monkey
 def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, monkeypatch, own_db):
     # The edge's write holds no gate of that table, so a drop of it would not wait: the edge is refused, as one to a
     # table that is not there. PUT /_edges is a transaction of its edges alone, so this is every edge write.
-    from db.tables import TableError
 
     store._upsert("w", "s", {"id": "1"})
     writing, made = store._writing, []
@@ -458,9 +455,7 @@ def test_an_edge_to_a_table_made_after_its_gates_were_chosen_is_refused(store, m
 def test_an_edge_put_at_a_row_as_it_is_deleted_waits_and_is_refused(store, monkeypatch, own_db):
     """The delete removes the edges it sees, the edge put sees the row, and DuckDB finds no clash between them: the
     delete holds the table's gate alone, so the put waits for it and then finds no row."""
-    import threading
 
-    from db.tables import TableError
 
     store._upsert("w", "people", {"id": "a"})
     store._upsert("w", "people", {"id": "hub"})
@@ -493,7 +488,6 @@ def test_a_drop_that_meets_a_delete_of_an_edge_at_its_rows_runs_again_once_it_co
     """A write that deletes an edge at a table's rows holds no gate of that table (an edge delete, or a row delete in
     the table at the edge's other end), so a drop of it does not wait: it meets the uncommitted delete, a conflict in
     DuckDB, and runs again once that has committed, rather than failing with the database's error (a 500)."""
-    import threading
 
     store._transaction("w", puts={"t": [{"id": "a"}], "u": [{"id": "1"}]}, edges=[edge("knows", "t/a", "u/1")])
     paused_at = "_delete_edge" if deleting == "an edge" else "_delete_ids"
@@ -542,7 +536,6 @@ def test_a_drop_that_meets_a_delete_of_an_edge_at_its_rows_runs_again_once_it_co
 def test_a_drop_that_meets_a_delete_of_an_edge_every_time_is_a_conflict(store, monkeypatch):
     """A delete that stays uncommitted past the drop's tries: the drop gives up as a Conflict (409) that says to try
     again, not with the database's error, and the table stays."""
-    import threading
 
     from db.engine import Clash
 
@@ -570,7 +563,6 @@ def test_a_drop_that_meets_a_delete_of_an_edge_every_time_is_a_conflict(store, m
 def test_a_drop_of_an_edge_type_that_meets_a_delete_of_its_edges_runs_again_once_it_commits(store, monkeypatch):
     """As a table's drop: a write deleting an edge of the type holds no lock of it, so the drop meets the uncommitted
     delete, and runs again once it has committed."""
-    import threading
 
     store._transaction("w", puts={"t": [{"id": "a"}], "u": [{"id": "1"}]}, edges=[edge("knows", "t/a", "u/1")])
     real_delete, real_check = store._delete_edge, store._check_owner

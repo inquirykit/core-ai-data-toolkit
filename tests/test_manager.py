@@ -6,6 +6,7 @@ from core.errors import NotFound
 from models import UnsupportedModel, memory
 from models.manager import LoadFailed, ModelManager
 from tests.fakes import FakeModel, registered
+from models import contracts
 
 
 @pytest.fixture(autouse=True)
@@ -180,7 +181,6 @@ def test_available_models_come_from_the_registry():
 
 def test_invalid_request_is_rejected_before_loading():
     from pydantic import Field
-    from models import contracts
 
     class Input(contracts.TaskInput):
         text: str = Field(..., max_length=3)
@@ -338,7 +338,6 @@ def test_batch_with_a_result_missing_is_a_contract_violation():
 
 def test_batch_names_the_bad_input_and_loads_nothing():
     from pydantic import Field
-    from models import contracts
 
     class Input(contracts.TaskInput):
         text: str = Field(..., max_length=3)

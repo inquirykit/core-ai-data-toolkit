@@ -11,6 +11,7 @@ from models.families.generic.transformers_model import TransformersModel
 from models import hub, memory
 from models.families.vision.fastvlm import FastVLMModel
 from tests.fakes import FakeModel, swapped, write_repo
+import asyncio
 
 IMAGES = Path(os.environ["IMAGE_DIR"])
 
@@ -48,7 +49,6 @@ def test_inference_roundtrip_and_cache(client):
 def _asgi_post(client, body, leaves_after=None):
     """POST /inference straight to the app, as a client that sends ``body`` and leaves ``leaves_after`` seconds after
     (None: stays for the answer): what was sent back, and how long the app took. A coroutine for client.portal."""
-    import asyncio
     import json
     import time
 
@@ -81,7 +81,6 @@ def _asgi_post(client, body, leaves_after=None):
 def test_a_client_that_leaves_stops_its_request_before_the_model_answers_it(client):
     """One request holds the model; a second waits behind it, and its client leaves. It stops at once, sends nothing,
     is logged as the client's, and the model never answers it."""
-    import asyncio
 
     async def scenario():
         stays = asyncio.create_task(_asgi_post(client, generate("stays")))
@@ -378,7 +377,6 @@ def test_downloaded_weights_can_be_deleted(client, monkeypatch, tmp_path):
 
 
 def test_no_model_loads_weights_while_they_are_deleted(client, monkeypatch, tmp_path):
-    import asyncio
     import threading
 
     from core.errors import Conflict
@@ -452,7 +450,6 @@ def test_every_store_with_a_retention_is_pruned_and_every_writer_closed():
 def test_a_request_sent_in_process_leaves_its_callers_context_as_it_was():
     """The judge asks the service's own /v1 through httpx's ASGITransport, which runs the app in the caller's task: the
     request's context (its tags, priority, source) is the request's, and the caller's comes back after it."""
-    import asyncio
 
     import httpx
 

@@ -594,8 +594,6 @@ def test_only_the_newest_are_kept(client):
 
 
 def test_backups_of_one_second_go_by_time_and_the_one_made_is_never_deleted(client):
-    import os
-
     backups = client.app.state.backups
     keep = backups.keep
     Config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)

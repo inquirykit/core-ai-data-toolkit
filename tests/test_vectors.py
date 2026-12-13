@@ -15,6 +15,8 @@ from core.config import Config
 from db import vectors as vectors_module
 from tests.fakes import FakeModel, registered
 from tests.waits import until
+from db.schema import Field
+import asyncio
 
 TOPICS = ("cat", "stock", "dog")
 
@@ -500,7 +502,6 @@ def test_a_table_with_vectors_holds_vector_max_rows(client, monkeypatch):
 def test_a_table_past_a_lowered_vector_max_rows_takes_its_rows_again_but_no_new_one(client, docs, monkeypatch):
     """Every write keeps one rule: it is refused only when it would add rows past the cap. A table that holds more
     (VECTOR_MAX_ROWS lowered since) still takes its rows written again, by a single write or many."""
-    import asyncio
 
     tables = client.app.state.tables
     fields = [{"name": "v", "type": "vector", "dimensions": 2}]
@@ -655,9 +656,6 @@ def test_a_reranker_reads_the_rows_in_requests_the_task_takes(client, docs, rera
 
 
 def test_rows_without_a_text_to_read_come_after_the_reranked_ones():
-    import asyncio
-
-    from db.schema import Field
     from db.vectors import Vectors
 
     async def rerank(model, query, documents):
@@ -714,8 +712,6 @@ def test_a_row_written_before_its_vector_field_is_reranked_cut_to_the_longest_te
 
 
 def test_a_field_made_before_its_prompts_shows_none():
-    from db.schema import Field
-
     before = Field.from_dict({"name": "v", "type": "vector", "dimensions": 4, "similarity": "COSINE",
                               "model": "m", "from": "text"})
     assert before.to_dict() == {"name": "v", "type": "vector", "list": False, "required": False, "indexed": False,

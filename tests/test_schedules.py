@@ -19,6 +19,10 @@ from tasks.runner import TaskRunner
 from tasks.store import Ended
 from tests.test_jobs import wait
 from tests.waits import until, until_async
+from core.errors import Refused
+from db.tables import TableStore
+from tasks.store import TaskStore
+from tasks.webhooks import Endpoints, Webhooks
 
 
 # ---------------------------------------------------------------------- cron
@@ -215,10 +219,6 @@ def test_due_schedules_submit_their_job_once(client):
 
 
 def test_any_kind_that_declares_itself_is_scheduled_and_one_undeclared_is_left_alone(own_db):
-    from core.errors import Refused
-    from db.tables import TableStore
-    from tasks.store import TaskStore
-
     store = TaskStore(own_db, TableStore(own_db))
 
     async def submit(name, params, **fields):
@@ -261,8 +261,6 @@ def test_any_kind_that_declares_itself_is_scheduled_and_one_undeclared_is_left_a
 def test_a_schedule_saved_as_a_tick_marks_its_run_keeps_the_mark(own_db):
     """A save reads the schedule, then writes it: a tick between the two must not have its run put back as due, or
     the next tick submits that run again."""
-    from db.tables import TableStore
-    from tasks.store import TaskStore
 
     store = TaskStore(own_db, TableStore(own_db))
     submitted = []
@@ -294,10 +292,6 @@ def test_a_schedule_saved_as_a_tick_marks_its_run_keeps_the_mark(own_db):
 
 
 def test_a_schedule_run_now_with_nothing_to_do_is_refused(own_db):
-    from core.errors import Refused
-    from db.tables import TableStore
-    from tasks.store import TaskStore
-
     async def nothing(name, params, **fields):
         return None
 
@@ -314,8 +308,6 @@ def test_a_schedule_run_now_with_nothing_to_do_is_refused(own_db):
 
 def test_a_schedule_whose_submit_fails_does_not_hold_up_the_others(own_db):
     from core.errors import NotFound
-    from db.tables import TableStore
-    from tasks.store import TaskStore
 
     store = TaskStore(own_db, TableStore(own_db))
 
@@ -339,9 +331,7 @@ def test_a_schedule_whose_submit_fails_does_not_hold_up_the_others(own_db):
 
 
 def test_a_schedule_keeps_its_newest_ended_tasks_and_its_kind_deletes_the_older_as_one_ends(own_db):
-    from db.tables import TableStore
     from tasks.runner import Kind
-    from tasks.store import TaskStore
 
     tasks = TaskRunner(TaskStore(own_db, TableStore(own_db)))
     scheduler = schedule.Scheduler(tasks)
@@ -560,11 +550,6 @@ def test_a_delivery_answered_410_is_not_tried_again(client, receiver):
 
 
 def test_a_delivery_outlives_a_restart(own_db, receiver):
-    import asyncio
-    from db.tables import TableStore
-    from tasks.runner import TaskRunner
-    from tasks.store import TaskStore
-    from tasks.webhooks import Endpoints, Webhooks
     from tests.waits import until_async
 
     store = TaskStore(own_db, TableStore(own_db))
@@ -596,12 +581,6 @@ def test_a_delivery_outlives_a_restart(own_db, receiver):
 
 
 def test_finished_deliveries_are_deleted_after_their_days(own_db):
-    import asyncio
-    from db.tables import TableStore
-    from tasks.runner import TaskRunner
-    from tasks.store import TaskStore
-    from tasks.webhooks import Endpoints, Webhooks
-
     store = TaskStore(own_db, TableStore(own_db))
     runner = TaskRunner(store)
     Webhooks(tasks=runner, endpoints=Endpoints(own_db, check_secret=check_secret_name))
@@ -768,10 +747,6 @@ def test_an_endpoint_signs_with_its_own_secret_and_waits_without_it(client, rece
 
 
 def test_deliveries_are_signed_as_standard_webhooks_sign(own_db):
-    from db.tables import TableStore
-    from tasks.runner import TaskRunner
-    from tasks.store import TaskStore
-    from tasks.webhooks import Endpoints, Webhooks
     import base64, hashlib, hmac
     tasks = TaskRunner(TaskStore(own_db, TableStore(own_db)))
     hooks = Webhooks(["http://x"], secret="k", tasks=tasks, endpoints=Endpoints(own_db, check_secret=check_secret_name))
@@ -843,9 +818,6 @@ def _deliver(own_db, hang, scenario, one_server=False):
     paths of one; what it returns, and what reached ``slow``'s server."""
     from http.server import ThreadingHTTPServer
 
-    from db.tables import TableStore
-    from tasks.store import TaskStore
-    from tasks.webhooks import Endpoints, Webhooks
 
     slow_kind = type("Slow", (_Receiver,), {"hang": hang, "reached": [], "let_go": threading.Event(),
                                             "only": "/hang" if one_server else None})

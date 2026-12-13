@@ -18,6 +18,7 @@ from enrichers.store import Entry
 from api.settings import check_secret_name
 from core.errors import Refused
 from tests.waits import until_async
+from api import app as app_module
 
 
 def spec(name="geo", **changes):
@@ -421,8 +422,6 @@ def test_reverse_dns_is_a_request_like_the_others(service):
 # ----------------------------------------------------------------- routes
 @pytest.fixture
 def client():
-    from api import app as app_module
-
     with TestClient(app_module.app) as c:
         service = app_module.app.state.enrichers
         source = FakeSource()
@@ -496,7 +495,6 @@ def test_a_secrets_name_says_it_is_a_key(own_db, variable):
 @pytest.mark.parametrize("variable", ["ADMIN_API_KEY", "PROVIDER_OPENAI_API_KEY"])
 def test_saving_a_key_checks_the_name_the_enricher_holds(client, variable):
     """An enricher saved before the check names a setting or a provider's key: its key route must not set it."""
-    from api import app as app_module
 
     store = app_module.app.state.enrichers.store
     client.portal.call(store._put, spec("mine").model_copy(update={"secret": variable}))

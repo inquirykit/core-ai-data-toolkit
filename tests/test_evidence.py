@@ -20,6 +20,7 @@ from core.errors import Refused
 from evidence.record import is_valid_artifact_name
 from evidence.store import OWNER, TABLES
 from evidence.tsa import SHA256_OID, TsaError, build_request, inspect
+import zipfile
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake image bytes " * 100
 HTML = b"<html><body>hello</body></html>"
@@ -477,7 +478,6 @@ def test_two_changes_to_one_annotation_at_once_keep_both(client, monkeypatch):
 
 def test_a_case_exports_as_a_zip_that_checks_without_the_service(client):
     import io
-    import zipfile
 
     case_id = client.post("/evidence/cases", json={"name": "Export case"}).json()["case"]["id"]
     capture = upload(client, metadata(case_id)).json()["captureId"]
@@ -508,8 +508,6 @@ def test_a_case_exports_as_a_zip_that_checks_without_the_service(client):
 
 
 def test_an_export_names_the_files_a_capture_lacks_on_disk(tmp_path):
-    import zipfile
-
     from evidence.export import write_case
     from evidence.files import CaptureFiles
 
@@ -769,7 +767,6 @@ def test_any_workspace_holds_evidence_made_on_its_first_write(client):
     """A workspace made through /db is named by its name; looking at its evidence makes nothing in it, so it can
     still be dropped; its first write makes its ledger, after which it cannot be, and two first writes at once
     make it once."""
-    import asyncio
 
     assert client.post("/db", json={"name": "Looked_at", "label": "Looked at"}).status_code == 201
     ws = {"workspace": "Looked_at"}

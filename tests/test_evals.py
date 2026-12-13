@@ -18,6 +18,11 @@ from models.families.generic.transformers_model import TransformersModel
 from models.manager import ModelManager
 from tests.fakes import FakeModel, registered, swapped
 from tests.waits import until, until_async
+from evals import judge as judging
+from evals.runner import RunExecutor
+from evals.runner import RunTemplate
+from evals.scoring import Judge
+from models.cache import CapacityError
 
 
 def fake_judge(failing_on: str = ""):
@@ -176,7 +181,6 @@ def test_metrics_score_off_the_event_loop(client, monkeypatch):
     """A word error rate over long transcripts takes seconds of plain Python: not on the loop every request needs."""
     import threading
 
-    from evals import scoring
 
     where = {}
 
@@ -442,7 +446,6 @@ def test_runs_execute_score_judge_and_compare(client, dataset, monkeypatch):
     from pydantic_ai.retries import RetryConfig
     from tenacity import stop_after_attempt
 
-    from evals import judge as judging
 
     # The judge is a pydantic-ai model; here a function, in place of the endpoint. No waiting between its retries.
     monkeypatch.setattr(judging, "judge_model", lambda judge, local: fake_judge(failing_on="three"))
@@ -988,8 +991,6 @@ async def run_to_the_end(runner, tasks, run_id, until=("succeeded", "cancelled",
 
 
 def test_a_run_cancelled_while_queued_is_reported_once(own_db):
-    from evals.runner import RunExecutor
-
     class Hooks:
         sent = []
 
@@ -1025,8 +1026,6 @@ def test_one_trace_added_by_several_at_once_is_copied_once(own_db):
 
 
 def test_a_resumed_run_skips_the_examples_it_answered(own_db):
-    from evals.runner import RunExecutor
-
     class Manager:
         width = ModelManager.width  # the real gate, over this fake's parallelism
 
@@ -1058,7 +1057,6 @@ def test_a_resumed_run_skips_the_examples_it_answered(own_db):
 def test_a_run_answers_the_side_of_the_share_it_was_made_with(own_db):
     """A run resumed after its dataset's share changed answers the side it was made for, not the side now; a side
     with no examples fails the run."""
-    from evals.runner import RunExecutor
 
     class Manager:
         width = ModelManager.width
@@ -1095,7 +1093,6 @@ def test_a_run_answers_the_side_of_the_share_it_was_made_with(own_db):
 def test_a_run_answers_every_example_though_one_goes_meanwhile(own_db, monkeypatch):
     """An example deleted while a run goes does not make it skip another: the run reads its dataset a page at a time,
     each after the last one's place, not from an offset (8 examples read 4 at a time used to skip q4)."""
-    from evals.runner import RunExecutor
 
     monkeypatch.setattr("evals.store.EXAMPLE_PAGE", 4)
     monkeypatch.setattr("evals.runner.RUN_PAGE", 2)
@@ -1135,8 +1132,6 @@ def test_a_judge_queued_before_a_restart_runs_after_it(own_db, monkeypatch):
     """A judge is a model ID, asked through this service's own /v1: its task holds all it needs and nothing is kept in
     memory, so one queued when the service stopped runs when it is back; one that fails says why in the run's
     judge_error, and leaves it no activity: nothing more will happen to it."""
-    from evals.runner import RunExecutor
-    from evals.scoring import Judge
 
     seen = []
 
@@ -1169,9 +1164,6 @@ def test_a_judge_queued_before_a_restart_runs_after_it(own_db, monkeypatch):
 
 
 def test_cancelling_a_judge_stops_its_scoring(own_db, monkeypatch):
-    from evals.runner import RunExecutor
-    from evals.scoring import Judge
-
     async def judging(self, task, judge, local):
         await asyncio.sleep(30)
 
@@ -1237,9 +1229,6 @@ def rejudged(own_db, monkeypatch, stop, n=40, at=35):
     """A run of ``n`` items judged once (every score 0.0), then judged again (1.0) until item ``at`` stops the second
     judging (``stop``: "fail" there, "cancel" it, or "restart" the service, which finishes it): its task, the run as it
     is then, the scores' values, and the items the restarted judging asked."""
-    from evals import judge as judging
-    from evals.runner import RunExecutor
-    from evals.scoring import Judge
 
     monkeypatch.setattr(judging, "judge_model", lambda judge, local: None)
     monkeypatch.setattr(RunExecutor, "run", finished_run)
@@ -1321,8 +1310,6 @@ async def until_status(tasks, id, status, timeout=10.0):
 
 
 def test_a_run_the_service_stopped_under_goes_on_by_itself(own_db):
-    from evals.runner import RunExecutor
-
     class Manager:
         width = ModelManager.width  # the real gate, over this fake's parallelism
 
@@ -1368,8 +1355,6 @@ def test_a_run_the_service_stopped_under_goes_on_by_itself(own_db):
 
 
 def test_a_run_sends_its_examples_a_page_at_a_time_so_they_share_forward_passes(own_db):
-    from evals.runner import RunExecutor
-    from models.manager import ModelManager
     from tests.test_batching import BatchingModel
 
     async def scenario():
@@ -1389,8 +1374,6 @@ def test_a_run_sends_its_examples_a_page_at_a_time_so_they_share_forward_passes(
 
 
 def test_cancelling_a_run_drops_the_requests_of_its_page_still_waiting(own_db):
-    from evals.runner import RunExecutor
-
     class Manager:
         width = ModelManager.width  # the real gate, over this fake's parallelism
 
@@ -1424,8 +1407,6 @@ def test_cancelling_a_run_drops_the_requests_of_its_page_still_waiting(own_db):
 
 def test_a_model_that_answers_one_at_a_time_gets_the_run_one_at_a_time(own_db):
     """So a live request for it waits behind one of the run's requests, not a page of them."""
-    from evals.runner import RunExecutor
-    from models.manager import ModelManager
 
     waiting = []
 
@@ -1454,8 +1435,6 @@ def test_a_model_that_answers_one_at_a_time_gets_the_run_one_at_a_time(own_db):
 def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_is_tried_again(own_db):
     """No room for the model is the service's, not the example's: no error item that a resume would skip. The run
     is queued again for a retry, as a workflow's is (ON_BUSY), and goes on from what it answered."""
-    from evals.runner import RunExecutor
-    from models.cache import CapacityError
     from tasks.runner import ON_BUSY
 
     class Manager:
@@ -1509,8 +1488,6 @@ def test_a_run_a_rate_limit_stops_mid_page_ends_while_each_try_keeps_answers(own
     """A rate limit that lets two requests through between refusals, fewer than a page: each try keeps the answers it
     got, which gives the run its retries back, so it gets to the end with more tries than ON_BUSY's retries."""
     from evals import runner as runner_module
-    from evals.runner import RunExecutor
-    from models.cache import CapacityError
     from tasks import store as tasks_store
 
     monkeypatch.setattr(runner_module, "RUN_PAGE", 4)
@@ -1550,7 +1527,6 @@ def test_a_run_a_rate_limit_stops_mid_page_ends_while_each_try_keeps_answers(own
 
 def test_a_run_of_an_empty_dataset_fails_and_is_not_tried_again(own_db):
     """As a run of an empty side does: a run that answered nothing measured nothing."""
-    from evals.runner import RunExecutor
 
     async def scenario():
         store = eval_store(own_db)
@@ -1567,7 +1543,6 @@ def test_a_run_of_an_empty_dataset_fails_and_is_not_tried_again(own_db):
 
 def test_a_page_widens_once_an_answer_has_loaded_the_model(own_db):
     """The first example fails before the model loads (a bad input): the second loads it, and the rest go together."""
-    from evals.runner import RunExecutor
 
     class Manager:
         width = ModelManager.width  # the real gate, over this fake's parallelism
@@ -1605,7 +1580,6 @@ def test_a_page_widens_once_an_answer_has_loaded_the_model(own_db):
 def test_resumes_at_once_queue_one_task_and_a_run_never_queued_resumes(own_db):
     """However many resumes come at once, the run has one task waiting or running, which a cancel reaches; and a run
     whose task was never made (the service stopped between the two) is cancelled, so it can be resumed."""
-    from evals.runner import RunExecutor
 
     async def scenario():
         store = eval_store(own_db)
@@ -1680,7 +1654,6 @@ def test_what_a_run_is_comes_from_its_row_and_its_two_tasks(run_task, judge, sta
 
 def answering_executor(own_db):
     """A run executor over a store and a task queue of their own whose model answers every example "ok"."""
-    from evals.runner import RunExecutor
 
     class Manager:
         width = ModelManager.width
@@ -1700,7 +1673,6 @@ def answering_executor(own_db):
 def test_a_resume_while_a_run_is_made_waits_and_queues_nothing(own_db):
     """A new run is its row, then its task: in between it reads as cancelled. A resume then waits for the run to be
     made, and finds it queued, so the new run has one task, not two."""
-    from evals.runner import RunTemplate
 
     store, tasks, runner = answering_executor(own_db)
 
@@ -1750,7 +1722,6 @@ def test_a_resume_while_a_run_is_made_waits_and_queues_nothing(own_db):
 def test_a_run_made_as_its_dataset_is_deleted_leaves_no_task(own_db):
     """A run made after the dataset's delete has listed its runs goes with the dataset, and so does its task: none is
     left of a run that is gone, to fail later for want of it."""
-    from evals.runner import RunTemplate
 
     store, tasks, runner = answering_executor(own_db)
 
@@ -1779,7 +1750,6 @@ def test_a_run_made_as_its_dataset_is_deleted_leaves_no_task(own_db):
 
 def test_judges_asked_for_at_once_queue_one(own_db):
     """However many judges of a run are asked for at once, one is queued; the others are told it is being judged."""
-    from evals.scoring import Judge
 
     store, tasks, runner = answering_executor(own_db)
 
@@ -1816,7 +1786,6 @@ def test_a_run_whose_model_is_no_longer_allowed_stops(own_db):
     """A model taken out of ALLOWED_MODELS while the run goes refuses each request (Forbidden): that is the run's, as
     for a workflow, not an error of every example after it."""
     from core.errors import Forbidden
-    from evals.runner import RunExecutor
 
     class Manager:
         width = ModelManager.width

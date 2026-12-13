@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core.config import Config
+from api import pages
 
 PAGES = [("/admin", "Admin"), ("/admin/setup", "Setup")]
 
@@ -18,8 +19,6 @@ def test_built_pages_are_served_without_a_key_and_always_revalidated(client, mon
 
 @pytest.mark.parametrize("path, title", PAGES)
 def test_an_unbuilt_page_says_how_to_build_it(client, monkeypatch, tmp_path, path, title):
-    from api import pages
-
     monkeypatch.setattr(pages, "STATIC_DIR", tmp_path / "missing")
     r = client.get(path)
     assert r.status_code == 503
@@ -27,8 +26,6 @@ def test_an_unbuilt_page_says_how_to_build_it(client, monkeypatch, tmp_path, pat
 
 
 def test_built_files_are_compressed_and_the_hashed_ones_kept_for_good(tmp_path, monkeypatch):
-    from api import pages
-
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "admin-abc123.js").write_text("console.log('page');\n" * 200)
     (tmp_path / "favicon.svg").write_text("<svg/>")

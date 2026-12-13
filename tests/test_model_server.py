@@ -16,6 +16,12 @@ from models.servers import ServerModel, processes
 from models.servers.entries import Provider, ServerStore, parse_entry, parse_layer
 from tests.fakes import FakeModel, registered
 from tests.waits import until_async
+from core.config import Config
+from models import hub
+from models.servers import registry as server_registry
+from models.servers.entries import Engine
+from models.servers.entries import parse_engine
+import json
 
 FAKE = str(Path(__file__).resolve().parent / "fake_model_server.py")
 CMD = (sys.executable, FAKE, "--port", "{port}")
@@ -217,7 +223,6 @@ def test_an_edit_to_a_loaded_sleep_mode_entry_stops_its_server():
         assert "model=edited" in out["result"].text
         assert mgr.cache.entries["local/sleepy:text-generation"].model.process is not process
 
-    from core.config import Config
 
     store = ServerStore(Config.MODEL_SERVERS_FILE, Config.MODEL_SERVERS_SAVED_FILE, allow_commands=True)
     try:
@@ -317,7 +322,6 @@ def test_a_url_s_user_and_password_go_with_its_requests_and_are_never_shown(capl
 
 def test_configured_servers_are_allowed_and_listed(monkeypatch):
     from api import deps
-    from core.config import Config
 
     serve(**{"local/chat": {}})
     monkeypatch.setattr(Config, "ALLOWED_MODELS", ["gpt2"])
@@ -349,8 +353,6 @@ def test_a_started_server_is_sized_by_the_weight_files_its_command_names(monkeyp
 
 
 def test_streamed_image_chat_through_the_api():
-    import json
-
     from fastapi.testclient import TestClient
 
     from api import app as app_module
@@ -1023,7 +1025,6 @@ def test_hub_backend_gets_its_load_settings_batches_and_has_its_models_prompts()
 
 def test_an_entry_says_the_revision_of_its_weights(monkeypatch):
     """The commit of the weights loaded: the hub backend's at the entry's revision, none for a server elsewhere."""
-    from models import hub
 
     monkeypatch.setattr(hub, "commit_of", lambda repo_id, revision=None: f"{repo_id}@{revision or 'main'}")
     with registered(BatchingEmbedder, task="embedding", ids=["org/emb"]):
@@ -1149,7 +1150,6 @@ def test_ollama_is_asked_to_unload_on_evict():
 def test_a_server_ends_with_a_service_killed_without_stopping_it():
     """A server's command runs behind core/watchdog.py: a service killed hard (SIGKILL, out of memory) takes it along,
     so it does not hold its GPU memory with nobody to stop it."""
-    import os
 
     from models.servers.processes import WATCHDOG
     from tests.waits import until
@@ -1181,7 +1181,6 @@ def test_a_server_ends_with_a_service_killed_without_stopping_it():
 def test_the_watchdog_ends_as_its_command_did():
     """The service reads how a server ended from the watchdog: its command's exit code, or the signal that killed it
     (SIGKILL of an out-of-memory kill among them, which takes no handler)."""
-    import os
     import signal
 
     from models.servers.processes import WATCHDOG
@@ -1197,7 +1196,6 @@ def test_the_watchdog_ends_as_its_command_did():
 # ------------------------------------------------------------------ engines
 def engine(tmp_path, **kw):
     """The fake server as an engine, its model file a field under ``tmp_path``."""
-    from models.servers.entries import Engine
 
     return Engine(**{
         "cmd": [*CMD, "--model", "{model}"], "health_path": "/v1/models", "startup_timeout": 20,
@@ -1268,22 +1266,16 @@ def test_an_engine_makes_the_command_from_an_entry_s_args(tmp_path):
       "fields": {"n": {"type": "int"}, "m": {"optional": True}}}, "text fields \\['m'\\]"),
 ])
 def test_an_engine_s_fields_and_command_must_agree(bad, message):
-    from models.servers.entries import parse_engine
-
     with pytest.raises(ValueError, match=message):
         parse_engine("x", bad)
 
 
 def test_an_engine_that_runs_a_model_s_code_takes_the_model_from_a_folder_of_the_operator_s():
-    from models.servers.entries import parse_engine
-
     parse_engine("x", {"cmd": ["srv", "--port", "{port}", "{m}", "--trust-remote-code"],
                        "fields": {"m": {"type": "path", "under": "~/models"}}})
 
 
 def test_engines_are_the_file_s_and_admin_saves_entries_on_them_without_the_command_setting(tmp_path):
-    import json
-
     from core.errors import Refused
 
     (tmp_path / "w").mkdir()
@@ -1339,8 +1331,6 @@ def test_an_engine_entry_whose_file_is_missing_or_whose_engine_went_cannot_load(
 
 
 def test_an_edited_engine_changes_the_entries_on_it(tmp_path):
-    from models.servers import registry as server_registry
-
     spec = parse_entry("e", {"task": "text-generation", "engine": "fake", "args": {"model": str(tmp_path / "m")}})
     server_registry.apply({}, {"e": spec}, {"fake": engine(tmp_path)})
     assert server_registry.apply({}, {"e": spec}, {"fake": engine(tmp_path)}) == []
@@ -1362,8 +1352,6 @@ def test_an_engine_names_the_model_it_is_sent_and_an_int_is_never_a_flag(tmp_pat
 
 
 def test_an_edited_engine_wakes_no_sleeping_server_of_its_old_command(tmp_path):
-    from models.servers import registry as server_registry
-
     (tmp_path / "m").write_bytes(b"\0")
     spec = parse_entry("local/eng", {"task": "text-generation", "engine": "fake", "on_evict": "sleep",
                                      "args": {"model": str(tmp_path / "m")}})
@@ -1386,8 +1374,6 @@ def test_an_edited_engine_wakes_no_sleeping_server_of_its_old_command(tmp_path):
 
 
 def test_an_engine_entry_s_weights_are_its_upstream_model_s(tmp_path):
-    from models.servers.entries import Engine
-
     eng = Engine(cmd=["srv", "{model}", "--port", "{port}"], upstream_model="{model}", fields={"model": {}})
     servers.register_specs({"mine": parse_entry("mine", {"task": "text-generation", "engine": "vllm",
                                                          "args": {"model": "org/m"}})}, engines={"vllm": eng})
@@ -1395,8 +1381,6 @@ def test_an_engine_entry_s_weights_are_its_upstream_model_s(tmp_path):
 
 
 def test_a_server_started_on_weight_files_has_no_hub_revision_and_its_files_are_its_weights(tmp_path, monkeypatch):
-    from models import hub
-
     monkeypatch.setattr(hub, "commit_of", lambda repo_id, revision=None: f"{repo_id}@main")
     gguf = tmp_path / "x.gguf"
     gguf.write_bytes(b"\0" * 1000)
@@ -1417,8 +1401,6 @@ def test_a_server_started_on_weight_files_has_no_hub_revision_and_its_files_are_
 
 
 def test_a_server_started_on_weight_files_in_the_hub_cache_reads_that_repo_at_that_commit(tmp_path, monkeypatch):
-    from models import hub
-
     monkeypatch.setattr(hub, "cache_dir", lambda: tmp_path)
     snapshot = tmp_path / "models--org--vl-gguf" / "snapshots" / ("c" * 40)
     snapshot.mkdir(parents=True)

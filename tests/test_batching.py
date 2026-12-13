@@ -15,6 +15,7 @@ from models.manager import ModelManager
 from core.priorities import HIGH, LOW, NORMAL
 from tests.fakes import FakeModel, registered
 from tests.waits import until_async
+from models.events import ClientLeft
 
 
 class BatchingModel(FakeModel):
@@ -187,7 +188,6 @@ def test_a_batch_is_counted_in_items_so_a_bulk_request_does_not_carry_an_urgent_
 def test_the_request_that_started_the_worker_leaving_stops_only_its_own_wait():
     """The worker starts from one request but is none's: that request's client leaving while its batch runs ends its
     wait alone, and the requests behind it are still answered."""
-    from models.events import ClientLeft
 
     async def scenario():
         SlowBatchingModel.batch_size = 1
@@ -333,7 +333,6 @@ def test_a_request_cancelled_mid_pass_holds_the_model_until_the_pass_ends():
 def test_a_request_that_stops_waiting_while_its_batch_runs_holds_the_model_until_the_batch_ends():
     """The batcher's worker runs the pass, so a caller that stops waiting for its answer during it (cancelled, or its
     client gone) still holds the model until the pass ends: the model is not unloaded or evicted under its pass."""
-    from models.events import ClientLeft
 
     BlockingModel.reset()
 

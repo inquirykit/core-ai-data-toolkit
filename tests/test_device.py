@@ -3,6 +3,9 @@
 import pytest
 
 from models import device as devices
+from types import SimpleNamespace
+import sys
+import types
 
 # The real figure, which tests/conftest.py replaces for every other test.
 FREE_BYTES = devices.free_bytes
@@ -16,9 +19,7 @@ def the_host_is_asked(monkeypatch):
 def test_auto_is_told_without_importing_torch_where_the_install_or_host_says_it(monkeypatch, tmp_path):
     """Starting the service does not import torch (about a second and 175 MB) to ask what the host says."""
     import platform
-    import sys
     from importlib import metadata
-    from types import SimpleNamespace
 
     gpu = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True), backends=SimpleNamespace())
     monkeypatch.setitem(sys.modules, "torch", gpu)  # what importing torch would give, were it asked
@@ -52,7 +53,6 @@ def test_a_mac_is_virtual_when_sysctl_says_so_or_cannot_tell(monkeypatch):
     """kern.hv_vmm_present is 0 on a Mac's own hardware and 1 in a virtual machine, whose guest Metal may reach no GPU;
     a Mac that cannot be asked (no sysctl, a timeout, no such key) is taken for a virtual one, so torch is asked."""
     import subprocess
-    from types import SimpleNamespace
 
     def answering(stdout):
         return lambda *args, **kwargs: SimpleNamespace(stdout=stdout)
@@ -86,8 +86,6 @@ def test_torch_still_being_imported_is_not_looked_at(monkeypatch):
     """While a model loading beside another imports torch in its thread, the module is half made (no cuda yet): the
     memory figures and the dashboard's GPUs go without it, rather than fail."""
     import importlib.machinery
-    import sys
-    import types
 
     half = types.ModuleType("torch")
     half.__spec__ = importlib.machinery.ModuleSpec("torch", None)
@@ -112,8 +110,6 @@ def test_releasing_memory_always_trims_the_heap_and_asks_no_torch_being_imported
     """A model unloaded leaves freed heap behind whether or not torch was ever imported (a rules model, an AutoGluon
     predictor's client); and torch half made in another thread (a model loading beside it) is not looked at."""
     import importlib.machinery
-    import sys
-    import types
 
     trimmed = []
     monkeypatch.setattr(devices, "trim_heap", lambda: trimmed.append(True))

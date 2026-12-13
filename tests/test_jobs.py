@@ -20,6 +20,10 @@ from tasks.store import FAILED, Ended
 from models.events import RequestContext, request_context
 from models.families.autogluon import predictor as ag
 from tests import waits
+from core import procs
+from jobs.base import JobContext
+from jobs.envs import setup
+from models import registry
 
 
 @pytest.fixture
@@ -87,7 +91,6 @@ def test_a_job_runs_and_reports_progress_log_files_and_result(client):
 
 
 def test_progress_reported_once_per_row_reaches_the_service_a_few_times_and_ends_on_the_last(tmp_path):
-    from jobs.base import JobContext
     sent = []
     ctx = JobContext("j", tmp_path, 1, "cpu", emit=lambda **m: sent.append(m))
     for i in range(100_000):
@@ -374,8 +377,6 @@ def test_the_data_files_stay_in_their_folder(tmp_path):
 
 # ------------------------------------------------- job environments
 def test_an_environment_is_ready_once_its_install_finished_and_its_python_resolves(tmp_path):
-    from core import procs
-
     target = tmp_path / "env"
     (target / "bin").mkdir(parents=True)
     (target / "bin" / "python").symlink_to(sys.executable)
@@ -391,8 +392,6 @@ def test_an_environment_is_ready_once_its_install_finished_and_its_python_resolv
 def test_the_setup_job_installs_an_environment_from_its_requirements(client, monkeypatch, tmp_path, linux):
     """The job runs scripts/setup_job_env.sh with the service's uv; a stand-in uv here, so nothing is downloaded."""
     import uv
-    from jobs.base import JobContext
-    from jobs.envs import setup
 
     monkeypatch.setattr(setup, "LINUX", linux)
 
@@ -439,8 +438,6 @@ def test_on_linux_an_environment_gets_the_torch_job_device_asks_for(client, monk
     """JOB_DEVICE=cpu: torch's CPU build; auto (or cuda): the CUDA one. A change makes the environment again, since uv
     keeps an installed torch whichever build the backend names."""
     import uv
-    from jobs.base import JobContext
-    from jobs.envs import setup
 
     calls = tmp_path / "calls"
     fake_uv = tmp_path / "uv"
@@ -546,8 +543,6 @@ def test_trained_predictors_pass_the_model_allow_list(client, predictor, monkeyp
 
 
 def test_a_crashed_predictor_is_dropped_and_restarted(client, predictor):
-    from core import procs
-
     model_id = predictor()
     assert infer(client, model_id, "tabular-prediction", rows=[{"x": 1}]).status_code == 200
     tracked = len(procs._tracked)
@@ -659,8 +654,6 @@ def test_a_job_whose_model_an_entry_serves_is_not_deleted(client):
 
 
 def test_trained_models_are_listed_under_their_task_with_their_name(client, predictor, trained, monkeypatch, request):
-    from models import registry
-
     tabular = predictor(name="Churn")
     forecaster = predictor("timeseries-forecast", id_column="item_id", timestamp_column="timestamp")
     # A job that failed or is still running has no result.json: nothing to serve, nothing listed.
@@ -817,7 +810,6 @@ def trained():
 
 
 def test_a_trained_token_classifier_is_served_from_its_job_and_listed(client):
-    from models import registry
     from models.families.trained.tagger import TrainedTagger
 
     id = "ef" * 8
@@ -836,7 +828,6 @@ def test_a_trained_token_classifier_is_served_from_its_job_and_listed(client):
 
 
 def test_a_trained_classifier_is_served_from_its_job_and_passes_the_allow_list(client, trained, monkeypatch):
-    from models import registry
     from models.families.trained.classifier import TrainedClassifier
 
     assert registry.resolve(trained, "text-classification") is TrainedClassifier

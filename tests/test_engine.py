@@ -17,6 +17,9 @@ import pytest
 from db import DocumentStore
 from db.tables import TableStore, schema_of
 from tests.waits import until
+from db import BatchWriter
+from db.engine import DatabaseFailed
+from db.specs import SpecStore
 
 
 def test_the_database_closes_once_the_call_running_on_its_pool_is_done(own_db):
@@ -49,7 +52,6 @@ def test_the_database_closes_once_the_call_running_on_its_pool_is_done(own_db):
 
 def test_long_calls_never_take_the_threads_of_the_short_ones(own_db):
     """However many long calls (a view's SQL, a schema change) run, a row's read finds a thread at once."""
-    import time
 
     def slow():
         time.sleep(0.5)
@@ -116,7 +118,6 @@ def test_a_managed_workspace_is_made_when_the_workspaces_are_first_loaded(own_db
 def test_a_managed_workspace_stays_managed_when_no_store_declares_it(own_db):
     """The database marks the workspace as managed, so a run that does not declare it (a store of an earlier version
     kept it, say) still keeps it from clients."""
-    import asyncio
 
     from db.tables import UNDECLARED, Conflict
 
@@ -133,7 +134,6 @@ def test_a_managed_workspace_stays_managed_when_no_store_declares_it(own_db):
 
 def test_a_store_does_not_take_over_a_workspace_made_through_db(own_db):
     """An admin's workspace of the name a store keeps is refused, not taken over: its rows stay the admin's."""
-    import asyncio
 
     from db.tables import TableSchema
 
@@ -150,7 +150,6 @@ def test_a_store_does_not_take_over_a_workspace_made_through_db(own_db):
 
 def test_a_plain_table_store_refuses_edges(own_db):
     """Edges are the graph store's (db/graph.py); a TableStore says so instead of failing inside."""
-    import asyncio
 
     from db.tables import TableError
 
@@ -166,7 +165,6 @@ def test_a_database_that_meets_a_fatal_error_is_opened_again(tmp_path):
     the write is DatabaseFailed (503), and a later call finds the database open again with what was committed, though
     another thread was running a statement as it failed and keeps its cursor (a pool thread does)."""
     from db import Database
-    from db.engine import DatabaseFailed
 
     database = Database(str(tmp_path / "toolkit.duckdb"), memory="32MB")
     started, release = threading.Event(), threading.Event()
@@ -215,7 +213,6 @@ def test_a_database_that_meets_a_fatal_error_is_opened_again(tmp_path):
 def test_a_result_the_database_was_closed_under_is_database_failed(own_db):
     """Another thread's fatal error closes the database between a statement's end and the read of its result: the
     read is DatabaseFailed, never an empty answer, a count of 0 or a raw error."""
-    from db.engine import DatabaseFailed
 
     own_db.open().execute("CREATE TABLE main.tk_one AS SELECT 1 AS x")
     for statement in (lambda db: db.rows("SELECT x FROM main.tk_one"),
@@ -292,7 +289,6 @@ def test_a_spec_store_keeps_specs_by_scope_and_name(own_db):
     import time as clock
 
     from db.schema import decode_cursor
-    from db.specs import SpecStore
 
     class Things(SpecStore):
         TABLE = "tk_test_thing"
@@ -319,7 +315,6 @@ def test_saves_of_one_new_spec_at_once_leave_one(own_db):
     """Two saves of a name neither sees yet: the one that clashes runs again and replaces the other's."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from db.specs import SpecStore
 
     class Things(SpecStore):
         TABLE = "tk_test_race"
@@ -348,9 +343,7 @@ def test_a_flush_waits_for_what_was_queued_not_for_an_empty_queue():
     """A writer kept busy by a steady stream never has an empty queue: a flush still returns once what was queued
     when it asked is written, so a caller holding a pool thread for it (feedback on a trace not yet written) is not
     kept for as long as the traffic lasts."""
-    import time
 
-    from db import BatchWriter
 
     written: list[int] = []
 
@@ -386,9 +379,7 @@ def test_a_flush_waits_for_what_was_queued_not_for_an_empty_queue():
 
 def test_a_flush_gives_up_after_its_bound():
     """A writer stuck on a write: the flush returns False at its bound rather than holding its caller."""
-    import time
 
-    from db import BatchWriter
 
     release = threading.Event()
     writer = BatchWriter(lambda items: release.wait(10), "test-stuck-writer")
@@ -404,7 +395,6 @@ def test_a_flush_gives_up_after_its_bound():
 def test_a_marker_is_shared_only_until_an_item_is_put():
     """Waits that start with nothing put since the last marker share it; one that starts after an item was put gets
     a marker behind that item, never the earlier one."""
-    from db import BatchWriter
 
     release = threading.Event()
     writer = BatchWriter(lambda items: release.wait(10), "test-marking-writer")

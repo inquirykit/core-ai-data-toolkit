@@ -5,6 +5,8 @@ import contextlib
 import pytest
 
 from db import refs
+from db.graph import GraphStore
+from db.tables import Field, TableError, make_schema
 
 WS = "shop_refs"
 
@@ -201,8 +203,6 @@ def test_a_delete_and_a_write_naming_its_row_never_both_commit(own_db):
     from concurrent.futures import ThreadPoolExecutor
 
     from core.errors import Conflict
-    from db.graph import GraphStore
-    from db.tables import Field, TableError, make_schema
 
     store = GraphStore(own_db)
     store._create_workspace("w")
@@ -235,8 +235,6 @@ def test_a_ref_declared_as_a_row_it_names_is_deleted_waits_and_is_refused(own_db
     row gone."""
     import threading
 
-    from db.graph import GraphStore
-    from db.tables import Field, TableError, make_schema
 
     store = GraphStore(own_db)
     store._create_workspace("w")

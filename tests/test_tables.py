@@ -5,6 +5,12 @@ from db.tables import TableError, decode_cursor, decode_place, encode_cursor, en
 
 from api import app as app_module
 from core.config import Config
+from core.errors import Forbidden
+from db import Database
+from db.graph import GraphStore
+from db.tables import Field, TableStore, make_schema
+import asyncio
+import threading
 
 
 ROWS = [
@@ -283,9 +289,7 @@ def test_unique_fields_refuse_a_second_row_with_the_value(client, shop):
 def test_a_write_of_one_id_twice_keeps_the_last_at_its_place(own_db):
     """A write's rows go in one statement, which may not change a row twice: the last of an id is stored, as one write
     after another would leave it, written after the rows before it."""
-    import asyncio
 
-    from db.graph import GraphStore
 
     store = GraphStore(own_db)
     store._create_workspace("w")
@@ -339,11 +343,7 @@ def test_schema_changes_need_the_admin_key(client, shop, monkeypatch):
 
 def test_a_fresh_database_has_the_default_workspace(client, tmp_path):
     # The dashboard's first call, before any workspace (or the type holding them) exists.
-    import asyncio
 
-    from core.errors import Forbidden
-    from db import Database
-    from db.tables import TableStore
 
     db = Database(str(tmp_path / "fresh"))
     try:
@@ -478,7 +478,6 @@ def test_merge_patch_and_cursor_helpers():
 
 def test_concurrent_writes_to_one_row_are_retried(client, app_ns):
     """The database is optimistic: writers that change the same row at once clash, and the store runs them again."""
-    import asyncio
 
     store = app_module.app.state.tables
 
@@ -498,10 +497,7 @@ def test_concurrent_writes_to_one_row_are_retried(client, app_ns):
 def test_concurrent_first_puts_of_one_row_or_edge_replace_each_other(tmp_path):
     """Writers that store a new row (or edge) of the same key at once cannot see each other's: the one that commits
     second clashes over the key, runs again and replaces it, as a put does, rather than answering 409."""
-    import asyncio
 
-    from db import Database
-    from db.graph import GraphStore
 
     database = Database(str(tmp_path / "toolkit.duckdb"), threads=8)
     store = GraphStore(database)
@@ -578,7 +574,6 @@ def test_a_workspace_no_store_declares_stays_kept(client, monkeypatch):
 def test_rows_do_not_wait_for_a_schema_change(client, app_ns):
     """Only schema changes take the store's lock: a slow one (a scan of every row, an index build) holds up the
     other schema changes, not the reads and writes of tables that are there."""
-    import threading
     import time
 
     store = app_module.app.state.tables
@@ -608,9 +603,7 @@ def test_rows_do_not_wait_for_a_schema_change(client, app_ns):
 def test_a_search_finds_a_row_whose_write_commits_after_the_index_is_built(own_db):
     """A write takes its number (``_seq``) as it runs, not as it commits: a row written before the index was built
     but committed after it has a number below the newest the index saw, and is still found as it is now."""
-    import threading
 
-    from db.tables import Field, TableStore, make_schema
 
     store = TableStore(own_db)
     store._create_workspace("w")
@@ -641,7 +634,6 @@ def test_a_row_the_index_holds_without_the_ranking_words_comes_last(own_db, monk
     """Only a row the index does not hold yet has no score and comes first: one it holds that lacks the words it is
     ranked by scores 0. And a ranking by words (hybrid search's) keeps the rows that hold one of them."""
     import db.rows
-    from db.tables import Field, TableStore, make_schema
 
     store = TableStore(own_db)
     store._create_workspace("w")
@@ -673,7 +665,6 @@ def test_a_table_whose_full_text_index_would_be_named_as_anothers_is_refused(own
 def test_a_schema_change_keeps_the_rows_nulls(own_db):
     """A field that leaves the schema takes its values among the row's undeclared fields whole, nulls inside them too,
     and one that comes in keeps the null a row holds for it: the rows read back as they were written, either way."""
-    from db.tables import Field, TableStore, make_schema
 
     store = TableStore(own_db)
     store._create_workspace("w")
@@ -693,7 +684,6 @@ def test_a_schema_change_keeps_the_rows_nulls(own_db):
 def test_a_schema_change_and_the_writes_to_its_table_wait_for_each_other(own_db, monkeypatch):
     """A schema change copies its table's rows into a new one: it waits for a write under way, whose row is copied,
     and a write that comes meanwhile waits for it, then is checked against the new schema."""
-    import threading
 
     from db.tables import Field, TableError, TableStore, make_schema
 
@@ -755,9 +745,7 @@ def test_a_schema_change_and_the_writes_to_its_table_wait_for_each_other(own_db,
 def test_a_drop_and_the_writes_to_its_table_wait_for_each_other(own_db, monkeypatch):
     """A drop waits for a write under way (a row, or an edge at the table), which would otherwise commit into the
     dropped table and answer that it was stored; a write that comes meanwhile waits for it, and finds the table gone."""
-    import threading
 
-    from db.graph import GraphStore
     from db.schema import NotFound
 
     store = GraphStore(own_db)
@@ -835,9 +823,7 @@ def test_a_drop_and_the_writes_to_its_table_wait_for_each_other(own_db, monkeypa
 def test_a_failed_write_keeps_the_table_it_made_when_another_filled_it_meanwhile(own_db, monkeypatch):
     """A write that fails drops the table it made for its rows, unless another writer's row went in meanwhile: that
     one was told its row is stored, so it stays."""
-    import threading
 
-    from db.graph import GraphStore
     from db.schema import TableError
 
     store = GraphStore(own_db)
@@ -888,7 +874,6 @@ def test_a_failed_write_keeps_the_table_it_made_when_another_filled_it_meanwhile
 def test_a_first_write_that_fails_in_the_database_leaves_no_table(own_db, write):
     """Every first write makes its table as the transaction does: one the database refuses after the table was made
     (a lone surrogate passes the row's checks, and DuckDB cannot store it) drops it again."""
-    from db.tables import TableStore
 
     store = TableStore(own_db)
     store._create_workspace("w")
@@ -905,7 +890,6 @@ def test_a_first_write_that_fails_in_the_database_leaves_no_table(own_db, write)
 def test_a_failed_first_write_keeps_a_table_whose_schema_was_declared_meanwhile(own_db, monkeypatch, write):
     """A write that made its table and then fails drops it again, but not one whose schema an admin declared
     between the two (PUT /_schema answered 200): that table is the admin's now, though it holds no rows."""
-    from db.tables import Field, TableStore, make_schema
 
     store = TableStore(own_db)
     store._create_workspace("w")
@@ -930,9 +914,7 @@ def test_a_failed_first_write_keeps_a_table_whose_schema_was_declared_meanwhile(
 def test_a_write_whose_table_a_failed_write_dropped_meanwhile_makes_it_again(own_db, monkeypatch, write):
     """A write that found its table there, made by another write that then failed and dropped it again before this
     one took its gate, runs again and makes the table, rather than being told it was dropped: nobody dropped it."""
-    import threading
 
-    from db.tables import TableStore
 
     store = TableStore(own_db)
     store._create_workspace("w")
@@ -1129,9 +1111,7 @@ KEEPER = "a test's ledger: change it through its own routes"
 
 def refused(write, keeper=KEEPER):
     """The detail of the Forbidden (403) ``write`` raises, which names ``keeper``."""
-    import asyncio
 
-    from core.errors import Forbidden
 
     with pytest.raises(Forbidden) as caught:
         asyncio.run(write())
@@ -1142,9 +1122,7 @@ def refused(write, keeper=KEEPER):
 def test_a_kept_table_is_written_by_its_keeper_alone(own_db):
     """TableStore.keep: a table named with the prefix, in any workspace, is made and changed by its keeper only.
     Every write path refuses any other writer (/db passes none) with 403 naming the keeper; the keeper's pass."""
-    import asyncio
 
-    from db.graph import GraphStore
     from db.tables import DEFAULT, TableSchema
 
     store = GraphStore(own_db)
@@ -1215,9 +1193,7 @@ def test_a_kept_table_is_written_by_its_keeper_alone(own_db):
 def test_a_managed_workspace_is_written_by_its_store_alone(own_db):
     """The service's own workspaces (TableStore.manage) refuse every write in the store, not only through /db,
     but their store's; one no store of this run declares refuses them all."""
-    import asyncio
 
-    from db.graph import GraphStore
     from db.tables import UNDECLARED, TableSchema
 
     store = GraphStore(own_db)

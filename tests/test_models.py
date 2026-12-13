@@ -8,6 +8,8 @@ from core.config import Config
 from models import BaseModel
 from models.families.generic.transformers_model import TransformersModel, fold_system
 from models.families.vision.fastvlm import FastVLMModel
+from models.contracts import TextGenerationInput
+import sys
 
 
 class Tiny(BaseModel):
@@ -108,7 +110,6 @@ def test_a_model_is_sized_without_importing_torch(monkeypatch, tmp_path):
     name, as torch's would, so the estimate imports no torch (a second, and then torch stays in the process)."""
     import json
     import struct
-    import sys
 
     from models import memory
 
@@ -140,7 +141,6 @@ def test_unload_drops_everything_load_created():
 
 def test_an_unload_imports_no_torch_that_nothing_imported(monkeypatch):
     # Importing it takes a second, which held up the next model's load (tests/test_scheduling.py).
-    import sys
 
     monkeypatch.delitem(sys.modules, "torch", raising=False)
 
@@ -209,8 +209,6 @@ TOOLS = [{"type": "function", "function": {"name": "lookup", "parameters": {"typ
 
 
 def generation(**fields):
-    from models.contracts import TextGenerationInput
-
     return TextGenerationInput(text="x", messages=CHAT, **fields)
 
 
@@ -259,7 +257,6 @@ def test_earlier_tool_calls_reach_the_template_with_object_arguments():
         ]},
         {"role": "tool", "content": "42", "tool_call_id": "c1"},
     ]
-    from models.contracts import TextGenerationInput
 
     chat_model(tokenizer)._render_chat(TextGenerationInput(text="x", messages=history, tools=TOOLS))
     assert tokenizer.seen[2]["tool_calls"] == [
@@ -309,8 +306,6 @@ def test_weights_are_placed_by_accelerate_only_on_cuda(device):
 
 
 def test_greedy_generation_leaves_out_the_sampling_knobs():
-    from models.contracts import TextGenerationInput
-
     assert TextGenerationInput(text="x", temperature=0.2).sampling() == {"do_sample": True, "temperature": 0.2, "top_p": 0.9}
     assert TextGenerationInput(text="x", do_sample=False).sampling() == {"do_sample": False}
 

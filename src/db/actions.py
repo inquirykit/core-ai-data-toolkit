@@ -197,8 +197,9 @@ def _fits(given: Any, kind: dict[str, Any]) -> bool:
 
 
 def _shape(kind: dict[str, Any]) -> str:
-    """What a value ``kind`` takes is, in words: ``integer``, ``list of string``, ``string or number``."""
-    t = kind.get("type")
+    """What a value ``kind`` takes is, in words: ``integer``, ``list of string``, ``string or number``; ``any`` for
+    a schema that is no object (``true``)."""
+    t = kind.get("type") if isinstance(kind, dict) else None
     if t == "array":
         return f"list of {_shape(kind.get('items') or {})}"
     return " or ".join(t) if isinstance(t, list) else str(t or "any")

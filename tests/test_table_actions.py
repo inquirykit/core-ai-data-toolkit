@@ -342,6 +342,7 @@ def NEEDS(**properties):
     ({"params": NEEDS(n={"type": "array", "items": {"type": "string"}}), "set": {"stamps": {"$param": "n"}}},
      "list of integer"),
     ({"params": NEEDS(n={"type": "string"}), "set": {"stamps": {"$param": "n"}}}, "$param n"),
+    ({"params": NEEDS(n={"type": "array", "items": True}), "set": {"title": {"$param": "n"}}}, "list of any"),
 ])
 def test_an_action_that_could_never_run_is_refused_when_saved(client, action, says):
     r = client.put(f"/db/{WS}/posts/_actions", json={"actions": {**ACTIONS, "bad": action}})

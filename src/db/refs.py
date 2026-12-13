@@ -15,8 +15,9 @@ Deletes. The rows whose ref field holds a deleted row's id follow the field's
 ``on_delete``: ``restrict`` (the default) refuses the delete while any are left
 (409); ``unset`` takes the id out (the field null, the id out of its list);
 ``cascade`` deletes them too, and what refers to them in turn. One delete
-changes MAX_CASCADE such rows at most: past that it is refused (413) as it
-reaches them, and the rows that refer are deleted first, in batches. A table that a
+makes MAX_CASCADE such changes at most (a row unset by one ref and deleted by
+another is two): past that it is refused (413) as it reaches them, and the rows
+that refer are deleted first, in batches. A table that a
 ref of another table names cannot be dropped until that field goes or names
 another table; dropping the workspace drops them all.
 
@@ -57,7 +58,8 @@ from .engine import SEQUENCE, Conn, Where, on_long_pool, on_pool, quote
 from .workspaces import Workspaces
 from .schema import EMPTY, NAME, REF, Conflict, Field, TableError, TableSchema, ordered, row_type
 
-# How many rows that refer to deleted ones a delete deletes or changes at most, through every ref and cascade.
+# How many changes a delete makes at most to rows that refer to deleted ones (each step's rows, through every ref and
+# cascade: a row unset by one ref and deleted by another counts twice).
 MAX_CASCADE = 10000
 # How many steps an expanded path takes at most (author.team.lead), and how many rows of one table a step back
 # (``table:field``) gives a row at most.
@@ -203,8 +205,8 @@ class Refs(Workspaces):
             found = self._query(f"SELECT {what} FROM {row_type(workspace, table)} WHERE {self._holding(f)} "
                                 f"LIMIT {left + 1}", {"ids": ids}, db)
             if len(found) > left:
-                raise TooLarge(f"Deleting these rows would delete or change more than {MAX_CASCADE} rows that refer "
-                               f"to them ({table}.{f.name} is {f.on_delete}): delete those first, in batches")
+                raise TooLarge(f"Deleting these rows would make more than {MAX_CASCADE} deletes or changes of rows "
+                               f"that refer to them ({table}.{f.name} is {f.on_delete}): delete those first, in batches")
             left -= len(found)
             return found
 

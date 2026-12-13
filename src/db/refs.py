@@ -143,16 +143,21 @@ class Refs(Workspaces):
     def _dangling(self, db: Conn, workspace: str, table: str, f: Field,
                   ids: Sequence[str] | None = None) -> list[dict[str, Any]]:
         """Up to three (id, v) of the table's rows (those of ``ids``, or all) whose ref field ``f`` holds an id
-        ``v`` its table has no row of."""
-        col, params = quote(f.name), {}
+        ``v`` its table has no row of. A write's ids (``ids``) are looked up by their values: DuckDB finds up to 50
+        values of ``id = ANY`` in the table's index, where a join reads the whole table (about 50 ms at 10M rows)."""
+        col = quote(f.name)
         held = f"unnest({col})" if f.list else col
-        among = ""
         if ids is not None:
-            among, params["ids"] = " AND id = ANY($ids)", list(ids)
+            rows = self._query(f"SELECT id, {held} AS v FROM {row_type(workspace, table)} "
+                               f"WHERE {col} IS NOT NULL AND id = ANY($ids)", {"ids": list(ids)}, db)
+            values = list({r["v"] for r in rows})
+            there = {r["id"] for r in self._query(f"SELECT id FROM {row_type(workspace, f.to)} "
+                                                  "WHERE id = ANY($values)", {"values": values}, db)}
+            return sorted((r for r in rows if r["v"] not in there), key=lambda r: r["id"])[:3]
         return self._query(
             f"SELECT id, v FROM (SELECT id, {held} AS v FROM {row_type(workspace, table)} WHERE {col} IS NOT NULL"
-            f"{among}) AS w WHERE NOT EXISTS (SELECT 1 FROM {row_type(workspace, f.to)} AS r WHERE r.id = w.v) "
-            "ORDER BY id LIMIT 3", params, db)
+            f") AS w WHERE NOT EXISTS (SELECT 1 FROM {row_type(workspace, f.to)} AS r WHERE r.id = w.v) "
+            "ORDER BY id LIMIT 3", None, db)
 
     def _check_ref_rows(self, db: Conn, workspace: str, table: str, old: TableSchema, new: TableSchema) -> None:
         """TableError, naming a few rows, when a ref field the schema change adds (or points elsewhere) holds ids

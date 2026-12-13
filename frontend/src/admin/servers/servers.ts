@@ -21,8 +21,6 @@ export type Provider = Schemas["Provider"];
 /** POST /admin/model-servers/probe */
 export type ModelServerProbe = Schemas["ModelServerProbe"];
 
-/** What the section shows, the entries and the providers (GET /admin/model-servers): what every change here changes. */
-
 // ------------------------------------------------------------------ hash
 export type ServersLocation =
   | { view: "overview" }

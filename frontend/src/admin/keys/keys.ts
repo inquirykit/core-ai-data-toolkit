@@ -186,7 +186,7 @@ export const keyStatus = (state: KeyState): Status => STATES[state];
 
 export const STATE_OPTIONS = (Object.keys(STATES) as KeyState[]).map((value) => ({ value, label: STATES[value].label }));
 
-/** When a key expires, in words: "never", "in 3.0 d", or how long ago it did. */
+/** When a key expires, in words: "Never", "in 3 d", or how long ago it did. */
 export function expiryText(key: Pick<ClientKey, "expires_at">, now = Date.now() / 1000): string {
   if (key.expires_at == null) return "Never";
   const left = key.expires_at - now;

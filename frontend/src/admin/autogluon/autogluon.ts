@@ -5,6 +5,7 @@
 // kind's job params from the form.
 
 import type { Schemas } from "../../shared/api";
+import { parseHash } from "../../shared/browser";
 import { withoutFields } from "../../shared/form-schema";
 import type { Job } from "../../shared/types";
 
@@ -25,9 +26,9 @@ export const KIND_LABEL: Record<Kind, string> = { tabular: "Tabular", timeseries
 export type AutoGluonLoc = { page: "list" } | { page: "new"; from: string | null } | { page: "predictor"; id: string };
 
 export function autogluonFromHash(hash: string): AutoGluonLoc {
-  const [, part] = hash.replace(/^#\/?/, "").split("?")[0].split("/");
+  const { parts: [, part], params } = parseHash(hash);
   if (!part) return { page: "list" };
-  if (part === "new") return { page: "new", from: new URLSearchParams(hash.split("?")[1] ?? "").get("from") };
+  if (part === "new") return { page: "new", from: params.get("from") };
   return { page: "predictor", id: part };
 }
 

@@ -55,7 +55,6 @@ export const compareHref = (dataset: string, a: string, b: string): string =>
 // ------------------------------------------------------------------- loads
 // The keys the section's loads are cached under, each a prefix of every load of its kind: what a write invalidates.
 
-/** The datasets, with their counts and label choices (GET /admin/datasets). */
 /** A dataset's own load, with its runs; then the dataset's ID. */
 export const DATASET = ["evals", "dataset"] as const;
 /** A page of a dataset's examples. */

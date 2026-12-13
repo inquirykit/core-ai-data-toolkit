@@ -15,8 +15,6 @@ import { dataHash } from "../data/data";
 import { fmtSteps, newSpec, PRESETS, readiness, remoteHash, sentSpec, type EditedSpec, type RemoteInfo, type RemoteSpec, type RemoteTest } from "./remotes";
 import { REMOTES } from "../../shared/keys";
 
-/** The list the section finds the remote shown in (GET /remotes): what a save or a delete changes. */
-
 /**
  * How the editor lays out and words a remote's fields, beyond what its schema (RemoteSpec) says. While a bucket
  * names the remote, its scheme and options (where the copies are) are read-only, as the server refuses a change; so is

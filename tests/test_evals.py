@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 import hashlib
 import json
 import time
@@ -990,6 +991,25 @@ async def run_to_the_end(runner, tasks, run_id, until=("succeeded", "cancelled",
     return await runner.run(run_id)
 
 
+class FakeManager:
+    """A model manager that answers each request "ok", after ``on_ask(text)`` (which may wait or raise), through the
+    real gate (``width``) over its ``parallel``; ``asked`` holds the texts it answered."""
+
+    width = ModelManager.width
+
+    def __init__(self, on_ask=None, parallel=32):
+        self.on_ask, self.parallel, self.asked = on_ask, parallel, []
+
+    def parallelism(self, model_id, task):
+        return self.parallel
+
+    async def run_inference(self, model_id, task, request):
+        if self.on_ask is not None:
+            await self.on_ask(request["text"])
+        self.asked.append(request["text"])
+        return {"result": {"text": "ok"}}
+
+
 def test_a_run_cancelled_while_queued_is_reported_once(own_db):
     class Hooks:
         sent = []
@@ -1026,19 +1046,6 @@ def test_one_trace_added_by_several_at_once_is_copied_once(own_db):
 
 
 def test_a_resumed_run_skips_the_examples_it_answered(own_db):
-    class Manager:
-        width = ModelManager.width  # the real gate, over this fake's parallelism
-
-        def __init__(self):
-            self.asked = []
-
-        def parallelism(self, model_id, task):
-            return 32
-
-        async def run_inference(self, model_id, task, request):
-            self.asked.append(request["text"])
-            return {"result": {"text": "ok"}}
-
     async def scenario():
         store = eval_store(own_db)
         run = await a_run(store)
@@ -1046,7 +1053,7 @@ def test_a_resumed_run_skips_the_examples_it_answered(own_db):
         first = (await store.example_page(run["dataset_id"], 1, None))[0][0]
         await store.add_items(run["id"], [{"example_id": first["id"], "output": {"text": "ok"}, "status": "ok",
                                            "duration_ms": 1.0, "cold": False}])
-        manager, tasks = Manager(), task_runner(own_db)
+        manager, tasks = FakeManager(), task_runner(own_db)
         runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks))
         return manager.asked, await run_to_the_end(runner, tasks, run["id"])
 
@@ -1058,15 +1065,6 @@ def test_a_run_answers_the_side_of_the_share_it_was_made_with(own_db):
     """A run resumed after its dataset's share changed answers the side it was made for, not the side now; a side
     with no examples fails the run."""
 
-    class Manager:
-        width = ModelManager.width
-
-        def parallelism(self, model_id, task):
-            return 32
-
-        async def run_inference(self, model_id, task, request):
-            return {"result": {"text": "ok"}}
-
     async def scenario():
         store = eval_store(own_db)
         dataset = await store.create_dataset("d")
@@ -1076,7 +1074,7 @@ def test_a_run_answers_the_side_of_the_share_it_was_made_with(own_db):
         run = await store.create_run(dataset["id"], {"model_id": "m", "task": "t", "split": "test"})
         await store.update_dataset(dataset["id"], test_share=0.1)
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks))
+        runner = RunExecutor(store, manager=FakeManager(), tasks=tasks, scheduler=Scheduler(tasks))
         ended = await run_to_the_end(runner, tasks, run["id"])
         empty = await store.create_dataset("empty")
         await store.add_examples(empty["id"], [{"input": {"text": "only"}}])
@@ -1097,24 +1095,16 @@ def test_a_run_answers_every_example_though_one_goes_meanwhile(own_db, monkeypat
     monkeypatch.setattr("evals.store.EXAMPLE_PAGE", 4)
     monkeypatch.setattr("evals.runner.RUN_PAGE", 2)
     store = eval_store(own_db)
+    going = []  # (dataset, example): deleted as the run asks its first example
 
-    class Manager:
-        width = ModelManager.width  # the real gate, over this fake's parallelism
-        going = None  # (dataset, example): deleted as the run asks its first example
-
-        def parallelism(self, model_id, task):
-            return 32
-
-        async def run_inference(self, model_id, task, request):
-            if self.going is not None:
-                going, self.going = self.going, None
-                await store.delete_example(*going)
-            return {"result": {"text": "ok"}}
+    async def delete_once(text):
+        if going:
+            await store.delete_example(*going.pop())
 
     async def scenario():
         run = await a_run(store, 8)
-        manager, tasks = Manager(), task_runner(own_db)
-        manager.going = (run["dataset_id"], (await store.example_page(run["dataset_id"], 1, None))[0][0]["id"])
+        manager, tasks = FakeManager(delete_once), task_runner(own_db)
+        going.append((run["dataset_id"], (await store.example_page(run["dataset_id"], 1, None))[0][0]["id"]))
         runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks))
         return await run_to_the_end(runner, tasks, run["id"]), await answers(store, run["id"])
 
@@ -1310,42 +1300,30 @@ async def until_status(tasks, id, status, timeout=10.0):
 
 
 def test_a_run_the_service_stopped_under_goes_on_by_itself(own_db):
-    class Manager:
-        width = ModelManager.width  # the real gate, over this fake's parallelism
-
-        def parallelism(self, model_id, task):
-            return 32
-
-        def __init__(self, stall_on=None):
-            self.stall_on = stall_on
-            self.answered = []
-
-        async def run_inference(self, model_id, task, request):
-            if request["text"] == self.stall_on:
-                await asyncio.sleep(30)
-            self.answered.append(request["text"])
-            return {"result": {"text": "ok"}}
+    async def stall_on_q1(text):
+        if text == "q1":
+            await asyncio.sleep(30)
 
     async def scenario():
         store = eval_store(own_db)
         run = await a_run(store)
         # The first service answers q0 and q2 (a page goes at once), then stops while it works on q1.
         tasks = task_runner(own_db)
-        first = Manager(stall_on="q1")
+        first = FakeManager(stall_on_q1)
         runner = RunExecutor(store, manager=first, tasks=tasks, scheduler=Scheduler(tasks))
         await runner.submit(run["id"])
         await tasks.start()
-        await until_async(lambda: len(first.answered) == 2, 4, lambda: f"answered {first.answered}")
+        await until_async(lambda: len(first.asked) == 2, 4, lambda: f"answered {first.asked}")
         await tasks.stop()
         stopped, items = (await runner.run(run["id"]))["status"], await answers(store, run["id"])
         # The next one goes on from there.
         tasks = task_runner(own_db)
-        second = Manager()
+        second = FakeManager()
         RunExecutor(store, manager=second, tasks=tasks, scheduler=Scheduler(tasks))
         await tasks.start()
         await until_async(lambda: run_is(tasks, "succeeded", run_id=run["id"]), 4, "the run never went on")
         await tasks.stop()
-        return stopped, items, second.answered, await store.run(run["id"])
+        return stopped, items, second.asked, await store.run(run["id"])
 
     stopped, items, asked_again, run = asyncio.run(scenario())
     # The answers in when it stopped were kept; only the one in flight was asked again.
@@ -1374,22 +1352,15 @@ def test_a_run_sends_its_examples_a_page_at_a_time_so_they_share_forward_passes(
 
 
 def test_cancelling_a_run_drops_the_requests_of_its_page_still_waiting(own_db):
-    class Manager:
-        width = ModelManager.width  # the real gate, over this fake's parallelism
-
-        def parallelism(self, model_id, task):
-            return 32
-
-        async def run_inference(self, model_id, task, request):
-            if request["text"] != "q0":
-                await asyncio.sleep(30)
-            return {"result": {"text": "ok"}}
+    async def stall_but_q0(text):
+        if text != "q0":
+            await asyncio.sleep(30)
 
     async def scenario():
         store = eval_store(own_db)
         run = await a_run(store, 5)
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks))
+        runner = RunExecutor(store, manager=FakeManager(stall_but_q0), tasks=tasks, scheduler=Scheduler(tasks))
         await runner.submit(run["id"])
         await tasks.start()
         await until_async(lambda: run_is(tasks, "running", run_id=run["id"]), 5, "the run never started")
@@ -1437,23 +1408,14 @@ def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_is_trie
     is queued again for a retry, as a workflow's is (ON_BUSY), and goes on from what it answered."""
     from tasks.runner import ON_BUSY
 
-    class Manager:
-        width = ModelManager.width  # the real gate, over this fake's parallelism
-
-        busy = True
-
-        def parallelism(self, model_id, task):
-            return 32
-
-        async def run_inference(self, model_id, task, request):
-            if self.busy and request["text"] == "q2":
-                raise CapacityError("No room for another model (max_memory_gb) and every loaded model is busy")
-            return {"result": {"text": "ok"}}
+    async def no_room_for_q2(text):
+        if text == "q2":
+            raise CapacityError("No room for another model (max_memory_gb) and every loaded model is busy")
 
     async def scenario():
         store = eval_store(own_db)
         run = await a_run(store, 5)
-        manager = Manager()
+        manager = FakeManager(no_room_for_q2)
         tasks = task_runner(own_db)
         runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks))
         await runner.submit(run["id"])
@@ -1468,7 +1430,7 @@ def test_a_run_the_service_has_no_room_for_stops_keeping_its_answers_and_is_trie
         kept = await answers(store, run["id"])
         # A resume brings its retry forward: the answers kept are skipped, the refused one is asked again. One asked
         # again before it starts (here nothing starts it: as when its kind is full) finds it on its way.
-        manager.busy = False
+        manager.on_ask = None
         tasks = task_runner(own_db)
         runner = RunExecutor(store, manager=manager, tasks=tasks, scheduler=Scheduler(tasks))
         await runner.resume(run["id"])
@@ -1493,20 +1455,11 @@ def test_a_run_a_rate_limit_stops_mid_page_ends_while_each_try_keeps_answers(own
     monkeypatch.setattr(runner_module, "RUN_PAGE", 4)
     monkeypatch.setattr(tasks_store, "retry_delay", lambda row: 0.01)
 
-    class Manager:
-        width = ModelManager.width
+    calls = itertools.count(1)
 
-        def __init__(self):
-            self.calls = 0
-
-        def parallelism(self, model_id, task):
-            return 1
-
-        async def run_inference(self, model_id, task, request):
-            self.calls += 1
-            if self.calls % 3 == 0:
-                raise CapacityError("busy")
-            return {"result": {"text": "ok"}}
+    async def every_third_busy(text):
+        if next(calls) % 3 == 0:
+            raise CapacityError("busy")
 
     examples = 40  # twenty tries of two answers: far past ON_BUSY's three retries
 
@@ -1514,7 +1467,8 @@ def test_a_run_a_rate_limit_stops_mid_page_ends_while_each_try_keeps_answers(own
         store = eval_store(own_db)
         run = await a_run(store, examples)
         tasks = task_runner(own_db)
-        runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks))
+        runner = RunExecutor(store, manager=FakeManager(every_third_busy, parallel=1), tasks=tasks,
+                             scheduler=Scheduler(tasks))
         await runner.submit(run["id"])
         await tasks.start()
         await until_async(lambda: run_is(tasks, "succeeded", "failed", run_id=run["id"]), 10, "the run never ended")
@@ -1654,18 +1608,8 @@ def test_what_a_run_is_comes_from_its_row_and_its_two_tasks(run_task, judge, sta
 
 def answering_executor(own_db):
     """A run executor over a store and a task queue of their own whose model answers every example "ok"."""
-
-    class Manager:
-        width = ModelManager.width
-
-        def parallelism(self, model_id, task):
-            return 32
-
-        async def run_inference(self, model_id, task, request):
-            return {"result": {"text": "ok"}}
-
     store, tasks = eval_store(own_db), task_runner(own_db)
-    runner = RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks))
+    runner = RunExecutor(store, manager=FakeManager(), tasks=tasks, scheduler=Scheduler(tasks))
     runner.local_client = lambda priority: None
     return store, tasks, runner
 
@@ -1787,22 +1731,16 @@ def test_a_run_whose_model_is_no_longer_allowed_stops(own_db):
     for a workflow, not an error of every example after it."""
     from core.errors import Forbidden
 
-    class Manager:
-        width = ModelManager.width
-
-        def parallelism(self, model_id, task):
-            return 32
-
-        async def run_inference(self, model_id, task, request):
-            if request["text"] == "q2":
-                raise Forbidden("model_id is not in ALLOWED_MODELS")
-            return {"result": {"text": "ok"}}
+    async def refuse_q2(text):
+        if text == "q2":
+            raise Forbidden("model_id is not in ALLOWED_MODELS")
 
     async def scenario():
         store = eval_store(own_db)
         run = await a_run(store, 5)
         tasks = task_runner(own_db)
-        ended = await run_to_the_end(RunExecutor(store, manager=Manager(), tasks=tasks, scheduler=Scheduler(tasks)), tasks, run["id"])
+        ended = await run_to_the_end(RunExecutor(store, manager=FakeManager(refuse_q2), tasks=tasks,
+                                                 scheduler=Scheduler(tasks)), tasks, run["id"])
         return ended, await answers(store, run["id"])
 
     run, items = asyncio.run(scenario())

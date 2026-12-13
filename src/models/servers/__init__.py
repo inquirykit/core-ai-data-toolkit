@@ -1,15 +1,8 @@
 """
 Models served by OpenAI-compatible servers, each entry by its one backend.
 
-Every model in MODEL_SERVERS_FILE, or saved from /admin (entries.py), names
-its backend: a server that already runs (a ``url``, or a ``provider`` such as
-Ollama or LM Studio), a server this service starts (a ``cmd``: mlx_vlm.server,
-vllm serve, llama-server..., or an ``engine`` the file sets up once, filled in
-per entry), a Hub model run in this process (``hub``), or another model it is a
-name for (``same``). A
-task the OpenAI API lacks (a classifier, token classification) takes a hub
-backend: its entry is a stable name for a model run here, a classifier a job
-trained (``trained:<job id>``) too.
+Every model in MODEL_SERVERS_FILE, or saved from /admin, names its backend: the
+kinds, and which tasks each serves, are in entries.py.
 
 When the model loads, ``ServerModel.resolve`` probes the backend, so a load
 that cannot work is refused at once, as NoBackend (503) saying why:

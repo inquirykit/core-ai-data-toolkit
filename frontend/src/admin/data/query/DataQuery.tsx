@@ -8,7 +8,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, Spline, Table2, Waypoints, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAction } from "../../../shared/action";
@@ -18,7 +18,7 @@ import { CodeEditor, type CodeEditorHandle } from "../../../shared/code-editor";
 import { Field, Notice, Segmented, SelectField } from "../../../shared/components";
 import { fmtMs, plural } from "../../../shared/format";
 import { readLocal, writeLocal } from "../../../shared/storage";
-import { dataHash, type Workspace, type QueryRow } from "../data";
+import type { Workspace, QueryRow } from "../data";
 import {
   edgeTypeQuery,
   parseParams,
@@ -34,6 +34,7 @@ import {
 } from "./queries";
 import { graphFromRows } from "../graph/graph";
 import { ResultTable } from "../views/ViewDisplay";
+import { PageTitle } from "../PageTitle";
 
 // sigma.js and graphology load only when a graph query's page opens.
 const GraphView = lazyPart(() => import("../graph/GraphView"));
@@ -157,13 +158,7 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
   return (
     <Card className="min-w-0 gap-4">
       <CardHeader>
-        <CardTitle className="flex items-center gap-1.5 font-mono text-lg">
-          <a className="text-muted-foreground hover:text-foreground" href={dataHash({ workspace: workspace.name })}>
-            {workspace.name}
-          </a>
-          <span className="text-muted-foreground">/</span>
-          <span className="font-sans">{page.title}</span>
-        </CardTitle>
+        <PageTitle workspace={workspace.name}>{page.title}</PageTitle>
         <CardDescription>
           {kind === "graph" ? (
             <>

@@ -42,6 +42,7 @@ import {
   type ParamValues,
   type ViewInfo,
 } from "./views";
+import { PageTitle } from "../PageTitle";
 
 // Tailwind finds class names whole in the source: each width's, written out.
 const SPANS: Record<number, string> = {
@@ -91,14 +92,10 @@ export function DashboardPage({ workspace, name, values }: { workspace: Workspac
     <div className="grid min-w-0 gap-5">
       <Card className="min-w-0 gap-4">
         <CardHeader>
-          <CardTitle className="flex min-w-0 flex-wrap items-center gap-1.5 text-lg">
-            <a className="font-mono text-muted-foreground hover:text-foreground" href={dataHash({ workspace: ws })}>
-              {ws}
-            </a>
-            <span className="text-muted-foreground">/</span>
+          <PageTitle workspace={ws}>
             <LayoutDashboard className="size-4 text-muted-foreground" aria-hidden="true" />
             <span className="truncate">{board?.title || (isNew ? "New dashboard" : name)}</span>
-          </CardTitle>
+          </PageTitle>
           <CardDescription>
             {board?.description ? `${board.description} ` : ""}
             {refreshLabel(board?.refresh_s)}.

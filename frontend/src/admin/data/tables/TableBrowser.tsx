@@ -13,7 +13,7 @@ import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, LoaderCircle, Network, Plus, RotateCw, Search, SquareTerminal, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAction } from "../../../shared/action";
 import { useApi, queryString } from "../../../shared/api";
@@ -36,6 +36,7 @@ import { BucketBadge, KeptBadge, NoRelationships } from "../DataWorkspace";
 import { ActionsEditor, RowActions } from "./DataActions";
 import { SchemaEditor } from "./DataSchema";
 import { PAGE_SIZES, Pager, useCursorPages } from "../../layout";
+import { PageTitle } from "../PageTitle";
 
 export function TableBrowser(props: {
   /** The workspace the table is in, as listed */
@@ -104,13 +105,9 @@ export function TableBrowser(props: {
   return (
     <Card className="min-w-0 gap-4">
       <CardHeader>
-        <CardTitle className="flex min-w-0 items-center gap-1.5 font-mono text-lg">
-          <a className="min-w-0 truncate text-muted-foreground hover:text-foreground" href={dataHash({ workspace })} title={workspace}>
-            {workspace}
-          </a>
-          <span className="text-muted-foreground">/</span>
-          {table}
-        </CardTitle>
+        <PageTitle workspace={workspace}>
+          <span className="font-mono">{table}</span>
+        </PageTitle>
         <CardDescription className="flex items-center gap-2">
           {bucket ? plural(info?.count ?? 0, "file") : `${fmtInt(info?.count ?? 0)} rows`}
           {loading && <LoaderCircle className="size-3.5 animate-spin" aria-label="Loading" />}

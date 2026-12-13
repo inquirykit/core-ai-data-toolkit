@@ -6,7 +6,7 @@ import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Network, RotateCw, Spline } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useAction } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
 import { CodeBlock, ConfirmButton, CopyButton, Notice } from "../../../shared/components";
@@ -15,6 +15,7 @@ import { dataHash, WORKSPACE_CHANGED, type Workspace } from "../data";
 import { joinLabel } from "./edges";
 import { EdgeRows } from "./DataGraphRows";
 import { key } from "../../../shared/api";
+import { PageTitle } from "../PageTitle";
 
 /** GET /db/{ws}/_edges, keyed under the workspace's edge loads: the workspace page and every edge type page read it. */
 export function useEdgeTypes(workspace: string) {
@@ -50,14 +51,10 @@ export function EdgeTypeBrowser(props: { workspace: Workspace; type: string }) {
   return (
     <Card className="min-w-0 gap-4">
       <CardHeader>
-        <CardTitle className="flex items-center gap-1.5 font-mono text-lg">
-          <a className="text-muted-foreground hover:text-foreground" href={dataHash({ workspace })}>
-            {workspace}
-          </a>
-          <span className="text-muted-foreground">/</span>
+        <PageTitle workspace={workspace}>
           <Spline className="size-4 text-muted-foreground" aria-hidden="true" />
-          {type}
-        </CardTitle>
+          <span className="font-mono">{type}</span>
+        </PageTitle>
         <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{plural(count, "relationship")}</span>
           {detail && detail.joins.length > 0 && (

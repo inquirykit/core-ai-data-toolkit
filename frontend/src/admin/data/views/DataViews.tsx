@@ -46,6 +46,7 @@ import {
   type ViewSpec,
 } from "./views";
 import { key } from "../../../shared/api";
+import { PageTitle } from "../PageTitle";
 
 /** The pages' loads of a workspace's views and dashboards, and the views' runs: what saving or deleting one changes. */
 export const VIEWS_CHANGED = [
@@ -150,14 +151,10 @@ export function ViewPage({ workspace, name, values }: { workspace: Workspace; na
     <div className="grid min-w-0 gap-5">
       <Card className="min-w-0 gap-4">
         <CardHeader>
-          <CardTitle className="flex min-w-0 flex-wrap items-center gap-1.5 text-lg">
-            <a className="font-mono text-muted-foreground hover:text-foreground" href={dataHash({ workspace: ws })}>
-              {ws}
-            </a>
-            <span className="text-muted-foreground">/</span>
+          <PageTitle workspace={ws}>
             <span className="truncate">{title}</span>
             {spec?.label && <span className="font-mono text-sm font-normal text-muted-foreground">{name}</span>}
-          </CardTitle>
+          </PageTitle>
           <CardDescription>
             {spec?.description ??
               (isNew

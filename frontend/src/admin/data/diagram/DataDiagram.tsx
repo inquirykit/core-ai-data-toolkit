@@ -22,7 +22,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "../../../shared/flow.css";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useApi } from "../../../shared/api";
 import { errorText } from "../../../shared/query";
 import { Notice } from "../../../shared/components";
@@ -30,6 +30,7 @@ import { plural } from "../../../shared/format";
 import { dataHash, fieldTypeLabel, type FieldInfo, type TableInfo, type Workspace } from "../data";
 import { BucketBadge, KeptBadge } from "../DataWorkspace";
 import { BOX, boxRows, diagramLinks, MAX_FIELDS, placeTables, type DiagramLink } from "./diagram";
+import { PageTitle } from "../PageTitle";
 
 type TableBox = Node<{ table: TableInfo; loops: string[] }, "table">;
 type Line = Edge<{ hash: string }>;
@@ -61,13 +62,7 @@ export function WorkspaceDiagram({ workspace }: { workspace: Workspace }) {
   return (
     <Card className="min-w-0 gap-4">
       <CardHeader>
-        <CardTitle className="flex items-center gap-1.5 font-mono text-lg">
-          <a className="text-muted-foreground hover:text-foreground" href={dataHash({ workspace: name })}>
-            {name}
-          </a>
-          <span className="text-muted-foreground">/</span>
-          <span className="font-sans">Diagram</span>
-        </CardTitle>
+        <PageTitle workspace={name}>Diagram</PageTitle>
         <CardDescription>
           {plural(workspace.tables.length, "table")} with their declared fields; {plural(refs, "table ref")}, each a line from its field to the table
           whose rows it names, and the relationships joining their rows, dashed. A table opens its rows, a line its schema or its relationship.

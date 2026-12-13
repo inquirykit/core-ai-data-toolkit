@@ -125,20 +125,6 @@ def test_made_ids_are_uuid7_in_creation_order(client, app_ns):
     assert ids(client.get("/db/app/log")) == made
 
 
-def test_made_ids_are_uuid7_before_python_3_14_too(client, app_ns, monkeypatch):
-    """uuid.uuid7 is new in Python 3.14; the service runs on 3.11 and makes them itself there."""
-    import time
-    import uuid
-
-    monkeypatch.delattr(uuid, "uuid7", raising=False)
-    made = []
-    for i in range(3):
-        made.append(client.post("/db/app/log_old", json={"i": i}).json()["id"])
-        time.sleep(0.002)
-    assert all(len(i) == 32 and uuid.UUID(i).version == 7 and uuid.UUID(i).variant == uuid.RFC_4122 for i in made)
-    assert ids(client.get("/db/app/log_old")) == made
-
-
 def test_bulk_routes(client, app_ns):
     rows = [{"id": f"b{i}", "i": i} for i in range(5)]
     assert client.put("/db/app/bulk/_bulk", json={"rows": rows}).status_code == 204

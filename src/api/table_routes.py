@@ -29,8 +29,6 @@ Path segments and query parameters starting with ``_`` belong to the API
 with one.
 """
 
-import os
-import time
 import uuid
 from typing import Annotated, Any, Literal
 from collections.abc import Iterable
@@ -260,17 +258,6 @@ def _filters(request: Request, allowed: set) -> Filters:
 
 def _offset(cursor: str | None) -> int:
     return 0 if cursor is None else decode_cursor(cursor)
-
-
-def _uuid7() -> str:
-    """A UUIDv7 as 32 hex digits: Python 3.14's, or one made the same way on an older Python (RFC 9562: the time
-    in milliseconds, then random bits), where rows made within the same millisecond may sort either way."""
-    if hasattr(uuid, "uuid7"):
-        return uuid.uuid7().hex
-    raw = bytearray((time.time_ns() // 1_000_000).to_bytes(6, "big") + os.urandom(10))
-    raw[6] = 0x70 | (raw[6] & 0x0F)  # the version, 7
-    raw[8] = 0x80 | (raw[8] & 0x3F)  # the RFC's variant
-    return raw.hex()
 
 
 def _with_id(row: Row, row_id: str) -> Row:
@@ -719,7 +706,7 @@ async def insert_row(store: deps.Tables, request: Request, response: Response, w
     """Add a row; 409 if its id is taken. Without an id it gets a UUIDv7 (32 hex digits): unique, and
     in creation order, so the default sort by id lists rows oldest first and the id index grows at its end.
     A vector field with a model is embedded from the row's text (a row does not send it: 400)."""
-    row = {"id": _uuid7(), **row} if "id" not in row else row
+    row = {"id": uuid.uuid7().hex, **row} if "id" not in row else row
     created = await store.insert(workspace, table, row)
     response.headers["Location"] = str(request.url_for("get_row", workspace=workspace, table=table, row_id=created["id"]))
     return created
@@ -831,7 +818,7 @@ async def run_create_action(store: deps.Tables, request: Request, response: Resp
     it. Without an id in ``set`` it gets a UUIDv7, as an insert does; 409 if its id is taken (an id from a parameter
     makes a row once: a vote of one voter). 404 for no such action, 400 for a bad parameter, naming it, and for an
     action that changes a row (POST .../{row_id}/_actions/{name})."""
-    created = await store.create_by(workspace, table, name, body.params if body else {}, _uuid7())
+    created = await store.create_by(workspace, table, name, body.params if body else {}, uuid.uuid7().hex)
     response.headers["Location"] = str(request.url_for("get_row", workspace=workspace, table=table, row_id=created["id"]))
     return created
 

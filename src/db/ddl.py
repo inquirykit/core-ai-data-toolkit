@@ -393,6 +393,12 @@ class Ddl(Workspaces):
             old = self._schema(workspace, table)
             # Whether a table is a graph table is settled when it is made; its actions change on their own.
             new = replace(new, graph=old.graph, actions=old.actions)
+            # The same schema needs no copy of the rows; fields in another order do, as the columns follow them. It is
+            # kept as a new object all the same: a failed first write keeps its table when its schema is not the one
+            # it made (``_making``).
+            if new == old and list(new.fields) == list(old.fields):
+                self._schemas[workspace][table] = new
+                return new
             check_adds(new.actions, new)
             if new.bucket and not old.bucket and (old != replace(EMPTY, graph=old.graph)
                                                   or self._count(workspace, table)):

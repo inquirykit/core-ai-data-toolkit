@@ -703,6 +703,35 @@ def test_a_schema_change_keeps_the_rows_nulls(own_db):
     assert [store._get("w", "t", r["id"]) for r in rows] == rows
 
 
+def test_a_schema_put_that_changes_nothing_copies_no_rows(own_db):
+    """The same schema put again leaves the table as it is; the same fields in another order rebuild it."""
+    store = TableStore(own_db)
+    store._create_workspace("w")
+    store._set_schema("w", "t", make_schema([Field("a", "string"), Field("b", "integer")]))
+    store._upsert("w", "t", {"id": "r", "a": "x", "b": 1})
+
+    def oid():
+        return store._one("SELECT table_oid FROM duckdb_tables() WHERE schema_name = 'w' AND table_name = 't'")
+
+    before = oid()
+    store._set_schema("w", "t", make_schema([Field("a", "string"), Field("b", "integer")]))
+    assert oid() == before
+    store._set_schema("w", "t", make_schema([Field("b", "integer"), Field("a", "string")]))
+    assert oid() != before
+    assert store._get("w", "t", "r") == {"id": "r", "a": "x", "b": 1}
+
+
+def test_a_schema_put_that_changes_nothing_still_keeps_a_failed_first_writes_table(own_db):
+    """A failed first write drops the table it made unless a schema was put meanwhile, an unchanged one too."""
+    store = TableStore(own_db)
+    store._create_workspace("w")
+    with pytest.raises(RuntimeError):
+        with store._making("w", ["fresh"], []):
+            store._set_schema("w", "fresh", make_schema([]))
+            raise RuntimeError
+    assert store._has("w", "fresh")
+
+
 def test_a_schema_change_and_the_writes_to_its_table_wait_for_each_other(own_db, monkeypatch):
     """A schema change copies its table's rows into a new one: it waits for a write under way, whose row is copied,
     and a write that comes meanwhile waits for it, then is checked against the new schema."""

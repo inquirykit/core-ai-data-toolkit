@@ -14,7 +14,9 @@ together.
 Deletes. The rows whose ref field holds a deleted row's id follow the field's
 ``on_delete``: ``restrict`` (the default) refuses the delete while any are left
 (409); ``unset`` takes the id out (the field null, the id out of its list);
-``cascade`` deletes them too, and what refers to them in turn. A table that a
+``cascade`` deletes them too, and what refers to them in turn. One delete
+changes MAX_CASCADE such rows at most: past that it is refused (413) as it
+reaches them, and the rows that refer are deleted first, in batches. A table that a
 ref of another table names cannot be dropped until that field goes or names
 another table; dropping the workspace drops them all.
 
@@ -55,6 +57,8 @@ from .engine import SEQUENCE, Conn, Where, on_long_pool, on_pool, quote
 from .workspaces import Workspaces
 from .schema import EMPTY, NAME, REF, Conflict, Field, TableError, TableSchema, ordered, row_type
 
+# How many rows that refer to deleted ones a delete deletes or changes at most, through every ref and cascade.
+MAX_CASCADE = 10000
 # How many steps an expanded path takes at most (author.team.lead), and how many rows of one table a step back
 # (``table:field``) gives a row at most.
 EXPAND_DEPTH = 3
@@ -190,19 +194,32 @@ class Refs(Workspaces):
             return
         gone = {table: list(dict.fromkeys(ids)) for table, ids in deleted.items() if ids and table in joined}
         cascading = dict(gone)
+        left = MAX_CASCADE
+
+        def reached(table: str, f: Field, ids: list[str], what: str) -> list[dict[str, Any]]:
+            """What the step reaches (``what`` of the rows holding ``ids``), within the rows the delete may still
+            change: TooLarge past them, before they are read or written."""
+            nonlocal left
+            found = self._query(f"SELECT {what} FROM {row_type(workspace, table)} WHERE {self._holding(f)} "
+                                f"LIMIT {left + 1}", {"ids": ids}, db)
+            if len(found) > left:
+                raise TooLarge(f"Deleting these rows would delete or change more than {MAX_CASCADE} rows that refer "
+                               f"to them ({table}.{f.name} is {f.on_delete}): delete those first, in batches")
+            left -= len(found)
+            return found
+
         while cascading:
             more: dict[str, list[str]] = {}
             for target, ids in cascading.items():
                 for table, f in self._referrers(workspace, target):
                     t = row_type(workspace, table)
                     if f.on_delete == "cascade":
-                        hit = [r["id"] for r in self._query(f"SELECT id FROM {t} WHERE {self._holding(f)}",
-                                                            {"ids": ids}, db)]
+                        hit = [r["id"] for r in reached(table, f, ids, "id")]
                         if hit:
                             self._delete_ids(db, workspace, table, hit)
                             more.setdefault(table, []).extend(hit)
                             gone.setdefault(table, []).extend(hit)
-                    elif f.on_delete == "unset":
+                    elif f.on_delete == "unset" and reached(table, f, ids, "1"):
                         # The rows changed take a new write number, as any write gives them (rows.py).
                         col = quote(f.name)
                         value = f"list_filter({col}, lambda _id: NOT list_contains($ids, _id))" if f.list else "NULL"

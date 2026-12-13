@@ -114,6 +114,29 @@ def test_a_delete_follows_the_refs_on_delete(client, shop):
     assert client.get(f"/db/{WS}/people/s1").json() == {"id": "s1"}
 
 
+def test_a_delete_changes_at_most_max_cascade_rows_that_refer(client, shop, monkeypatch):
+    monkeypatch.setattr(refs, "MAX_CASCADE", 3)
+    make(client, "boards", [], [{"id": "b1"}, {"id": "b2"}, {"id": "b3"}])
+    make(client, "cards", [ref("board", "boards", on_delete="cascade")],
+         [{"id": f"k{i}", "board": "b1"} for i in range(4)] + [{"id": "k9", "board": "b2"}])
+    make(client, "notes_on", [ref("card", "cards", on_delete="cascade")], [{"id": "n1", "card": "k9"},
+                                                                           {"id": "n2", "card": "k9"}])
+    make(client, "pins", [ref("board", "boards", on_delete="unset")], [{"id": f"p{i}", "board": "b3"} for i in range(4)])
+    # Four cards, past the cap: refused, nothing deleted.
+    r = client.delete(f"/db/{WS}/boards/b1")
+    assert r.status_code == 413 and "more than 3" in r.json()["detail"] and "cards.board" in r.json()["detail"]
+    assert client.get(f"/db/{WS}/boards/b1").status_code == 200
+    assert len(rows(client.get(f"/db/{WS}/cards?board=b1"))) == 4
+    # Unset counts the rows it changes; a cascade in turn counts on: one card and two notes fit.
+    assert client.delete(f"/db/{WS}/boards/b3").status_code == 413
+    assert client.delete(f"/db/{WS}/boards/b2").status_code == 204
+    assert client.get(f"/db/{WS}/notes_on/n1").status_code == 404
+    # Delete the rows that refer first, in batches, and the delete fits.
+    assert client.post(f"/db/{WS}/_transaction", json={"deletes": {"cards": ["k0", "k1"]}}).status_code == 204
+    assert client.delete(f"/db/{WS}/boards/b1").status_code == 204
+    assert rows(client.get(f"/db/{WS}/cards?board=b1")) == []
+
+
 def test_a_list_of_refs_loses_a_deleted_id(client, shop):
     make(client, "tags", [], [{"id": "t1"}, {"id": "t2"}])
     make(client, "posts", [ref("tags", "tags", list=True, on_delete="unset")],

@@ -1314,8 +1314,9 @@ curl 'localhost:8000/db/shop/orders/o1?_expand=customer,items:order'
 - **Deletes.** `on_delete` says what deleting a row does to the rows naming
   it: `restrict` (the default) refuses the delete with `409` naming a few of
   them, `unset` takes the id out (the field becomes null, or the id leaves the
-  list), `cascade` deletes them too, and what refers to them in turn. Delete
-  both in one `_transaction` and `restrict` is satisfied. A list of refs is
+  list), `cascade` deletes them too, and what refers to them in turn. One
+  delete changes 10,000 such rows at most (`413` past that: delete them first,
+  in batches). Delete both in one `_transaction` and `restrict` is satisfied. A list of refs is
   not cascaded, and a required ref is not unset. A table another table's ref
   names cannot be dropped (`409`) until that field goes; dropping the
   workspace drops them all.

@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAction } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
 import { CodeEditor } from "../../../shared/code-editor";
-import { Notice, SelectInput, SubmitButton } from "../../../shared/components";
+import { CodeBlock, Notice, SelectInput, SubmitButton } from "../../../shared/components";
 import { errorText } from "../../../shared/query";
 import { ParamsForm } from "../ParamsForm";
 import { actionsBody, EXAMPLE, rowActions, type ActionParams, type TableActions } from "./actions";
@@ -126,7 +126,7 @@ function TryAction(props: { workspace: string; table: string; actions: TableActi
       </div>
       <ParamsForm key={chosen} schema={props.params[chosen]} values={NO_VALUES} busy={run.busy} label={create ? "Make a row" : "Run on the row"} onRun={(v) => void run.run(v)} />
       <Notice notice={run.notice} />
-      {row !== null && <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-xs">{JSON.stringify(row, null, 2)}</pre>}
+      {row !== null && <CodeBlock>{JSON.stringify(row, null, 2)}</CodeBlock>}
     </div>
   );
 }

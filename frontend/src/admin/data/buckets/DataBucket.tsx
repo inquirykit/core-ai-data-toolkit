@@ -223,29 +223,19 @@ function RemoteBar(props: {
   useEffect(() => onRemote(named), [named, onRemote]);
   useReloadOn(current?.copied ?? null, () => queries.invalidateQueries({ queryKey: tableKey(workspace, bucket, "files") }));
 
-  const choose = useAction(
-    async (remote: string) => {
-      const next = await client.put("/db/{workspace}/{bucket}/_remote", { params: { path }, body: { remote: remote || null } });
-      queries.setQueryData(tableKey(workspace, bucket, "remote"), next);
-      return next;
-    },
-    {
-      success: (_next, remote) =>
-        remote ? `Each file of ${bucket} is copied to ${remote}.` : `${bucket} has no remote now: what was copied stays at the remote.`,
-      failed: "Could not change the remote",
-      // The remotes list the buckets that name them; the workspace lists the bucket's remote.
-      invalidates: [REMOTES, tableKey(workspace, bucket), ...WORKSPACE_CHANGED],
-    },
-  );
-
-  const again = useAction(
-    async (remote: string) => {
-      const next = await client.put("/db/{workspace}/{bucket}/_remote", { params: { path }, body: { remote } });
-      queries.setQueryData(tableKey(workspace, bucket, "remote"), next);
-      return next;
-    },
-    { success: (_next, remote) => `Copying ${bucket} to ${remote}.`, failed: "Could not start the copy" },
-  );
+  const putRemote = async (remote: string | null) => {
+    const next = await client.put("/db/{workspace}/{bucket}/_remote", { params: { path }, body: { remote } });
+    queries.setQueryData(tableKey(workspace, bucket, "remote"), next);
+    return next;
+  };
+  const choose = useAction((remote: string) => putRemote(remote || null), {
+    success: (_next, remote) =>
+      remote ? `Each file of ${bucket} is copied to ${remote}.` : `${bucket} has no remote now: what was copied stays at the remote.`,
+    failed: "Could not change the remote",
+    // The remotes list the buckets that name them.
+    invalidates: [REMOTES, tableKey(workspace, bucket)],
+  });
+  const again = useAction(putRemote, { success: (_next, remote) => `Copying ${bucket} to ${remote}.`, failed: "Could not start the copy" });
 
   const status = current ? copyStatus(current) : null;
   const names = remotes.data ?? [];

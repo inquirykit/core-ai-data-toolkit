@@ -462,7 +462,8 @@ type Start = "empty" | SampleKey;
 const START_OPTIONS = [["empty", "Empty"], ...Object.entries(SAMPLES).map(([key, s]) => [key, s.label])] as [Start, string][];
 
 /**
- * One form for both: what to make, its name, and a line saying what it is; a table can start from a sample.
+ * One form for a table, a relationship or a bucket: what to make, its name, and a line saying what it is; a table can
+ * start from a sample.
  * It opens what it made: an empty table at its schema, a sample's at its rows.
  */
 function NewForm(props: { workspace: string; graphTables: number }) {

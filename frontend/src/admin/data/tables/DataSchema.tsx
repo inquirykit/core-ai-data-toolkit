@@ -440,11 +440,6 @@ function RefOptions(props: { field: FieldInfo; table: string; tables: string[]; 
 }
 
 /**
- * A vector field's options, under the fields: its dimensions and similarity, and the embedding model
- * that embeds the string field ``from`` on every write (no model: rows carry their vectors). ``fixed`` once saved:
- * the server refuses a change, so the field is removed and added again instead, which drops its vectors.
- */
-/**
  * How the saved vector field's rows stand: how many have its text but no vector (written before the field, say), and
  * the fill that embeds them, asked again while one is under way; Fill queues one.
  */
@@ -477,6 +472,11 @@ function VectorFillBar(props: { workspace: string; table: string }) {
   );
 }
 
+/**
+ * A vector field's options, under the fields: its dimensions and similarity, and the embedding model
+ * that embeds the string field ``from`` on every write (no model: rows carry their vectors). ``fixed`` once saved:
+ * the server refuses a change, so the field is removed and added again instead, which drops its vectors.
+ */
 function VectorOptions(props: { field: FieldInfo; fixed: boolean; strings: string[]; models: string[]; onChange(change: Partial<FieldInfo>): void }) {
   const { field: f, fixed } = props;
   const label = (what: string) => `${f.name || "new field"}: ${what}`;

@@ -75,7 +75,7 @@ export const NAME_INPUT = { pattern: NAME_PATTERN, maxLength: MAX_NAME, title: "
 /** The table's vector field, if it has one (one at most). */
 export const vectorField = (fields: FieldInfo[]): FieldInfo | undefined => fields.find((f) => f.type === "vector");
 
-/** A table as GET /db lists it: its name, its kind, what keeps it, a bucket's remote. */
+/** A table as GET /db lists it: its name, its kind, what keeps it. */
 export type TableEntry = Schemas["TableEntry"];
 /** A table as GET /db/{workspace} describes it: its entry with its row count, size and schema. */
 export type TableInfo = Schemas["TableInfo"];

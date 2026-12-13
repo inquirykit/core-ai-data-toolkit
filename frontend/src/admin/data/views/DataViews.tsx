@@ -56,11 +56,11 @@ export const VIEWS_CHANGED = [
 ] as const;
 
 /** A workspace's views and dashboards (the first 500 of each, by name): for the sidebar, its page and the editors. */
-export function useWorkspaceViews(workspace: string, enabled = true) {
+export function useWorkspaceViews(workspace: string) {
   const client = useApi();
   const init = { params: { path: { workspace }, query: { _limit: 500 } } };
-  const views = client.useQuery("get", "/db/{workspace}/_views", init, { enabled });
-  const dashboards = client.useQuery("get", "/db/{workspace}/_dashboards", init, { enabled });
+  const views = client.useQuery("get", "/db/{workspace}/_views", init);
+  const dashboards = client.useQuery("get", "/db/{workspace}/_dashboards", init);
   return {
     views: views.data?.views ?? null,
     dashboards: dashboards.data?.dashboards ?? null,

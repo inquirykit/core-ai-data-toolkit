@@ -41,8 +41,6 @@ export interface SchemaFormProps<T> {
   onProblems?(problems: string[]): void;
   /** Check as the reader types from the start (a task's input, sent at once), not only once validate() is called */
   live?: boolean;
-  disabled?: boolean;
-  readOnly?: boolean;
   ref?: Ref<SchemaFormHandle>;
 }
 

@@ -125,7 +125,6 @@ export default function CodeEditorView(props: CodeEditorProps) {
         minHeight={props.minHeight ?? "2.25rem"}
         maxHeight={props.maxHeight ?? "24rem"}
         readOnly={props.readOnly}
-        autoFocus={props.autoFocus}
         // Tab moves on to the next field, as in a textarea; the editor indents on Enter by itself.
         indentWithTab={false}
         basicSetup={{

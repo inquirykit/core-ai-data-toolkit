@@ -66,5 +66,5 @@ export default function EChartView(props: EChartProps) {
     }
   }, [props.option]);
 
-  return <div ref={box} role="img" aria-label={props["aria-label"]} className={props.className} style={{ height: props.height, ...props.style }} />;
+  return <div ref={box} role="img" aria-label={props["aria-label"]} className={props.className} style={{ height: props.height }} />;
 }

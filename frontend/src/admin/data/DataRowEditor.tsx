@@ -24,8 +24,8 @@ import { EdgeEnd } from "./DataRows";
 export function RowEditor(props: {
   workspace: string;
   table: string;
-  /** The workspace's tables, which the table's refs name: without them, the editor lists none */
-  tables?: TableInfo[];
+  /** The workspace's tables, which the table's refs name */
+  tables: TableInfo[];
   row: Row | "new" | null;
   /** The table is a graph table: the row lists its relationships and can be drawn in the Graph query */
   graph?: boolean;
@@ -136,7 +136,7 @@ export function RowEditor(props: {
           onChange={setText}
           onRun={props.readOnly || waiting ? undefined : () => void save.run()}
         />
-        {row && props.tables && (
+        {row && (
           <RowRefs
             workspace={props.workspace}
             table={props.table}

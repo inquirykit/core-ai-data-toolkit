@@ -4,7 +4,7 @@
 // canvas, which cannot read the page's CSS variables, so useChartColors
 // resolves them and the page's font (again when the theme or the style
 // changes), and tooltipHtml draws a tooltip the way the pages' own look.
-import { Suspense, useMemo, type CSSProperties } from "react";
+import { Suspense, useMemo } from "react";
 import { lazyPart } from "./browser";
 import type { ECharts, EChartsCoreOption } from "echarts/core";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,7 +23,6 @@ export interface EChartProps {
   height: number;
   "aria-label": string;
   className?: string;
-  style?: CSSProperties;
 }
 
 const View = lazyPart(() => import("./echart-view"));

@@ -38,7 +38,7 @@ export function usePins(): Pins {
  * that says Pin (the table's page); without, a small icon for a row of a list. A click goes no further,
  * so a row that opens on a click stays put.
  */
-export function PinToggle(props: { pins: Pins; workspace: string; table: string; text?: boolean; className?: string }) {
+export function PinToggle(props: { pins: Pins; workspace: string; table: string; text?: boolean }) {
   const pinned = props.pins.has(props.workspace, props.table);
   return (
     <Toggle
@@ -50,10 +50,7 @@ export function PinToggle(props: { pins: Pins; workspace: string; table: string;
       onPressedChange={() => props.pins.toggle(props.workspace, props.table)}
       aria-label={props.text ? undefined : `Pin ${props.table}`}
       title={pinned ? `Pinned at the top of the sidebar, in this browser. Click to unpin ${props.table}.` : `Pin ${props.table} at the top of the sidebar, in this browser`}
-      className={cn(
-        props.text ? "px-2.5" : "size-6 min-w-6 p-0 text-muted-foreground hover:bg-muted hover:text-foreground data-[state=on]:bg-transparent data-[state=on]:text-foreground [&_svg]:size-3.5",
-        props.className,
-      )}
+      className={props.text ? "px-2.5" : "size-6 min-w-6 p-0 text-muted-foreground hover:bg-muted hover:text-foreground data-[state=on]:bg-transparent data-[state=on]:text-foreground [&_svg]:size-3.5"}
     >
       <Pin className={cn(pinned && "fill-current")} aria-hidden="true" />
       {props.text && "Pin"}

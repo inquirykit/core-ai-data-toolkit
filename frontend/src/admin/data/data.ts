@@ -82,7 +82,6 @@ export type TableInfo = Schemas["TableInfo"];
 
 /** An edge type of a workspace: edges of it join rows of the workspace's graph tables. */
 export type EdgeTypeEntry = Schemas["EdgeTypeEntry"];
-export type EdgeTypeInfo = Schemas["EdgeTypeInfo"];
 
 export type ObservedField = Schemas["ObservedField"];
 

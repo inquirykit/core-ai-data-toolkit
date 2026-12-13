@@ -329,8 +329,6 @@ export default function SchemaFormView(props: SchemaFormProps<unknown>) {
       // The errors show under their fields; RJSF would also log them.
       onError={() => {}}
       noHtml5Validate
-      disabled={props.disabled}
-      readonly={props.readOnly}
     />
   );
 }

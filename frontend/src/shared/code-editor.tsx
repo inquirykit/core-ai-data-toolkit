@@ -29,20 +29,17 @@ export interface CodeEditorProps {
   minHeight?: string;
   maxHeight?: string;
   readOnly?: boolean;
-  autoFocus?: boolean;
   /** Framed as a field whose value is wrong (aria-invalid on a textarea) */
   invalid?: boolean;
-  className?: string;
   ref?: Ref<CodeEditorHandle>;
 }
 
 /** The frame around the editor, like a textarea's. */
-export const editorFrame = (props: Pick<CodeEditorProps, "readOnly" | "invalid" | "className">) =>
+export const editorFrame = (props: Pick<CodeEditorProps, "readOnly" | "invalid">) =>
   cn(
     "min-w-0 overflow-hidden rounded-md border border-input bg-transparent shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30",
     props.readOnly && "opacity-80",
     props.invalid && "border-destructive ring-destructive/20 dark:ring-destructive/40",
-    props.className,
   );
 
 const View = lazyPart(() => import("./code-editor-view"));

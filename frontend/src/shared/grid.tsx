@@ -4,7 +4,7 @@
 // a row does. The Data section's grid of rows (DataRows.tsx) keeps its own
 // table: its header cells are sort buttons.
 import { Fragment, type ComponentProps, type ReactNode } from "react";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 export interface GridColumn<T> {
@@ -42,14 +42,12 @@ export function DataGrid<T>(props: {
   detail?(row: T): ReactNode;
   /** On the header: bg-muted/50 tints it, sticky top-0 … pins it while the body scrolls */
   headerClassName?: string;
-  caption?: ReactNode;
   "aria-label"?: string;
 }) {
   const { columns, rowHref } = props;
   const onRow = props.onRow ?? (rowHref && ((row: T) => (location.hash = rowHref(row))));
   return (
     <Table aria-label={props["aria-label"]}>
-      {props.caption && <TableCaption>{props.caption}</TableCaption>}
       <TableHeader className={props.headerClassName}>
         <TableRow className="hover:bg-transparent">
           {columns.map((c) => (

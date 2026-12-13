@@ -346,8 +346,9 @@ test("a table's action is saved on its Actions page and run on a row", async ({ 
     // title is no declared field, so its parameter takes any value: text not JSON is that text.
     await page.getByLabel("title", { exact: true }).fill("Hello");
     await page.getByRole("button", { name: "Make a row" }).click();
-    await expect(page.getByText('"id": "made"')).toBeVisible();
-    await expect(page.getByText('"title": "Hello"')).toBeVisible();
+    // The made row, not the editor, whose action holds the same text.
+    await expect(page.locator("pre")).toContainText('"id": "made"');
+    await expect(page.locator("pre")).toContainText('"title": "Hello"');
   });
 });
 

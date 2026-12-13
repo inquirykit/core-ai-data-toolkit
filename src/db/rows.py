@@ -601,6 +601,8 @@ class Rows(Workspaces):
         if not self._has(workspace, table):
             return 0
         with self._gate(workspace, table).alone():
+            if not self._has(workspace, table):  # dropped while it waited
+                return 0
             rows = self._query(f"SELECT max(_seq) AS last FROM {row_type(workspace, table)}", {})
         return rows[0]["last"] or 0
 

@@ -148,12 +148,15 @@ class Refs(Workspaces):
         col = quote(f.name)
         held = f"unnest({col})" if f.list else col
         if ids is not None:
-            rows = self._query(f"SELECT id, {held} AS v FROM {row_type(workspace, table)} "
-                               f"WHERE {col} IS NOT NULL AND id = ANY($ids)", {"ids": list(ids)}, db)
-            values = list({r["v"] for r in rows})
+            written = f"SELECT id, {held} AS v FROM {row_type(workspace, table)} WHERE {col} IS NOT NULL AND id = ANY($ids)"
+            values = [r["v"] for r in self._query(f"SELECT DISTINCT v FROM ({written})", {"ids": list(ids)}, db)]
             there = {r["id"] for r in self._query(f"SELECT id FROM {row_type(workspace, f.to)} "
                                                   "WHERE id = ANY($values)", {"values": values}, db)}
-            return sorted((r for r in rows if r["v"] not in there), key=lambda r: r["id"])[:3]
+            missing = [v for v in values if v not in there]
+            if not missing:
+                return []
+            return self._query(f"SELECT id, v FROM ({written}) WHERE v = ANY($missing) ORDER BY id LIMIT 3",
+                               {"ids": list(ids), "missing": missing}, db)
         return self._query(
             f"SELECT id, v FROM (SELECT id, {held} AS v FROM {row_type(workspace, table)} WHERE {col} IS NOT NULL"
             f") AS w WHERE NOT EXISTS (SELECT 1 FROM {row_type(workspace, f.to)} AS r WHERE r.id = w.v) "

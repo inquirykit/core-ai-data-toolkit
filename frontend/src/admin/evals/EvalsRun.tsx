@@ -13,7 +13,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { errorText, poll, useReloadOn } from "../../shared/query";
@@ -32,14 +31,13 @@ import {
   inputPreview,
   metricLabel,
   outputPreview,
-  referencePreview,
   runProgress,
   scoreTone,
   thresholdText,
 } from "./evals";
 import { MODEL_IDS_LIST } from "../catalog";
 import { DetailSkeleton, Pager, useCursorPages } from "../layout";
-import { ClassificationReportView, EntityReportView } from "./EvalsReport";
+import { ClassificationReportView, EntityReportView, ScoreChip } from "./EvalsReport";
 import { DATASETS } from "../../shared/keys";
 
 const ITEMS_PAGE = 100;
@@ -219,17 +217,10 @@ export function Verdict({ run }: { run: Run }) {
 }
 
 export function MetricChip({ metric, summary, runs }: { metric: string; summary: RunSummary["summary"][string]; runs: Run[] }) {
-  const tone = scoreTone(summary.mean, summary.lower_is_better ?? false);
   return (
-    <div className="rounded-md border px-2.5 py-1.5 text-sm">
-      <span className="text-xs text-muted-foreground">{metricLabel(metric, runs)}</span>
-      <div className={cn("font-semibold tabular-nums", tone && TONE_CLASS[tone])}>
-        {fmtMean(summary, metric)}
-        <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-          {summary.scored}/{summary.count}
-        </span>
-      </div>
-    </div>
+    <ScoreChip label={metricLabel(metric, runs)} tone={scoreTone(summary.mean, summary.lower_is_better ?? false)} hint={`${summary.scored}/${summary.count}`}>
+      {fmtMean(summary, metric)}
+    </ScoreChip>
   );
 }
 
@@ -263,7 +254,7 @@ function itemColumns(summary: RunSummary["summary"], runs: Run[], start: number)
       key: "reference",
       label: "Reference",
       className: "min-w-36 max-w-xs whitespace-normal text-muted-foreground",
-      render: (item) => <span className="line-clamp-3 [overflow-wrap:anywhere]">{referencePreview(item.reference) || "–"}</span>,
+      render: (item) => <span className="line-clamp-3 [overflow-wrap:anywhere]">{outputPreview(item.reference) || "–"}</span>,
     },
     {
       key: "time",

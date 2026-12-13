@@ -22,7 +22,6 @@ import {
   outputPreview,
   parseObject,
   parseReference,
-  referencePreview,
 } from "./evals";
 import { DATASETS } from "../../shared/keys";
 
@@ -108,7 +107,7 @@ export function ExamplesTab(props: { dataset: Dataset; examples: Example[] | nul
         open === e.id ? (
           <ReferenceEditor key={e.id} dataset={dataset} example={e} />
         ) : (
-          <span className="line-clamp-2 [overflow-wrap:anywhere]">{referencePreview(e.reference, 2000) || <span className="text-muted-foreground">none</span>}</span>
+          <span className="line-clamp-2 [overflow-wrap:anywhere]">{outputPreview(e.reference, 2000) || <span className="text-muted-foreground">none</span>}</span>
         ),
     },
     {

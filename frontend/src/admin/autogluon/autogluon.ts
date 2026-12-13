@@ -5,6 +5,7 @@
 // kind's job params from the form.
 
 import type { Schemas } from "../../shared/api";
+import { withoutFields } from "../../shared/form-schema";
 import type { Job } from "../../shared/types";
 
 export type Kind = "tabular" | "timeseries";
@@ -271,11 +272,7 @@ export const SET_HERE: Record<Kind, string[]> = {
 };
 
 /** A job's params schema without what the page sets itself: the form under Advanced. */
-export function advancedSchema<S extends { properties?: Record<string, unknown>; required?: string[] }>(schema: S, kind: Kind): S {
-  const set = SET_HERE[kind];
-  const properties = Object.fromEntries(Object.entries(schema.properties ?? {}).filter(([k]) => !set.includes(k)));
-  return { ...schema, properties, required: (schema.required ?? []).filter((k) => !set.includes(k)) };
-}
+export const advancedSchema = <S extends { properties?: Record<string, unknown>; required?: string[] }>(schema: S, kind: Kind): S => withoutFields(schema, SET_HERE[kind]);
 
 const named = (name: string) => (name.trim() ? { name: name.trim() } : {});
 

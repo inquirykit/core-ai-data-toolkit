@@ -117,6 +117,12 @@ export function mergeUi(base: UiSchema, over: UiSchema = {}): UiSchema {
   return out;
 }
 
+/** ``schema`` without the properties ``names`` (what a page sets itself), required or not. */
+export function withoutFields<S extends { properties?: Record<string, unknown>; required?: string[] }>(schema: S, names: readonly string[]): S {
+  const properties = Object.fromEntries(Object.entries(schema.properties ?? {}).filter(([k]) => !names.includes(k)));
+  return { ...schema, properties, required: (schema.required ?? []).filter((k) => !names.includes(k)) };
+}
+
 /**
  * The fields of ``value`` that ``schema`` declares: a record the server sent, as the form edits it (no read-only
  * extras). A null, there or in an object it declares, is left unset: the fields take none (formSchema narrows them),

@@ -6,6 +6,7 @@
 // that are entities, the entity report: micro precision, recall and F1 over
 // every entity, and each label's.
 
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { fmtInt } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
@@ -16,19 +17,25 @@ export type ClassificationReport = NonNullable<RunSummary["classification"]>;
 export type EntityReport = NonNullable<RunSummary["entities"]>;
 type LabelRow = ClassificationReport["labels"][number];
 
-/** One figure of a report, toned as a score is. */
-export function StatChip({ label, value, hint }: { label: string; value: number; hint?: string }) {
-  const tone = scoreTone(value);
+/** One figure, its ``label`` above and a ``hint`` after it, colored by ``tone``. */
+export function ScoreChip({ label, tone, hint, children }: { label: string; tone: ReturnType<typeof scoreTone>; hint?: string; children: ReactNode }) {
   return (
     <div className="rounded-md border px-2.5 py-1.5 text-sm">
       <span className="text-xs text-muted-foreground">{label}</span>
       <div className={cn("font-semibold tabular-nums", tone && TONE_CLASS[tone])}>
-        {fmtShare(value)}
+        {children}
         {hint && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{hint}</span>}
       </div>
     </div>
   );
 }
+
+/** One figure of a report, a share toned as a score is. */
+const StatChip = ({ label, value, hint }: { label: string; value: number; hint?: string }) => (
+  <ScoreChip label={label} tone={scoreTone(value)} hint={hint}>
+    {fmtShare(value)}
+  </ScoreChip>
+);
 
 /** Accuracy and macro F1, as chips. */
 export function ReportChips({ report }: { report: ClassificationReport }) {

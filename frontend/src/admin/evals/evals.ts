@@ -4,6 +4,7 @@
 // forms take. Tested in evals.test.ts.
 
 import { parseHash } from "../../shared/browser";
+import { withoutFields } from "../../shared/form-schema";
 import { parseJsonObject } from "../../shared/json";
 import { taskStatus } from "../../shared/tasks";
 import type { Schemas } from "../../shared/api";
@@ -102,7 +103,7 @@ export function inputPreview(input: unknown, limit = 400): string {
   return textOf(input, limit);
 }
 
-/** What a model answered, as text: its text field, else the result as JSON. */
+/** What a model answered (or a reference answer), as text: its text field, else the result as JSON. */
 export function outputPreview(output: unknown, limit = 400): string {
   if (output == null) return "";
   if (typeof output === "string") return output.slice(0, limit);
@@ -111,13 +112,6 @@ export function outputPreview(output: unknown, limit = 400): string {
     for (const key of ["text", "answer", "transcript", "label"]) if (typeof o[key] === "string") return (o[key] as string).slice(0, limit);
   }
   return JSON.stringify(output).slice(0, limit);
-}
-
-/** A reference answer as text. */
-export function referencePreview(reference: unknown, limit = 400): string {
-  if (reference == null) return "";
-  if (typeof reference === "string") return reference.slice(0, limit);
-  return outputPreview(reference, limit);
 }
 
 // ------------------------------------------------------------------ scores
@@ -334,7 +328,4 @@ export function parseConfidence(text: string): number | null | string {
 export const TRAINING_FILE_FIELDS = ["train_file", "text_column", "label_column", "entities_column"];
 
 /** A job's params schema without the fields the dataset's training file fills in. */
-export function trainingSchema<S extends { properties?: Record<string, unknown>; required?: string[] }>(schema: S): S {
-  const properties = Object.fromEntries(Object.entries(schema.properties ?? {}).filter(([k]) => !TRAINING_FILE_FIELDS.includes(k)));
-  return { ...schema, properties, required: (schema.required ?? []).filter((k) => !TRAINING_FILE_FIELDS.includes(k)) };
-}
+export const trainingSchema = <S extends { properties?: Record<string, unknown>; required?: string[] }>(schema: S): S => withoutFields(schema, TRAINING_FILE_FIELDS);

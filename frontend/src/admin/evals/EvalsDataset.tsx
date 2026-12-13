@@ -34,7 +34,7 @@ const RUNS_PAGE = 50;
 export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo }) {
   const client = useApi();
   const { dataset } = props;
-  const [tab, setTab] = useState(dataset.examples && !dataset.runs ? "examples" : dataset.runs ? "runs" : "examples");
+  const [tab, setTab] = useState(dataset.runs ? "runs" : "examples");
 
   // A page of the runs, newest first, polled on every tab while one of them has an activity: more will happen to it
   // (queued, running or being judged).

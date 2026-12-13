@@ -13,7 +13,7 @@ import { EmptyCard } from "../../shared/components";
 import { fmtInt, fmtMs } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Comparison, Dataset } from "./evals";
-import { TONE_CLASS, evalsHref, fmtScore, inputPreview, metricLabel, outputPreview, referencePreview, scoreTone } from "./evals";
+import { TONE_CLASS, evalsHref, fmtScore, inputPreview, metricLabel, outputPreview, scoreTone } from "./evals";
 import { MetricChip } from "./EvalsRun";
 import { EntityChips, ReportChips } from "./EvalsReport";
 import { DetailSkeleton, Pager, useCursorPages } from "../layout";
@@ -54,7 +54,7 @@ export function CompareView({ dataset, runs }: { dataset: Dataset; runs: [string
           <span className={cn("[overflow-wrap:anywhere]", open !== row.example_id && "line-clamp-3")}>{inputPreview(row.input, 4000)}</span>
           {row.reference != null && (
             <div className={cn("mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]", open !== row.example_id && "line-clamp-2")}>
-              reference: {referencePreview(row.reference, 4000)}
+              reference: {outputPreview(row.reference, 4000)}
             </div>
           )}
         </>

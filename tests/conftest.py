@@ -204,6 +204,17 @@ def built_pages(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture(scope="module")
+def client():
+    """The one app, started once for a file's tests; a file that sets the app up its own way defines its own."""
+    from fastapi.testclient import TestClient
+
+    from api import app as app_module
+
+    with TestClient(app_module.app) as c:
+        yield c
+
+
 @pytest.fixture
 def own_db(tmp_path):
     """A throwaway database of its own, for stores built outside the app."""

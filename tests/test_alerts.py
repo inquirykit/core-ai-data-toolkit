@@ -6,22 +6,14 @@ import math
 import time
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from api import app as app_module
 from alerts import FIRED, RESOLVED, Alerts, Rule, Sources
 from db.tables import TableStore
 from monitoring import MonitoringStore
 from core.errors import Refused
 from tasks.runner import Kind, TaskRunner
 from tasks.store import Ended, TaskStore
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 class Heard:

@@ -1,17 +1,10 @@
 import pytest
-from fastapi.testclient import TestClient
 
 from db.tables import TableError, decode_cursor, decode_place, encode_cursor, encode_place, merge_patch
 
 
 from api import app as app_module
 from core.config import Config
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 ROWS = [

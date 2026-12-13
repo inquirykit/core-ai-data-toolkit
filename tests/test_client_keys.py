@@ -5,7 +5,6 @@ import asyncio
 import time
 
 import pytest
-from fastapi.testclient import TestClient
 
 from access import ClientKeys
 from access import keys as keys_module
@@ -15,12 +14,6 @@ from models.families.generic.transformers_model import TransformersModel
 from tests.fakes import FakeModel, swapped
 
 ADMIN = {"X-API-Key": "admin-key"}
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 @pytest.fixture

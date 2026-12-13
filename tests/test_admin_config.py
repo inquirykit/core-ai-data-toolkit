@@ -3,18 +3,11 @@
 import os
 
 import pytest
-from fastapi.testclient import TestClient
 
 from api import app as app_module
 from core import config as config_module, envfile
 from core.config import SETTINGS, Config, documented, launch_environment
 from tests.waits import until
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 @pytest.fixture

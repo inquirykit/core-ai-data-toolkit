@@ -8,7 +8,6 @@ import threading
 from contextlib import contextmanager
 
 import pytest
-from fastapi.testclient import TestClient
 
 pytest.importorskip("opendal")
 
@@ -21,12 +20,6 @@ from core import procs
 from tests import waits
 
 SECRET_VALUE = "tk-remote-s3cret-value-9f8e7d"
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 @pytest.fixture

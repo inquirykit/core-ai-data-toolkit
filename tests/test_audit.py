@@ -2,20 +2,11 @@
 
 import time
 
-import pytest
-from fastapi.testclient import TestClient
-
 
 from api import app as app_module
 from api import audit
 from core.config import Config
 from monitoring import AuditLog
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 def entries(client, headers=None, **params):

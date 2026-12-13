@@ -3,18 +3,10 @@
 import contextlib
 
 import pytest
-from fastapi.testclient import TestClient
 
-from api import app as app_module
 from db import refs
 
 WS = "shop_refs"
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 def ref(name, to, **more):

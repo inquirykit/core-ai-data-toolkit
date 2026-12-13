@@ -1,18 +1,10 @@
 """Saved conversations and prompt presets of the playground, and turning a conversation into an eval example."""
 
 import pytest
-from fastapi.testclient import TestClient
 
-from api import app as app_module
 from playground import example_from
 from core.config import Config
 from core.errors import Refused
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 CHAT = {

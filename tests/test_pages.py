@@ -1,16 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from api import app as app_module
 from core.config import Config
 
 PAGES = [("/admin", "Admin"), ("/admin/setup", "Setup")]
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 @pytest.mark.parametrize("path, title", PAGES)

@@ -5,7 +5,6 @@ import asyncio
 import time
 
 import pytest
-from fastapi.testclient import TestClient
 
 from access import ClientKeys, KeyUsage
 from access.usage import TABLE
@@ -14,12 +13,6 @@ from core.config import Config
 
 ADMIN = {"X-API-Key": "admin-key"}
 HOUR = 3600
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 @pytest.fixture

@@ -1,16 +1,6 @@
 """Graph tables of /db: rows joined by edges, read back by neighbors, traversal and queries."""
 
 import pytest
-from fastapi.testclient import TestClient
-
-
-from api import app as app_module
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 def edge(type_, from_, to, **props):

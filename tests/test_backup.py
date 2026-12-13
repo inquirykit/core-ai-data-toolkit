@@ -11,9 +11,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from api import app as app_module
 from backup import RestoreError, check, restore
 from pyrage import x25519
 
@@ -24,12 +22,6 @@ from core.config import SETTINGS, Config
 from db import Database
 from db.tables import Field, TableStore, make_schema
 from tests.waits import until
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 def _fruit_store(database: Database) -> TableStore:

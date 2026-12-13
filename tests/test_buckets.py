@@ -6,7 +6,6 @@ import os
 import stat
 
 import pytest
-from fastapi.testclient import TestClient
 
 
 from api import app as app_module
@@ -18,12 +17,6 @@ from db.tables import FILES
 FIELDS = {"name", "size", "sha256", "content_type", "created", "copied"}
 # What an upload answers with: copied comes once the file reaches the bucket's remote.
 UPLOADED = FIELDS - {"copied"}
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app_module.app) as c:
-        yield c
 
 
 @pytest.fixture(scope="module")

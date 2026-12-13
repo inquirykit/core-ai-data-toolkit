@@ -319,6 +319,11 @@ def test_a_create_action_dropped_while_it_waited_makes_no_table(client, monkeypa
 
 
 # ------------------------------------------------------------ checked when saved
+def NEEDS(**properties):
+    """A params schema requiring each of ``properties``."""
+    return {"type": "object", "properties": properties, "required": list(properties)}
+
+
 @pytest.mark.parametrize("action, says", [
     ({"set": {"views": "many"}}, "views"),                       # a value not of its field's type
     ({"set": {"title": {"$now": True}}}, "time"),                # the time in a text field
@@ -329,11 +334,31 @@ def test_a_create_action_dropped_while_it_waited_makes_no_table(client, monkeypa
     ({"if": {"views:in": ["x"]}, "set": {"title": "t"}}, "views"),  # :in's values of the field's type
     ({"if": {"views:in": []}, "set": {"title": "t"}}, "views:in"),  # one at least
     ({"if": {"loose:in": []}, "set": {"title": "t"}}, "loose:in"),  # an undeclared field's too
+    # A parameter params declares, of a type that never fits where it goes.
+    ({"params": NEEDS(n={"type": "string"}), "set": {"views": {"$param": "n"}}}, "$param n is declared string"),
+    ({"params": NEEDS(n={"type": "string"}), "inc": {"views": {"$param": "n"}}}, "$param n"),
+    ({"params": NEEDS(n={"type": "string"}), "if": {"views:gte": {"$param": "n"}}, "set": {"title": "t"}}, "$param n"),
+    ({"params": NEEDS(n={"type": "integer"}), "set": {"title": {"$param": "n"}}}, "$param n"),
+    ({"params": NEEDS(n={"type": "array", "items": {"type": "string"}}), "set": {"stamps": {"$param": "n"}}},
+     "list of integer"),
+    ({"params": NEEDS(n={"type": "string"}), "set": {"stamps": {"$param": "n"}}}, "$param n"),
 ])
 def test_an_action_that_could_never_run_is_refused_when_saved(client, action, says):
     r = client.put(f"/db/{WS}/posts/_actions", json={"actions": {**ACTIONS, "bad": action}})
     assert r.status_code == 400 and "Action bad" in r.json()["detail"] and says in r.json()["detail"], r.text
     assert "bad" not in client.get(f"/db/{WS}/posts/_actions").json()["actions"]
+
+
+def test_a_declared_parameter_of_a_type_that_may_fit_is_saved(client):
+    actions = {"count": {"params": NEEDS(n={"type": "number"}), "inc": {"views": {"$param": "n"}}},  # maybe whole
+               "maybe": {"params": {"type": "object", "properties": {"t": {"type": ["integer", "null"]}}},
+                         "set": {"title": {"$param": "t"}}},  # null leaves it out
+               "any": {"params": NEEDS(v={}), "set": {"title": {"$param": "v"}}},
+               "stamp": {"params": NEEDS(s={"type": "array", "items": {"type": "integer"}}),
+                         "set": {"stamps": {"$param": "s"}}, "if": {"views:in": {"$param": "s"}}}}
+    r = client.put(f"/db/{WS}/posts/_actions", json={"actions": {**ACTIONS, **actions}})
+    assert r.status_code == 200, r.text
+    assert client.put(f"/db/{WS}/posts/_actions", json={"actions": ACTIONS}).status_code == 200
 
 
 def test_a_strict_table_refuses_an_action_on_a_field_it_lacks(client):

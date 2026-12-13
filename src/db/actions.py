@@ -143,16 +143,14 @@ def _value(schema: TableSchema, name: str) -> dict[str, Any]:
     return _item(schema, name)
 
 
-def _implied(action: ActionSpec, schema: TableSchema) -> dict[str, list[dict[str, Any]]]:
-    """Each ``$param`` that ``params`` does not declare, with what each place it goes into takes, in order (``if``,
-    ``set``, ``inc``): a field's type, a filter's value, a number for ``inc``, any value within an object."""
-    names = set(declared(action.params))
+def _places(action: ActionSpec, schema: TableSchema) -> dict[str, list[dict[str, Any]]]:
+    """Each ``$param``, with what each place it goes into takes, in order (``if``, ``set``, ``inc``): a field's
+    type, a filter's value, a number for ``inc``, any value within an object."""
     implied: dict[str, list[dict[str, Any]]] = {}
 
     def imply(value: Any, kind: dict[str, Any]) -> None:
         if _param(value):
-            if value["$param"] not in names:
-                implied.setdefault(value["$param"], []).append(kind)
+            implied.setdefault(value["$param"], []).append(kind)
         elif isinstance(value, list):
             for v in value:
                 imply(v, kind.get("items", {}) if kind.get("type") == "array" else {})
@@ -168,6 +166,34 @@ def _implied(action: ActionSpec, schema: TableSchema) -> dict[str, list[dict[str
     for name, v in action.inc.items():
         imply(v, _item(schema, name) or {"type": "number"})
     return implied
+
+
+def _implied(action: ActionSpec, schema: TableSchema) -> dict[str, list[dict[str, Any]]]:
+    """``_places`` of each ``$param`` that ``params`` does not declare."""
+    names = set(declared(action.params))
+    return {name: kinds for name, kinds in _places(action, schema).items() if name not in names}
+
+
+def _types(kind: Any) -> set[str] | None:
+    """The JSON types a schema takes, an integer being a number too and a number maybe whole; None for any."""
+    t = kind.get("type") if isinstance(kind, dict) else None
+    if t is None:
+        return None
+    types = set(t if isinstance(t, list) else [t])
+    return types | {"integer", "number"} if types & {"integer", "number"} else types
+
+
+def _fits(given: Any, kind: dict[str, Any]) -> bool:
+    """Whether a value of schema ``given`` (a declared parameter's) may go where ``kind`` takes one: their types
+    meet (null, a parameter left out, always may), and so do their items when both are lists."""
+    mine, takes = _types(given), _types(kind)
+    if mine is None or takes is None or "null" in mine:
+        return True
+    if not mine & takes:
+        return False
+    if mine & takes == {"array"}:
+        return _fits(given.get("items"), kind.get("items") or {})
+    return True
 
 
 def _shape(kind: dict[str, Any]) -> str:
@@ -193,8 +219,8 @@ def check_actions(actions: dict[str, ActionSpec], schema: TableSchema) -> None:
     """TableError, naming the action, unless every action fits the table, so none is saved that fails every run:
     ``inc`` adds to declared integer or number fields (a whole number to an integer one); a value ``set`` or ``if``
     gives fits its declared field; a strict table has every field either names; a create sets every required field;
-    a ``$param`` params does not declare goes where values of one type go; and its parameters are a valid params
-    schema."""
+    a ``$param`` params declares is of a type that fits where it goes, and one it does not declare goes where values
+    of one type go; and its parameters are a valid params schema."""
     if len(actions) > MAX_ACTIONS:
         raise TableError(f"At most {MAX_ACTIONS} actions a table")
     for name, action in actions.items():
@@ -202,7 +228,14 @@ def check_actions(actions: dict[str, ActionSpec], schema: TableSchema) -> None:
             check_inc(schema, action.inc)
             _check_set(schema, action)
             _check_if(schema, action.if_)
-            for param, kinds in _implied(action, schema).items():
+            properties = action.params.get("properties") or {}
+            for param, kinds in _places(action, schema).items():
+                if param in properties:
+                    bad = next((k for k in kinds if not _fits(properties[param], k)), None)
+                    if bad is not None:
+                        raise TableError(f"$param {param} is declared {_shape(properties[param])}, and goes where a "
+                                         f"{_shape(bad)} goes")
+                    continue
                 shapes = list(dict.fromkeys(_shape(k) for k in kinds if k))
                 if len(shapes) > 1:
                     raise TableError(f"$param {param} goes where values differ ({shapes[0]}, {shapes[1]}): "

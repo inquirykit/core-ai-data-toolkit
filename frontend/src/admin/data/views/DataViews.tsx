@@ -24,6 +24,7 @@ import { DetailSkeleton } from "../../layout";
 import { ParamsForm } from "../ParamsForm";
 import { dataHash, NAME_INPUT, NEW_ENTRY, type Workspace } from "../data";
 import { ResultView } from "./ViewDisplay";
+import { sqlSchema } from "../query/queries";
 import {
   describeView,
   DISPLAYS,
@@ -258,11 +259,7 @@ function ViewEditor(props: {
   const ws = props.workspace.name;
   const set = (part: Partial<ViewDraft>) => props.onChange({ ...draft, ...part });
   const setDisplay = (part: Partial<DisplayDraft>) => set({ display: { ...draft.display, ...part } });
-  const tables = props.workspace.tables;
-  const schema = useMemo(
-    () => Object.fromEntries([...tables.map((t) => [t.name, t.fields.map((f) => f.name)]), ...props.workspace.edges.map((e) => [e.name, []])]),
-    [tables, props.workspace.edges],
-  );
+  const schema = useMemo(() => sqlSchema(props.workspace.tables), [props.workspace.tables]);
   const columns = props.result?.columns ?? [];
   const listId = `view-columns-${ws}`;
 
@@ -287,7 +284,7 @@ function ViewEditor(props: {
 
   // Another kind of source starts from its example over the first table (SQL keeps what was typed).
   const chooseKind = (kind: SourceKind) =>
-    set({ kind, ...(kind !== "sql" && kind !== draft.kind ? { sourceJson: JSON.stringify(sourceExample(kind, tables[0]?.name ?? "table"), null, 2) } : {}) });
+    set({ kind, ...(kind !== "sql" && kind !== draft.kind ? { sourceJson: JSON.stringify(sourceExample(kind, props.workspace.tables[0]?.name ?? "table"), null, 2) } : {}) });
   const fieldInput = (label: string, key: keyof DisplayDraft, placeholder: string, hint?: ReactNode) => (
     <Field label={label} hint={hint} className="min-w-40 flex-1">
       <Input

@@ -2,7 +2,7 @@
 // other pages open it with, its parameters, its result's columns, and CSV.
 
 import { parseJsonObject } from "../../../shared/json";
-import { sqlName, sqlText, type EdgeTypeEntry, type QueryRow, type TableEntry } from "../data";
+import { sqlName, sqlText, type EdgeTypeEntry, type QueryRow, type TableEntry, type TableInfo } from "../data";
 
 // Both query pages send one DuckDB SELECT to POST /db/{ws}/_query: the SQL
 // query shows its rows, the Graph query draws them too, when they are edges
@@ -13,6 +13,14 @@ import { sqlName, sqlText, type EdgeTypeEntry, type QueryRow, type TableEntry } 
 /** Which of the two pages: the SQL query, or the Graph query, which draws the edges its rows are. */
 export type QueryPage = "sql" | "graph";
 export const QUERY_LIMITS = ["100", "500", "1000"] as const;
+
+/** What SQL completes in a workspace: its tables with their columns (id, declared fields, _rest, _seq), and _edges. */
+export function sqlSchema(tables: Pick<TableInfo, "name" | "fields">[]): Record<string, string[]> {
+  return Object.fromEntries([
+    ...tables.map((t) => [t.name, ["id", ...t.fields.map((f) => f.name), "_rest", "_seq"]]),
+    ["_edges", ["type", "from_table", "from_id", "to_table", "to_id", "props"]],
+  ]);
+}
 
 
 export interface QuerySnippet {

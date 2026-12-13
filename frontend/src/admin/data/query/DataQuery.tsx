@@ -11,14 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
-import { useApi, AuthError } from "../../../shared/api";
+import { useAction } from "../../../shared/action";
+import { useApi } from "../../../shared/api";
 import { download, lazyPart } from "../../../shared/browser";
 import { CodeEditor, type CodeEditorHandle } from "../../../shared/code-editor";
-import { message } from "../../../shared/errors";
 import { Field, Notice, Segmented, SelectField } from "../../../shared/components";
-import { fmtInt } from "../../../shared/format";
-import { DataGrid, type GridColumn } from "../../../shared/grid";
+import { fmtMs, plural } from "../../../shared/format";
 import { readLocal, writeLocal } from "../../../shared/storage";
 import { dataHash, type Workspace, type QueryRow } from "../data";
 import {
@@ -26,6 +24,7 @@ import {
   parseParams,
   queryColumns,
   querySnippets,
+  sqlSchema,
   tableEdgesQuery,
   tableQuery,
   toCsv,
@@ -33,8 +32,8 @@ import {
   type QueryPage,
   type QuerySnippet,
 } from "./queries";
-import { Cell } from "../DataRows";
 import { graphFromRows } from "../graph/graph";
+import { ResultTable } from "../views/ViewDisplay";
 
 // sigma.js and graphology load only when a graph query's page opens.
 const GraphView = lazyPart(() => import("../graph/GraphView"));
@@ -96,8 +95,6 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
   const [history, setHistory] = useState(stored.history ?? []);
   const [rows, setRows] = useState<QueryRow[] | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const [error, setError] = useState("");
-  const [running, setRunning] = useState(false);
   const [resultView, setResultView] = useState<ResultView>("graph");
   const editor = useRef<CodeEditorHandle>(null);
 
@@ -109,15 +106,7 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
   }, [kind, workspace.name, text, params, history]);
 
   const snippets = useMemo(() => querySnippets(kind, workspace.tables, workspace.edges), [kind, workspace]);
-  // SQL completes the workspace's tables with their columns (declared fields, _rest, _seq), and _edges.
-  const schema = useMemo(
-    () =>
-      Object.fromEntries([
-        ...workspace.tables.map((t) => [t.name, ["id", ...t.fields.map((f) => f.name), "_rest", "_seq"]]),
-        ["_edges", ["type", "from_table", "from_id", "to_table", "to_id", "props"]],
-      ]),
-    [workspace],
-  );
+  const schema = useMemo(() => sqlSchema(workspace.tables), [workspace]);
   const columns = useMemo(() => queryColumns(rows ?? []), [rows]);
   // What the graph query's result draws: the edges its rows are.
   const drawn = useMemo(
@@ -125,14 +114,6 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
     [kind, rows, graphTables],
   );
   const drawable = Boolean(drawn?.nodes.length);
-  // The first column stays put while the result scrolls sideways.
-  const gridColumns: GridColumn<QueryRow>[] = columns.map((c, i) => ({
-    key: c,
-    label: c,
-    headClassName: cn("h-9 px-3 font-mono text-xs font-medium", i === 0 && "sticky left-0 z-10 bg-muted"),
-    className: cn("max-w-80 px-3 py-1.5", i === 0 && "sticky left-0 bg-card"),
-    render: (row) => <Cell value={row[c]} />,
-  }));
 
   const load = (draft: QueryDraft) => {
     setText(draft.text);
@@ -142,17 +123,11 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
   const useSnippet = (snippet: QuerySnippet) => load({ text: snippet.text, params: snippet.params ? JSON.stringify(snippet.params) : "" });
   const insert = (name: string) => editor.current?.insert(name);
 
-  const run = async (draft: QueryDraft = { text, params }) => {
-    if (!draft.text.trim() || running) return;
-    const parsed = parseParams(draft.params);
-    if ("error" in parsed) {
-      setError(parsed.error);
-      return;
-    }
-    setRunning(true);
-    setError("");
-    const started = performance.now();
-    try {
+  const query = useAction(
+    async (draft: QueryDraft) => {
+      const parsed = parseParams(draft.params);
+      if ("error" in parsed) throw new Error(parsed.error);
+      const started = performance.now();
       const result = await client.post("/db/{workspace}/_query", {
         params: { path: { workspace: workspace.name } },
         body: { query: draft.text, params: parsed.params, limit: Number(limit) },
@@ -161,11 +136,12 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
       setElapsed(performance.now() - started);
       const entry = { ...draft, at: Date.now() };
       setHistory((h) => [entry, ...h.filter((e) => e.text !== draft.text || e.params !== draft.params)].slice(0, HISTORY));
-    } catch (e) {
-      if (!(e instanceof AuthError)) setError(message(e));
-    } finally {
-      setRunning(false);
-    }
+    },
+    { notice: true },
+  );
+  const running = query.busy;
+  const run = (draft: QueryDraft = { text, params }) => {
+    if (draft.text.trim() && !running) void query.run(draft);
   };
 
   // A table's or edge type's page links here with it: its query is written and run.
@@ -174,7 +150,7 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
     if (!text) return;
     const start = { text, params: "" };
     load(start);
-    void run(start);
+    run(start);
   }, [startTable, startEdge]);
 
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
@@ -214,7 +190,7 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
           placeholder={page.placeholder}
           value={text}
           onChange={setText}
-          onRun={() => void run()}
+          onRun={() => run()}
         />
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Parameters" hint="A JSON object" className="min-w-56 flex-1">
@@ -225,7 +201,7 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
               className="h-8 font-mono text-xs"
               value={params}
               onChange={(e) => setParams(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void run()}
+              onKeyDown={(e) => e.key === "Enter" && run()}
             />
           </Field>
           <SelectField
@@ -264,7 +240,7 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
               }))}
             />
           )}
-          <Button type="button" size="sm" className="ml-auto" disabled={running || !text.trim()} onClick={() => void run()} title="Cmd/Ctrl + Enter">
+          <Button type="button" size="sm" className="ml-auto" disabled={running || !text.trim()} onClick={() => run()} title="Cmd/Ctrl + Enter">
             {running ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
             Run
           </Button>
@@ -300,14 +276,14 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
           </div>
         )}
 
-        {error && <Notice notice={{ text: error, kind: "error" }} />}
+        <Notice notice={query.notice} />
 
         {rows && (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>
-                {fmtInt(rows.length)} {rows.length === 1 ? "row" : "rows"}
-                {rows.length >= Number(limit) && " (the limit)"} · {elapsed < 1000 ? `${Math.round(elapsed)} ms` : `${(elapsed / 1000).toFixed(1)} s`}
+                {plural(rows.length, "row")}
+                {rows.length >= Number(limit) && " (the limit)"} · {fmtMs(elapsed)}
               </span>
               {drawable && <Segmented<ResultView> label="Show the result as" size="sm" options={RESULT_VIEWS} value={resultView} onChange={setResultView} />}
               <div className="ml-auto flex gap-2">
@@ -332,9 +308,7 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
                 <GraphView workspace={workspace} data={drawn!} />
               </Suspense>
             ) : (
-              <div className="max-h-[60vh] overflow-auto rounded-lg border">
-                <DataGrid columns={gridColumns} rows={rows} rowKey={(_, i) => i} headerClassName="sticky top-0 z-10 bg-muted/90 backdrop-blur" empty="No rows" />
-              </div>
+              <ResultTable result={{ columns, rows }} />
             )}
           </>
         )}
@@ -346,7 +320,7 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
             </Suspense>
           </>
         )}
-        {!rows && !error && kind === "sql" && (
+        {!rows && !query.notice.text && kind === "sql" && (
           <p className="text-xs text-muted-foreground">
             Try an example, or click a name above to insert it. Queries that would change data are refused; writes go through the rows and edges routes.
           </p>

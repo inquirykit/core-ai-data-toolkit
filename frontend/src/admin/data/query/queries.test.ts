@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { edgeTypeQuery, parseParams, queryColumns, querySnippets, tableEdgesQuery, tableQuery, toCsv } from "./queries";
+import { edgeTypeQuery, parseParams, queryColumns, querySnippets, sqlSchema, tableEdgesQuery, tableQuery, toCsv } from "./queries";
 
 describe("queries", () => {
   it("lists result columns as first seen, id first", () => {
     expect(queryColumns([])).toEqual([]);
     expect(queryColumns([{ n: 1, id: "a" }, { table: "t", n: 2 }])).toEqual(["id", "n", "table"]);
+  });
+
+  it("completes a table's columns as the query sees them, and _edges", () => {
+    const schema = sqlSchema([{ name: "people", fields: [{ name: "age" }] } as never]);
+    expect(schema).toEqual({ people: ["id", "age", "_rest", "_seq"], _edges: ["type", "from_table", "from_id", "to_table", "to_id", "props"] });
   });
 
   it("reads parameters as a JSON object", () => {

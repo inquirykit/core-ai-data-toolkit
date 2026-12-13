@@ -224,8 +224,8 @@ function TableRows(props: {
   const [filters, setFilters] = useState<[string, string][]>(() => (props.filter ? [[props.filter[0], JSON.stringify(props.filter[1])]] : []));
   const [sort, setSort] = useState<Sort | null>(null);
   const [limit, setLimit] = useState(25);
-  // A new search starts at the first page.
-  const pages = useCursorPages(search);
+  // A new search, filter, sort or page size starts at the first page.
+  const pages = useCursorPages(JSON.stringify([search, filters, sort, limit]));
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   useEffect(() => {
     if (props.row) setEditing({ id: props.row });
@@ -276,7 +276,6 @@ function TableRows(props: {
     { failed: `Could not export ${table}` },
   );
 
-  const firstPage = pages.first;
   const columns = useMemo(() => columnsOf(shown ?? []), [shown]);
   const declared = useMemo(() => new Map(props.fields.map((f) => [f.name, f])), [props.fields]);
   const refs = useRefCells(workspace, table, props.tables, page?.rows ?? null);
@@ -286,10 +285,7 @@ function TableRows(props: {
       <div className="flex flex-wrap items-center gap-2">
         <FilterForm
           columns={columns}
-          onAdd={(field, value) => {
-            setFilters((f) => [...f, [field, value]]);
-            firstPage();
-          }}
+          onAdd={(field, value) => setFilters((f) => [...f, [field, value]])}
         />
         <Segmented
           label="Rows per page"
@@ -297,10 +293,7 @@ function TableRows(props: {
           className="ml-auto"
           options={PAGE_SIZES}
           value={String(limit)}
-          onChange={(v) => {
-            setLimit(Number(v));
-            firstPage();
-          }}
+          onChange={(v) => setLimit(Number(v))}
         />
         <span className="flex items-center gap-1" title="Every row the filters and the search select, without the vector field">
           {(Object.keys(EXPORTS) as ExportFormat[]).map((format) => (
@@ -320,10 +313,7 @@ function TableRows(props: {
       </div>
       <FilterChips
         filters={filters}
-        onChange={(f) => {
-          setFilters(f);
-          firstPage();
-        }}
+        onChange={setFilters}
       />
       {!props.readOnly && <TableImports workspace={workspace} table={table} onEnded={imported} />}
       {error && <Notice notice={{ text: error, kind: "error" }} />}
@@ -334,10 +324,7 @@ function TableRows(props: {
         rows={shown}
         rowKey={(row) => row.id}
         sort={sort}
-        onSort={(c) => {
-          setSort((s) => nextSort(s, c));
-          firstPage();
-        }}
+        onSort={(c) => setSort((s) => nextSort(s, c))}
         declared={declared}
         onRow={setEditing}
         cell={refs.cell}

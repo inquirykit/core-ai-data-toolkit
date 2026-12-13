@@ -198,7 +198,6 @@ export function useCursorPages(resetKey: unknown) {
     cursor: cursors[cursors.length - 1],
     index: cursors.length - 1,
     hasPrevious: cursors.length > 1,
-    first: () => setCursors([undefined]),
     previous: () => setCursors((c) => c.slice(0, -1)),
     next: (cursor: string | undefined) => setCursors((c) => [...c, cursor]),
   };

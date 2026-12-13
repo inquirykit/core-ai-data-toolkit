@@ -21,7 +21,8 @@ export function EdgeRows(props: { workspace: string; type: string }) {
   const [filters, setFilters] = useState<ListQuery["filters"]>([]);
   const [sort, setSort] = useState<Sort | null>(null);
   const [limit, setLimit] = useState(25);
-  const pages = useCursorPages(type);
+  // A new filter, sort or page size starts at the first page.
+  const pages = useCursorPages(JSON.stringify([type, filters, sort, limit]));
   const query: ListQuery = useMemo(() => ({ filters, sort, limit, cursor: pages.cursor }), [filters, sort, limit, pages.cursor]);
   const result = useQuery({
     queryKey: ["db", "edges", workspace, type, "page", query],
@@ -38,17 +39,13 @@ export function EdgeRows(props: { workspace: string; type: string }) {
   const rows = page?.edges ?? null;
   const columns = useMemo(() => edgeColumns(rows ?? []), [rows]);
   const error = errorText(result.error);
-  const firstPage = pages.first;
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
         <FilterForm
           columns={columns}
-          onAdd={(field, value) => {
-            setFilters((f) => [...f, [field, value]]);
-            firstPage();
-          }}
+          onAdd={(field, value) => setFilters((f) => [...f, [field, value]])}
         />
         <a
           className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -64,10 +61,7 @@ export function EdgeRows(props: { workspace: string; type: string }) {
           className="ml-auto"
           options={PAGE_SIZES}
           value={String(limit)}
-          onChange={(v) => {
-            setLimit(Number(v));
-            firstPage();
-          }}
+          onChange={(v) => setLimit(Number(v))}
         />
       </div>
       <p className="text-xs text-muted-foreground">
@@ -76,10 +70,7 @@ export function EdgeRows(props: { workspace: string; type: string }) {
       </p>
       <FilterChips
         filters={filters}
-        onChange={(f) => {
-          setFilters(f);
-          firstPage();
-        }}
+        onChange={setFilters}
       />
       {error && <Notice notice={{ text: error, kind: "error" }} />}
       <RowsGrid
@@ -87,10 +78,7 @@ export function EdgeRows(props: { workspace: string; type: string }) {
         rows={rows}
         rowKey={(edge) => `${edge.from}|${edge.to}`}
         sort={sort}
-        onSort={(c) => {
-          setSort((s) => nextSort(s, c));
-          firstPage();
-        }}
+        onSort={(c) => setSort((s) => nextSort(s, c))}
         cell={(column, edge) =>
           (column === "from" || column === "to") && typeof edge[column] === "string" ? <EdgeEnd workspace={workspace} end={edge[column] as string} /> : undefined
         }

@@ -13,8 +13,8 @@ import uuid
 from typing import Any
 
 from core.errors import NotFound, Refused
-from db import Database, DocumentStore, Where, on_pool
-from db.tables import TableSchema, TableStore, decode_place, encode_place, schema_of, table_type
+from db import DocumentStore, Where, on_pool
+from db.tables import TableSchema, decode_place, encode_place, schema_of, table_type
 from models.chat import ChatMessage, build_prompt
 
 WORKSPACE = "playground"
@@ -44,16 +44,6 @@ class PlaygroundStore(DocumentStore):
     OWNER = "saved chats and presets: change them in the playground"
     TABLES = TABLES
 
-    def __init__(self, database: Database, tables: TableStore):
-        super().__init__(database, tables)
-
-    async def _rows(self, table: str) -> list[dict[str, Any]]:
-        try:
-            rows, _ = await self._t.list(self.workspace, table, limit=MAX_SAVED)
-        except NotFound:
-            return []
-        return rows
-
     @on_pool
     def conversations(self, limit: int, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
         """A page of the saved conversations, most recently saved first, summed up (``get`` one for its turns), after
@@ -68,7 +58,10 @@ class PlaygroundStore(DocumentStore):
 
     async def presets(self) -> list[dict[str, Any]]:
         """Saved prompt presets, by name."""
-        rows = await self._rows(PRESETS)
+        try:
+            rows, _ = await self._t.list(self.workspace, PRESETS, limit=MAX_SAVED)
+        except NotFound:
+            return []
         rows.sort(key=lambda r: (r.get("name") or "").lower())
         return rows
 

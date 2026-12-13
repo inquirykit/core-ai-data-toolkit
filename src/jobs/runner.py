@@ -23,7 +23,6 @@ import os
 import shutil
 import signal
 import sys
-import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -44,8 +43,6 @@ logger = logging.getLogger(__name__)
 
 # Seconds between SIGTERM and SIGKILL when stopping a job.
 STOP_GRACE = 10.0
-# Progress is written to the store at most this often.
-PROGRESS_EVERY = 0.5
 # Longest line read from a worker's channel (its result).
 CHANNEL_LIMIT = 64 * 1024 * 1024
 # A job's log in its folder, and the most of it one read of a following client takes.
@@ -298,8 +295,6 @@ class JobRunner:
         raise TaskFailed(outcome.get("error") or _exit_reason(code))
 
     async def _read_channel(self, id: str, stream: asyncio.StreamReader, outcome: dict[str, Any], log) -> None:
-        last_write = 0.0
-        pending = None
         while True:
             line = await stream.readline()
             if not line:
@@ -311,16 +306,12 @@ class JobRunner:
                 continue
             kind = message.get("type")
             if kind == "progress":
-                pending = (message.get("fraction"), message.get("message") or "")
-                if time.monotonic() - last_write >= PROGRESS_EVERY:
-                    await self.tasks.progress(id, *pending)
-                    last_write, pending = time.monotonic(), None
+                # The job's process sends it at most every PROGRESS_EVERY (jobs/base.py).
+                await self.tasks.progress(id, message.get("fraction"), message.get("message") or "")
             elif kind == "result":
                 outcome["result"] = message.get("result")
             elif kind == "error":
                 outcome["error"] = message.get("error")
-        if pending is not None:
-            await self.tasks.progress(id, *pending)
 
     @staticmethod
     async def _copy_log(stream: asyncio.StreamReader, log) -> None:

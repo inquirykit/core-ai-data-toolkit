@@ -22,7 +22,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInf
 DATA_DIR_ENV = "JOB_DATA_DIR"
 # A job's progress goes to the service at most this often (seconds): a job may report once per row of millions, and
 # each report is a line through the pipe the service reads.
-PROGRESS_EVERY = 0.25
+PROGRESS_EVERY = 0.5
 
 
 # The validation context the worker reads a job's params with: its DataFiles become absolute paths.

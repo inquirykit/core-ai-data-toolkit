@@ -512,7 +512,7 @@ def test_a_table_past_a_lowered_vector_max_rows_takes_its_rows_again_but_no_new_
     assert client.patch("/db/vectors/lowered/r1", json={"n": 1}).status_code == 200
     assert client.put("/db/vectors/lowered/_bulk", json={"rows": rows[:2]}).status_code == 204
     assert client.post("/db/vectors/_transaction", json={"puts": {"lowered": rows[2:]}}).status_code == 204
-    asyncio.run(tables.bulk_merge("vectors", "lowered", [{"id": "r3", "n": 3}]))
+    asyncio.run(tables.transaction("vectors", puts={"lowered": [{"id": "r3", "n": 3}]}, merge=True))
     for refused in (client.put("/db/vectors/lowered/r9", json={"v": [1, 9]}),
                     client.post("/db/vectors/lowered", json={"id": "r9"}),
                     client.put("/db/vectors/lowered/_bulk", json={"rows": [rows[0], {"id": "r9"}]})):

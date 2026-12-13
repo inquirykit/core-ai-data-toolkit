@@ -183,9 +183,6 @@ class Batcher:
         self._asking: Ask | None = None
         # Set when a full batch is waiting, so a worker waiting for company stops waiting.
         self._full = asyncio.Event()
-        # How many batches went out, and of how many requests: what /models/status could show.
-        self.batches = 0
-        self.requests = 0
         # The passes of the batch running now (a bulk request's batch is several); 0 while none runs.
         self.running = 0
         # The batch being answered (its pass, then one by one if it failed), and a future set once it has been.
@@ -243,8 +240,6 @@ class Batcher:
                     if not batch:
                         continue
                     self._answering = (batch, asyncio.get_running_loop().create_future())
-                    self.batches += 1
-                    self.requests += len(batch)
                     self.running = max(1, math.ceil(sum(w.items for w in batch) / self.max_size))
                     started = time.perf_counter()
                     try:

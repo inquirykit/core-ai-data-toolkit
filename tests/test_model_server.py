@@ -13,7 +13,7 @@ from core.errors import Forbidden, Refused, Unavailable
 from models import contracts, memory, registry, servers
 from models.manager import LoadFailed, ModelManager
 from models.servers import ServerModel, processes
-from models.servers.entries import Provider, ServerStore, parse_entry, parse_specs
+from models.servers.entries import Provider, ServerStore, parse_entry, parse_layer
 from tests.fakes import FakeModel, registered
 from tests.waits import until_async
 
@@ -25,6 +25,14 @@ CMD = (sys.executable, FAKE, "--port", "{port}")
 def clean_registry():
     with registry.restored(), servers.restored():
         yield
+
+
+def parse_specs(data):
+    """The models of ``data``; ValueError on the first entry that is not valid."""
+    layer = parse_layer(data)
+    if layer.problems:
+        raise ValueError(next(iter(layer.problems.values())))
+    return layer.models
 
 
 def serve(**specs):
@@ -117,7 +125,7 @@ def test_server_starts_on_demand_answers_streams_and_stops():
         assert status["memory_used_gb"] == pytest.approx(2)
         assert status["model_details"]["local/chat:text-generation"]["kind"] == "server"
 
-        process = mgr.cache.get_model("local/chat:text-generation").process
+        process = mgr.cache.entries["local/chat:text-generation"].model.process
         await mgr.unload_model("local/chat", "text-generation")
         assert process.returncode is not None
 
@@ -143,14 +151,14 @@ def test_crashed_server_is_dropped_and_restarted():
     async def scenario():
         mgr = ModelManager(device="cpu")
         await mgr.run_inference("local/chat", "text-generation", chat("hi"))
-        first = mgr.cache.get_model("local/chat:text-generation").process.pid
+        first = mgr.cache.entries["local/chat:text-generation"].model.process.pid
         with pytest.raises(httpx.HTTPError):
             await mgr.run_inference("local/chat", "text-generation", chat("crash"))
         # Dropped as it ended, though its exit is seen a moment after the request broke off.
         await until_async(lambda: mgr.get_cache_status()["cache_size"] == 0, 2.5, "the dead server is still cached")
         out = await mgr.run_inference("local/chat", "text-generation", chat("hi"))
         assert out["cold_start"] is True
-        assert mgr.cache.get_model("local/chat:text-generation").process.pid != first
+        assert mgr.cache.entries["local/chat:text-generation"].model.process.pid != first
 
     run(scenario)
 
@@ -178,13 +186,13 @@ def test_sleep_mode_keeps_the_process_and_wakes_it():
     async def scenario():
         mgr = ModelManager(device="cpu", max_memory_gb=1)
         await mgr.run_inference("local/sleepy", "text-generation", chat("hi"))
-        process = mgr.cache.get_model("local/sleepy:text-generation").process
+        process = mgr.cache.entries["local/sleepy:text-generation"].model.process
         # Loading another model evicts it: it sleeps instead of exiting.
         await mgr.run_inference("local/other", "text-generation", chat("hi"))
         assert process.returncode is None and "local/sleepy" in processes._sleeping
         out = await mgr.run_inference("local/sleepy", "text-generation", chat("back"))
         assert out["result"].text.startswith("echo: back")
-        assert mgr.cache.get_model("local/sleepy:text-generation").process is process
+        assert mgr.cache.entries["local/sleepy:text-generation"].model.process is process
         await servers.stop_all()
         assert process.returncode is not None
 
@@ -199,7 +207,7 @@ def test_an_edit_to_a_loaded_sleep_mode_entry_stops_its_server():
     async def scenario():
         mgr = ModelManager(device="cpu")
         await mgr.run_inference("local/sleepy", "text-generation", chat("hi"))
-        process = mgr.cache.get_model("local/sleepy:text-generation").process
+        process = mgr.cache.entries["local/sleepy:text-generation"].model.process
         # Edited as /admin does: saved, then the files read again.
         store.save_model("local/sleepy", parse_entry("local/sleepy", {
             "task": "text-generation", **STARTED, "on_evict": "sleep", "upstream_model": "edited"}))
@@ -207,7 +215,7 @@ def test_an_edit_to_a_loaded_sleep_mode_entry_stops_its_server():
         assert process.returncode is not None and "local/sleepy" not in processes._sleeping
         out = await mgr.run_inference("local/sleepy", "text-generation", chat("again"))
         assert "model=edited" in out["result"].text
-        assert mgr.cache.get_model("local/sleepy:text-generation").process is not process
+        assert mgr.cache.entries["local/sleepy:text-generation"].model.process is not process
 
     from core.config import Config
 
@@ -224,7 +232,7 @@ def test_a_sleeping_server_whose_wake_is_cancelled_is_stopped(monkeypatch):
     async def scenario():
         mgr = ModelManager(device="cpu", max_memory_gb=1)
         await mgr.run_inference("local/sleepy", "text-generation", chat("hi"))
-        process = mgr.cache.get_model("local/sleepy:text-generation").process
+        process = mgr.cache.entries["local/sleepy:text-generation"].model.process
         await mgr.run_inference("local/other", "text-generation", chat("hi"))
         assert "local/sleepy" in processes._sleeping
         post = httpx.AsyncClient.post
@@ -540,7 +548,7 @@ def test_a_provider_counts_no_memory():
             assert out["backend"] == "ollama: fake"
             assert out["result"].text.startswith("echo: hi (model=fake,")
             assert mgr.get_cache_status()["memory_used_gb"] == 0
-            assert mgr.cache.get_model("local/chat:text-generation").process is None
+            assert mgr.cache.entries["local/chat:text-generation"].model.process is None
             # Answered elsewhere, by the provider it names.
             assert mgr.get_cache_status()["model_details"]["local/chat:text-generation"]["upstream"] == "ollama"
 
@@ -835,7 +843,7 @@ def test_hub_backend_runs_the_model_in_process():
             assert out["result"].text == "echo: hi" and out["backend"] == "in-process: org/small"
             details = mgr.get_cache_status()["model_details"]["local/chat:text-generation"]
             assert details["kind"] == "in-process" and details["upstream"] is None
-            model = mgr.cache.get_model("local/chat:text-generation")
+            model = mgr.cache.entries["local/chat:text-generation"].model
             assert model.model_id == "org/small" and model.is_loaded
             await mgr.unload_model("local/chat", "text-generation")
             assert not model.is_loaded and model.unload_calls == 1
@@ -866,7 +874,7 @@ def test_names_of_one_model_load_it_once():
                 out = await mgr.run_inference(name, "text-classification", {"text": "hi"})
                 assert out["model_used"] == "org/predictor:text-classification"
             assert list(mgr.cache.entries) == ["org/predictor:text-classification"]
-            model = mgr.cache.get_model("org/predictor:text-classification")
+            model = mgr.cache.entries["org/predictor:text-classification"].model
             assert type(model) is OwnProcess and model.load_calls == 1
             assert mgr.is_loaded("intent") and mgr.model_state("intent-b", "text-classification") == "loaded"
             out = await mgr.run_inference("intent-hub", "text-classification", {"text": "hi"})
@@ -1007,7 +1015,7 @@ def test_hub_backend_gets_its_load_settings_batches_and_has_its_models_prompts()
                                           for i in range(4)])
             assert all(o["result"].embeddings == [[1.0, 0.0]] for o in outs)
             assert sum(BatchingEmbedder.sizes) == 4 and len(BatchingEmbedder.sizes) < 4
-            assert mgr.cache.get_model("my-emb:embedding").options["revision"] == "v2"
+            assert mgr.cache.entries["my-emb:embedding"].model.options["revision"] == "v2"
 
         run(scenario)
         assert registry.prompts("my-emb") == {"query": "org/emb@v2: "}
@@ -1314,7 +1322,7 @@ def test_an_engine_entry_starts_its_server_and_is_sized_by_its_files(tmp_path):
         mgr = ModelManager(device="cpu", max_memory_gb=10)
         out = await mgr.run_inference("local/eng", "text-generation", chat("hi"))
         assert out["backend"] == "fake: local/eng" and out["result"].text.startswith("echo: hi")
-        model = mgr.cache.get_model("local/eng:text-generation")
+        model = mgr.cache.entries["local/eng:text-generation"].model
         assert model.process.returncode is None
 
     run(scenario)
@@ -1364,14 +1372,14 @@ def test_an_edited_engine_wakes_no_sleeping_server_of_its_old_command(tmp_path):
     async def scenario():
         mgr = ModelManager(device="cpu", max_memory_gb=10)
         await mgr.run_inference("local/eng", "text-generation", chat("hi"))
-        first = mgr.cache.get_model("local/eng:text-generation").process
+        first = mgr.cache.entries["local/eng:text-generation"].model.process
         # The operator edits the engine; the reload unloads the entry on it.
         server_registry.apply({}, {"local/eng": spec}, {"fake": engine(tmp_path, env={"X": "1"})})
         await mgr.unload_model("local/eng", "text-generation")
         # Stopped, not put to sleep for the next load to wake: that starts the new command.
         assert first.returncode is not None and "local/eng" not in processes._sleeping
         await mgr.run_inference("local/eng", "text-generation", chat("again"))
-        model = mgr.cache.get_model("local/eng:text-generation")
+        model = mgr.cache.entries["local/eng:text-generation"].model
         assert model.process is not first and model.server.env == {"X": "1"}
 
     run(scenario)

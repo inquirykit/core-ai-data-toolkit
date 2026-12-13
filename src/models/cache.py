@@ -514,10 +514,6 @@ class ModelCache:
             return "loaded"
         return "loading" if key in self._locks and self._locks[key][0].locked() else "unloaded"
 
-    def get_model(self, key: str) -> BaseModel | None:
-        entry = self.entries.get(key)
-        return entry.model if entry is not None else None
-
     @property
     def model_info(self) -> dict[str, ModelInfo]:
         return {key: e.info for key, e in self.entries.items()}

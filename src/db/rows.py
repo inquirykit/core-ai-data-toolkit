@@ -845,7 +845,7 @@ class Rows(Workspaces):
     async def put_fitting(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
                           owner: str | None = None, merge: bool = False,
                           dry: bool = False) -> builtins.list[tuple[int, str]]:
-        """``bulk_put`` (``bulk_merge`` with ``merge``) of the rows the table takes, their vectors embedded once for
+        """``bulk_put`` (each row merged over its stored one, with ``merge``) of the rows the table takes, their vectors embedded once for
         all of them: the index of each it refuses (a rule broken, a unique value taken, a ref to no row) and why, found
         by halving the write. With ``dry`` nothing is written or embedded: the rows are checked against the table's
         schema alone, as they would be merged (a unique value taken or a ref to no row only a write finds)."""
@@ -887,12 +887,6 @@ class Rows(Workspaces):
             if merge:
                 stored[row["id"]] = whole
         return refused
-
-    async def bulk_merge(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
-                         owner: str | None = None) -> None:
-        """Each row merged over the one of its id, or added where there is none: its fields set, the row's others
-        kept, its vector among them (a workflow's Table write, which has the rows without their vectors)."""
-        await self.transaction(workspace, puts={table: rows}, owner=owner, merge=True)
 
     def _merged(self, workspace: str, table: str, rows: builtins.list[Row]) -> builtins.list[Row]:
         """``rows`` each over the stored row of its id (a later one of the same id over the earlier), checked whole

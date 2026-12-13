@@ -27,7 +27,6 @@ SERVICE_NAME = "ai-toolkit-evidence"
 GENESIS_HASH = "0" * 64
 DEFAULT_CASE_ID = "inbox"
 DEFAULT_CASE_NAME = "Inbox"
-DEFAULT_WORKSPACE_ID = "default"
 MAX_ARTIFACT_NAME = 100
 
 
@@ -48,14 +47,8 @@ def new_id() -> str:
     return str(uuid.uuid4())
 
 
-def iso_time(seconds: float) -> str:
-    """A Unix time as UTC, millisecond precision, Z suffix: 2026-10-18T12:00:00.123Z."""
-    when = datetime.fromtimestamp(seconds, UTC)
-    return when.strftime("%Y-%m-%dT%H:%M:%S.") + f"{when.microsecond // 1000:03d}Z"
-
-
 def now_iso() -> str:
-    """Now, as ``iso_time`` writes it."""
+    """Now as UTC, millisecond precision, Z suffix: 2026-10-18T12:00:00.123Z."""
     now = datetime.now(UTC)
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
 

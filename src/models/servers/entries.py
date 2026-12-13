@@ -417,14 +417,6 @@ def parse_layer(data: dict[str, Any], engines: bool = True) -> Layer:
     return layer
 
 
-def parse_specs(data: dict[str, Any]) -> dict[str, ServerSpec]:
-    """The models of ``data``; ValueError on the first entry that is not valid."""
-    layer = parse_layer(data)
-    if layer.problems:
-        raise ValueError(next(iter(layer.problems.values())))
-    return layer.models
-
-
 def dump_entry(spec: ModelEntry) -> dict[str, Any]:
     """An entry as the saved file holds it: only what was given, so a provider's settings stay inherited."""
     return spec.model_dump(mode="json", exclude_unset=True, exclude={"model_id"})

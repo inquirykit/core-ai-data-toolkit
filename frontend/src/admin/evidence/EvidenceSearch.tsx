@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import { ChevronRight, ListOrdered, Search, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,6 +13,7 @@ import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { EvidenceCase, SearchHit } from "./evidence";
 import { captureLabel, EMPTY_SEARCH, evidenceHash, marked, searchHash, searchQuery, searchTerms, type EvidenceSearch, type SearchSort } from "./evidence";
 import { LoadedCard, NavRow, Pager, useCursorPages } from "../layout";
+import { Tags } from "./EvidenceNotes";
 
 /** The search box on the left: words to find across the workspace's cases, and every capture newest first. */
 export function SearchBox({ workspace, search }: { workspace: string; search: EvidenceSearch | null }) {
@@ -107,15 +107,7 @@ export function SearchView(props: { workspace: string; search: EvidenceSearch; c
       key: "tags",
       label: "Tags",
       className: "align-top",
-      render: (c) => (
-        <span className="flex flex-wrap gap-1">
-          {c.tags.map((t) => (
-            <Badge key={t} variant="secondary" className="font-normal">
-              {t}
-            </Badge>
-          ))}
-        </span>
-      ),
+      render: (c) => <Tags tags={c.tags} />,
     },
     { key: "open", headClassName: "w-8", className: "align-top", render: () => <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" /> },
   ];

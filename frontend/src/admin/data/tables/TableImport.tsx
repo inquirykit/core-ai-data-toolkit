@@ -4,7 +4,7 @@
 import { useEffect, useRef, type ChangeEvent } from "react";
 import { FileUp } from "lucide-react";
 import { useAction } from "../../../shared/action";
-import { useApi } from "../../../shared/api";
+import { fileBody, useApi } from "../../../shared/api";
 import { Disclosure, StatusDot, SubmitButton, TaskProgress } from "../../../shared/components";
 import { fmtAgo, fmtBytes } from "../../../shared/format";
 import { poll } from "../../../shared/query";
@@ -26,10 +26,7 @@ export function ImportButton(props: { workspace: string; table: string }) {
       if (!format) throw new Error(`${file.name}: import a .csv, .tsv, .jsonl, .json or .parquet file`);
       await client.post("/db/{workspace}/{table}/_import", {
         params: { path: { workspace: props.workspace, table: props.table }, query: { _format: format } },
-        // The schema says a binary string; the File goes as it is, its bytes streamed by the browser.
-        body: file as unknown as string,
-        bodySerializer: (body: unknown) => body as BodyInit,
-        headers: { "Content-Type": file.type || "application/octet-stream" },
+        ...fileBody(file),
       });
     },
     { success: (_, file) => `Importing ${file.name}…`, failed: (file) => `Could not import ${file.name}`, invalidates: [QUEUE] },

@@ -8,7 +8,7 @@ import { Upload } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAction } from "../../shared/action";
-import { useApi } from "../../shared/api";
+import { fileBody, useApi } from "../../shared/api";
 import { ConfirmButton, Disclosure, Notice, SelectField } from "../../shared/components";
 import { fmtBytes, fmtInt, fmtPct } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
@@ -29,10 +29,7 @@ export function DataPicker(props: { label: string; value: string; onChange(path:
     async (file: File, name: string) => {
       await client.post("/jobs/data", {
         params: { query: { name } },
-        // The schema says a binary string; the File goes as it is, its bytes streamed by the browser.
-        body: file as unknown as string,
-        bodySerializer: (body: unknown) => body as BodyInit,
-        headers: { "Content-Type": "application/octet-stream" },
+        ...fileBody(file),
       });
       setPending(null);
       await files.refetch();

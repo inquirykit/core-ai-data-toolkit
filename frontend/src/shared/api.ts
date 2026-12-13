@@ -88,6 +88,13 @@ export function fillPath(template: string, path: Record<string, unknown> = {}): 
 /** A query as the client sends it: unset values left out, an array's values each under its key. */
 export const queryString: (query: Record<string, unknown>) => string = createQuerySerializer();
 
+/** A file as an upload's body: the schema says a binary string; the File goes as it is, its bytes streamed by the browser. */
+export const fileBody = (file: File) => ({
+  body: file as unknown as string,
+  bodySerializer: (body: unknown) => body as BodyInit,
+  headers: { "Content-Type": file.type || "application/octet-stream" },
+});
+
 /** A reply that is a file to save (``Content-Disposition: attachment``), whatever its type. */
 function isAttachment(response: Response): boolean {
   return /^\s*attachment\b/i.test(response.headers.get("Content-Disposition") ?? "");

@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudUpload, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAction } from "../../../shared/action";
-import { useApi } from "../../../shared/api";
+import { fileBody, useApi } from "../../../shared/api";
 import { downloadResponse } from "../../../shared/browser";
 import { ConfirmButton, Notice, Segmented, SelectInput, StatusDot, SubmitButton } from "../../../shared/components";
 import { failure } from "../../../shared/errors";
@@ -63,10 +63,7 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
           try {
             await client.post("/db/{workspace}/{bucket}/_files", {
               params: { path, query: { name: file.name } },
-              // The schema says a binary string; the File goes as it is, its bytes streamed by the browser.
-              body: file as unknown as string,
-              bodySerializer: (body: unknown) => body as BodyInit,
-              headers: { "Content-Type": file.type || "application/octet-stream" },
+              ...fileBody(file),
             });
           } catch (error) {
             const why = failure(error);

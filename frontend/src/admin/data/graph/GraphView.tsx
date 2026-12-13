@@ -33,6 +33,7 @@ import { fmtInt, plural } from "../../../shared/format";
 import { errorText } from "../../../shared/query";
 import { useTheme } from "../../../shared/theme";
 import { cellKind, dataHash, preview, type Workspace } from "../data";
+import { Chips } from "../DataFilters";
 import {
   computeView,
   defaultLabelField,
@@ -350,26 +351,7 @@ export default function GraphView({ workspace, startNode, data }: {
           </Label>
         </div>
       </div>
-      {rules.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {rules.map((r, i) => (
-            <Badge key={i} variant="secondary" className="gap-1 pr-1 font-mono">
-              {describeRule(r)}
-              <button
-                type="button"
-                aria-label={`Remove rule ${describeRule(r)}`}
-                className="grid size-4 place-items-center rounded-sm hover:bg-background"
-                onClick={() => setRules((rs) => rs.filter((_, j) => j !== i))}
-              >
-                <X className="size-3" />
-              </button>
-            </Badge>
-          ))}
-          <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setRules([])}>
-            Clear
-          </Button>
-        </div>
-      )}
+      <Chips noun="rule" labels={rules.map((r) => describeRule(r))} onRemove={(i) => setRules((rs) => rs.filter((_, j) => j !== i))} onClear={() => setRules([])} />
 
       {/* Styling and the layout. */}
       <div className="flex flex-wrap items-center gap-2">

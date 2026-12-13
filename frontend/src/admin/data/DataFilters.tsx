@@ -69,23 +69,35 @@ export function FilterForm({ columns, onAdd }: { columns: string[]; onAdd(key: s
 /** The filters applied, a chip each that takes it out, and Clear for all of them; nothing while there are none. */
 export function FilterChips(props: { filters: ListQuery["filters"]; onChange(filters: ListQuery["filters"]): void }) {
   const { filters, onChange } = props;
-  if (!filters.length) return null;
+  return (
+    <Chips
+      noun="filter"
+      labels={filters.map(([field, value]) => `${filterLabel(field)} ${value}`)}
+      onRemove={(i) => onChange(filters.filter((_, j) => j !== i))}
+      onClear={() => onChange([])}
+    />
+  );
+}
+
+/** A chip per label, each with its remove button, and Clear for all of them; nothing while there are none. */
+export function Chips(props: { noun: string; labels: string[]; onRemove(index: number): void; onClear(): void }) {
+  if (!props.labels.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {filters.map(([field, value], i) => (
+      {props.labels.map((label, i) => (
         <Badge key={i} variant="secondary" className="gap-1 pr-1 font-mono">
-          {filterLabel(field)} {value}
+          {label}
           <button
             type="button"
-            aria-label={`Remove filter ${field}`}
+            aria-label={`Remove ${props.noun} ${label}`}
             className="grid size-4 place-items-center rounded-sm hover:bg-background"
-            onClick={() => onChange(filters.filter((_, j) => j !== i))}
+            onClick={() => props.onRemove(i)}
           >
             <X className="size-3" />
           </button>
         </Badge>
       ))}
-      <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onChange([])}>
+      <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={props.onClear}>
         Clear
       </Button>
     </div>

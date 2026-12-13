@@ -174,6 +174,8 @@ class Backups:
                     "recipients": len(to), **({"keys": manifest["keys"]["count"]} if to else {}),
                     "files": len(manifest["files"]), "skipped": manifest["skipped"], "deleted": deleted,
                     "seconds": round(time.monotonic() - started, 1)}
+        except OSError as e:  # the disk full, say: a later try may have room
+            raise TaskFailed(f"The backup could not be written: {e}") from e
         finally:
             # Not while the thread may still write it (the service stopping): the next backup clears it then.
             if partial is not None and (work is None or work.done()):

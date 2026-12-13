@@ -407,6 +407,10 @@ class ServerModel(BaseModel):
                 raise LoadAgain(f"{self.model_id}: {self.server.label()} was dropped meanwhile") from e
             await self._seen_ending()
             raise
+        except httpx.TimeoutException as e:
+            # Connected, but no answer in time (a connect that timed out is the server gone, above): a try later may
+            # get one.
+            raise NoBackend(f"{self.model_id}: {self.server.label()} did not answer in time ({e})") from e
         except CannotServe as e:
             raise self._cannot_serve(e) from e
         except Busy as e:

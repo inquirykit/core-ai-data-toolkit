@@ -363,11 +363,14 @@ class Database:
         path = os.path.join(self.snapshot_dir, name)
         db = self.open()
         source = db.rows("SELECT current_database() AS d")[0]["d"]
-        db.execute(f"ATTACH '{_literal(path)}' AS {quote(SNAPSHOT)}")
         try:
-            db.execute(f"COPY FROM DATABASE {quote(source)} TO {quote(SNAPSHOT)}")
-        finally:
-            db.execute(f"DETACH {quote(SNAPSHOT)}")
+            db.execute(f"ATTACH '{_literal(path)}' AS {quote(SNAPSHOT)}")
+            try:
+                db.execute(f"COPY FROM DATABASE {quote(source)} TO {quote(SNAPSHOT)}")
+            finally:
+                db.execute(f"DETACH {quote(SNAPSHOT)}")
+        except duckdb.Error as e:  # the disk full, say: a later try may have room
+            raise Unavailable(f"The database could not be copied: {db_message(e)}") from None
         return path
 
     def close(self) -> None:

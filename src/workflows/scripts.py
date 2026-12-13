@@ -113,8 +113,10 @@ class Harness:
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=log,
                     start_new_session=True, limit=LINE_LIMIT,
                 ))
-        except BaseException:
+        except BaseException as e:
             shutil.rmtree(workdir, ignore_errors=True)
+            if isinstance(e, OSError):  # too many processes or open files: not the script's fault
+                raise Unavailable(f"A script's process could not start: {e}") from e
             raise
         harness = cls(host, process, workdir)
         try:

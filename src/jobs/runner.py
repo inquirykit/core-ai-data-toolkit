@@ -258,12 +258,15 @@ class JobRunner:
             OMP_NUM_THREADS=str(self.num_cpus),
             MKL_NUM_THREADS=str(self.num_cpus),
         )
-        process = await asyncio.create_subprocess_exec(
-            python, "-m", "jobs.worker", *job.target, str(workdir),
-            cwd=str(PROJECT_ROOT), env=env, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            start_new_session=True, limit=CHANNEL_LIMIT,
-        )
+        try:
+            process = await asyncio.create_subprocess_exec(
+                python, "-m", "jobs.worker", *job.target, str(workdir),
+                cwd=str(PROJECT_ROOT), env=env, stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                start_new_session=True, limit=CHANNEL_LIMIT,
+            )
+        except OSError as e:  # too many processes or open files: a retry may find room
+            raise TaskFailed(f"The job's process could not start: {e}") from e
         procs.track(process)
         logger.info("Started job %s (%s) as pid %d", id, job.name, process.pid)
         # A cancel or its timeout stops its process group; its run then ends, and the job is marked cancelled (or

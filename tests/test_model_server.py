@@ -735,6 +735,30 @@ def test_a_busy_server_is_a_503_with_its_retry_after_and_a_broken_one_a_500():
         proc.kill()
 
 
+def test_a_server_that_does_not_answer_in_time_is_busy_not_broken(monkeypatch):
+    """Connected, but no answer before the timeout: NoBackend (503), which a task's run is tried again on, not an
+    error nobody foresaw, which ends it."""
+    from models.servers.openai_client import OpenAIClient
+
+    port, proc = start_fake()
+    try:
+        serve(slow={"url": f"http://127.0.0.1:{port}"})
+
+        async def timed_out(self, request, on_text):
+            raise httpx.ReadTimeout("no answer")
+
+        monkeypatch.setattr(OpenAIClient, "chat", timed_out)
+
+        async def scenario():
+            mgr = ModelManager(device="cpu")
+            with pytest.raises(servers.NoBackend, match="did not answer in time"):
+                await mgr.run_inference("slow", "text-generation", chat("hi"))
+
+        run(scenario)
+    finally:
+        proc.kill()
+
+
 def test_an_eval_run_over_a_server_without_the_model_stops_at_once(own_db):
     from db.graph import GraphStore
     from db.tables import TableStore

@@ -426,7 +426,7 @@ function ViewEditor(props: {
           <Field label="Rows at most" hint="At most the service's VIEW_MAX_ROWS, which it is when empty" className="w-64">
             <Input aria-label="Rows at most" inputMode="numeric" className="h-8" value={draft.maxRows} onChange={(e) => set({ maxRows: e.target.value })} />
           </Field>
-          <Field label="Kept for (s)" hint="An answer is kept this long for runs with the same params: 30 when empty, 5 at least" className="w-72">
+          <Field label="Kept for (s)" hint="An answer, or a timeout, is kept this long for runs with the same params: 30 when empty, 0 for never, else 5 at least" className="w-72">
             <Input aria-label="Kept for seconds" inputMode="numeric" className="h-8" value={draft.refreshS} onChange={(e) => set({ refreshS: e.target.value })} />
           </Field>
         </div>

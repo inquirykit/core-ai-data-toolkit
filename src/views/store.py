@@ -32,7 +32,10 @@ A run's answer is kept in memory for the view's ``refresh_s``, keyed by
 workspace, view, the view as saved (with when it was made and last saved) and
 the parameter values (with defaults, as canonical JSON). Runs within that time
 ask the database once, and runs that arrive while one is asking wait for its
-answer. The cache holds MAX_ENTRIES answers at most, the least recently used
+answer. A run stopped at the time limit is kept the same way, so a slow view
+holds one of the long threads once in its ``refresh_s``, not once a run: the
+runs meanwhile are answered ViewTimedOut at once, with Retry-After saying when
+it is asked again. A ``refresh_s`` of 0 keeps nothing. The cache holds MAX_ENTRIES answers at most, the least recently used
 going first. Saving a view again, even unchanged, or making it again after a
 delete (its workspace dropped and made again included) changes when it was
 saved, so no later run is answered from what was kept before. ``clock``
@@ -45,6 +48,7 @@ VIEW_TIME_LIMIT_MS.
 import asyncio
 import functools
 import json
+import math
 import threading
 import time
 from collections import OrderedDict
@@ -78,8 +82,9 @@ class ViewTimedOut(Unavailable):
 
 @dataclass
 class Kept:
-    """A run's answer, kept for runs with the same parameters until ``expires`` (by the store's clock)."""
-    answer: dict[str, Any]
+    """A run's answer, or its timeout, kept for runs with the same parameters until ``expires`` (by the store's
+    clock)."""
+    answer: dict[str, Any] | ViewTimedOut
     expires: float
 
 
@@ -251,8 +256,12 @@ class Views(SpecStore):
         key = (workspace, name, _canonical(saved), _canonical(params))
         kept = self._kept.get(key)
         if kept is not None:
-            if kept.expires > self.clock():
+            now = self.clock()
+            if kept.expires > now:
                 self._kept.move_to_end(key)
+                if isinstance(kept.answer, ViewTimedOut):
+                    raise ViewTimedOut(f"{kept.answer} (within its refresh_s, so it is not asked again until then)",
+                                       headers={"Retry-After": str(math.ceil(kept.expires - now))})
                 return {**kept.answer, "cached": True}
             del self._kept[key]
         asking = self._asking.get(key)
@@ -264,15 +273,22 @@ class Views(SpecStore):
         return {**await asyncio.shield(asking), "cached": False}
 
     def _settle(self, key: tuple, refresh: int, asked: asyncio.Future) -> None:
-        """Keep a run's answer once it is in, unless it failed. One of a view saved again meanwhile is kept under
-        the key of the view as it was, which no run asks for again: it goes as it expires, or as the least used."""
+        """Keep a run's answer once it is in, or its timeout, unless it failed otherwise or the view keeps nothing.
+        One of a view saved again meanwhile is kept under the key of the view as it was, which no run asks for again:
+        it goes as it expires, or as the least used."""
         self._asking.pop(key, None)
-        if asked.cancelled() or asked.exception() is not None:
+        if asked.cancelled() or not refresh:
             return
-        answer = asked.result()
-        self._kept[key] = Kept(answer, answer["ran_at"] + refresh)
-        self._kept.move_to_end(key)
+        failed = asked.exception()
         now = self.clock()
+        if isinstance(failed, ViewTimedOut):
+            self._kept[key] = Kept(failed, now + refresh)
+        elif failed is None:
+            answer = asked.result()
+            self._kept[key] = Kept(answer, answer["ran_at"] + refresh)
+        else:
+            return
+        self._kept.move_to_end(key)
         for old in [k for k, v in self._kept.items() if v.expires <= now]:
             del self._kept[old]
         while len(self._kept) > MAX_ENTRIES:

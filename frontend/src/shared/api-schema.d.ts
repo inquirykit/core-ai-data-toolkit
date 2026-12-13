@@ -1444,7 +1444,8 @@ export interface paths {
          *     cut them), their ``columns`` in the order first seen, when the database was asked (``ran_at``) and whether the
          *     answer was kept from a run with the same params within the view's ``refresh_s`` (``cached``). 400 for a param
          *     the view does not declare, a required one missing or one of the wrong type, naming it, and for SQL the database
-         *     refuses, with its message; 503 when the view takes longer than its time limit.
+         *     refuses, with its message; 503 when the view takes longer than its time limit, and for runs with the same params
+         *     within its ``refresh_s`` after (Retry-After says when it is asked again).
          */
         post: operations["run_view_db__workspace___views__name__post"];
         /**
@@ -11030,7 +11031,7 @@ export interface components {
             };
             /**
              * Refresh S
-             * @description Seconds an answer is kept for runs with the same parameters (30 when left out)
+             * @description Seconds an answer, or a run past the time limit, is kept for runs with the same parameters: 0 for never, else at least 5 (30 when left out)
              */
             refresh_s: number | null;
             /** Source */
@@ -11100,7 +11101,7 @@ export interface components {
             };
             /**
              * Refresh S
-             * @description Seconds an answer is kept for runs with the same parameters (30 when left out)
+             * @description Seconds an answer, or a run past the time limit, is kept for runs with the same parameters: 0 for never, else at least 5 (30 when left out)
              */
             refresh_s?: number | null;
             /** Source */

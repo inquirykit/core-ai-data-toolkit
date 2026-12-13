@@ -196,14 +196,22 @@ class ViewSpec(NoExtra):
                                                "types, defaults, enums and bounds")
     display: Display = Field(default_factory=lambda: TableDisplay(type="table"))
     max_rows: int | None = Field(None, ge=1, description="Rows at most: VIEW_MAX_ROWS, or fewer")
-    refresh_s: int | None = Field(None, ge=MIN_REFRESH_S, le=MAX_REFRESH_S,
-                                     description=f"Seconds an answer is kept for runs with the same parameters "
-                                                 f"({REFRESH_S} when left out)")
+    refresh_s: int | None = Field(None, ge=0, le=MAX_REFRESH_S,
+                                  description=f"Seconds an answer, or a run past the time limit, is kept for runs "
+                                              f"with the same parameters: 0 for never, else at least {MIN_REFRESH_S} "
+                                              f"({REFRESH_S} when left out)")
 
     @field_validator("params")
     @classmethod
     def _params(cls, schema: dict[str, Any]) -> dict[str, Any]:
         return check_params_schema(schema)
+
+    @field_validator("refresh_s")
+    @classmethod
+    def _refresh(cls, seconds: int | None) -> int | None:
+        if seconds is not None and 0 < seconds < MIN_REFRESH_S:
+            raise ValueError(f"refresh_s is 0 (never kept) or at least {MIN_REFRESH_S} seconds")
+        return seconds
 
     @model_validator(mode="after")
     def _references(self):
@@ -234,8 +242,8 @@ class ViewSpec(NoExtra):
 
     @property
     def refresh(self) -> int:
-        """Seconds its answer is kept."""
-        return self.refresh_s or REFRESH_S
+        """Seconds its answer is kept: 0 for never."""
+        return REFRESH_S if self.refresh_s is None else self.refresh_s
 
 
 class DashboardItem(NoExtra):

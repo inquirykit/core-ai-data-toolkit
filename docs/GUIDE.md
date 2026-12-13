@@ -1917,10 +1917,13 @@ default. Each run of a SQL view is held to a time limit, `VIEW_TIME_LIMIT_MS`
 text in the SQL gets past it: a view that takes longer is stopped and answers
 `503`. It reads at most `VIEW_MAX_ROWS` rows (`max_rows` may ask for fewer);
 `truncated` says when that cut them. Its answer is kept for the view's
-`refresh_s` (30 s unless it says otherwise, 5 at least) for runs with the
-same parameters: those within it get the kept answer (`cached: true`), so a
-dashboard open on many screens asks the database once per interval. Saving
-the view again, or deleting it, drops what was kept.
+`refresh_s` (30 s unless it says otherwise; 0 for never, else 5 at least) for
+runs with the same parameters: those within it get the kept answer
+(`cached: true`), so a dashboard open on many screens asks the database once
+per interval. A run stopped at the time limit is kept too: the runs within
+`refresh_s` after it answer `503` at once, with `Retry-After`, so a slow view
+is not asked again and again. Saving the view again, or deleting it, drops
+what was kept.
 
 The other sources take the bodies their routes take, and a value written
 `{"$param": "name"}` anywhere in them takes that parameter's value; one with

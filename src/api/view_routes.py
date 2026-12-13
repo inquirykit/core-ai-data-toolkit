@@ -10,8 +10,8 @@ admin did not mean to share); a client key runs a view with its parameters,
 which is the point: a view is the admin's choice of what a client may read,
 and its SQL, like ``_query``'s, is not confined to its workspace. A run is
 held to the view's time limit (VIEW_TIME_LIMIT_MS, or less: 503 past it) and
-row cap (VIEW_MAX_ROWS, or less: ``truncated``), and its answer is kept for
-the view's ``refresh_s`` per set of parameters. These routes come before the
+row cap (VIEW_MAX_ROWS, or less: ``truncated``), and its answer, or its
+timeout, is kept for the view's ``refresh_s`` per set of parameters. These routes come before the
 file and table routes, which would take ``_views`` for a table's name (a
 table's name starts with a letter, so none is ``_views``).
 """
@@ -99,7 +99,8 @@ async def run_view(views: deps.Views, workspace: str, name: str, body: RunView):
     cut them), their ``columns`` in the order first seen, when the database was asked (``ran_at``) and whether the
     answer was kept from a run with the same params within the view's ``refresh_s`` (``cached``). 400 for a param
     the view does not declare, a required one missing or one of the wrong type, naming it, and for SQL the database
-    refuses, with its message; 503 when the view takes longer than its time limit."""
+    refuses, with its message; 503 when the view takes longer than its time limit, and for runs with the same params
+    within its ``refresh_s`` after (Retry-After says when it is asked again)."""
     return await views.run(workspace, name, body.params)
 
 

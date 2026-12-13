@@ -186,6 +186,13 @@ describe("the view editor", () => {
     });
   });
 
+  it("keeps a view's answer never (0), or 5 s at least", () => {
+    const view: ViewSpec = { name: "v", source: { kind: "sql", query: "SELECT 1" }, refresh_s: 0 };
+    expect(draftOf(view).refreshS).toBe("0");
+    expect(specOf({ ...draftOf(view), name: "v" })).toMatchObject({ spec: { refresh_s: 0 } });
+    expect(specOf({ ...draftOf(view), refreshS: "" })).toMatchObject({ spec: { refresh_s: undefined } });
+  });
+
   it("takes a rows or search source as JSON", () => {
     const draft = { ...newDraft(["orders"]), name: "top", kind: "rows" as const };
     expect(specOf(draft)).toMatchObject({ spec: { source: { kind: "rows", table: "orders", sort: "-id", limit: 100 } } });
@@ -197,6 +204,7 @@ describe("the view editor", () => {
     expect(specOf({ ...newDraft([]), name: "" })).toEqual({ error: "Give the view a name" });
     expect(specOf({ ...newDraft([]), name: "v", paramsJson: "[1]" })).toMatchObject({ error: expect.stringContaining("a JSON object") });
     expect(specOf({ ...newDraft([]), name: "v", maxRows: "0" })).toEqual({ error: "Rows at most is a whole number above 0" });
+    expect(specOf({ ...newDraft([]), name: "v", refreshS: "3" })).toEqual({ error: "Kept for (s) is 0 (never) or at least 5 seconds" });
     expect(specOf({ ...newDraft([]), name: "v", kind: "search", sourceJson: "{" })).toMatchObject({ error: expect.stringContaining("not valid JSON") });
   });
 

@@ -358,7 +358,7 @@ export function draftOf(spec: ViewSpec): ViewDraft {
     paramsJson: pretty(spec.params ?? NO_PARAMS),
     display,
     maxRows: spec.max_rows ? String(spec.max_rows) : "",
-    refreshS: spec.refresh_s ? String(spec.refresh_s) : "",
+    refreshS: spec.refresh_s != null ? String(spec.refresh_s) : "",
   };
 }
 
@@ -389,13 +389,20 @@ function wholeNumber(text: string, what: string): { value?: number } | { error: 
   return Number.isInteger(n) && n > 0 ? { value: n } : { error: `${what} is a whole number above 0` };
 }
 
+/** The seconds a view's answer is kept, typed in a field: 0 for never, else MIN_REFRESH_S at least; empty is unset. */
+function keptFor(text: string): { value?: number } | { error: string } {
+  if (text.trim() === "0") return { value: 0 };
+  const n = wholeNumber(text, "Kept for (s)");
+  return "value" in n && (n.value ?? MIN_REFRESH_S) < MIN_REFRESH_S ? { error: `Kept for (s) is 0 (never) or at least ${MIN_REFRESH_S} seconds` } : n;
+}
+
 /** The spec the editor's draft says, or the first thing wrong with it (the server checks the rest). */
 export function specOf(draft: ViewDraft): { spec: ViewSpec } | { error: string } {
   if (!draft.name.trim()) return { error: "Give the view a name" };
   const params = parseJsonObject(draft.paramsJson, { what: "The params", plural: true, hint: '{"type": "object", "properties": {...}}', emptyMeans: NO_PARAMS });
   if (!params.ok) return { error: params.error };
   const maxRows = wholeNumber(draft.maxRows, "Rows at most");
-  const refresh = wholeNumber(draft.refreshS, "Kept for (s)");
+  const refresh = keptFor(draft.refreshS);
   const limit = wholeNumber(draft.timeLimitMs, "The time limit");
   for (const n of [maxRows, refresh, limit]) if ("error" in n) return { error: n.error };
   let source: ViewSource;

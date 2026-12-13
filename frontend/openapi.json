@@ -17535,14 +17535,14 @@
             "anyOf": [
               {
                 "maximum": 86400.0,
-                "minimum": 5.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Seconds an answer is kept for runs with the same parameters (30 when left out)",
+            "description": "Seconds an answer, or a run past the time limit, is kept for runs with the same parameters: 0 for never, else at least 5 (30 when left out)",
             "title": "Refresh S"
           },
           "source": {
@@ -17763,14 +17763,14 @@
             "anyOf": [
               {
                 "maximum": 86400.0,
-                "minimum": 5.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Seconds an answer is kept for runs with the same parameters (30 when left out)",
+            "description": "Seconds an answer, or a run past the time limit, is kept for runs with the same parameters: 0 for never, else at least 5 (30 when left out)",
             "title": "Refresh S"
           },
           "source": {
@@ -25597,7 +25597,7 @@
         ]
       },
       "post": {
-        "description": "Run the view with these params (the client key may): its rows (at most its row cap; ``truncated`` when the cap\ncut them), their ``columns`` in the order first seen, when the database was asked (``ran_at``) and whether the\nanswer was kept from a run with the same params within the view's ``refresh_s`` (``cached``). 400 for a param\nthe view does not declare, a required one missing or one of the wrong type, naming it, and for SQL the database\nrefuses, with its message; 503 when the view takes longer than its time limit.",
+        "description": "Run the view with these params (the client key may): its rows (at most its row cap; ``truncated`` when the cap\ncut them), their ``columns`` in the order first seen, when the database was asked (``ran_at``) and whether the\nanswer was kept from a run with the same params within the view's ``refresh_s`` (``cached``). 400 for a param\nthe view does not declare, a required one missing or one of the wrong type, naming it, and for SQL the database\nrefuses, with its message; 503 when the view takes longer than its time limit, and for runs with the same params\nwithin its ``refresh_s`` after (Retry-After says when it is asked again).",
         "operationId": "run_view_db__workspace___views__name__post",
         "parameters": [
           {

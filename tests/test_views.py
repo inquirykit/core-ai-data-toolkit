@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from api import app as app_module
 from core.config import Config
+from db.graph import QueryTimedOut
 from db.schema import MAX_K
 from views import Views
 from tests.fakes import FakeModel, registered
@@ -542,6 +543,50 @@ def test_runs_within_the_interval_ask_the_database_once(client, ws, views, count
         r = client.post(f"/db/{ws}/_views/_try", json=body)
         assert r.status_code == 200 and r.json()["rows"] == [{"one": 1}] and r.json()["cached"] is False
     assert len(counted) == 7
+
+
+def test_a_timeout_is_kept_as_an_answer_is(client, ws, views, monkeypatch):
+    clock, asked = Clock(), []
+    monkeypatch.setattr(views, "clock", clock)
+
+    async def stopped(*args, **kwargs):
+        asked.append(1)
+        raise QueryTimedOut("stopped")
+
+    monkeypatch.setattr(views.tables, "timed_read", stopped)
+    put(client, ws, sql_view("slow", refresh_s=60))
+    assert "took longer" in run(client, ws, "slow", status=503)["detail"]
+    # Within its refresh_s the database is not asked again, and Retry-After says when it will be.
+    clock.now += 20
+    r = client.post(f"/db/{ws}/_views/slow", json={"params": {}})
+    assert r.status_code == 503 and r.headers["Retry-After"] == "40" and "not asked again" in r.json()["detail"]
+    assert len(asked) == 1
+    clock.now += 41
+    run(client, ws, "slow", status=503)
+    assert len(asked) == 2
+    # Saved again, it is asked again.
+    put(client, ws, sql_view("slow", refresh_s=60))
+    run(client, ws, "slow", status=503)
+    assert len(asked) == 3
+
+
+def test_a_view_kept_for_0_s_asks_every_time(client, ws, views, counted, monkeypatch):
+    for refresh in (1, 4, -1):
+        put(client, ws, sql_view("live", refresh_s=refresh), status=422)
+    assert put(client, ws, sql_view("live", refresh_s=0))["refresh_s"] == 0
+    for _ in range(3):
+        assert run(client, ws, "live")["cached"] is False
+    assert counted == ["timed_read"] * 3
+
+    async def stopped(*args, **kwargs):
+        counted.append("stopped")
+        raise QueryTimedOut("stopped")
+
+    monkeypatch.setattr(views.tables, "timed_read", stopped)
+    for _ in range(2):
+        r = client.post(f"/db/{ws}/_views/live", json={"params": {}})
+        assert r.status_code == 503 and "Retry-After" not in r.headers
+    assert counted.count("stopped") == 2
 
 
 def test_two_runs_at_once_ask_the_database_once(client, ws, views, counted, monkeypatch):

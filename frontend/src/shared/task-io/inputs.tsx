@@ -192,25 +192,19 @@ export function VisionInput({ ctx, onChange }: InputProps) {
   );
 }
 
-export function ClassificationInput({ ctx, onChange }: InputProps) {
+/** One text to label (a classifier's) or to search for entities, by ``label``. */
+function TextInput({ ctx, onChange, label }: InputProps & { label: string }) {
   const [text, setText] = useState("");
   useEffect(() => onChange(classificationInput(text, ctx.limits)), [text]);
   return (
-    <Field label="Text to label">
+    <Field label={label}>
       <Textarea rows={4} className={AREA} maxLength={ctx.limits.max_input_chars} value={text} onChange={(e) => setText(e.target.value)} />
     </Field>
   );
 }
 
-export function EntitiesInput({ ctx, onChange }: InputProps) {
-  const [text, setText] = useState("");
-  useEffect(() => onChange(classificationInput(text, ctx.limits)), [text]);
-  return (
-    <Field label="Text to search">
-      <Textarea rows={4} className={AREA} maxLength={ctx.limits.max_input_chars} value={text} onChange={(e) => setText(e.target.value)} />
-    </Field>
-  );
-}
+export const ClassificationInput = (props: InputProps) => <TextInput {...props} label="Text to label" />;
+export const EntitiesInput = (props: InputProps) => <TextInput {...props} label="Text to search" />;
 
 export function ZeroShotInput({ ctx, onChange }: InputProps) {
   const [text, setText] = useState("");

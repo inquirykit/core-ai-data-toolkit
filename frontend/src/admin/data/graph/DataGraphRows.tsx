@@ -52,7 +52,7 @@ export function EdgeRows(props: { workspace: string; type: string }) {
         />
         <a
           className={buttonVariants({ variant: "outline", size: "sm" })}
-          href={dataHash({ workspace, query: true, queryEdge: type })}
+          href={dataHash({ workspace, query: true, startEdge: type })}
           title="Open the SQL query with these relationships, for a condition the filters cannot say (OR, LIKE, a nested property)"
         >
           <SquareTerminal className="text-query-sql" aria-hidden="true" />

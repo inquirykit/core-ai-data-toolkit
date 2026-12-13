@@ -158,7 +158,7 @@ export function RowEditor(props: {
             {!isNew && row && props.graph && (
               <a
                 className={buttonVariants({ variant: "outline" })}
-                href={dataHash({ workspace: props.workspace, graph: true, graphNode: `${props.table}/${row.id}` })}
+                href={dataHash({ workspace: props.workspace, graph: true, startNode: `${props.table}/${row.id}` })}
                 title="Show the row and its neighbors in the Graph query"
                 onClick={props.onClose}
               >

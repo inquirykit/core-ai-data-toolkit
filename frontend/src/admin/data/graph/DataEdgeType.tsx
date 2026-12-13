@@ -71,7 +71,7 @@ export function EdgeTypeBrowser(props: { workspace: Workspace; type: string }) {
         <CardAction className="flex flex-wrap justify-end gap-2">
           <a
             className={buttonVariants({ variant: "outline", size: "sm" })}
-            href={dataHash({ workspace, graph: true, graphEdge: type })}
+            href={dataHash({ workspace, graph: true, startEdge: type })}
             title="Open the Graph query with these relationships and the rows they join"
           >
             <Network className="text-query-graph" aria-hidden="true" />

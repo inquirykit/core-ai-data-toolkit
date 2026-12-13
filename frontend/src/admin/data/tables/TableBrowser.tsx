@@ -122,7 +122,7 @@ export function TableBrowser(props: {
           {graph ? (
             <a
               className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={dataHash({ workspace, graph: true, graphTable: table })}
+              href={dataHash({ workspace, graph: true, startTable: table })}
               title="Open the Graph query with this table's rows and their relationships"
             >
               <Network className="text-query-graph" aria-hidden="true" />
@@ -131,7 +131,7 @@ export function TableBrowser(props: {
           ) : (
             <a
               className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={dataHash({ workspace, query: true, queryTable: table })}
+              href={dataHash({ workspace, query: true, startTable: table })}
               title="Open the SQL query with this table's rows"
             >
               <SquareTerminal className="text-query-sql" aria-hidden="true" />

@@ -154,20 +154,16 @@ export interface DataLocation {
   edge?: string;
   /** The workspace's SQL query ("#/data/app/_query"; no table is called _query) */
   query?: boolean;
-  /** The table the SQL query starts with a query of, run at once (``?t=``) */
-  queryTable?: string;
-  /** The edge type the SQL query starts with a query of, run at once (``?e=``): an edge type page's link */
-  queryEdge?: string;
   /** The workspace's Graph query, SQL whose edge rows are drawn ("#/data/app/_graph"; no table is called _graph) */
   graph?: boolean;
   /** The workspace's diagram: its tables, their table refs and its relationships ("#/data/app/_diagram") */
   diagram?: boolean;
-  /** The graph table the Graph query starts with a query of, run at once (``?t=``) */
-  graphTable?: string;
-  /** The edge type the Graph query starts with a query of, run at once (``?e=``) */
-  graphEdge?: string;
+  /** The table a query page starts with a query of, run at once (``?t=``) */
+  startTable?: string;
+  /** The edge type a query page starts with a query of, run at once (``?e=``) */
+  startEdge?: string;
   /** The row the Graph query's sample starts at (``?n=table/id``), loaded with its neighbors if need be, and selected */
-  graphNode?: string;
+  startNode?: string;
   /** A view's page ("#/data/app/_views/sales"; NEW_ENTRY for a new one's editor): its result, and its editor */
   viewName?: string;
   /** A dashboard's page ("#/data/app/_dashboards/main"; NEW_ENTRY for a new one's editor) */
@@ -220,8 +216,8 @@ export const PAGE_SAMPLES: Record<DataPage, (n: SampleNames) => DataLocation[]> 
     { workspace: n.workspace, table: n.table, view: "actions" },
   ],
   edge: (n) => [{ workspace: n.workspace, edge: n.edge }],
-  query: (n) => [{ workspace: n.workspace, query: true, queryTable: n.table }],
-  graph: (n) => [{ workspace: n.workspace, graph: true, graphTable: n.table }],
+  query: (n) => [{ workspace: n.workspace, query: true, startTable: n.table }],
+  graph: (n) => [{ workspace: n.workspace, graph: true, startTable: n.table }],
   diagram: (n) => [{ workspace: n.workspace, diagram: true }],
   view: (n) => [{ workspace: n.workspace, viewName: n.view }, { workspace: n.workspace, viewName: NEW_ENTRY }],
   dashboard: (n) => [{ workspace: n.workspace, dashboard: n.dashboard }],
@@ -238,12 +234,14 @@ export function locationFromHash(hash: string): DataLocation {
   const loc: DataLocation = { workspace, table: undefined };
   if (workspace && table === "_edges") {
     if (view) loc.edge = view;
-  } else if (workspace && table === "_query") {
-    loc.query = true;
+  } else if (workspace && (table === "_query" || table === "_graph")) {
+    loc[table === "_query" ? "query" : "graph"] = true;
     const t = params.get("t");
     const e = params.get("e");
-    if (t) loc.queryTable = t;
-    if (e) loc.queryEdge = e;
+    const n = params.get("n");
+    if (t) loc.startTable = t;
+    if (e) loc.startEdge = e;
+    if (n) loc.startNode = n;
   } else if (workspace && (table === "_views" || table === "_dashboards") && view) {
     if (table === "_views") loc.viewName = view;
     else loc.dashboard = view;
@@ -252,14 +250,6 @@ export function locationFromHash(hash: string): DataLocation {
     // The list of them is the workspace's page.
   } else if (workspace && table === "_diagram") {
     loc.diagram = true;
-  } else if (workspace && table === "_graph") {
-    loc.graph = true;
-    const t = params.get("t");
-    const e = params.get("e");
-    const n = params.get("n");
-    if (t) loc.graphTable = t;
-    if (e) loc.graphEdge = e;
-    if (n) loc.graphNode = n;
   } else if (workspace) {
     loc.table = table;
     // Only a table's rows take these: "#/data/app/people/graph?n=..." is an old view's, fallen back to its rows.
@@ -283,17 +273,12 @@ export function dataHash(loc: DataLocation): string {
       return [...parts, loc.viewName ? "_views" : "_dashboards", encodeURIComponent(name)].join("/") + (query ? `?${query}` : "");
     }
     if (loc.diagram) return [...parts, "_diagram"].join("/");
-    if (loc.query) {
-      parts.push("_query");
-      const query = [["t", loc.queryTable], ["e", loc.queryEdge]].filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`);
-      return parts.join("/") + (query.length ? `?${query.join("&")}` : "");
-    }
-    if (loc.graph) {
-      parts.push("_graph");
+    if (loc.query || loc.graph) {
+      parts.push(loc.query ? "_query" : "_graph");
       const params = new URLSearchParams();
-      if (loc.graphTable) params.set("t", loc.graphTable);
-      if (loc.graphEdge) params.set("e", loc.graphEdge);
-      if (loc.graphNode) params.set("n", loc.graphNode);
+      if (loc.startTable) params.set("t", loc.startTable);
+      if (loc.startEdge) params.set("e", loc.startEdge);
+      if (loc.startNode) params.set("n", loc.startNode);
       const query = params.toString();
       return parts.join("/") + (query ? `?${query}` : "");
     }

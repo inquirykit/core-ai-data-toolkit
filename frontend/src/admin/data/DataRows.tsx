@@ -132,7 +132,7 @@ export function EdgeEnd({ workspace, end }: { workspace: string; end: string }) 
   return (
     <a
       className="font-mono text-[13px] hover:underline"
-      href={dataHash({ workspace, graph: true, graphNode: end })}
+      href={dataHash({ workspace, graph: true, startNode: end })}
       title="Show this row and its neighbors in the Graph query"
     >
       <span className="text-muted-foreground">{end.slice(0, cut + 1)}</span>

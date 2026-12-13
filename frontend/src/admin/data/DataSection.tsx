@@ -89,13 +89,13 @@ export function DataSection() {
       ),
     query: (w) =>
       w.tables.length ? (
-        <QueryPanel key={`${w.name}/sql`} workspace={w} kind="sql" startTable={loc.queryTable} startEdge={loc.queryEdge} />
+        <QueryPanel key={`${w.name}/sql`} workspace={w} kind="sql" startTable={loc.startTable} startEdge={loc.startEdge} />
       ) : (
         <EmptyCard icon={SquareTerminal} title={`No tables in ${w.name} yet`} body="SQL query reads the workspace's tables. Create one on the left, or let a client's first write make it." />
       ),
     graph: (w) =>
       w.tables.some((t) => t.graph) ? (
-        <QueryPanel key={`${w.name}/graph`} workspace={w} kind="graph" startTable={loc.graphTable} startEdge={loc.graphEdge} startNode={loc.graphNode} />
+        <QueryPanel key={`${w.name}/graph`} workspace={w} kind="graph" startTable={loc.startTable} startEdge={loc.startEdge} startNode={loc.startNode} />
       ) : (
         <EmptyCard icon={Network} title={`No tables for relationships in ${w.name}`} body="Graph query reads tables that relationships can join. Create one on the workspace's page (New, Table), then link its rows with relationships." />
       ),

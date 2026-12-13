@@ -3,12 +3,12 @@
 // result and files, JobsResult.tsx) under its row.
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Play, ScrollText, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Play, ScrollText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { ConfirmButton, StatusBadge, SubmitButton, TaskProgress } from "../../shared/components";
+import { CancelButton, ConfirmButton, StatusBadge, TaskProgress } from "../../shared/components";
 import { fmtAgo, fmtClock, fmtSeconds } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { fmtUntil, isActive } from "../../shared/tasks";
@@ -130,17 +130,7 @@ export function JobsCard(props: {
             Log
           </Button>
           {isActive(j) ? (
-            <SubmitButton
-              type="button"
-              variant="outline"
-              size="sm"
-              className="text-destructive hover:text-destructive"
-              busy={cancel.running?.[0].id === j.id}
-              icon={<X aria-hidden="true" />}
-              onClick={() => cancel.run(j)}
-            >
-              Cancel
-            </SubmitButton>
+            <CancelButton busy={cancel.running?.[0].id === j.id} onClick={() => cancel.run(j)} />
           ) : (
             <ConfirmButton
               title={`Delete job ${j.id}?`}

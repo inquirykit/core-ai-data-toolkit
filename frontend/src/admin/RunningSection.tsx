@@ -3,7 +3,7 @@
 // background work of every kind on the one queue (QueueCard), and every
 // kind's schedules (SchedulesCard).
 import { useEffect, useState, type FormEvent } from "react";
-import { Boxes, Gauge, Pin, PinOff, X } from "lucide-react";
+import { Boxes, Gauge, Pin, PinOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../shared/action";
 import { useApi } from "../shared/api";
 import { useTaskLabels } from "../shared/categories";
-import { ConfirmButton, Field, lastRunColumn, Notice, SCHEDULE_COLUMNS, SelectField, StatusLabel, SubmitButton, StatusBadge } from "../shared/components";
+import { CancelButton, ConfirmButton, Field, lastRunColumn, Notice, SCHEDULE_COLUMNS, SelectField, StatusLabel, SubmitButton, StatusBadge } from "../shared/components";
 import { fmtAgo, fmtGB, fmtInt, fmtMs } from "../shared/format";
 import { DataGrid, type GridColumn } from "../shared/grid";
 import { LOADING_CHANGES } from "../shared/model-browser/catalog";
@@ -74,17 +74,7 @@ function QueueCard() {
       headClassName: "w-0",
       render: (t) =>
         isActive(t) && (
-          <SubmitButton
-            type="button"
-            variant="outline"
-            size="sm"
-            className="text-destructive hover:text-destructive"
-            busy={cancel.running?.[0].id === t.id}
-            icon={<X aria-hidden="true" />}
-            onClick={() => cancel.run(t)}
-          >
-            Cancel
-          </SubmitButton>
+          <CancelButton busy={cancel.running?.[0].id === t.id} onClick={() => cancel.run(t)} />
         ),
     },
   ];

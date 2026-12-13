@@ -281,6 +281,15 @@ export function Notice({ notice, className }: { notice: NoticeState; className?:
   );
 }
 
+/** Cancel for a task under way: an outline button in the destructive color, busy while the cancel is sent. */
+export function CancelButton({ busy, onClick }: { busy: boolean; onClick(): void }) {
+  return (
+    <SubmitButton type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" busy={busy} icon={<X aria-hidden="true" />} onClick={onClick}>
+      Cancel
+    </SubmitButton>
+  );
+}
+
 /**
  * The button that runs an action (useAction): disabled and spinning while ``busy``. The spinner takes
  * the place of ``icon``, if any. A submit button unless ``type`` says otherwise.

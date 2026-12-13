@@ -5,14 +5,14 @@
 // autogluon-predict job), and how to call it from elsewhere.
 
 import { useMemo, useState } from "react";
-import { Download, Play, RotateCcw, ScrollText, X } from "lucide-react";
+import { Download, Play, RotateCcw, ScrollText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAction } from "../../shared/action";
 import { key, useApi } from "../../shared/api";
 import { downloadResponse } from "../../shared/browser";
-import { CodeBlock, ConfirmButton, CopyButton, Disclosure, Facts, Notice, SelectField, SubmitButton, StatusBadge, TaskProgress } from "../../shared/components";
+import { CancelButton, CodeBlock, ConfirmButton, CopyButton, Disclosure, Facts, Notice, SelectField, SubmitButton, StatusBadge, TaskProgress } from "../../shared/components";
 import { fmtAgo, fmtInt, fmtSeconds } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import { AUTOGLUON_PREFIX } from "../../shared/model-browser/catalog";
@@ -87,9 +87,7 @@ function HeaderCard({ predictor }: { predictor: Predictor }) {
         </CardDescription>
         <CardAction className="flex flex-wrap items-center gap-2">
           {isActive(job) ? (
-            <SubmitButton type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" busy={cancel.busy} icon={<X aria-hidden="true" />} onClick={cancel.run}>
-              Cancel
-            </SubmitButton>
+            <CancelButton busy={cancel.busy} onClick={cancel.run} />
           ) : (
             <>
               <Button type="button" variant="outline" size="sm" asChild>

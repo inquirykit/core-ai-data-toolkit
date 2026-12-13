@@ -9,7 +9,8 @@ import time
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field, StringConstraints
+from core.bodies import NoExtra
+from pydantic import Field, StringConstraints
 
 from access import Grants
 from core.config import Config
@@ -22,8 +23,7 @@ router = APIRouter(prefix="/admin/keys", tags=["keys"], dependencies=deps.ADMIN)
 MAX_LIMIT = 200
 
 
-class NewKey(BaseModel):
-    model_config = {"extra": "forbid"}
+class NewKey(NoExtra):
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] = Field(
         ..., description="What the key is for: the machine that holds it")
@@ -32,8 +32,7 @@ class NewKey(BaseModel):
                                                                "and no managing of models")
 
 
-class KeyChange(BaseModel):
-    model_config = {"extra": "forbid"}
+class KeyChange(NoExtra):
 
     grants: Grants
 

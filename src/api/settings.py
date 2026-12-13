@@ -9,7 +9,8 @@ import asyncio
 import logging
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from core.bodies import NoExtra
+from pydantic import Field, field_validator
 
 from core import envfile, procs
 from core.config import SETTINGS, Config
@@ -60,8 +61,7 @@ async def write_settings(values: dict) -> None:
         raise ServiceError(f"Could not write {Config.ENV_FILE}: {e.strerror or type(e).__name__}", status=500) from e
 
 
-class SecretRequest(BaseModel):
-    model_config = {"extra": "forbid"}
+class SecretRequest(NoExtra):
 
     value: str = Field("", max_length=4096, description="The key; empty clears it")
 

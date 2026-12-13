@@ -20,6 +20,7 @@ from fastapi import APIRouter, Query
 
 from core.config import Config
 from monitoring import HOURS_KEPT_DAYS, FeedbackFilter, summarize, system
+from monitoring.logs import Level
 from core.errors import NotFound, Refused
 from db.tables import decode_cursor, encode_cursor
 from . import deps
@@ -159,7 +160,7 @@ async def logs(
     buffer: deps.Logs,
     after_id: int = Query(0, ge=0, le=deps.INT64_MAX),
     limit: int = Query(500, ge=1, le=2000),
-    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] | None = Query(None),
+    level: Level | None = Query(None),
 ):
     """This process's latest log lines, oldest first, from an in-memory buffer (see monitoring/logs.py)."""
     return {

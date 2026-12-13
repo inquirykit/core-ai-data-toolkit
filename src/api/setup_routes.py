@@ -16,7 +16,8 @@ import logging
 import secrets
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field, constr, model_validator
+from core.bodies import NoExtra
+from pydantic import Field, constr, model_validator
 
 from core.config import Config
 from core.errors import Conflict, Forbidden
@@ -35,8 +36,7 @@ ModelId = constr(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 Origin = constr(pattern=r"^(\*|https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?)$")
 
 
-class SetupCode(BaseModel):
-    model_config = {"extra": "forbid"}
+class SetupCode(NoExtra):
 
     code: str = Field(..., max_length=256)
 

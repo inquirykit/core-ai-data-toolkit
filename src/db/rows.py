@@ -56,7 +56,7 @@ import duckdb
 from core.errors import Refused
 
 from .actions import ActionSpec, check_inc, described, resolved
-from .engine import SEQUENCE, Clash, Conn, on_pool, quote, retried
+from .engine import SEQUENCE, Clash, Conn, last_try, on_pool, quote, retried
 from .workspaces import Workspaces
 from .refs import expand_tree
 from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
@@ -140,7 +140,8 @@ class Rows(Workspaces):
         table also holds the workspace's ref lock and the gates of all its joined tables, which its refs' checks and
         cascades read and write (refs.py). The gate of a graph table it deletes rows of (``deleting``) it holds
         alone: an edge put at a row as the row is deleted sees the row, the delete does not see the edge, and DuckDB
-        finds no clash between them."""
+        finds no clash between them. On a write's last try (``last_try``) it holds every gate alone, so no other
+        write clashes with it."""
         db = self._db()
         tables, deleting = set(tables), set(deleting)
         joined = bool(tables & self._joined(workspace))
@@ -151,7 +152,7 @@ class Rows(Workspaces):
                 tables |= self._joined(workspace)
             for table in sorted(tables):
                 gate = self._gate(workspace, table)
-                alone = table in deleting and self._schema(workspace, table).graph
+                alone = last_try() or (table in deleting and self._schema(workspace, table).graph)
                 gates.enter_context(gate.alone() if alone else gate.shared())
             if not joined and tables & self._joined(workspace):
                 raise Clash("A ref to a table this write touches was declared meanwhile; send it again")

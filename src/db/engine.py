@@ -437,9 +437,20 @@ def conflicted(e: BaseException) -> bool:
                                                           or "violates unique constraint" in text)
 
 
+_trying = threading.local()
+
+
+def last_try() -> bool:
+    """Whether this thread runs the last try ``retry_concurrent`` gives a write. A write of /db rows holds its
+    tables' gates alone for it (``_writing``, rows.py), so no other write clashes with it: under load one that
+    clashed once clashes again about four times in five, so more tries would only make a 409 rarer."""
+    return getattr(_trying, "last", False)
+
+
 def retry_concurrent(work: Callable[[], Any], attempts: int = 8) -> Any:
     """Run ``work``, again after a concurrent change to the same rows undid it: a Conflict when it does every time."""
     for attempt in range(attempts):
+        _trying.last = attempt == attempts - 1
         try:
             return work()
         except Exception as e:
@@ -452,6 +463,8 @@ def retry_concurrent(work: Callable[[], Any], attempts: int = 8) -> Any:
                                "send it again") from None
             # Spread the retries, so writers that clashed do not clash again in step.
             time.sleep(random.uniform(0.01, 0.03) * (attempt + 1))
+        finally:
+            _trying.last = False
 
 
 def retried(method: Callable) -> Callable:

@@ -6,10 +6,11 @@ from db.tables import TableError, decode_cursor, decode_place, encode_cursor, en
 from api import app as app_module
 from core.config import Config
 from core.errors import Forbidden
-from db import Database
+from db import Database, engine
 from db.graph import GraphStore
 from db.tables import Field, TableStore, make_schema
 import asyncio
+import functools
 import threading
 
 
@@ -516,6 +517,27 @@ def test_concurrent_first_puts_of_one_row_or_edge_replace_each_other(tmp_path):
         failed = [r for r in asyncio.run(many()) if isinstance(r, Exception)]
         assert failed == []
         assert store._count("w", "pair") == 7
+    finally:
+        database.close()
+
+
+def test_a_writes_last_try_runs_alone(tmp_path, monkeypatch):
+    """A write's last try holds its table's gate alone, so writers of one row given one try each never clash."""
+    monkeypatch.setattr(engine, "retry_concurrent", functools.partial(engine.retry_concurrent, attempts=1))
+    database = Database(str(tmp_path / "toolkit.duckdb"), threads=8)
+    store = GraphStore(database)
+    store._create_workspace("w")
+
+    async def many():
+        await store.upsert("w", "busy", {"id": "r1", "n": 0})
+        return await asyncio.gather(
+            *(store.patch("w", "busy", "r1", {f"k{i}": i}) for i in range(30)),
+            *(store.upsert("w", "busy", {"id": "r1", "n": i}) for i in range(30)),
+            return_exceptions=True,
+        )
+
+    try:
+        assert [r for r in asyncio.run(many()) if isinstance(r, Exception)] == []
     finally:
         database.close()
 

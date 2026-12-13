@@ -30,7 +30,7 @@ import { useApi, AuthError } from "../../../shared/api";
 import { download } from "../../../shared/browser";
 import { message } from "../../../shared/errors";
 import { Facts, Field, Notice, Segmented } from "../../../shared/components";
-import { fmtInt } from "../../../shared/format";
+import { fmtInt, plural } from "../../../shared/format";
 import { errorText } from "../../../shared/query";
 import { useTheme } from "../../../shared/theme";
 import { cellKind, dataHash, preview, type Workspace } from "../data";
@@ -661,7 +661,7 @@ function NodeDetails(props: {
               <Waypoints aria-hidden="true" />
               {node.table}
             </Badge>
-            <span className="tabular-nums">{props.degree} {props.degree === 1 ? "relationship" : "relationships"} shown</span>
+            <span className="tabular-nums">{plural(props.degree, "relationship")} shown</span>
             {matched && <Badge variant="outline">matches the search</Badge>}
           </div>
         </div>

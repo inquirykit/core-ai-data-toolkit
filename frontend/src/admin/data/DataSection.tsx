@@ -27,6 +27,7 @@ import {
   type WorkspaceEntry,
   NAME_INPUT,
   pageOf,
+  queryTitle,
 } from "./data";
 import { DashboardPage } from "./views/DataDashboard";
 import { EdgeTypeBrowser } from "./graph/DataEdgeType";
@@ -454,7 +455,7 @@ function ViewsGroup({ workspace, loc, apart }: { workspace: string; loc: DataLoc
           icon={<LayoutDashboard aria-hidden="true" />}
           label={d.name}
           name={`${d.title} (${d.name})`}
-          meta={`${d.items.length} ${d.items.length === 1 ? "view" : "views"}`}
+          meta={plural(d.items.length, "view")}
           title={`Dashboard: ${d.title}`}
         />
       ))}
@@ -499,8 +500,8 @@ function SqlLink({ workspace, loc }: { workspace: WorkspaceEntry; loc: DataLocat
         disabled={!tables}
         icon={<SquareTerminal aria-hidden="true" />}
         label="SQL query"
-        meta={tables ? `${tables} ${tables === 1 ? "table" : "tables"}` : "no tables"}
-        title={tables ? "Run a read-only SQL query over the workspace's tables" : "Create a table first: SQL reads the workspace's tables"}
+        meta={tables ? plural(tables, "table") : "no tables"}
+        title={queryTitle("sql", Boolean(tables))}
       />
     </div>
   );
@@ -518,12 +519,8 @@ function GraphQueryLink({ workspace, details, loc }: { workspace: WorkspaceEntry
       disabled={!graphTables}
       icon={<Network aria-hidden="true" />}
       label="Graph query"
-      meta={!graphTables ? "no tables" : edges === undefined ? "" : `${fmtInt(edges)} ${edges === 1 ? "relationship" : "relationships"}`}
-      title={
-        graphTables
-          ? "Run a read-only SQL query over the relationships, and draw the ones it returns"
-          : "Create a table first: Graph query reads tables that relationships can join"
-      }
+      meta={!graphTables ? "no tables" : edges === undefined ? "" : plural(edges, "relationship")}
+      title={queryTitle("graph", Boolean(graphTables))}
     />
   );
 }

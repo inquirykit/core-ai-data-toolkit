@@ -1,7 +1,7 @@
 import type { Schemas } from "../../../shared/api";
 import { formSchema } from "../../../shared/form-schema";
 import type { FormSchema } from "../../../shared/schema-form";
-import { parseJsonObject } from "../../../shared/json";
+import { parseJsonObject, pretty } from "../../../shared/json";
 import { sqlName, type Row } from "../data";
 
 // What the Data section's views and dashboards (DataViews.tsx, DataDashboard.tsx,
@@ -304,7 +304,6 @@ export interface DisplayDraft {
 
 const EMPTY_DISPLAY: DisplayDraft = { type: "table", columns: "", field: "", label: "", unit: "", x: "", y: "", series: "", stacked: false, value: "", bucket: "" };
 const NO_PARAMS = { type: "object", properties: {} };
-const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 /** What a new view starts as: SQL over the workspace's first table, its rows as a table. */
 export function newDraft(tables: string[]): ViewDraft {

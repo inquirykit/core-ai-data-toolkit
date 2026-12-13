@@ -36,11 +36,11 @@ export function nearestQuery(field: FieldInfo, form: NearestForm): { query: Near
       ? { query: { text, ...rest, ...(form.hybrid ? { hybrid: true } : {}), ...(rerank ? { rerank } : {}) } }
       : { error: "Type a text to find the rows nearest to" };
   }
-  let vector: unknown;
+  let vector: unknown = null;
   try {
     vector = JSON.parse(form.text);
   } catch {
-    return { error: `A vector is a JSON list of ${field.dimensions} numbers, like [0.1, 0.2, …]` };
+    // Told below, as any other text that is not a list of numbers.
   }
   if (!Array.isArray(vector) || !vector.every((x) => typeof x === "number" && Number.isFinite(x))) {
     return { error: `A vector is a JSON list of ${field.dimensions} numbers, like [0.1, 0.2, …]` };

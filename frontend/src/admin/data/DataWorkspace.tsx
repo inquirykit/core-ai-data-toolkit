@@ -17,7 +17,7 @@ import { useApi } from "../../shared/api";
 import { CodeBlock, ConfirmButton, CopyButton, Notice, Segmented, SubmitButton } from "../../shared/components";
 import { fmtAgo, fmtBytes, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NAME_INPUT, NEW_ENTRY, vectorField, WORKSPACE_CHANGED, type TableInfo, type Workspace } from "./data";
+import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NAME_INPUT, NEW_ENTRY, queryTitle, vectorField, WORKSPACE_CHANGED, type TableInfo, type Workspace } from "./data";
 import { joinLabel } from "./graph/edges";
 import { useEdgeTypes } from "./graph/DataEdgeType";
 import { PinToggle, type Pins } from "./DataPins";
@@ -84,18 +84,14 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
           <QueryButton
             href={dataHash({ workspace: workspace.name, query: true })}
             disabled={!workspace.tables.length}
-            title={workspace.tables.length ? "Run a read-only SQL query over the workspace's tables" : "Create a table first: SQL reads the workspace's tables"}
+            title={queryTitle("sql", workspace.tables.length > 0)}
             icon={<SquareTerminal className="text-query-sql" aria-hidden="true" />}
             label="SQL query"
           />
           <QueryButton
             href={dataHash({ workspace: workspace.name, graph: true })}
             disabled={!graphTables}
-            title={
-              graphTables
-                ? "Run a read-only SQL query over the relationships, and draw the ones it returns"
-                : "Create a table first: Graph query reads tables that relationships can join"
-            }
+            title={queryTitle("graph", graphTables > 0)}
             icon={<Network className="text-query-graph" aria-hidden="true" />}
             label="Graph query"
           />

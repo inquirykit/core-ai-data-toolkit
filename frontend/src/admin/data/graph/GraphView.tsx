@@ -23,13 +23,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useApi, AuthError } from "../../../shared/api";
 import { download } from "../../../shared/browser";
 import { message } from "../../../shared/errors";
-import { Facts, Field, Notice, Segmented } from "../../../shared/components";
+import { Facts, Field, Notice, Segmented, SelectInput } from "../../../shared/components";
 import { fmtInt, plural } from "../../../shared/format";
 import { errorText } from "../../../shared/query";
 import { useTheme } from "../../../shared/theme";
@@ -262,18 +261,15 @@ export default function GraphView({ workspace, startNode, data }: {
   const actions = !data && (
     <>
       <Field label="Sample size">
-        <Select value={limit} onValueChange={(v) => setLimit(v as NodeLimit)}>
-          <SelectTrigger size="sm" className="w-24" aria-label="Sample size" title="Rows loaded at most, shared evenly among the tables">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {NODE_LIMITS.map((n) => (
-              <SelectItem key={n} value={n}>
-                {n}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SelectInput
+          size="sm"
+          className="w-24"
+          aria-label="Sample size"
+          title="Rows loaded at most, shared evenly among the tables"
+          value={limit}
+          onChange={(v) => setLimit(v as NodeLimit)}
+          options={NODE_LIMITS.map((n) => ({ value: n, label: n }))}
+        />
       </Field>
       <Button type="button" variant="outline" size="sm" onClick={reload} disabled={loading} title="Load the graph again">
         <RotateCw aria-hidden="true" />
@@ -378,18 +374,14 @@ export default function GraphView({ workspace, startNode, data }: {
       {/* Styling and the layout. */}
       <div className="flex flex-wrap items-center gap-2">
         <Field label="Label by">
-          <Select value={labelField} onValueChange={setLabelChoice}>
-            <SelectTrigger size="sm" className="w-36 font-mono text-xs" aria-label="Label by">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {labelOptions.map((f) => (
-                <SelectItem key={f} value={f} className="font-mono text-xs">
-                  {f}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SelectInput
+            size="sm"
+            className="w-36 font-mono text-xs"
+            aria-label="Label by"
+            value={labelField}
+            onChange={setLabelChoice}
+            options={labelOptions.map((f) => ({ value: f, label: f, className: "font-mono text-xs" }))}
+          />
         </Field>
         <Field label="Size by">
           <Segmented<SizeBy> label="Size by" size="sm" options={SIZES} value={sizeBy} onChange={setSizeBy} />
@@ -559,19 +551,14 @@ function RuleForm(props: { tables: string[]; fields: string[]; onAdd(rule: Rule)
   return (
     <form className="flex flex-wrap items-center gap-1.5" onSubmit={submit}>
       <ListFilter className="size-4 text-muted-foreground" aria-hidden="true" />
-      <Select value={table} onValueChange={setTable}>
-        <SelectTrigger size="sm" className="h-8 w-32 text-xs" aria-label="Rule applies to">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="*">any table</SelectItem>
-          {props.tables.map((t) => (
-            <SelectItem key={t} value={t} className="font-mono text-xs">
-              {t}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <SelectInput
+        size="sm"
+        className="h-8 w-32 text-xs"
+        aria-label="Rule applies to"
+        value={table}
+        onChange={setTable}
+        options={[{ value: "*", label: "any table" }, ...props.tables.map((t) => ({ value: t, label: t, className: "font-mono text-xs" }))]}
+      />
       <Input
         aria-label="Field"
         placeholder="field"
@@ -583,18 +570,14 @@ function RuleForm(props: { tables: string[]; fields: string[]; onAdd(rule: Rule)
         value={field}
         onChange={(e) => setField(e.target.value)}
       />
-      <Select value={op} onValueChange={(v) => setOp(v as Op)}>
-        <SelectTrigger size="sm" className="h-8 w-28 font-mono text-xs" aria-label="Operator">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {OPS.map((o) => (
-            <SelectItem key={o} value={o} className="font-mono text-xs">
-              {o}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <SelectInput
+        size="sm"
+        className="h-8 w-28 font-mono text-xs"
+        aria-label="Operator"
+        value={op}
+        onChange={(v) => setOp(v as Op)}
+        options={OPS.map((o) => ({ value: o, label: o, className: "font-mono text-xs" }))}
+      />
       {!UNARY.includes(op) && (
         <Input
           aria-label="Value"

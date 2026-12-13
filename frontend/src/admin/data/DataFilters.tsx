@@ -6,7 +6,7 @@ import { ListFilter, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SelectInput } from "../../shared/components";
 import { FILTER_OPERATORS, filterKey, filterLabel, type FilterOperator, type ListQuery } from "./data";
 
 /** A filter to add: a field, what it compares (= by default) and a value; ``onAdd`` gets its key (``price:gte``). */
@@ -36,19 +36,15 @@ export function FilterForm({ columns, onAdd }: { columns: string[]; onAdd(key: s
         value={field}
         onChange={(e) => setField(e.target.value)}
       />
-      {/* "" is equality: a Select item cannot have an empty value, so it is "=" there. */}
-      <Select value={op || "="} onValueChange={(v) => setOp(v === "=" ? "" : (v as FilterOperator))}>
-        <SelectTrigger size="sm" className="w-16 font-mono" aria-label="Compare" title="≠ keeps the rows without the field too; > ≥ < ≤ compare numbers, or texts (2026-01-01 before 2026-02-01)">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {FILTER_OPERATORS.map(([o, sign]) => (
-            <SelectItem key={sign} value={o || "="}>
-              {sign}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <SelectInput
+        size="sm"
+        className="w-16 font-mono"
+        aria-label="Compare"
+        title="≠ keeps the rows without the field too; > ≥ < ≤ compare numbers, or texts (2026-01-01 before 2026-02-01)"
+        value={op}
+        onChange={(v) => setOp(v as FilterOperator)}
+        options={FILTER_OPERATORS.map(([o, sign]) => ({ value: o, label: sign }))}
+      />
       <Input
         aria-label="Value"
         placeholder='value, 30, true, null, "30"'

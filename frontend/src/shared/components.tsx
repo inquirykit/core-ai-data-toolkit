@@ -69,12 +69,13 @@ export function SelectInput(props: {
   className?: string;
   contentClassName?: string;
   "aria-label"?: string;
+  title?: string;
 }) {
   const options = props.none === undefined ? props.options : [{ value: "", label: props.none }, ...props.options];
   const hasEmpty = options.some((o) => o.value === "");
   return (
     <Select value={hasEmpty ? toItem(props.value) : props.value} onValueChange={(v) => props.onChange(fromItem(v))} disabled={props.disabled}>
-      <SelectTrigger size={props.size} className={props.className} aria-label={props["aria-label"]}>
+      <SelectTrigger size={props.size} className={props.className} aria-label={props["aria-label"]} title={props.title}>
         <SelectValue placeholder={props.placeholder}>{props.display}</SelectValue>
       </SelectTrigger>
       <SelectContent className={props.contentClassName}>

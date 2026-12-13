@@ -357,8 +357,6 @@ class Workspaces(Store):
                 db.execute(f"CREATE TABLE IF NOT EXISTS {TABLES} (workspace VARCHAR, name VARCHAR, kind VARCHAR, "
                            "strict BOOLEAN DEFAULT false, bucket BOOLEAN DEFAULT false, graph BOOLEAN DEFAULT false, "
                            "fields JSON, fts_seq BIGINT, actions JSON, PRIMARY KEY (workspace, name))")
-                # A database made before tables had actions lacks their column.
-                db.execute(f"ALTER TABLE {TABLES} ADD COLUMN IF NOT EXISTS actions JSON")
                 names = self._query(f"SELECT name, managed FROM {WORKSPACES}")
                 self._schemas = {r["name"]: {} for r in names}
                 self._marked = {r["name"] for r in names if r.get("managed")}

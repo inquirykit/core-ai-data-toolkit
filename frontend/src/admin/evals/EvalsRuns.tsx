@@ -12,10 +12,10 @@ import { useApi } from "../../shared/api";
 import { useTaskLabels } from "../../shared/categories";
 import { CodeEditor } from "../../shared/code-editor";
 import { errorText } from "../../shared/query";
-import { cadenceBody, cadenceForm, describeCadence, taskStatus, type CadenceForm } from "../../shared/tasks";
-import { CadenceFields, Field, Notice, SelectField, StatusBadge, StatusLabel } from "../../shared/components";
+import { cadenceBody, cadenceForm, describeCadence, PRIORITY_OPTIONS, taskStatus, type CadenceForm } from "../../shared/tasks";
+import { CadenceFields, Field, Notice, SCHEDULE_COLUMNS, SelectField, StatusBadge, StatusLabel } from "../../shared/components";
 import type { Priority, Schedule, Status } from "../../shared/types";
-import { fmtAgo, fmtClock, fmtInt } from "../../shared/format";
+import { fmtAgo, fmtInt } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Dataset, Run, Threshold } from "./evals";
 import {
@@ -33,7 +33,6 @@ import {
 } from "./evals";
 import { MODEL_IDS_LIST, type CatalogInfo } from "../catalog";
 import { Verdict } from "./EvalsRun";
-import { PRIORITY_OPTIONS } from "../../shared/tasks";
 import { key } from "../../shared/api";
 import { DATASETS } from "../../shared/keys";
 
@@ -236,8 +235,7 @@ function Schedules({ dataset, runs }: { dataset: Dataset; runs: Run[] }) {
         </>
       ),
     },
-    { key: "cadence", label: "Cadence", className: "font-mono text-xs whitespace-nowrap", render: (s) => describeCadence(s) },
-    { key: "next", label: "Next run", className: "whitespace-nowrap tabular-nums", render: (s) => (s.next_run ? fmtClock(s.next_run, true) : "–") },
+    ...SCHEDULE_COLUMNS,
     {
       key: "last",
       label: "Last run",

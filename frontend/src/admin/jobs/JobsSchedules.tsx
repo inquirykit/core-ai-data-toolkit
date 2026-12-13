@@ -12,8 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { CadenceFields, ConfirmButton, Field, Notice, SelectField, StatusDot, SubmitButton, StatusBadge } from "../../shared/components";
-import { fmtAgo, fmtClock } from "../../shared/format";
+import { CadenceFields, ConfirmButton, Field, lastRunColumn, Notice, SCHEDULE_COLUMNS, SelectField, StatusDot, SubmitButton } from "../../shared/components";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { SchemaFormHandle } from "../../shared/schema-form";
 import type { JobType, Priority, Schedule } from "../../shared/types";
@@ -29,7 +28,7 @@ import {
 } from "./jobs";
 import { JobFields, RetryFields } from "./JobsSubmit";
 import { LoadedCard } from "../layout";
-import { describeCadence, fmtUntil, PRIORITY_OPTIONS } from "../../shared/tasks";
+import { PRIORITY_OPTIONS } from "../../shared/tasks";
 import { JOB_CHANGES } from "../../shared/keys";
 
 export function SchedulesCard(props: {
@@ -81,43 +80,8 @@ export function SchedulesCard(props: {
         </Badge>
       ),
     },
-    { key: "cadence", label: "Cadence", className: "font-mono text-xs whitespace-nowrap", render: (s) => describeCadence(s) },
-    {
-      key: "next",
-      label: "Next run",
-      className: "whitespace-nowrap",
-      render: (s) =>
-        !s.enabled ? (
-          <span className="text-muted-foreground">paused</span>
-        ) : s.next_run ? (
-          <>
-            <span className="tabular-nums">{fmtClock(s.next_run, true)}</span>
-            <div className="text-xs text-muted-foreground">{fmtUntil(s.next_run)}</div>
-          </>
-        ) : (
-          <span className="text-muted-foreground">–</span>
-        ),
-    },
-    {
-      key: "last",
-      label: "Last run",
-      className: "whitespace-nowrap",
-      render: (s) =>
-        s.last_run ? (
-          <span className="flex items-center gap-2">
-            {s.last_task_id ? (
-              <Button type="button" variant="link" size="sm" className="h-auto p-0 text-muted-foreground" title="Open the log" onClick={() => props.onOpenLog(s.last_task_id!)}>
-                {fmtAgo(s.last_run)}
-              </Button>
-            ) : (
-              <span className="text-muted-foreground">{fmtAgo(s.last_run)}</span>
-            )}
-            {s.last_status && <StatusBadge status={s.last_status} />}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">never</span>
-        ),
-    },
+    ...SCHEDULE_COLUMNS,
+    lastRunColumn(props.onOpenLog),
     {
       key: "webhook",
       label: "Webhook",

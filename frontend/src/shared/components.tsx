@@ -24,8 +24,10 @@ import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/u
 import { cn } from "@/lib/utils";
 import { pretty } from "./json";
 import { fromItem, toItem } from "./select";
-import { INTERVAL_UNITS, progressValue, taskStatus, type CadenceForm, type CadenceKind, type IntervalUnit } from "./tasks";
-import type { Status, Task } from "./types";
+import { fmtAgo, fmtClock } from "./format";
+import type { GridColumn } from "./grid";
+import { describeCadence, fmtUntil, INTERVAL_UNITS, progressValue, taskStatus, type CadenceForm, type CadenceKind, type IntervalUnit } from "./tasks";
+import type { Schedule, Status, Task } from "./types";
 
 /** The easing of the pages' entrances. */
 export const EASE = [0.22, 1, 0.36, 1] as const;
@@ -587,6 +589,53 @@ export function EmptyCard({ icon: Icon, title, body }: { icon: LucideIcon; title
     </Card>
   );
 }
+
+/**
+ * A schedule's Last run column: when, and how it ended; ``openLog`` makes the time a link to its task's log.
+ */
+export function lastRunColumn(openLog?: (taskId: string) => void): GridColumn<Schedule> {
+  return {
+    key: "last",
+    label: "Last run",
+    className: "whitespace-nowrap",
+    render: (s) =>
+      s.last_run ? (
+        <span className="flex items-center gap-2">
+          {openLog && s.last_task_id ? (
+            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-muted-foreground" title="Open the log" onClick={() => openLog(s.last_task_id!)}>
+              {fmtAgo(s.last_run)}
+            </Button>
+          ) : (
+            <span className="text-muted-foreground">{fmtAgo(s.last_run)}</span>
+          )}
+          {s.last_status && <StatusBadge status={s.last_status} />}
+        </span>
+      ) : (
+        <span className="text-muted-foreground">never</span>
+      ),
+  };
+}
+
+/** A schedule's Cadence and Next run columns, as every list of schedules shows them. */
+export const SCHEDULE_COLUMNS: GridColumn<Schedule>[] = [
+  { key: "cadence", label: "Cadence", className: "font-mono text-xs whitespace-nowrap", render: (s) => describeCadence(s) },
+  {
+    key: "next",
+    label: "Next run",
+    className: "whitespace-nowrap",
+    render: (s) =>
+      !s.enabled ? (
+        <span className="text-muted-foreground">paused</span>
+      ) : s.next_run ? (
+        <>
+          <span className="tabular-nums">{fmtClock(s.next_run, true)}</span>
+          <div className="text-xs text-muted-foreground">{fmtUntil(s.next_run)}</div>
+        </>
+      ) : (
+        <span className="text-muted-foreground">–</span>
+      ),
+  },
+];
 
 /**
  * A schedule's cadence (shared/tasks.ts' CadenceForm): ``none`` (labelled as the caller says: by hand, once; left out

@@ -11,15 +11,15 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../shared/action";
 import { useApi } from "../shared/api";
 import { useTaskLabels } from "../shared/categories";
-import { ConfirmButton, Field, Notice, SelectField, StatusLabel, SubmitButton, StatusBadge } from "../shared/components";
-import { fmtAgo, fmtClock, fmtGB, fmtInt, fmtMs } from "../shared/format";
+import { ConfirmButton, Field, lastRunColumn, Notice, SCHEDULE_COLUMNS, SelectField, StatusLabel, SubmitButton, StatusBadge } from "../shared/components";
+import { fmtAgo, fmtGB, fmtInt, fmtMs } from "../shared/format";
 import { DataGrid, type GridColumn } from "../shared/grid";
 import { LOADING_CHANGES } from "../shared/model-browser/catalog";
 import { errorText, poll } from "../shared/query";
 import type { LoadedModel, ModelStats, Schedule, Stats, Status, Task } from "../shared/types";
 import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
 import { LoadedCard } from "./layout";
-import { describeCadence, fmtUntil, isActive, pollInterval, POLL_IDLE_MS } from "../shared/tasks";
+import { isActive, pollInterval, POLL_IDLE_MS } from "../shared/tasks";
 import { key } from "../shared/api";
 import { QUEUE } from "../shared/keys";
 
@@ -163,37 +163,8 @@ function SchedulesCard() {
       },
     },
     { key: "kind", label: "Kind", render: (s) => SCHEDULE_KINDS[s.kind]?.label ?? s.kind },
-    { key: "cadence", label: "Cadence", className: "font-mono text-xs whitespace-nowrap", render: (s) => describeCadence(s) },
-    {
-      key: "next",
-      label: "Next run",
-      className: "whitespace-nowrap",
-      render: (s) =>
-        !s.enabled ? (
-          <span className="text-muted-foreground">paused</span>
-        ) : s.next_run ? (
-          <>
-            <span className="tabular-nums">{fmtClock(s.next_run, true)}</span>
-            <div className="text-xs text-muted-foreground">{fmtUntil(s.next_run)}</div>
-          </>
-        ) : (
-          <span className="text-muted-foreground">–</span>
-        ),
-    },
-    {
-      key: "last",
-      label: "Last run",
-      className: "whitespace-nowrap",
-      render: (s) =>
-        s.last_run ? (
-          <span className="flex items-center gap-2">
-            <span className="text-muted-foreground">{fmtAgo(s.last_run)}</span>
-            {s.last_status && <StatusBadge status={s.last_status} />}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">never</span>
-        ),
-    },
+    ...SCHEDULE_COLUMNS,
+    lastRunColumn(),
   ];
   return (
     <LoadedCard

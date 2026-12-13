@@ -28,7 +28,7 @@ from core.bodies import NoExtra
 from core.errors import Refused
 from core.params import EMPTY_PARAMS, check_params_schema, declared, param_refs, substitute, values
 
-from .schema import FIELD, FILTER, MAX_NAME, NAME, REF, VECTOR, TableError, TableSchema, check_id, filter_by
+from .schema import FIELD, FILTER, MAX_NAME, NAME, REF, VECTOR, TableError, TableSchema, check_id, filter_by, filter_in
 from .schema import Field as Column
 
 MAX_ACTIONS = 50
@@ -71,7 +71,8 @@ class ActionSpec(NoExtra):
                                                "field's type: bounds, a default, its values, or not required")
     if_: dict[Annotated[str, Field(pattern=FILTER.pattern)], Any] = Field(
         default_factory=dict, alias="if", max_length=64,
-        description="Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not")
+        description="Filters the row must meet, as the list takes them (field or field:gte...: a value; field:in: a list "
+                    "of values); 409 if not")
     set: dict[FieldName, Any] = Field(default_factory=dict, max_length=200,
                                       description="Merged into the row as a PATCH is (null removes a field); a "
                                                   "create's new row")
@@ -100,9 +101,18 @@ class ActionSpec(NoExtra):
         bad = [name for name, v in self.inc.items() if not _number(v) and not _param(v)]
         if bad:
             raise ValueError(f"inc {bad[0]}: a number, or a parameter's ({{\"$param\": name}})")
-        bad = [key for key, v in self.if_.items() if isinstance(v, (dict, list)) and not _param(v) and v != NOW]
+        def one(v: Any) -> bool:
+            return not isinstance(v, (dict, list)) or _param(v) or v == NOW
+
+        def fits(key: str, v: Any) -> bool:
+            if key.endswith(":in"):
+                return _param(v) or isinstance(v, list) and all(one(i) for i in v)
+            return one(v)
+
+        bad = [key for key, v in self.if_.items() if not fits(key, v)]
         if bad:
-            raise ValueError(f"if {bad[0]}: a text, number, true, false or null, a parameter's or the time's")
+            raise ValueError(f"if {bad[0]}: a text, number, true, false or null, a parameter's or the time's "
+                             "(a list of them for :in)")
         # A condition left out when its parameter is not given would let a run past it. One params does not declare
         # is required.
         properties, required = self.params.get("properties", {}), self.params.get("required", [])
@@ -151,7 +161,8 @@ def _implied(action: ActionSpec, schema: TableSchema) -> dict[str, list[dict[str
                 imply(v, {})
 
     for key, v in action.if_.items():
-        imply(v, _compared(schema, key.split(":")[0]))
+        kind = _compared(schema, key.split(":")[0])
+        imply(v, {"type": "array", "items": kind} if key.endswith(":in") else kind)
     for name, v in action.set.items():
         imply(v, _value(schema, name))
     for name, v in action.inc.items():
@@ -259,15 +270,19 @@ def _timeless(value: Any) -> Any:
 
 
 def _check_if(schema: TableSchema, conditions: dict[str, Any]) -> None:
+    # A parameter's value is checked as it runs; a field no filter takes (a vector) is refused now.
+    def known(v: Any) -> Any:
+        return None if _param(v) else 0 if v == NOW else v
+
     for key, value in conditions.items():
         name = key.split(":")[0]
         f = ID if name == "id" else schema.fields.get(name)
-        if f is None:
-            if schema.strict:
-                raise TableError(f"if {key}: not a field of this table, whose schema is strict")
-            continue
-        # A parameter's value is checked as it runs; a field no filter takes (a vector) is refused now.
-        filter_by(name, f, None if _param(value) else 0 if value == NOW else value)
+        if f is None and schema.strict:
+            raise TableError(f"if {key}: not a field of this table, whose schema is strict")
+        if key.endswith(":in"):
+            filter_in(name, f, [None] if _param(value) else [known(v) for v in value])
+        else:
+            filter_by(name, f, known(value))
 
 
 def saved(actions: dict[str, ActionSpec]) -> dict[str, dict[str, Any]]:

@@ -105,6 +105,8 @@ def test_filters_and_words_narrow_the_search(client, docs):
     assert search(client, status=400, text="cat", filters={"tenant": 5})["detail"] == "Filter tenant=5: the field is string"
     assert found(client, text="cat", k=5, filters={"tags": "young"}) == ["2"]
     assert found(client, text="cat", k=5, filters={"year:gte": 2025, "tenant:ne": "acme"}) == ["4"]
+    assert found(client, text="cat", k=5, filters={"tenant:in": ["other", "nobody"]}) == \
+        found(client, text="cat", k=5, filters={"tenant": "other"}) != []
     near_dog = found(client, text="dog", k=5, q="cat*")
     assert near_dog[0] == "4" and set(near_dog) == {"1", "2", "4"}
     assert found(client, text="stock", k=5, q="sleeps") == ["1"]

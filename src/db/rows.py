@@ -11,7 +11,7 @@ that last changed it (from one sequence, so it grows with every write). Read
 back, a row holds the fields it has a value for, as it was written.
 
 Filters are on top-level fields: equality, or the operator written after the
-field (``price:gte``, schema.OPERATORS). A filter's value is matched as the
+field (``price:gte``, ``status:in``: schema.OPERATORS). A filter's value is matched as the
 value it is: a text, a number, true, false or null, of a declared field's type,
 so the text "30" is no number. Only the text a query string wrote (QueryText)
 is read first, as the field's type (schema.filter_by). On a declared field the
@@ -60,7 +60,7 @@ from .engine import SEQUENCE, Clash, Conn, last_try, on_pool, quote, retried
 from .workspaces import Workspaces
 from .refs import expand_tree
 from .schema import (column_type, edges_of, fts_schema, ordered, row_type, check_edge, check_edge_ref, EdgeRef, check_field, check_filter, check_name, check_row, Conflict, EMPTY, encode_cursor,
-    Field, filter_by, IGNORE, MAX_ANY_WORDS, merge_patch, OPERATORS, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
+    Field, filter_by, filter_in, IGNORE, MAX_ANY_WORDS, merge_patch, OPERATORS, words_of, NotFound, Search, search_query, TableError, TABLES, TableSchema)
 import builtins
 
 logger = logging.getLogger(__name__)
@@ -286,7 +286,8 @@ class Rows(Workspaces):
         (``id`` among them), equality as its type (a list holding the value); on another, its JSON value equal to the
         value's, or a list of them holding it. ``field:ne`` is the opposite of equality, a row without the field among
         those it keeps; ``field:gt`` (gte, lt, lte) compares a number or a text, as the field's type on a declared one,
-        else with the values of the same kind (a number with numbers, a text with texts).
+        else with the values of the same kind (a number with numbers, a text with texts); ``field:in`` is equality
+        with any of a list's values.
 
         ``rest`` is the JSON column the fields not declared are in: a row's ``_rest``, or an edge's ``props``, whose
         properties have no ``id`` column (``ids`` False: an ``id`` there is a property like any other)."""
@@ -294,32 +295,37 @@ class Rows(Workspaces):
         for i, (key, given) in enumerate(filters):
             name, op = check_filter(key)
             declared = ID if name == "id" and ids else schema.fields.get(name)
+            if op == "in":
+                values = filter_in(name, declared, given)
+                params.update({f"v{i}_{j}": v for j, v in enumerate(values)})
+                terms.append("(" + " OR ".join(Rows._equal(name, declared, v, f"v{i}_{j}", rest)
+                                               for j, v in enumerate(values)) + ")")
+                continue
             value = filter_by(name, declared, given)
             if op not in (None, "ne"):
                 terms.append(Rows._compared(name, declared, op, value, f"v{i}", rest))
                 params[f"v{i}"] = value
                 continue
-            if declared and column_type(declared) != "JSON":
-                col = quote(name)
-                if value is None:
-                    term = f"{col} IS NULL"
-                elif declared.list:
-                    params[f"v{i}"] = value
-                    term = f"list_contains({col}, $v{i})"
-                else:
-                    params[f"v{i}"] = value
-                    term = f"{col} = $v{i}"
-            else:
-                json_value = Rows._json_value(name, declared, rest)
-                if value is None:
-                    term = f"({json_value} IS NULL OR json_type({json_value}) = 'NULL')"
-                else:
-                    params[f"v{i}"] = value
-                    term = (f"(CASE WHEN json_type({json_value}) = 'ARRAY' THEN list_contains(CAST({json_value} AS "
-                            f"JSON[]), to_json($v{i})) ELSE {json_value} = to_json($v{i}) END)")
+            term = Rows._equal(name, declared, value, f"v{i}", rest)
+            if value is not None:
+                params[f"v{i}"] = value
             # NULL (no value to compare) counts as not equal.
             terms.append(f"({term}) IS NOT TRUE" if op == "ne" else term)
         return terms, params
+
+    @staticmethod
+    def _equal(name: str, declared: Field | None, value: Any, param: str, rest: str = "_rest") -> str:
+        """The condition that the field's value equals ``$param``, ``value`` (a list holding it), or is null."""
+        if declared and column_type(declared) != "JSON":
+            col = quote(name)
+            if value is None:
+                return f"{col} IS NULL"
+            return f"list_contains({col}, ${param})" if declared.list else f"{col} = ${param}"
+        json_value = Rows._json_value(name, declared, rest)
+        if value is None:
+            return f"({json_value} IS NULL OR json_type({json_value}) = 'NULL')"
+        return (f"(CASE WHEN json_type({json_value}) = 'ARRAY' THEN list_contains(CAST({json_value} AS "
+                f"JSON[]), to_json(${param})) ELSE {json_value} = to_json(${param}) END)")
 
     @staticmethod
     def _json_value(name: str, declared: Field | None, rest: str = "_rest") -> str:
@@ -334,7 +340,7 @@ class Rows(Workspaces):
         if value is None or isinstance(value, bool) or not isinstance(value, (int, float, str)):
             raise TableError(f"Filter {name}:{op}: compare a number or a text")
         if declared and declared.list:
-            raise TableError(f"Filter {name}:{op}: {name} is a list, filtered by = and :ne")
+            raise TableError(f"Filter {name}:{op}: {name} is a list, filtered by =, :ne and :in")
         sign = OPERATORS[op]
         if declared and column_type(declared) != "JSON":
             return f"{quote(name)} {sign} ${param}"

@@ -1554,7 +1554,8 @@ export interface paths {
          *     the value. An operator after the field compares instead: ``price:gte=10``,
          *     ``price:lt=20``, ``created:gt=2026-01-01`` (gt, gte, lt, lte: a number or a
          *     text, as the field's type on a declared one, else with the rows' values of
-         *     the same kind), ``status:ne=done`` (not equal, rows without it too). ``_search`` finds the rows whose full-text fields hold its words
+         *     the same kind), ``status:ne=done`` (not equal, rows without it too),
+         *     ``status:in=["paid","sent"]`` (one of a JSON list's values, at most 100). ``_search`` finds the rows whose full-text fields hold its words
          *     (400 for a table without one): words as the index splits them, case aside,
          *     a domain such as site.example.com being one word. ``next`` is the next
          *     page's cursor, absent on the last page. Rows come without their vector
@@ -3949,7 +3950,7 @@ export interface components {
             create?: boolean;
             /**
              * If
-             * @description Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not
+             * @description Filters the row must meet, as the list takes them (field or field:gte...: a value; field:in: a list of values); 409 if not
              */
             if?: {
                 [key: string]: unknown;
@@ -8465,10 +8466,10 @@ export interface components {
         RowsSource: {
             /**
              * Filters
-             * @description field: value, all of which hold; each value matched as the JSON it is (the text "null" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's filters do; one whose $param has no value is left out
+             * @description field: value, all of which hold; each value matched as the JSON it is (the text "null" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares and field:in takes a list of values, as the list's filters do; one whose $param has no value is left out
              */
             filters?: {
-                [key: string]: string | number | boolean | components["schemas"]["ParamRef"] | null;
+                [key: string]: string | number | boolean | (string | number | boolean | components["schemas"]["ParamRef"] | null)[] | components["schemas"]["ParamRef"] | null;
             };
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -9144,10 +9145,10 @@ export interface components {
         SearchSource: {
             /**
              * Filters
-             * @description field: value, all of which hold; each value matched as the JSON it is (the text "null" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's filters do; one whose $param has no value is left out
+             * @description field: value, all of which hold; each value matched as the JSON it is (the text "null" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares and field:in takes a list of values, as the list's filters do; one whose $param has no value is left out
              */
             filters?: {
-                [key: string]: string | number | boolean | components["schemas"]["ParamRef"] | null;
+                [key: string]: string | number | boolean | (string | number | boolean | components["schemas"]["ParamRef"] | null)[] | components["schemas"]["ParamRef"] | null;
             };
             /**
              * Hybrid
@@ -10914,10 +10915,10 @@ export interface components {
         VectorQuery: {
             /**
              * Filters
-             * @description field: value, all of which must hold, each matched as the JSON value it is (the text "30" is no number, null is a field with no value), of a declared field's type; a list field matches when it holds the value
+             * @description field: value, all of which must hold, each matched as the JSON value it is (the text "30" is no number, null is a field with no value), of a declared field's type; a list field matches when it holds the value; field:gt (gte, lt, lte, ne) compares and field:in takes a list of values, as the list's filters do
              */
             filters?: {
-                [key: string]: string | number | boolean | null;
+                [key: string]: string | number | boolean | (string | number | boolean | null)[] | null;
             };
             /**
              * Hybrid

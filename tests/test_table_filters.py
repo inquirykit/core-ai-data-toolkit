@@ -1,4 +1,4 @@
-"""/db's filters beyond equality: ``field:gt``, ``:gte``, ``:lt``, ``:lte`` and ``:ne``, on declared fields and on
+"""/db's filters beyond equality: ``field:gt``, ``:gte``, ``:lt``, ``:lte``, ``:ne`` and ``:in``, on declared fields and on
 those kept in ``_rest``, in the list, the count and a view."""
 
 import pytest
@@ -43,6 +43,9 @@ def ids(client, query):
     ("note:gt=a", ["a"]),
     # The id, as a declared string field (equality too).
     ("id:gt=b", ["c", "d"]), ("id=c", ["c"]),
+    # One of a JSON list's values: on a declared field, a list field holding one, an undeclared field, null.
+    ('status:in=["done","open"]', ["a", "b", "d"]), ("price:in=[5,15]", ["a", "c"]), ('tags:in=["y"]', ["b", "c"]),
+    ('loose:in=[1,"text"]', ["a", "c"]), ('status:in=[null,"done"]', ["b", "c"]), ('id:in=["d","a"]', ["a", "d"]),
 ])
 def test_an_operator_compares(client, query, expected):
     assert ids(client, query) == expected
@@ -60,6 +63,9 @@ def test_the_count_takes_them_too(client):
     "tags:gt=x",            # a list
     "price:gte%0A=5",       # an operator with a line break after it
     "price%0A=5",           # a field so
+    "status:in=open",       # :in takes a list
+    "status:in=[]",         # of one value at least
+    'price:in=["5"]',       # each of the field's type
 ])
 def test_a_bad_filter_is_refused(client, query):
     assert client.get(f"/db/ops/items?{query}").status_code == 400
@@ -73,5 +79,18 @@ def test_a_view_takes_operators(client):
     r = client.post("/db/ops/_views/pricey", json={"params": {"least": 15}})
     assert r.status_code == 200, r.text
     assert [row["id"] for row in r.json()["rows"]] == ["c", "d"]
+    some = {"name": "some", "source": {"kind": "rows", "table": "items", "filters": {"status:in": ["done", {"$param": "s"}]}},
+            "params": {"type": "object", "properties": {"s": {"type": "string"}}, "required": ["s"]}}
+    assert client.put("/db/ops/_views/some", json=some).status_code == 200
+    r = client.post("/db/ops/_views/some", json={"params": {"s": "open"}})
+    assert [row["id"] for row in r.json()["rows"]] == ["a", "b", "d"]
+    for filters in ({"status": ["open", "done"]}, {"status:in": "open"}, {"status:in": []}, {"status:in": ["x"] * 101}):
+        never = {"name": "never", "source": {"kind": "rows", "table": "items", "filters": filters}}
+        assert client.put("/db/ops/_views/never", json=never).status_code == 422, filters
+    maybe = {"name": "maybe", "source": {"kind": "rows", "table": "items", "filters": {"status:in": [{"$param": "s"}]}},
+             "params": {"type": "object", "properties": {"s": {"type": "string"}}}}
+    assert client.put("/db/ops/_views/maybe", json=maybe).status_code == 200
+    r = client.post("/db/ops/_views/maybe", json={})
+    assert r.status_code == 200 and len(r.json()["rows"]) == 4, r.text
     bad = {**view, "name": "bad", "source": {**view["source"], "filters": {"price:like": 1}}}
     assert client.put("/db/ops/_views/bad", json=bad).status_code == 422

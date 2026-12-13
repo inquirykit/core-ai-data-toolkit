@@ -467,6 +467,7 @@ export const FILTER_OPERATORS = [
   ["gte", "≥"],
   ["lt", "<"],
   ["lte", "≤"],
+  ["in", "∈"],
 ] as const;
 export type FilterOperator = (typeof FILTER_OPERATORS)[number][0];
 

@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from core.bodies import NoExtra
 from core.params import EMPTY_PARAMS, PARAM, check_params_schema, declared, param_refs
-from db.tables import FILTER, MAX_K, MAX_NAME, MAX_SEARCH, NAME
+from db.tables import FILTER, MAX_IN, MAX_K, MAX_NAME, MAX_SEARCH, NAME
 
 MAX_SQL = 20000
 # How long a view's answer is kept for runs with the same parameters, unless it says otherwise; and the least.
@@ -90,11 +90,11 @@ class SearchSource(NoExtra):
     text: Annotated[str, Field(min_length=1)] | ParamRef | None = Field(
         None, description="A text the field's model embeds, in place of a vector")
     k: Nearest | ParamRef = Field(10, description=f"How many rows, nearest first: 1 to {MAX_K}")
-    filters: dict[str, FilterValue | ParamRef] = Field(
+    filters: dict[str, FilterValue | list[FilterValue | ParamRef] | ParamRef] = Field(
         default_factory=dict, max_length=64,
         description="field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is "
-                    "that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's "
-                    "filters do; one whose $param has no value is left out")
+                    "that text, null a field with no value); field:gt (gte, lt, lte, ne) compares and field:in takes a "
+                    "list of values, as the list's filters do; one whose $param has no value is left out")
     q: Words | ParamRef | None = Field(None, description="Words the full-text fields hold, as the list's "
                                                                   "_search")
     hybrid: bool = Field(False, description="Rank by the text's words too, as POST .../_search does; each row gets "
@@ -108,11 +108,11 @@ class RowsSource(NoExtra):
     """A table's rows, as GET /db/{ws}/{table} gives them: filtered, sorted, searched, the first ``limit``."""
     kind: Literal["rows"]
     table: Name
-    filters: dict[str, FilterValue | ParamRef] = Field(
+    filters: dict[str, FilterValue | list[FilterValue | ParamRef] | ParamRef] = Field(
         default_factory=dict, max_length=64,
         description="field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is "
-                    "that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's "
-                    "filters do; one whose $param has no value is left out")
+                    "that text, null a field with no value); field:gt (gte, lt, lte, ne) compares and field:in takes a "
+                    "list of values, as the list's filters do; one whose $param has no value is left out")
     sort: Sort | ParamRef | None = Field(None, description="As the list's _sort: fields, comma-separated, "
                                                                     "-field descending")
     search: Words | ParamRef | None = Field(None, description="Words the full-text fields hold, as _search")
@@ -214,7 +214,19 @@ class ViewSpec(NoExtra):
         if isinstance(self.source, (SearchSource, RowsSource)):
             bad = [f for f in self.source.filters if not FILTER.fullmatch(f)]
             if bad:
-                raise ValueError(f"Bad filter {bad[0]!r}: a field's name, then maybe :gt, :gte, :lt, :lte or :ne")
+                raise ValueError(f"Bad filter {bad[0]!r}: a field's name, then maybe :gt, :gte, :lt, :lte, :ne or :in")
+
+            def takes(key: str, value: Any) -> bool:
+                if isinstance(value, ParamRef):
+                    return True
+                if key.endswith(":in"):
+                    return isinstance(value, list) and 0 < len(value) <= MAX_IN
+                return not isinstance(value, list)
+
+            bad = [f for f, v in self.source.filters.items() if not takes(f, v)]
+            if bad:
+                raise ValueError(f"Filter {bad[0]!r}: :in takes a list of 1 to {MAX_IN} values (or a $param), "
+                                 "and only :in takes a list")
         if isinstance(self.display, GraphDisplay) and not isinstance(self.source, SqlSource):
             raise ValueError("A graph is drawn from SQL that returns edges (from_table, from_id, to_table, to_id), "
                              "as a workspace's _edges table holds them")
@@ -264,7 +276,7 @@ class SearchQuery(NoExtra):
     vector: list[float] | None = Field(None, min_length=1)
     text: str | None = Field(None, min_length=1)
     k: int = Field(10, ge=1, le=MAX_K)
-    filters: dict[str, FilterValue] = Field(default_factory=dict)
+    filters: dict[str, FilterValue | list[FilterValue]] = Field(default_factory=dict)
     q: str | None = Field(None, min_length=1, max_length=MAX_SEARCH)
     hybrid: bool = False
     rerank: str | None = Field(None, min_length=1, max_length=256)
@@ -278,7 +290,7 @@ class SearchQuery(NoExtra):
 
 class RowsQuery(NoExtra):
     """A rows source with its params in: what TableStore.list takes."""
-    filters: dict[str, FilterValue] = Field(default_factory=dict)
+    filters: dict[str, FilterValue | list[FilterValue]] = Field(default_factory=dict)
     sort: str | None = Field(None, max_length=1000)
     search: str | None = Field(None, min_length=1, max_length=MAX_SEARCH)
     limit: int | None = Field(None, ge=1, le=MAX_ROWS_LIMIT)

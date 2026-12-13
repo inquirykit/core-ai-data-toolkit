@@ -258,6 +258,7 @@ describe("the list's query", () => {
     expect(filterKey("price", "")).toBe("price");
     expect(filterLabel("price:gte")).toBe("price ≥");
     expect(filterLabel("status:ne")).toBe("status ≠");
+    expect(filterLabel("status:in")).toBe("status ∈");
     expect(filterLabel("status")).toBe("status =");
     expect(queryString(filterQuery([["price:gte", "10"], ["price:lt", "20"]]))).toBe("price:gte=10&price:lt=20");
   });

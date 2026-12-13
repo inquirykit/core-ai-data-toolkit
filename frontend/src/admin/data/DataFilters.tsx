@@ -40,7 +40,7 @@ export function FilterForm({ columns, onAdd }: { columns: string[]; onAdd(key: s
         size="sm"
         className="w-16 font-mono"
         aria-label="Compare"
-        title="≠ keeps the rows without the field too; > ≥ < ≤ compare numbers, or texts (2026-01-01 before 2026-02-01)"
+        title='≠ keeps the rows without the field too; > ≥ < ≤ compare numbers, or texts (2026-01-01 before 2026-02-01); ∈ is one of a list: ["paid", "sent"]'
         value={op}
         onChange={(v) => setOp(v as FilterOperator)}
         options={FILTER_OPERATORS.map(([o, sign]) => ({ value: o, label: sign }))}

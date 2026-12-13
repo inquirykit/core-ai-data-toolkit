@@ -62,8 +62,9 @@ MAX_NAME = 48
 FIELD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 # What a filter compares beyond equality, written after its field with a colon (``price:gte=10``): a colon is in no
 # field's name, so a filter's name never takes one for the other. ne is not equal; a row without the field is not
-# equal to any value.
-OPERATORS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "ne": "<>"}
+# equal to any value. in is equal to one of a list's values (``status:in=["paid","sent"]``), at most MAX_IN.
+OPERATORS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "ne": "<>", "in": "IN"}
+MAX_IN = 100
 FILTER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}(:(" + "|".join(OPERATORS) + "))?$")
 # Declared fields: also filterable, so not starting with _ (the API's parameters do).
 DECLARED_FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,127}$")
@@ -565,6 +566,16 @@ class QueryText:
     the field's type. The routes that take filters in their query string give them so; every other caller gives the
     value itself."""
     text: str
+
+
+def filter_in(name: str, declared: Field | None, value: Any) -> list[Any]:
+    """The values of a ``name:in`` filter, each as ``filter_by`` reads it: a list, written as JSON in a query
+    string."""
+    if isinstance(value, QueryText):
+        value = _json(value.text)
+    if not isinstance(value, list) or not 0 < len(value) <= MAX_IN:
+        raise TableError(f"Filter {name}:in: a list of 1 to {MAX_IN} values ({name}:in=[\"a\",\"b\"])")
+    return [filter_by(name, declared, v) for v in value]
 
 
 def filter_by(name: str, declared: Field | None, value: Any) -> Any:

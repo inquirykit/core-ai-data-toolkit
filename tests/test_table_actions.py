@@ -144,6 +144,23 @@ def test_a_row_that_does_not_meet_the_condition_is_a_conflict(client):
     assert act(client, "p5", "rate", by=2).status_code == 409
 
 
+def test_a_condition_takes_one_of_a_list(client):
+    """``field:in`` holds a list of values, a parameter's among them, or a parameter that is a list."""
+    actions = {**ACTIONS, "reopen": {"if": {"status:in": ["done", {"$param": "also"}]}, "set": {"status": "draft"}},
+               "touch": {"if": {"status:in": {"$param": "among"}}, "inc": {"views": 1}}}
+    r = client.put(f"/db/{WS}/posts/_actions", json={"actions": actions})
+    assert r.status_code == 200, r.text
+    assert r.json()["params"]["touch"]["properties"] == {"among": {"type": "array", "items": {"type": "string"}}}
+    post(client, "p9", status="archived")
+    assert act(client, "p9", "reopen", also="open").status_code == 409
+    assert act(client, "p9", "reopen", also="archived").json()["status"] == "draft"
+    assert act(client, "p9", "touch", among=["draft"]).json()["views"] == 1
+    assert act(client, "p9", "touch", among=["open"]).status_code == 409
+    bad = {**actions, "bad": {"if": {"status:in": "open"}, "set": {"title": "t"}}}
+    assert client.put(f"/db/{WS}/posts/_actions", json={"actions": bad}).status_code == 422
+    assert client.put(f"/db/{WS}/posts/_actions", json={"actions": ACTIONS}).status_code == 200
+
+
 def test_an_optional_parameter_left_out_leaves_out_what_holds_it(client):
     post(client, "p6", score=1.5)
     assert act(client, "p6", "rate", by=2).json()["score"] == 3.5
@@ -309,6 +326,9 @@ def test_a_create_action_dropped_while_it_waited_makes_no_table(client, monkeypa
     ({"set": {"published_at": [1]}}, "published_at"),           # a list in a number field
     ({"set": {"status": {"$param": "v"}, "views": {"$param": "v"}}}, "$param v"),  # one parameter, two types
     ({"if": {"stamps": {"$param": "v"}}, "set": {"stamps": {"$param": "v"}}}, "$param v"),  # an item and a list
+    ({"if": {"views:in": ["x"]}, "set": {"title": "t"}}, "views"),  # :in's values of the field's type
+    ({"if": {"views:in": []}, "set": {"title": "t"}}, "views:in"),  # one at least
+    ({"if": {"loose:in": []}, "set": {"title": "t"}}, "loose:in"),  # an undeclared field's too
 ])
 def test_an_action_that_could_never_run_is_refused_when_saved(client, action, says):
     r = client.put(f"/db/{WS}/posts/_actions", json={"actions": {**ACTIONS, "bad": action}})

@@ -320,6 +320,8 @@ class Views(SpecStore):
         raw = substitute(source.model_dump(by_alias=True, exclude={"kind", "table"}), params)
         # Unset options are left out, so their defaults hold.
         raw = {k: v for k, v in raw.items() if v is not None or k == "filters"}
+        # An :in none of whose $params has a value is left out, as a filter of one such $param is.
+        raw["filters"] = {k: v for k, v in (raw.get("filters") or {}).items() if not (k.endswith(":in") and v == [])}
         try:
             return model.model_validate(raw)
         except ValidationError as e:

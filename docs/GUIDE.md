@@ -1066,6 +1066,8 @@ curl -X PUT localhost:8000/db/shop/products/p1 -H 'Content-Type: application/jso
 curl 'localhost:8000/db/shop/products?tags=sale&_sort=-price&_limit=50'
 # An operator after the field compares: the products from 1 to under 5, not sold out
 curl 'localhost:8000/db/shop/products?price:gte=1&price:lt=5&status:ne=sold_out'
+# One of a list's values, written as JSON
+curl -G localhost:8000/db/shop/products --data-urlencode 'status:in=["new","sale"]'
 
 # Rows need no workspace of their own: default is always there
 curl -X PUT localhost:8000/db/default/notes/n1 -H 'Content-Type: application/json' -d '{"text": "hi"}'
@@ -1122,7 +1124,8 @@ operator after the field, with a colon, compares instead: `field:gt`, `:gte`,
 `:lt` and `:lte` take a number or a text (an ISO date compares in its order,
 `day:gte=2026-01-01`), as the field's type on a declared one, else with the
 rows' values of the same kind; `field:ne` is not equal, and keeps the rows
-without the field. The count, the export, a vector search's `filters` and a
+without the field; `field:in` takes a JSON list of up to 100 values and keeps
+the rows equal to one of them. The count, the export, a vector search's `filters` and a
 view's take them too (`"price:gte": {"$param": "least"}`). `_sort` takes
 comma-separated fields, `-field` for descending (default: `id`, or the best
 match first with `_search`); `_limit` takes 1 to 1000 (default 100); `_cursor`

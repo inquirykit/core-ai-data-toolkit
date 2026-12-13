@@ -221,11 +221,12 @@ class VectorQuery(NoExtra):
     text: str | None = Field(None, min_length=1, max_length=Config.MAX_INPUT_CHARS,
                                 description="A text to embed with the vector field's model, in place of a vector")
     k: int = Field(10, ge=1, le=MAX_K, description="How many rows, nearest first")
-    filters: dict[str, FilterValue] = Field(
+    filters: dict[str, FilterValue | list[FilterValue]] = Field(
         default_factory=dict, max_length=64,
         description="field: value, all of which must hold, each matched as the JSON value it is (the text \"30\" "
                     "is no number, null is a field with no value), of a declared field's type; a list field matches "
-                    "when it holds the value")
+                    "when it holds the value; field:gt (gte, lt, lte, ne) compares and field:in takes a list of "
+                    "values, as the list's filters do")
     q: str | None = Field(None, min_length=1, max_length=MAX_SEARCH,
                              description="Words the full-text fields must hold, as the list's _search")
     hybrid: bool = Field(False, description="Rank by the text's words too: the nearest rows and those the full-text "
@@ -679,7 +680,8 @@ async def list_rows(
     the value. An operator after the field compares instead: ``price:gte=10``,
     ``price:lt=20``, ``created:gt=2026-01-01`` (gt, gte, lt, lte: a number or a
     text, as the field's type on a declared one, else with the rows' values of
-    the same kind), ``status:ne=done`` (not equal, rows without it too). ``_search`` finds the rows whose full-text fields hold its words
+    the same kind), ``status:ne=done`` (not equal, rows without it too),
+    ``status:in=["paid","sent"]`` (one of a JSON list's values, at most 100). ``_search`` finds the rows whose full-text fields hold its words
     (400 for a table without one): words as the index splits them, case aside,
     a domain such as site.example.com being one word. ``next`` is the next
     page's cursor, absent on the last page. Rows come without their vector

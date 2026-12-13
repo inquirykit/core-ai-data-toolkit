@@ -61,10 +61,10 @@
             "type": "boolean"
           },
           "if": {
-            "description": "Filters the row must meet, as the list takes them (field or field:gte...: a value); 409 if not",
+            "description": "Filters the row must meet, as the list takes them (field or field:gte...: a value; field:in: a list of values); 409 if not",
             "maxProperties": 64,
             "patternProperties": {
-              "^[A-Za-z_][A-Za-z0-9_]{0,127}(:(gt|gte|lt|lte|ne))?$": {}
+              "^[A-Za-z_][A-Za-z0-9_]{0,127}(:(gt|gte|lt|lte|ne|in))?$": {}
             },
             "title": "If",
             "type": "object"
@@ -11194,6 +11194,31 @@
                   "type": "boolean"
                 },
                 {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ParamRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
                   "$ref": "#/components/schemas/ParamRef"
                 },
                 {
@@ -11201,7 +11226,7 @@
                 }
               ]
             },
-            "description": "field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's filters do; one whose $param has no value is left out",
+            "description": "field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares and field:in takes a list of values, as the list's filters do; one whose $param has no value is left out",
             "maxProperties": 64,
             "title": "Filters",
             "type": "object"
@@ -13030,6 +13055,31 @@
                   "type": "boolean"
                 },
                 {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ParamRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
                   "$ref": "#/components/schemas/ParamRef"
                 },
                 {
@@ -13037,7 +13087,7 @@
                 }
               ]
             },
-            "description": "field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares, as the list's filters do; one whose $param has no value is left out",
+            "description": "field: value, all of which hold; each value matched as the JSON it is (the text \"null\" is that text, null a field with no value); field:gt (gte, lt, lte, ne) compares and field:in takes a list of values, as the list's filters do; one whose $param has no value is left out",
             "maxProperties": 64,
             "title": "Filters",
             "type": "object"
@@ -17145,11 +17195,33 @@
                   "type": "boolean"
                 },
                 {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
                   "type": "null"
                 }
               ]
             },
-            "description": "field: value, all of which must hold, each matched as the JSON value it is (the text \"30\" is no number, null is a field with no value), of a declared field's type; a list field matches when it holds the value",
+            "description": "field: value, all of which must hold, each matched as the JSON value it is (the text \"30\" is no number, null is a field with no value), of a declared field's type; a list field matches when it holds the value; field:gt (gte, lt, lte, ne) compares and field:in takes a list of values, as the list's filters do",
             "maxProperties": 64,
             "title": "Filters",
             "type": "object"
@@ -26148,7 +26220,7 @@
         ]
       },
       "get": {
-        "description": "A page of rows, filtered by ``field=value`` query parameters (all must hold).\n\nOn a declared field (and ``id``) the value is read as its type (an index, if\nit has one, finds the rows). On other fields values are JSON when they parse as a number,\ntrue, false or null (quote a string that looks like one: ``code=\"30\"``),\nelse text, and every row is scanned. A list field matches when it holds\nthe value. An operator after the field compares instead: ``price:gte=10``,\n``price:lt=20``, ``created:gt=2026-01-01`` (gt, gte, lt, lte: a number or a\ntext, as the field's type on a declared one, else with the rows' values of\nthe same kind), ``status:ne=done`` (not equal, rows without it too). ``_search`` finds the rows whose full-text fields hold its words\n(400 for a table without one): words as the index splits them, case aside,\na domain such as site.example.com being one word. ``next`` is the next\npage's cursor, absent on the last page. Rows come without their vector\nfield (GET one row for it), and so do the rows they expand to.\n\n``_expand`` follows refs (fields of type ref): ``customer`` puts the row\nthe ref field customer names under each row's ``_expand.customer``;\n``order_items:order`` puts there the rows of order_items whose ref field\norder names the row (the lowest ids, up to the limit the parameter\nsays: ``_expand_more`` names a step that held more, which a filter on\nthat field pages); ``order_items:order.product`` goes on to each item's\nproduct. 400 for a step that is not a ref; 413 when it would read too\nmany rows, saying how many it reads at most.",
+        "description": "A page of rows, filtered by ``field=value`` query parameters (all must hold).\n\nOn a declared field (and ``id``) the value is read as its type (an index, if\nit has one, finds the rows). On other fields values are JSON when they parse as a number,\ntrue, false or null (quote a string that looks like one: ``code=\"30\"``),\nelse text, and every row is scanned. A list field matches when it holds\nthe value. An operator after the field compares instead: ``price:gte=10``,\n``price:lt=20``, ``created:gt=2026-01-01`` (gt, gte, lt, lte: a number or a\ntext, as the field's type on a declared one, else with the rows' values of\nthe same kind), ``status:ne=done`` (not equal, rows without it too),\n``status:in=[\"paid\",\"sent\"]`` (one of a JSON list's values, at most 100). ``_search`` finds the rows whose full-text fields hold its words\n(400 for a table without one): words as the index splits them, case aside,\na domain such as site.example.com being one word. ``next`` is the next\npage's cursor, absent on the last page. Rows come without their vector\nfield (GET one row for it), and so do the rows they expand to.\n\n``_expand`` follows refs (fields of type ref): ``customer`` puts the row\nthe ref field customer names under each row's ``_expand.customer``;\n``order_items:order`` puts there the rows of order_items whose ref field\norder names the row (the lowest ids, up to the limit the parameter\nsays: ``_expand_more`` names a step that held more, which a filter on\nthat field pages); ``order_items:order.product`` goes on to each item's\nproduct. 400 for a step that is not a ref; 413 when it would read too\nmany rows, saying how many it reads at most.",
         "operationId": "list_rows_db__workspace___table__get",
         "parameters": [
           {

@@ -10,17 +10,9 @@
     "sha256"
   ],
   "terms": "non_commercial",
-  "attribution": null,
   "secret": "ABUSECH_KEY",
-  "secret_optional": false,
-  "enabled": true,
-  "ttl": "24h",
-  "rate_limit": null,
-  "timeout": 10,
-  "value_filters": [],
   "request": {
     "method": "POST",
-    "query": {},
     "headers": {
       "Auth-Key": "{secret}"
     },
@@ -28,7 +20,6 @@
       "query": "search_ioc",
       "search_term": "{value}"
     },
-    "body_format": "json",
     "url": "https://threatfox-api.abuse.ch/api/v1/"
   },
   "outputs": {

@@ -9,20 +9,11 @@
   "terms": "attribution",
   "attribution": "IP address data powered by IPinfo (ipinfo.io), CC BY-SA 4.0",
   "secret": "IPINFO_TOKEN",
-  "secret_optional": false,
-  "enabled": true,
   "ttl": "7d",
-  "rate_limit": null,
-  "timeout": 10,
-  "value_filters": [],
   "request": {
-    "method": "GET",
     "query": {
       "token": "{secret}"
     },
-    "headers": {},
-    "body": null,
-    "body_format": "json",
     "url": "https://api.ipinfo.io/lite/{value}"
   },
   "outputs": {

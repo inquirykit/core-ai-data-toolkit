@@ -5,17 +5,8 @@
   "inputs": [
     "domain"
   ],
-  "terms": "open",
-  "attribution": null,
-  "secret": null,
-  "secret_optional": false,
-  "enabled": true,
   "ttl": "1h",
-  "rate_limit": null,
-  "timeout": 10,
-  "value_filters": [],
   "request": {
-    "method": "GET",
     "query": {
       "name": "{value}",
       "type": "AAAA"
@@ -23,8 +14,6 @@
     "headers": {
       "Accept": "application/dns-json"
     },
-    "body": null,
-    "body_format": "json",
     "url": "https://cloudflare-dns.com/dns-query"
   },
   "outputs": {

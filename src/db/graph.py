@@ -346,10 +346,11 @@ class GraphStore(TableStore):
                 "more": {"nodes": more_nodes, "edges": more_edges}}
 
     # ------------------------------------------------------------ SQL queries
-    def check_sql(self, query: str) -> None:
-        """TableError unless ``query`` is one SELECT (a WITH ... SELECT among them), as DuckDB reads it: what
-        ``sql_query`` and ``timed_read`` run, and what a view's SQL must be when it is saved. The parser counts a
-        WITH whose part inserts, updates or deletes as a SELECT too: such SQL is refused as it runs (``_read``)."""
+    def check_sql(self, query: str) -> list[str]:
+        """The named parameters (``$name``) of ``query``, as DuckDB's parser reads it, so none in a comment or a
+        string counts; TableError unless it is one SELECT (a WITH ... SELECT among them): what ``sql_query`` and
+        ``timed_read`` run, and what a view's SQL must be when it is saved. The parser counts a WITH whose part
+        inserts, updates or deletes as a SELECT too: such SQL is refused as it runs (``_read``)."""
         try:
             statements = duckdb.extract_statements(query)
         except duckdb.Error as e:
@@ -359,17 +360,15 @@ class GraphStore(TableStore):
         kind = str(statements[0].type).rsplit(".", 1)[-1]
         if kind != "SELECT":
             raise TableError(f"The SQL is a {kind}: only a SELECT is read here, so nothing changes")
+        return sorted(statements[0].named_parameters)
 
-    def _read(self, workspace: str, query: str, params: dict[str, Any] | None, limit: int,
+    def _read(self, workspace: str, query: str, params: dict[str, Any], limit: int,
               time_limit_ms: int | None = None) -> list[dict[str, Any]]:
         """Up to ``limit`` rows of a SELECT already checked (``check_sql``), its unqualified names read in the
         workspace first, in a read-only transaction, so it changes nothing; stopped (QueryTimedOut) past
-        ``time_limit_ms``. It is given only the ``params`` the SQL names, as DuckDB's parser reads it: one written
-        in a string or a comment ('$n%') is none, and DuckDB refuses a value for it."""
+        ``time_limit_ms``."""
         if workspace not in self._load():
             raise NotFound(f"No workspace named {workspace!r}; an admin creates workspaces")
-        named = set(sql_parameters(query))
-        params = {k: v for k, v in (params or {}).items() if k in named}
         db = self._db()
         db.execute(f"SET search_path = '{quote(workspace).replace(chr(39), chr(39) * 2)}'")
         timer = threading.Timer(time_limit_ms / 1000, db.cursor.interrupt) if time_limit_ms else None
@@ -394,8 +393,7 @@ class GraphStore(TableStore):
     def sql_query(self, workspace: str, query: str, params: dict[str, Any] | None = None,
                   limit: int = 100) -> list[dict[str, Any]]:
         """Up to ``limit`` rows of a read-only SQL query over the workspace's tables, named as the API names them."""
-        self.check_sql(query)
-        return self._read(workspace, query, params, limit)
+        return self._read(workspace, query, _named(self.check_sql(query), params), limit)
 
     @on_long_pool
     def timed_read(self, workspace: str, query: str, params: dict[str, Any] | None, limit: int,
@@ -403,8 +401,7 @@ class GraphStore(TableStore):
         """Up to ``limit`` rows of a read-only SQL query, as ``sql_query`` gives them, and whether there were more
         (one more is read to know, never the rest), within ``time_limit_ms``: past it the query is stopped, and
         QueryTimedOut raised, never a part of the rows."""
-        self.check_sql(query)
-        rows = self._read(workspace, query, params, limit + 1, time_limit_ms)
+        rows = self._read(workspace, query, _named(self.check_sql(query), params), limit + 1, time_limit_ms)
         return rows[:limit], len(rows) > limit
 
 
@@ -442,11 +439,7 @@ class QueryTimedOut(Unavailable):
         self.time_limit_ms = time_limit_ms
 
 
-def sql_parameters(query: str) -> list[str]:
-    """The named parameters (``$name``) a SQL statement uses, by name, as DuckDB's parser reads it, so none in a
-    comment or a string counts. TableError for SQL it cannot read."""
-    try:
-        statements = duckdb.extract_statements(query)
-    except duckdb.Error as e:
-        raise TableError(f"The SQL does not parse: {db_message(e)}") from None
-    return sorted({name for st in statements for name in st.named_parameters})
+def _named(names: list[str], params: dict[str, Any] | None) -> dict[str, Any]:
+    """Only the ``params`` the SQL names: DuckDB refuses a value for one it does not (one written in a string or a
+    comment, '$n%', is none)."""
+    return {k: v for k, v in (params or {}).items() if k in names}

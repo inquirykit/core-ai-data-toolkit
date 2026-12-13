@@ -58,7 +58,7 @@ from core.errors import Conflict, NotFound, Refused, Unavailable
 from core.params import declared, substitute, values
 from db import Database
 from db.specs import SpecStore
-from db.graph import GraphStore, QueryTimedOut, sql_parameters
+from db.graph import GraphStore, QueryTimedOut
 from db.tables import sort_keys
 
 from .spec import DashboardSpec, RowsQuery, RowsSource, SearchQuery, SqlSource, ViewSpec
@@ -191,9 +191,8 @@ class Views(SpecStore):
             if source.time_limit_ms is not None and source.time_limit_ms > self.time_limit_ms:
                 raise Refused(f"time_limit_ms is at most {self.time_limit_ms} (VIEW_TIME_LIMIT_MS); leave it out for "
                               "that long")
-            self.tables.check_sql(source.query)
             names = declared(spec.params)
-            missing = [p for p in sql_parameters(source.query) if p not in names]
+            missing = [p for p in self.tables.check_sql(source.query) if p not in names]
             if missing:
                 raise Refused(f"The SQL uses ${missing[0]}, which is not one of the params "
                               f"({', '.join(names) or 'none'}): declare it")

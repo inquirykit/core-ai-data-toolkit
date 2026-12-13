@@ -204,19 +204,20 @@ export function useCursorPages(resetKey: unknown) {
   };
 }
 
-/** "26–50 of 300" and the buttons to the pages either side. */
-export function Pager(props: { start: number; shown: number; count: number | null; hasPrevious: boolean; hasNext: boolean; loading: boolean; onPrevious(): void; onNext(): void }) {
+/** "26–50 of 300" and the buttons to the pages either side, for the page ``pages`` stands at; ``next`` is the
+ *  next page's cursor (none: this is the last). */
+export function Pager(props: { pages: ReturnType<typeof useCursorPages>; size: number; shown: number; count?: number | null; next: string | null | undefined; loading: boolean }) {
+  const { pages, shown, count } = props;
+  const start = pages.index * props.size;
   return (
     <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
-      <span className="tabular-nums">
-        {props.shown ? `${fmtInt(props.start + 1)}–${fmtInt(props.start + props.shown)}${props.count != null ? ` of ${fmtInt(props.count)}` : ""}` : ""}
-      </span>
+      <span className="tabular-nums">{shown ? `${fmtInt(start + 1)}–${fmtInt(start + shown)}${count != null ? ` of ${fmtInt(count)}` : ""}` : ""}</span>
       <div className="flex gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={!props.hasPrevious || props.loading} onClick={props.onPrevious}>
+        <Button type="button" variant="outline" size="sm" disabled={!pages.hasPrevious || props.loading} onClick={pages.previous}>
           <ChevronLeft aria-hidden="true" />
           Previous
         </Button>
-        <Button type="button" variant="outline" size="sm" disabled={!props.hasNext || props.loading} onClick={props.onNext}>
+        <Button type="button" variant="outline" size="sm" disabled={!props.next || props.loading} onClick={() => pages.next(props.next ?? undefined)}>
           Next
           <ChevronRight aria-hidden="true" />
         </Button>

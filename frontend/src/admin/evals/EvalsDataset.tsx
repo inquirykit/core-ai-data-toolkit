@@ -72,29 +72,17 @@ export function DatasetView(props: { dataset: Dataset; catalog: CatalogInfo }) {
   const detail = data ?? null;
   const examples = loadedExamples.data?.examples ?? null;
   const pager = (
-    <Pager
-      start={pages.index * EXAMPLES_PAGE}
-      shown={examples?.length ?? 0}
-      count={detail?.examples ?? dataset.examples ?? null}
-      hasPrevious={pages.hasPrevious}
-      hasNext={!!loadedExamples.data?.next}
-      loading={loadedExamples.isFetching}
-      onPrevious={pages.previous}
-      onNext={() => pages.next(loadedExamples.data?.next ?? undefined)}
-    />
+    <Pager pages={pages} size={EXAMPLES_PAGE} shown={examples?.length ?? 0} count={detail?.examples ?? dataset.examples ?? null} next={loadedExamples.data?.next} loading={loadedExamples.isFetching} />
   );
   const runsPager = (runPages.hasPrevious || nextRuns) && (
     <div className="border-t px-4 py-2">
       <Pager
-        start={runPages.index * RUNS_PAGE}
+        pages={runPages}
+        size={RUNS_PAGE}
         shown={shownRuns?.length ?? 0}
-        count={null}
-        hasPrevious={runPages.hasPrevious}
-        hasNext={!!nextRuns}
+        next={nextRuns}
         // Not while a poll reads the same page again: only while another page loads.
         loading={runPage.isPlaceholderData}
-        onPrevious={runPages.previous}
-        onNext={() => runPages.next(nextRuns)}
       />
     </div>
   );

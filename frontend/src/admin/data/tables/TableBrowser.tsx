@@ -347,16 +347,7 @@ function TableRows(props: {
         loading={loading}
         empty={search ? "No rows hold these words" : filters.length ? "No rows match these filters" : "No rows yet"}
       />
-      <Pager
-        start={pages.index * limit}
-        shown={page?.rows.length ?? 0}
-        count={count}
-        hasPrevious={pages.hasPrevious}
-        hasNext={Boolean(page?.next)}
-        loading={loading}
-        onPrevious={pages.previous}
-        onNext={() => pages.next(page?.next ?? undefined)}
-      />
+      <Pager pages={pages} size={limit} shown={page?.rows.length ?? 0} count={count} next={page?.next} loading={loading} />
 
       <RowEditor
         workspace={workspace}

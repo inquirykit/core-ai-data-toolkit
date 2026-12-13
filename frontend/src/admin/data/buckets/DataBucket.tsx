@@ -189,16 +189,7 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
           aria-label="Files"
         />
       </div>
-      <Pager
-        start={pages.index * limit}
-        shown={rows.length}
-        count={count}
-        hasPrevious={pages.hasPrevious}
-        hasNext={Boolean(page?.next)}
-        loading={files.isFetching}
-        onPrevious={pages.previous}
-        onNext={() => pages.next(page?.next ?? undefined)}
-      />
+      <Pager pages={pages} size={limit} shown={rows.length} count={count} next={page?.next} loading={files.isFetching} />
     </>
   );
 }

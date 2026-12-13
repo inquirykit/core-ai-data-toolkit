@@ -97,16 +97,7 @@ export function EdgeRows(props: { workspace: string; type: string }) {
         loading={result.isFetching}
         empty={filters.length ? "None match these filters" : "None yet"}
       />
-      <Pager
-        start={pages.index * limit}
-        shown={rows?.length ?? 0}
-        count={count}
-        hasPrevious={pages.hasPrevious}
-        hasNext={Boolean(page?.next)}
-        loading={result.isFetching}
-        onPrevious={pages.previous}
-        onNext={() => pages.next(page?.next ?? undefined)}
-      />
+      <Pager pages={pages} size={limit} shown={rows?.length ?? 0} count={count} next={page?.next} loading={result.isFetching} />
     </>
   );
 }

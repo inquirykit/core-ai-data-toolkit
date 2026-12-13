@@ -178,16 +178,7 @@ export function SearchView(props: { workspace: string; search: EvidenceSearch; c
       after={
         page &&
         (pages.hasPrevious || page.next) && (
-          <Pager
-            start={pages.index * 50}
-            shown={page.captures.length}
-            count={page.count}
-            hasPrevious={pages.hasPrevious}
-            hasNext={Boolean(page.next)}
-            loading={query.isFetching}
-            onPrevious={pages.previous}
-            onNext={() => pages.next(page.next ?? undefined)}
-          />
+          <Pager pages={pages} size={50} shown={page.captures.length} count={page.count} next={page.next} loading={query.isFetching} />
         )
       }
     >

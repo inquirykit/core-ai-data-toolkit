@@ -177,16 +177,7 @@ export function JobsCard(props: {
         after={
           jobs &&
           (pages.hasPrevious || props.next) && (
-            <Pager
-              start={pages.index * JOBS_LIMIT}
-              shown={jobs.length}
-              count={null}
-              hasPrevious={pages.hasPrevious}
-              hasNext={Boolean(props.next)}
-              loading={props.loading}
-              onPrevious={pages.previous}
-              onNext={() => pages.next(props.next)}
-            />
+            <Pager pages={pages} size={JOBS_LIMIT} shown={jobs.length} next={props.next} loading={props.loading} />
           )
         }
       >

@@ -50,16 +50,7 @@ function WorkflowsList() {
       }
       after={
         data && (pages.hasPrevious || data.next) ? (
-          <Pager
-            start={pages.index * PAGE}
-            shown={data.workflows.length}
-            count={null}
-            hasPrevious={pages.hasPrevious}
-            hasNext={Boolean(data.next)}
-            loading={list.isFetching}
-            onPrevious={pages.previous}
-            onNext={() => pages.next(data.next ?? undefined)}
-          />
+          <Pager pages={pages} size={PAGE} shown={data.workflows.length} next={data.next} loading={list.isFetching} />
         ) : null
       }
     >

@@ -177,16 +177,7 @@ export function AuditSection() {
       after={
         entries &&
         (pages.hasPrevious || next) && (
-          <Pager
-            start={pages.index * AUDIT_PAGE}
-            shown={entries.length}
-            count={null}
-            hasPrevious={pages.hasPrevious}
-            hasNext={Boolean(next)}
-            loading={query.isFetching}
-            onPrevious={pages.previous}
-            onNext={() => pages.next(next)}
-          />
+          <Pager pages={pages} size={AUDIT_PAGE} shown={entries.length} next={next} loading={query.isFetching} />
         )
       }
     >

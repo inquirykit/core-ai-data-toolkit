@@ -239,16 +239,7 @@ function KeysCard() {
       after={
         keys &&
         (pages.hasPrevious || data?.next) && (
-          <Pager
-            start={pages.index * KEYS_PAGE}
-            shown={keys.length}
-            count={null}
-            hasPrevious={pages.hasPrevious}
-            hasNext={Boolean(data?.next)}
-            loading={query.isFetching}
-            onPrevious={pages.previous}
-            onNext={() => pages.next(data?.next ?? undefined)}
-          />
+          <Pager pages={pages} size={KEYS_PAGE} shown={keys.length} next={data?.next} loading={query.isFetching} />
         )
       }
     >

@@ -196,16 +196,7 @@ function PredictorsCard() {
       after={
         jobs.data &&
         (pages.hasPrevious || jobs.data.next) && (
-          <Pager
-            start={pages.index * LIST_LIMIT}
-            shown={jobs.data.jobs.length}
-            count={null}
-            hasPrevious={pages.hasPrevious}
-            hasNext={Boolean(jobs.data.next)}
-            loading={jobs.isFetching}
-            onPrevious={pages.previous}
-            onNext={() => pages.next(jobs.data?.next ?? undefined)}
-          />
+          <Pager pages={pages} size={LIST_LIMIT} shown={jobs.data.jobs.length} next={jobs.data?.next} loading={jobs.isFetching} />
         )
       }
     >

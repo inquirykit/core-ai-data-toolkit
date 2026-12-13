@@ -197,16 +197,7 @@ export function RunView(props: { dataset: Dataset; runId: string }) {
       </div>
       {(pages.hasPrevious || itemsQuery.data?.next) && (
         <div className="border-t px-6 py-2">
-          <Pager
-            start={pages.index * ITEMS_PAGE}
-            shown={items.length}
-            count={run.done}
-            hasPrevious={pages.hasPrevious}
-            hasNext={!!itemsQuery.data?.next}
-            loading={itemsQuery.isFetching}
-            onPrevious={pages.previous}
-            onNext={() => pages.next(itemsQuery.data?.next ?? undefined)}
-          />
+          <Pager pages={pages} size={ITEMS_PAGE} shown={items.length} count={run.done} next={itemsQuery.data?.next} loading={itemsQuery.isFetching} />
         </div>
       )}
       <CardFooter className="border-t py-3 text-xs text-muted-foreground">

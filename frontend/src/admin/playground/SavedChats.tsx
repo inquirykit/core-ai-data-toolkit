@@ -232,15 +232,12 @@ export function SavedDialog(props: {
             {/* Outside the list, so a page that failed to load still has its way back. */}
             {(pages.hasPrevious || next) && (
               <Pager
-                start={pages.index * SAVED_PAGE}
+                pages={pages}
+                size={SAVED_PAGE}
                 shown={list?.length ?? 0}
-                count={null}
-                hasPrevious={pages.hasPrevious}
-                hasNext={!!next}
+                next={next}
                 // Not while a delete is under way, which may itself go back a page.
                 loading={conversations.isFetching || busy}
-                onPrevious={pages.previous}
-                onNext={() => pages.next(next)}
               />
             )}
             <Notice notice={shown} />

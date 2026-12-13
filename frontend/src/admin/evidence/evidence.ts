@@ -27,13 +27,13 @@ interface CaptureArtifact {
   sha256: string;
 }
 
-/** The signed record (schema evidence-capture/record/v3; v2 before workspaces) */
+/** The signed record (schema evidence-capture/record/v3) */
 export type CaptureRecord = {
   schema: string;
   seq: number;
   captureId: string;
-  /** The workspace whose chain it is in; v2 records have none (they are the default workspace's) */
-  workspaceId?: string;
+  /** The workspace whose chain it is in */
+  workspaceId: string;
   caseId: string;
   receivedAt: string;
   prevRecordHash: string;

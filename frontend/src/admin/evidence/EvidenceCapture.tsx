@@ -14,7 +14,7 @@ import { fmtBytes, fmtIso } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
 import type { Capture, CaptureRecord } from "./evidence";
 import { pretty } from "../../shared/json";
-import { DEFAULT_WORKSPACE, enrichmentLine, evidenceHash, shortHash, workspaceQuery } from "./evidence";
+import { enrichmentLine, evidenceHash, shortHash, workspaceQuery } from "./evidence";
 import { DetailSkeleton } from "../layout";
 import { CaptureNotes, useAnnotations } from "./EvidenceNotes";
 
@@ -94,7 +94,7 @@ export function CaptureView({ workspace, caseId, captureId }: { workspace: strin
   const enrichment = record.enrichment;
   const rows: Fact[] = [
     ["Received", fmtIso(record.receivedAt)],
-    ["Workspace", record.workspaceId ?? `${DEFAULT_WORKSPACE} (a v2 record, from before workspaces)`],
+    ["Workspace", record.workspaceId],
     ["Case", record.caseId],
     ["Record hash", <code className="break-all">{capture.recordHash}</code>],
     ["Previous record", <code className="break-all">{record.prevRecordHash}</code>],

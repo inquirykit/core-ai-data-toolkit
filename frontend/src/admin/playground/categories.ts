@@ -79,16 +79,13 @@ export interface TabPrefs {
   category: CategoryKey;
   tasks: Partial<Record<CategoryKey, string>>;
   models: Record<string, string>;
-  /** The task last chosen in each group (missing: the group's own); prefs stored before groups have none */
-  groups?: Record<string, string>;
+  /** The task last chosen in each group (missing: the group's own) */
+  groups: Record<string, string>;
 }
 
-/**
- * The model chosen for ``group``: the last one picked in it, else its own task's last model (prefs stored before
- * groups, or a picked variant since gone), else the first listed.
- */
+/** The model chosen for ``group``: the last one picked in it, else its own task's last model (a picked variant since gone), else the first listed. */
 export function choiceIn(group: TaskGroup, prefs: TabPrefs): Choice | null {
-  for (const task of [prefs.groups?.[group.key], group.key]) {
+  for (const task of [prefs.groups[group.key], group.key]) {
     const id = task && group.tasks.some((t) => t.task === task) ? prefs.models[task] : undefined;
     if (task && id) return { id, task };
   }
@@ -96,9 +93,9 @@ export function choiceIn(group: TaskGroup, prefs: TabPrefs): Choice | null {
   return first ? { id: first.id, task: first.task! } : null;
 }
 
-/** The task switch's entry ``stored`` names: a group's key, or (stored before groups) a task in a group; else the first. */
+/** The task switch's entry ``stored`` names, else the first. */
 export function groupFor(groups: TaskGroup[], stored: string | undefined): TaskGroup {
-  return groups.find((g) => g.key === stored) ?? groups.find((g) => g.tasks.some((t) => t.task === stored)) ?? groups[0];
+  return groups.find((g) => g.key === stored) ?? groups[0];
 }
 
 /** ``prefs`` with ``choice`` picked in ``group``. */

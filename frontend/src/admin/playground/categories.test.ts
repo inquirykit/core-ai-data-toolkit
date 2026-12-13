@@ -83,7 +83,7 @@ describe("categoryOf", () => {
 });
 
 describe("withLink", () => {
-  const prefs: TabPrefs = { category: "chat", tasks: { text: "embedding" }, models: { embedding: "org/embed" } };
+  const prefs: TabPrefs = { category: "chat", tasks: { text: "embedding" }, models: { embedding: "org/embed" }, groups: {} };
 
   it("opens the linked model in its task's tab", () => {
     expect(withLink(prefs, { model: "org/rank", task: "rerank" }, catalog)).toEqual({
@@ -138,9 +138,9 @@ describe("a group's models", () => {
   });
 
   it("chooses the model last picked in the group, else its own task's last, else the first listed", () => {
-    const base: TabPrefs = { category: "text", tasks: {}, models: {} };
+    const base: TabPrefs = { category: "text", tasks: {}, models: {}, groups: {} };
     expect(choiceIn(classification, base)).toEqual({ id: "org/nli", task: "zero-shot-classification" });
-    // Stored before groups: the model of the group's own task.
+    // None picked in the group: the model of the group's own task.
     expect(choiceIn(classification, { ...base, models: { "text-classification": "org/sentiment" } })).toEqual({
       id: "org/sentiment",
       task: "text-classification",
@@ -164,9 +164,8 @@ describe("a group's models", () => {
 describe("groupFor", () => {
   const groups = groupsIn(category("text"), catalog);
 
-  it("finds the entry by its key, or by a task in it (stored before groups), else the first", () => {
+  it("finds the entry by its key, else the first", () => {
     expect(groupFor(groups, "embedding").key).toBe("embedding");
-    expect(groupFor(groups, "zero-shot-classification").key).toBe("text-classification");
     expect(groupFor(groups, "gone").key).toBe("text-classification");
     expect(groupFor(groups, undefined).key).toBe("text-classification");
   });

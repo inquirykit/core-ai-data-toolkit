@@ -23,6 +23,7 @@ import ast
 import asyncio
 import base64
 import functools
+import hashlib
 import json
 import logging
 import re
@@ -200,6 +201,10 @@ class Step:
     stats: dict[str, Any] = field(default_factory=dict)
     # What its run keeps from page to page.
     scope: Scope = field(default_factory=Scope)
+    # The node's counts from the run's pages before this one (a Notify's messages sent).
+    before: dict[str, Any] = field(default_factory=dict)
+    # What the page sends once it is done (a Notify's messages, ``send_held``), so a page that fails sends nothing.
+    outbox: list[Held] = field(default_factory=list)
 
     def told(self, e: BaseException) -> str:
         """What a row says of ``e``, the error it met here: its type and text, but to a client the type alone of one
@@ -762,14 +767,14 @@ async def _nearest(step: Step, items: list[Row]) -> Outputs:
 # IF and Switch -------------------------------------------------------
 def _routed(step: Step, items: list[Row], way: Callable[[Row], str]) -> Outputs:
     """Each row to the output ``way`` names for it, or to ``error``, with ``_error`` saying why, when its expressions
-    fail on it (``length(x)`` of a null): one bad row would else fail the run, and with ``only_new`` every later one.
-    Its JMESPath's error is made to be read, so an invoke's client gets its text too. Any other error (a slice step
+    fail on it (``length(x)`` of a null), or ``way`` refuses it (RowFailed): one bad row would else fail the run, and
+    with ``only_new`` every later one. Its JMESPath's error is made to be read, so an invoke's client gets its text too. Any other error (a slice step
     of 0) is the expression's, whatever the row: it fails the node."""
     outputs: Outputs = {"error": []}
     for row in items:
         try:
             name = way(row)
-        except jmespath.exceptions.JMESPathError as e:
+        except (jmespath.exceptions.JMESPathError, RowFailed) as e:
             row["_error"] = {"node": step.id, "message": described(e)}
             name = "error"
         outputs.setdefault(name, []).append(row)
@@ -1183,19 +1188,33 @@ async def _check_delete(step: Step) -> None:
 
 
 # Notify --------------------------------------------------------------
-# The event each row through a Notify node is, which the runner declares to the webhooks (tasks/webhooks.py), and the
-# most rows a node may send for a page: more is a graph letting through rows it was not meant to, not an alert.
+# The event each row through a Notify node is, which the runner declares to the webhooks (tasks/webhooks.py); the most
+# messages a node sends in a run, since more is a graph letting through rows it was not meant to, not an alert; and the
+# most characters a message's fields may have as JSON (a delivery keeps its body in the task table until it goes).
 NOTIFY_EVENT = "workflow.row"
-NOTIFY_ROWS = 100
+NOTIFY_ROWS = 1000
+NOTIFY_BYTES = 64 * 1024
+# A field's name as a body template's placeholder reads it ({data.fields.<name>}, tasks/webhooks.py's PLACEHOLDER).
+_FIELD_NAME = r"^[A-Za-z0-9_-]{1,64}$"
 
 
 class NotifyNode(Settings):
-    fields: dict[str, str] = Field(..., min_length=1, description="What each message tells of its row, each field "
-                                                                  "from a JMESPath: an endpoint's body template reads "
-                                                                  "them as {data.fields.<name>}")
+    fields: dict[Annotated[str, Field(pattern=_FIELD_NAME)], str] = Field(
+        ..., min_length=1, description="What each message tells of its row, each field from a JMESPath: an endpoint's "
+                                       "body template reads them as {data.fields.<name>}")
     endpoints: list[str] = Field(default_factory=list, max_length=16,
                                  description="The saved webhook endpoints told, each of which must hear workflow.row; "
                                              "none: every one that does, and WEBHOOK_URLS")
+
+
+@dataclass
+class Held:
+    """A Notify node's messages for a page, sent once the page is done: the data of each and its id."""
+
+    node: str
+    endpoints: list[str]
+    data: list[dict[str, Any]] = field(default_factory=list)
+    ids: list[str] = field(default_factory=list)
 
 
 async def _check_notify(step: Step) -> None:
@@ -1209,27 +1228,51 @@ async def _check_notify(step: Step) -> None:
             raise Refused(f"Node {step.id!r}: the endpoint {name!r} does not hear {NOTIFY_EVENT}: add it to its events")
 
 
-async def _notify(step: Step, items: list[Row]) -> Outputs:
-    """Each row a workflow.row event to the webhook endpoints, which queue, sign and retry its deliveries by their own
-    rules: the node does not wait for them, and the rows go on to out. A row its fields' JMESPaths fail on goes to the
-    error output. Only a run sends: a dry run and an invoke tell no one. A page of more than NOTIFY_ROWS rows fails the
-    node, sending none of them (but for an invoke, which sends none anyway)."""
+def _messages(step: Step, items: list[Row]) -> tuple[Outputs, Held]:
+    """Each row's message, and the rows by output: a row its fields' JMESPaths fail on, or whose fields are more
+    than NOTIFY_BYTES as JSON, goes to error. A message's id is made from the run, the node, the row's key and its
+    fields, so a page done again (after a restart) sends the same ids, by which a receiver drops the second."""
     s = step.settings
-    if len(items) > NOTIFY_ROWS and not step.client:
-        raise NodeFailed(step.id, f"{len(items)} rows reached it in one page, and it sends at most {NOTIFY_ROWS}: "
-                                  f"let fewer through, or make the page smaller")
-    told: list[dict[str, Any]] = []
+    held = Held(step.id, s.endpoints)
 
     def way(row: Row) -> str:
-        told.append({name: search(path, row) for name, path in s.fields.items()})
+        fields = {name: search(path, row) for name, path in s.fields.items()}
+        text = json.dumps(fields, sort_keys=True, default=str)
+        if len(text) > NOTIFY_BYTES:
+            raise RowFailed(f"Its fields are {len(text)} characters as JSON, more than {NOTIFY_BYTES}")
+        key = json.dumps([step.run, step.id, row.get("_row"), text], default=str)
+        held.data.append({"workflow": step.graph.spec.name, "run": step.run, "node": step.id, "fields": fields})
+        held.ids.append(f"msg_{hashlib.sha256(key.encode()).hexdigest()[:32]}")
         return "out"
 
-    outputs = await asyncio.to_thread(_routed, step, items, way)
-    if step.write and told:
-        about = {"workflow": step.graph.spec.name, "run": step.run, "node": step.id}
-        await step.runner.webhooks.send_each(NOTIFY_EVENT, [{**about, "fields": fields} for fields in told],
-                                             only=s.endpoints or None)
+    return _routed(step, items, way), held
+
+
+async def _notify(step: Step, items: list[Row]) -> Outputs:
+    """Each row a workflow.row event to the webhook endpoints, held until the page is done (``send_held``), then
+    queued: the endpoints sign and retry their deliveries by their own rules, and the rows go on to out meanwhile.
+    Only a run sends: a dry run and an invoke tell no one. A page that would take the run past NOTIFY_ROWS messages
+    fails the node, sending none of its own."""
+    outputs, held = await asyncio.to_thread(_messages, step, items)
+    sent = step.before.get("sent", 0)
+    if step.write and sent + len(held.data) > NOTIFY_ROWS:
+        raise NodeFailed(step.id, f"it sent {sent} messages and this page brings {len(held.data)}, and it sends at "
+                                  f"most {NOTIFY_ROWS} a run: let fewer rows through")
+    if step.write and held.data:
+        step.outbox.append(held)
+        step.stats["sent"] = len(held.data)
     return outputs
+
+
+async def send_held(webhooks: Any, outbox: list[Held]) -> None:
+    """A done page's messages queued, at low priority, so an alert does not wait behind them; NodeFailed, before any
+    goes, for a node none of whose endpoints hears its event any more (deleted, or changed since the run began)."""
+    for held in outbox:
+        if held.endpoints and not await webhooks.hears(NOTIFY_EVENT, only=held.endpoints):
+            raise NodeFailed(held.node, f"none of its endpoints ({', '.join(held.endpoints)}) hears {NOTIFY_EVENT} "
+                                        f"any more")
+    for held in outbox:
+        await webhooks.send_each(NOTIFY_EVENT, held.data, only=held.endpoints or None, ids=held.ids, priority="low")
 
 
 NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
@@ -1302,7 +1345,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="notify", label="Notify", settings=NotifyNode, run=_notify, check=_check_notify,
              outputs=lambda s: ["out", "error"], expressions=lambda s: list(s.fields.values()),
              description="Send each row's fields to the saved webhook endpoints that hear workflow.row (Slack, a SOC), "
-                         f"on a run only; the rows go on. At most {NOTIFY_ROWS} rows a page"),
+                         f"once the page is done, on a run only; the rows go on. At most {NOTIFY_ROWS} a run"),
 )}
 
 
@@ -1326,4 +1369,4 @@ def node_types(custom: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
 
 
 __all__ = ["CUSTOM_NAME", "NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "ScriptMode", "ScriptNode", "Settings", "Step",
-           "check_calls", "check_code", "chunks", "each", "fields_of", "node_types", "reads", "search", "truthy"]
+           "send_held", "check_calls", "check_code", "chunks", "each", "fields_of", "node_types", "reads", "search", "truthy"]

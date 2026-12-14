@@ -18957,6 +18957,17 @@
             ],
             "title": "Samples"
           },
+          "sent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent"
+          },
           "written": {
             "anyOf": [
               {

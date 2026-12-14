@@ -20,7 +20,10 @@ After each page the run keeps how far it read, and its counts, on its task
 (``checkpoint``), so a run the service stopped under goes on from its last page
 (``on_interrupt="resume"``), unless a newer run of the workflow waits, which
 does the work instead (tasks/store.py). A page cut short is done again: it writes the same
-rows again (a Table write merges by id) and asks the enrichers' cache again. A
+rows again (a Table write merges by id), asks the enrichers' cache again, and
+sends a Notify's messages again with their webhook-ids, which a receiver may
+drop as seen. A Notify's messages go once every node did the page, so a page
+that fails sends none. A
 Table write into the table read, and a Table delete from it, go last in the
 page (spec.py), since a row written would be past what the run reads again,
 and one deleted gone.
@@ -64,7 +67,7 @@ from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 from tasks.webhooks import Webhooks
 
 from .custom import CustomNode, CustomNodeStore, fits, with_scripts
-from .nodes import NODE_TYPES, NOTIFY_EVENT, NodeFailed, Scope, Step, check_code, described, node_types
+from .nodes import NODE_TYPES, NOTIFY_EVENT, NodeFailed, Scope, Step, check_code, described, node_types, send_held
 from .scripts import ScriptHost
 from .spec import Graph, WorkflowSpec
 from .store import WorkflowStore
@@ -353,7 +356,7 @@ class WorkflowRunner:
                     break
                 try:
                     counts = await self.tasks.stoppable(task, self._page(graph, _keyed(rows), write=True, run=run_id,
-                                                                         scope=scope))
+                                                                         scope=scope, totals=state["nodes"]))
                 except ServiceError as e:  # a node's, a refused model's, or a busy service's (NodeFailed is one)
                     why = f"The model is refused ({e})" if isinstance(e, Forbidden) else str(e)
                     raise TaskFailed(f"{why}; the run stopped after {state['rows']} rows", retry=retryable(e)) from e
@@ -420,20 +423,24 @@ class WorkflowRunner:
     # --------------------------------------------------------------- a page
     async def _page(self, graph: Graph, rows: builtins.list[dict[str, Any]], *, write: bool, scope: Scope,
                     samples: int = 0, ended: dict[Any, dict[str, Any]] | None = None, run: str | None = None,
-                    client: bool = False) -> dict[str, Any]:
+                    client: bool = False, totals: dict[str, Any] | None = None) -> dict[str, Any]:
         """``rows`` (each with its key in ``_row``) through the graph: the rows along each edge, and each node's
         counts (and ``samples`` rows as they left it). Without ``write`` (a dry run, an invoke) nothing is written and
         the rows a node failed are shown instead of raising NodeFailed. ``ended`` gets each row by its key, every
         node's result it got gathered from all the ways it took. ``run`` is the run the page is of, which a Table write
         stamps on the rows it writes. ``client``: the rows go back to a client (``Step.told``). ``scope`` keeps what
-        nodes keep across the run's pages; the caller closes it."""
+        nodes keep across the run's pages; the caller closes it. ``totals``: a run's counts of each node from its pages before
+        (a Notify's messages sent). What the nodes held for the page to send (a Notify's messages) goes once every node
+        did its rows, so a page that fails sends nothing."""
         inbox: dict[str, list[dict[str, Any]]] = {id: [] for id in graph.nodes}
         inbox[graph.source] = rows
+        outbox: builtins.list[Any] = []
         nodes: dict[str, dict[str, Any]] = {}
         edges: list[dict[str, Any]] = []
         for id in graph.order:
             items = inbox[id]
-            step = Step(id, graph.settings[id], graph, self, write, run=run, client=client, scope=scope)
+            step = Step(id, graph.settings[id], graph, self, write, run=run, client=client, scope=scope,
+                        before=(totals or {}).get(id, {}), outbox=outbox)
             try:
                 outputs = await NODE_TYPES[graph.nodes[id].type].run(step, items)
             except (NodeFailed, Unavailable, Forbidden, Conflict):
@@ -465,6 +472,8 @@ class WorkflowRunner:
                     along = copy.deepcopy(along)
                 inbox[edge.target].extend(along)
                 edges.append({"source": edge.source, "output": edge.output, "target": edge.target, "rows": len(along)})
+        if outbox:
+            await send_held(self.webhooks, outbox)
         return {"edges": edges, "nodes": nodes}
 
 
@@ -498,7 +507,7 @@ def _add_counts(state: dict[str, Any], page: dict[str, Any]) -> None:
     state["edges"] = list(along.values())
     for id, stats in page["nodes"].items():
         total = state["nodes"].setdefault(id, {"rows_in": 0, "rows_out": 0, "failed": 0, "error": None})
-        for key in ("rows_in", "rows_out", "failed", "written", "deleted"):
+        for key in ("rows_in", "rows_out", "failed", "written", "deleted", "sent"):
             if key in stats:
                 total[key] = total.get(key, 0) + stats[key]
         for model, revisions in stats.get("revisions", {}).items():

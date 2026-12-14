@@ -11656,6 +11656,8 @@ export interface components {
             samples?: {
                 [key: string]: unknown;
             }[] | null;
+            /** Sent */
+            sent?: number | null;
             /** Written */
             written?: number | null;
         };

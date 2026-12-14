@@ -410,11 +410,12 @@ export function edgeLabel(counts: Counts | null, edge: Pick<StepEdge, "source" |
   return plural(hit?.rows ?? 0, "row");
 }
 
-/** A node's badge: its rows in and out, those that failed, and those a Table write wrote. */
+/** A node's badge: its rows in and out, those that failed, those a Table write wrote and a Notify sent. */
 export function nodeBadge(count: WorkflowNodeCount): string {
   const parts = [`${fmtInt(count.rows_in)} in`, `${fmtInt(count.rows_out)} out`];
   if (count.failed) parts.push(`${fmtInt(count.failed)} failed`);
   if (count.written != null) parts.push(`${fmtInt(count.written)} written`);
+  if (count.sent != null) parts.push(`${fmtInt(count.sent)} sent`);
   return parts.join(" · ");
 }
 

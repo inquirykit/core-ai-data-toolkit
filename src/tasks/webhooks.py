@@ -55,11 +55,12 @@ import re
 import time
 import uuid
 from typing import Any
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Sequence
 
 from pydantic import Field
 
 from core.bodies import NoExtra
+from core.priorities import Priority
 from core.errors import NotFound, Refused
 from core.net import check_public
 from db import Database, on_pool
@@ -290,21 +291,24 @@ class Webhooks:
         if url and url not in self.urls:
             await check_public(url, self.allow_private)
 
-    async def hears(self, event: str) -> bool:
-        """Whether anyone is told of ``event``: WEBHOOK_URLS, or a saved endpoint that names it (or names none)."""
-        endpoints = await self.endpoints.list()
-        return bool(self.urls) or any(not e["events"] or event in e["events"] for e in endpoints)
+    async def hears(self, event: str, only: Collection[str] | None = None) -> bool:
+        """Whether anyone is told of ``event``: WEBHOOK_URLS, or a saved endpoint that names it (or names none);
+        with ``only``, one of the saved endpoints of these names."""
+        endpoints = [e for e in await self.endpoints.list() if only is None or e["name"] in only]
+        return (only is None and bool(self.urls)) or any(not e["events"] or event in e["events"] for e in endpoints)
 
     async def send(self, event: str, data: Any, extra_urls: Iterable[str | None] = ()) -> int:
         """Queue ``event`` for WEBHOOK_URLS, the saved endpoints that name it (or name none) and ``extra_urls``, a
         delivery each (one per URL); returns how many."""
         return await self.send_each(event, [data], extra_urls)
 
-    async def send_each(self, event: str, items: Iterable[Any], extra_urls: Iterable[str | None] = (),
-                        only: Collection[str] | None = None) -> int:
-        """``send`` of ``event`` once for each of ``items``, the data of each, in one write; returns how many
-        deliveries. ``only``: the saved endpoints of these names (that name the event or none) alone are told, not
-        WEBHOOK_URLS (a workflow's Notify node's)."""
+    async def send_each(self, event: str, items: Sequence[Any], extra_urls: Iterable[str | None] = (),
+                        only: Collection[str] | None = None, ids: Sequence[str] | None = None,
+                        priority: Priority = "normal") -> int:
+        """``send`` of ``event`` once for each of ``items``, the data of each, in one write, at ``priority``; returns
+        how many deliveries. ``only``: the saved endpoints of these names (that name the event or none) alone are
+        told, not WEBHOOK_URLS (a workflow's Notify node's). ``ids``: each message's webhook-id, the same for a
+        message sent again (a workflow's page done again), so a receiver drops the second; new ones without."""
         # A URL -> the saved endpoint it is (None: WEBHOOK_URLS' or the task's own, which are the host's or the admin's
         # for that one task). The host's win over an endpoint saved with the same URL.
         targets: dict[str, dict[str, Any] | None] = dict.fromkeys(self.urls if only is None else ())
@@ -318,17 +322,17 @@ class Webhooks:
             return 0
         at = time.time()
         asks = []
-        for data in items:
-            message = {"event": event, "message_id": f"msg_{uuid.uuid4().hex}",
-                       # The job or run it tells of, for the list of deliveries.
-                       "about": data.get("id") if isinstance(data, dict) else None}
+        for i, data in enumerate(items):
+            message = {"event": event, "message_id": ids[i] if ids else f"msg_{uuid.uuid4().hex}",
+                       # The job or run it tells of, for the list of deliveries (a workflow row's run).
+                       "about": data.get("id", data.get("run")) if isinstance(data, dict) else None}
             for url, endpoint in targets.items():
                 # An endpoint's name and its secret's variable, read again at each attempt (a key rotated meanwhile).
                 mine = {"endpoint": endpoint["name"], "secret": endpoint.get("secret")} if endpoint else {}
                 # Its body as it was when the event happened: a template changed later does not change it.
                 body = self.body(event, data, endpoint.get("body") if endpoint else None, at).decode()
                 asks.append({"ref": url, "params": {**message, "body": body, "url": url, **mine}, "retries": RETRIES,
-                             "retry_delay_s": RETRY_DELAY_S, "timeout_s": ATTEMPT_TIMEOUT_S})
+                             "retry_delay_s": RETRY_DELAY_S, "timeout_s": ATTEMPT_TIMEOUT_S, "priority": priority})
         # One write for them all: an event to N receivers costs about what one to one does.
         if asks:
             await self.tasks.submit_many(KIND, asks)

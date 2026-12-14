@@ -286,9 +286,10 @@ describe("counts", () => {
     expect(edgeLabel(null, flowEdge("A", "out", "B"))).toBeUndefined();
   });
 
-  it("badge a node with its rows in, out, failed and written", () => {
+  it("badge a node with its rows in, out, failed, written and sent", () => {
     expect(nodeBadge(counts.nodes.B)).toBe("20 in · 19 out · 1 failed");
     expect(nodeBadge(counts.nodes.T)).toBe("5 in · 0 out · 5 written");
+    expect(nodeBadge({ rows_in: 3, rows_out: 3, failed: 0, error: null, sent: 3 })).toBe("3 in · 3 out · 3 sent");
   });
 
   it("poll the runs only while one is queued or running", () => {

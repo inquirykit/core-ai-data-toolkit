@@ -2037,15 +2037,19 @@ twice.
 A Notify node tells the saved webhook endpoints (under Webhooks above) of
 each row that reaches it: a `workflow.row` event whose data is the
 `workflow`'s name, the `run`, the `node` and the `fields` it was given (each a
-JMESPath on the row). The endpoints it names hear it, each of which must name
-`workflow.row` among its events or name none; naming none, every endpoint that
-hears the event does, and `WEBHOOK_URLS`. So an endpoint's `body` template
-shapes the message for its receiver. The node queues the deliveries and its
-rows go on along `out`; the webhooks send and retry them by their own rules,
-so a receiver that is down does not hold up or fail the run. A dry run and an
-invoke send nothing. A page bringing it more than 100 rows fails the node,
-sending none, since that many is a graph letting through rows it was not meant
-to; and a page done again after a restart sends its rows again. Urgent tickets
+JMESPath on the row; their names are what a template reads, `{data.fields.x}`).
+The endpoints it names hear it, each of which must name `workflow.row` among
+its events or name none; naming none, every endpoint that hears the event
+does, and `WEBHOOK_URLS`. So an endpoint's `body` template shapes the message
+for its receiver. The messages are queued once the page is done, so a page
+that fails at any node sends none, and the webhooks send and retry them by
+their own rules, after other deliveries: a receiver that is down does not
+hold up or fail the run. A page done again after a restart sends its messages
+with the same `webhook-id`, by which a receiver drops them as seen. A dry run
+and an invoke send nothing. A row whose fields are more than 64 KiB as JSON
+goes to the node's `error` output. A run sends at most 1,000 messages from a
+node: a page that would pass that fails the node, sending none of it, since
+that many is a graph letting through rows it was not meant to. Urgent tickets
 into a Slack channel:
 
 ```bash

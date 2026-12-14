@@ -609,13 +609,67 @@ def test_a_notify_node_queues_each_row_for_the_endpoints_that_hear_it_on_a_run_o
     client.delete(f"/workflows/{made.json()['id']}")
 
 
-def test_a_page_of_more_rows_than_a_notify_node_may_send_fails_it_sending_none(client, tickets, endpoints, monkeypatch):
-    monkeypatch.setattr(workflow_nodes, "NOTIFY_ROWS", 4)
-    made = client.post("/workflows", json=spec([read(), notify("N")], [edge("A", "N")])).json()
+def row_deliveries(client, run_id):
+    """The deliveries of a run's workflow.row events, as the task table holds them."""
+    tasks = client.portal.call(functools.partial(client.app.state.tasks.list, 200, kind="webhook"))
+    return [t for t in tasks if t["params"]["event"] == "workflow.row"
+            and (t["params"]["about"] == run_id or run_id in t["params"]["body"])]
+
+
+def test_a_notify_node_sends_only_once_its_page_is_done(client, tickets, endpoints):
+    """A page that fails, at a node after the Notify or at the Notify itself (a row its fields fail on, with no error
+    edge), sends none of its messages: the next run does the page again."""
+    assert client.put("/db/wf/tickets/6", json={"id": "6"}).status_code == 201
+    for body in (spec([read(), notify("N", endpoints=["soc"], fields={"t": "id"}), CLASSIFY], [edge("A", "N"), edge("N", "B")]),
+                 spec([read(), notify("N", endpoints=["soc"], fields={"n": "length(body)", "t": "id"})], [edge("A", "N")])):
+        made = client.post("/workflows", json=body)
+        assert made.status_code == 201, made.text
+        run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
+        assert run["status"] == "failed", run
+        assert row_deliveries(client, run["id"]) == []
+        client.delete(f"/workflows/{made.json()['id']}")
+
+
+def test_a_page_done_again_sends_its_messages_with_the_same_ids_at_low_priority(client, tickets, endpoints):
+    from workflows.nodes import Scope
+
+    runner = client.app.state.workflows
+    graph = client.portal.call(runner.check, WorkflowSpec.model_validate(
+        spec([read(), notify("N", endpoints=["soc"])], [edge("A", "N")])))
+    page = lambda: client.portal.call(functools.partial(runner._page, graph, [{"id": "1", "body": "x", "_row": "1"}],
+                                                        write=True, run="r-again", scope=Scope(), totals={}))
+    page()
+    page()
+    sent = row_deliveries(client, "r-again")
+    assert len(sent) == 2 and sent[0]["params"]["message_id"] == sent[1]["params"]["message_id"]
+    assert {t["priority"] for t in sent} == {"low"}
+    # An endpoint the node names that is gone by then fails the node, sending nothing.
+    assert client.delete("/queue/webhooks/endpoints/soc").status_code == 204
+    with pytest.raises(workflow_nodes.NodeFailed, match="soc"):
+        page()
+    assert len(row_deliveries(client, "r-again")) == 2
+
+
+def test_a_run_sends_at_most_notify_rows_messages_then_fails_the_node(client, tickets, endpoints, monkeypatch):
+    monkeypatch.setattr(workflow_nodes, "NOTIFY_ROWS", 3)
+    made = client.post("/workflows", json=spec([read(), notify("N")], [edge("A", "N")], page_size=2)).json()
     run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
-    assert run["status"] == "failed" and "5 rows" in run["error"] and "at most 4" in run["error"], run
-    assert endpoints == []
+    assert run["status"] == "failed" and "at most 3" in run["error"], run
+    # The first page's went; the second's would have passed the cap, so none of it did.
+    assert run["nodes"]["N"]["sent"] == 2 and len(row_deliveries(client, run["id"])) == 4  # two endpoints each
     client.delete(f"/workflows/{made['id']}")
+
+
+def test_a_notify_row_too_large_to_send_takes_its_error_way_and_field_names_are_a_templates(client, tickets, monkeypatch):
+    monkeypatch.setattr(workflow_nodes, "NOTIFY_BYTES", 40)
+    body = spec([read(), notify("N")], [edge("A", "N")], invokable=True)
+    made = client.post("/workflows", json=body).json()
+    out = client.post(f"/workflows/{made['id']}/invoke", json={"rows": [{"id": "1", "body": "x" * 50},
+                                                                        {"id": "2", "body": "short"}]}).json()
+    assert out["nodes"]["N"]["rows_out"] == 1 and "more than 40" in out["rows"][0]["_error"]["message"], out
+    client.delete(f"/workflows/{made['id']}")
+    r = client.post("/workflows", json=spec([read(), notify("N", fields={"a b": "id"})], [edge("A", "N")]))
+    assert r.status_code in (400, 422), r.text
 
 
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):

@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import venv
 from pathlib import Path
 
@@ -608,6 +609,10 @@ def test_no_file_the_code_writes_grows_past_the_cap(envs, work_dir):
 
 
 # ---------------------------------------------------------------------------------------------------------- spares
+def site_packages(envs, env="scripts"):
+    return next((envs / env / "lib").glob("python*/site-packages"))
+
+
 async def used(host, code="def run(rows):\n    return rows"):
     """What a run's page of one row gives from ``code``, in a process of the scripts environment, ended after."""
     harness = await started(host, code)
@@ -615,10 +620,6 @@ async def used(host, code="def run(rows):\n    return rows"):
         return await harness.page("S", [{}], {}, 10, None)
     finally:
         await harness.close()
-
-
-def site_packages(envs, env="scripts"):
-    return next((envs / env / "lib").glob("python*/site-packages"))
 
 
 def test_a_spare_imports_the_codes_imports_and_forgets_them_when_it_dies_importing(envs, work_dir):
@@ -643,23 +644,6 @@ def test_a_spare_imports_the_codes_imports_and_forgets_them_when_it_dies_importi
         assert len(host.kept["scripts"]) == 1  # the next starts without them
         await host.close()
         assert host.slots._value == 1 and not spare.workdir.exists()
-
-    asyncio.run(go())
-
-
-def test_a_spare_imports_the_leading_imports_of_each_code_loaded_there(envs, work_dir, monkeypatch):
-    # What the code does before an import (an environment variable a module reads as it is imported) stays first.
-    first = ('"""Doc."""\nimport os\nfrom json import loads\nos.environ["X"] = "1"\nimport csv\n'
-             'def run(rows):\n    return rows')
-
-    async def go():
-        host = ScriptHost(True, envs, processes=1, work_dir=work_dir, spares=1)
-        await used(host, first)
-        await used(host, "import os, re\ndef run(rows):\n    return rows")
-        assert host.imports["scripts"] == ["os", "json", "re"]
-        monkeypatch.setattr(scripts, "IMPORTS_KEPT", 4)
-        await used(host, "import abc, ast\ndef run(rows):\n    return rows")
-        assert host.imports["scripts"] == ["os", "json", "re", "abc"]
 
     asyncio.run(go())
 
@@ -741,6 +725,100 @@ def test_no_refill_loop_runs_while_scripts_are_off(monkeypatch):
     monkeypatch.setattr(app_module, "every", every)
     with TestClient(app_module.app):
         assert names and not any("spares" in name for name in names)
+
+
+def test_a_spare_imports_the_leading_imports_of_each_code_loaded_there(envs, work_dir, monkeypatch):
+    # What the code does before an import (an environment variable a module reads as it is imported) stays first.
+    first = ('"""Doc."""\nimport os\nfrom json import loads\nos.environ["X"] = "1"\nimport csv\n'
+             'def run(rows):\n    return rows')
+
+    async def go():
+        host = ScriptHost(True, envs, processes=1, work_dir=work_dir, spares=1)
+        await used(host, first)
+        await used(host, "import os, re\ndef run(rows):\n    return rows")
+        assert host.imports["scripts"] == ["os", "json", "re"]
+        monkeypatch.setattr(scripts, "IMPORTS_KEPT", 4)
+        await used(host, "import abc, ast\ndef run(rows):\n    return rows")
+        assert host.imports["scripts"] == ["os", "json", "re", "abc"]
+
+    asyncio.run(go())
+
+
+def test_a_spare_ended_by_a_run_and_by_the_refill_at_once_gives_its_place_back_once(envs, work_dir):
+    async def go():
+        host = ScriptHost(True, envs, processes=4, work_dir=work_dir, spares=2)
+        await used(host)
+        await host.refill()
+        os.utime(envs / "scripts" / ".ready")  # both stale
+        refill = asyncio.ensure_future(host.refill())
+        await asyncio.sleep(0)  # the refill ends the first
+        harness = await host.start("scripts", 10)  # the run ends the second
+        await refill
+        await harness.close()
+        await host.close()
+        assert host.slots._value == 4
+
+    asyncio.run(go())
+
+
+def test_a_run_takes_the_place_of_a_spare_still_starting(envs, work_dir):
+    (site_packages(envs) / "spare_slow.py").write_text("import time\ntime.sleep(5)\n")
+
+    async def go():
+        host = ScriptHost(True, envs, processes=1, work_dir=work_dir, spares=1)
+        await used(host)
+        host.imports["scripts"] = ["spare_slow"]
+        refill = asyncio.ensure_future(host.refill())
+        await asyncio.sleep(0.3)  # the spare holds the one place, importing
+        harness = await asyncio.wait_for(host.start("other", 10), 2)
+        await refill
+        assert not host.kept.get("scripts")
+        await harness.close()
+        await host.close()
+        assert host.slots._value == 1
+
+    asyncio.run(go())
+
+
+def test_a_spare_is_kept_while_its_environment_stays_as_it_was_whatever_the_clock(envs, work_dir):
+    ready = envs / "other" / ".ready"
+    before = ready.stat().st_mtime
+    os.utime(ready, (time.time() + 3600,) * 2)  # set up "in the future": a clock that was ahead, a restored volume
+
+    async def go():
+        host = ScriptHost(True, envs, processes=2, work_dir=work_dir, spares=1)
+        await (await host.start("other", 10)).close()
+        await host.refill()
+        [spare] = host.kept["other"]
+        await host.refill()
+        assert host.kept["other"] == [spare]
+        harness = await host.start("other", 10)
+        assert harness is spare
+        await harness.close()
+
+    try:
+        asyncio.run(go())
+    finally:
+        os.utime(ready, (before, before))
+
+
+def test_an_environment_forgotten_when_a_spare_cannot_start_ends_the_spares_it_had(envs, work_dir, monkeypatch):
+    async def go():
+        host = ScriptHost(True, envs, processes=4, work_dir=work_dir, spares=1)
+        await used(host)
+        await host.refill()
+        [spare] = host.kept["scripts"]
+        host.spares = 2
+
+        async def failing(*args, **kwargs):
+            raise Unavailable("A script's process could not start: too many open files")
+
+        monkeypatch.setattr(scripts.Harness, "start", failing)
+        await host.refill()
+        assert "scripts" not in host.used and not host.kept.get("scripts") and host.slots._value == 4
+        assert spare.process.returncode is not None
+
+    asyncio.run(go())
 
 
 # ------------------------------------------------------------- the real sandbox

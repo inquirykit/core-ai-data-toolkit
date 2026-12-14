@@ -352,11 +352,16 @@ def test_an_ask_line_past_its_cap_is_refused_and_the_script_goes_on(client, host
     assert "1000 bytes" in said and label == "POSITIVE", said
 
 
-def test_the_models_time_does_not_count_against_the_pages_timeout(client, host, tickets, labeller):
-    Labeller.predict_delay = 1.0
-    out = dry_run(client, spec(LABELS, models=["test/labeller"], page_size=1, timeout_s=0.5))
+def test_the_models_time_does_not_count_against_the_pages_timeout(client, host, tickets, labeller, monkeypatch):
+    # S starts the process, so T's half second is its own code's and the model's three times that.
+    monkeypatch.setattr(Labeller, "predict_delay", 1.5)
+    code = "def run(rows):\n    label = ask('text-classification', 'test/labeller', [{'text': 'x'}])[0]['label']\n" \
+           "    return [label for r in rows]"
+    more = [{"id": "T", "type": "script", "settings": {"code": code, "models": ["test/labeller"], "timeout_s": 0.5}}]
+    out = dry_run(client, spec("def run(rows):\n    return rows", more=more,
+                               edges=[{"source": "S", "output": "out", "target": "T"}]))
     assert out.status_code == 200, out.text
-    assert out.json()["nodes"]["S"]["samples"][0]["S"] == "POSITIVE"
+    assert out.json()["nodes"]["T"]["samples"][0]["T"] == "POSITIVE"
 
 
 # Every ask counts against the page's cap, an empty, malformed or oversized one too: a flood of them ends.
@@ -383,6 +388,12 @@ def test_a_refusal_the_script_is_told_is_cut_short(client, host, tickets, labell
     assert out.status_code == 200, out.text
     said = out.json()["nodes"]["S"]["samples"][0]["S"]
     assert said.startswith("ask() was refused: 'mmm") and len(said) < 2100, said[:100]
+
+
+def test_an_ask_while_the_code_loads_fails_the_node(client, host, tickets, labeller):
+    r = dry_run(client, spec("ask('text-classification', 'test/labeller', [])\ndef run(rows):\n    return rows",
+                             models=["test/labeller"]))
+    assert r.status_code == 400 and "not while the code loads" in r.json()["detail"], r.text
 
 
 def test_a_node_named_input_gets_its_asks_errors(client, host, tickets, labeller):

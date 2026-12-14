@@ -590,23 +590,45 @@ async def _check_gather(step: Step) -> None:
         raise Refused(f"Node {step.id!r}: {named!r} is no Explode or Split on a way to it")
 
 
+def _makers(step: Step) -> list[str]:
+    """The Split and Explode nodes of the graph: the nodes whose results say which item a row is."""
+    return [id for id, node in step.graph.nodes.items() if node.type in ("split", "explode")]
+
+
+def _item(row: Row, node: str) -> dict[str, Any] | None:
+    """What ``node`` (a Split or an Explode) made of the row, if it places an item: a ``parent`` and an ``id`` that
+    are no list or object, and a whole ``index`` (a Set or a Script may have put anything there)."""
+    made = row.get(node)
+    if (isinstance(made, dict) and "parent" in made and not isinstance(made["parent"], (list, dict))
+            and not isinstance(made.get("id"), (list, dict)) and isinstance(made.get("index", 0), int)):
+        return made
+    return None
+
+
 @on_thread
 def _gather(step: Step, items: list[Row]) -> Outputs:
     """One row of each parent the page's items are of, by the explode's result (which a SQL node or a Script keeps
     where it may drop ``_row``): its first item's fields but that result and an error, and under the node's id each
     item's ``fields`` in its order, how many it ``got`` and how many its parent gave (``of``). A parent none of whose
-    items came gives none."""
+    items came gives none. Rows of one item that are items of another Split or Explode too are that node's items, not
+    gathered yet: NodeFailed, rather than keep one of them."""
     s = step.settings
+    inner = [id for id in _makers(step) if id != s.explode]
     failed: list[Row] = []
     parents: dict[Any, dict[Any, Row]] = {}
     for row in items:
-        made = row.get(s.explode)
-        if not isinstance(made, dict) or "parent" not in made:
+        made = _item(row, s.explode)
+        if made is None:
             row["_error"] = {"node": step.id, "message": f"this row is no item of {s.explode!r}"}
             failed.append(row)
             continue
-        # An item that came two ways is merged, as a Merge would.
-        parents.setdefault(made["parent"], {}).setdefault(made.get("id"), {}).update(row)
+        kept = parents.setdefault(made["parent"], {}).setdefault(made.get("id"), {})
+        other = next((id for id in inner if isinstance(kept.get(id), dict) and isinstance(row.get(id), dict)
+                      and kept[id].get("id") != row[id].get("id")), None)
+        if other is not None:
+            raise NodeFailed(step.id, f"several items of {other!r} are one item of {s.explode!r} here: gather "
+                                      f"{other!r} first")
+        kept.update(row)  # an item that came two ways is merged, as a Merge would
     out: list[Row] = []
     for key, by_id in parents.items():
         got = sorted(by_id.values(), key=lambda item: item[s.explode].get("index", 0))
@@ -997,24 +1019,26 @@ def _docs(step: Step, items: list[Row]) -> tuple[list[tuple[Row, Row]], list[Row
     written by their row's id, or another they share, not their own). Rows of one id otherwise are merged, as two ways
     of one row, or many rows kept as one, are meant to be."""
     s = step.settings
-    makers = [id for id, node in step.graph.nodes.items() if node.type in ("split", "explode")]
+    makers = _makers(step)
     docs: list[tuple[Row, Row]] = []
     failed: list[Row] = []
-    first: dict[str, Row] = {}
+    # The first item of each Split or Explode written under each id.
+    first: dict[tuple[str, str], Any] = {}
     for row in items:
         row_id = search(s.id, row)
         if row_id is None or row_id == "":
             row["_error"] = {"node": step.id, "message": f"{s.id} is empty on this row: it is the row's id"}
             failed.append(row)
             continue
-        before = first.setdefault(str(row_id), row)
-        maker = next((id for id in makers if isinstance(row.get(id), dict) and isinstance(before.get(id), dict)
-                      and row[id].get("id") != before[id].get("id")), None)
+        made = {id: row[id].get("id") for id in makers if isinstance(row.get(id), dict)}
+        maker = next((id for id, item in made.items() if first.get((str(row_id), id), item) != item), None)
         if maker is not None:
             row["_error"] = {"node": step.id, "message": f"another item of {maker!r} has the id {row_id!r}: write the "
                                                          f"items by their own ({maker}.id)"}
             failed.append(row)
             continue
+        for id, item in made.items():
+            first.setdefault((str(row_id), id), item)
         doc = {name: search(path, row) for name, path in s.fields.items()} if s.fields else fields_of(row)
         if s.stamp and step.run:
             doc["_run"] = step.run

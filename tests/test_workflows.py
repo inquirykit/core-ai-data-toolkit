@@ -1040,6 +1040,12 @@ def test_a_gather_names_an_explode_on_its_way_and_sends_other_rows_its_error_way
     out = client.post("/workflows/dry-run", json={"spec": spec([invoices, EXPLODE, gather], [
         edge("A", "E"), edge("E", "G"), edge("A", "G")])}).json()["nodes"]["G"]
     assert (out["rows_out"], out["failed"]) == (3, 5) and "no item of 'E'" in out["error"], out
+    # A result a Set made over the explode's, whose parent, id or index cannot place it, is no item either.
+    for value in ("{parent: `[1]`, id: `1`}", "{parent: 'x', id: `[1]`}", "{parent: E.parent, id: E.id, index: 'z'}"):
+        over = {"id": "S", "type": "set", "settings": {"fields": {"E": value}}}
+        r = client.post("/workflows/dry-run", json={"spec": spec([invoices, EXPLODE, over, gather],
+                                                                [edge("A", "E"), edge("E", "S"), edge("S", "G")])})
+        assert r.status_code == 200 and r.json()["nodes"]["G"]["failed"] == 5, (value, r.text)
 
 
 def test_items_of_items_are_gathered_back_a_level_at_a_time(client, tickets):
@@ -1063,6 +1069,11 @@ def test_items_of_items_are_gathered_back_a_level_at_a_time(client, tickets):
     out = client.post("/workflows/dry-run", json={"spec": spec(split, [edge("A", "S"), edge("S", "T")])}).json()
     assert out["nodes"]["T"]["failed"] == 0 and out["nodes"]["T"]["rows_out"] > out["nodes"]["S"]["rows_out"]
     assert out["nodes"]["T"]["samples"][0]["T"]["id"] == "o1#S#0#T#0"
+    # A Gather of the outer level over inner items not gathered yet would keep one of each box's parts.
+    skipping = [*nodes[:3], {**nodes[4], "settings": {"explode": "E", "fields": {"part": "F.item"}}}]
+    r = client.post("/workflows/dry-run", json={"spec": spec(skipping, [edge("A", "E"), edge("E", "F"),
+                                                                       edge("F", "G")])})
+    assert r.status_code == 400 and "gather 'F' first" in r.json()["detail"], r.text
 
 
 def test_two_explodes_of_one_row_make_items_of_their_own(client, tickets):
@@ -1095,6 +1106,16 @@ def test_a_table_write_refuses_items_of_one_node_under_one_id_whatever_their_par
     out = client.post("/workflows/dry-run", json={"spec": spec([read(), split, {**by_all, "settings": {
         **by_all["settings"], "fields": {}}}], [edge("A", "S"), edge("S", "K")])}).json()
     assert out["nodes"]["K"]["failed"] == len(TICKETS) - 1, out["nodes"]["K"]
+    # The row itself first under its id, then its items; and the items of two nodes under one id.
+    with_rows = spec([invoices, EXPLODE, write_by("id", "lines")], [edge("A", "K"), edge("A", "E"), edge("E", "K")])
+    out = client.post("/workflows/dry-run", json={"spec": with_rows}).json()["nodes"]["K"]
+    assert (out["failed"], out["written"]) == (2, 5), out  # i1's second and third lines
+    assert client.put("/db/wf/invoices/i2", json={**INVOICES[1], "tags": ["x", "y"]}).status_code == 200
+    tags = {"id": "T", "type": "explode", "settings": {"list": "tags"}}
+    two = spec([invoices, EXPLODE, tags, write_by("id", "lines")],
+               [edge("A", "E"), edge("A", "T"), edge("E", "K"), edge("T", "K")])
+    out = client.post("/workflows/dry-run", json={"spec": two}).json()["nodes"]["K"]
+    assert out["failed"] == 2 + 1, out  # i1's second and third lines, i2's second tag
     # A SQL node that keeps the explode's result but not _row: still refused by it, and written by E.id.
     sql = {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": "SELECT id, E FROM rows"}}
     for id, failed, written in (("id", 2, 3), ("E.id", 0, 5)):

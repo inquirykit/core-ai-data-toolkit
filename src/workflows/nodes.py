@@ -289,7 +289,8 @@ class TableRead(Settings):
         description="Only the rows these select, as GET /db's filters: field: value, all of which must hold, each "
                     "matched as the JSON value it is (null: no value); field:gt (gte, lt, lte, ne) compares and "
                     "field:in takes a list of values. Read in the table's own query, so a run labelling its table "
-                    "reads only the rows with no label yet (label: null)")
+                    "reads only the rows with no label yet (label: null). With only_new, a changed filter takes the rows "
+                    "written after; a reset of the workflow reads every row again")
 
     @field_validator("filters")
     @classmethod

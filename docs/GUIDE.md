@@ -2224,7 +2224,9 @@ POST /workflows {"name": "Label tickets", "trigger": {"interval_s": 3600},
 
 A row the Task fails would else keep no label and be tried by every run: `F`
 marks it. A dry run reads by the filters too; an invoke takes the rows it is
-given.
+given. With `only_new`, a changed filter takes only the rows written after: the
+rows read before are not read again, so a filter widened later misses them
+until `POST /workflows/{id}/reset`.
 
 #### Scripts in workflows
 

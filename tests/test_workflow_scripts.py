@@ -20,8 +20,9 @@ from fastapi.testclient import TestClient
 
 from api import app as app_module
 from core import PROJECT_ROOT, SOURCE_ROOT, procs
-from tests.waits import until
+from tests.waits import until, until_async
 from workflows import ScriptHost, scripts
+from workflows.nodes import Scope
 from workflows.script_harness import FILE_BYTES
 from core.errors import Unavailable
 
@@ -244,6 +245,22 @@ def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs, work_dir):
         assert await harness.process.wait() < 0  # killed
         await harness.close()
         assert host.slots._value == 1 and not harness.workdir.exists()
+
+    asyncio.run(go())
+
+
+def test_a_cancel_while_the_run_ends_leaves_no_process_behind(envs, work_dir):
+    async def go():
+        host, scope = ScriptHost(True, envs, processes=2, work_dir=work_dir), Scope()
+        kept = [await scope.keep(env, lambda: host.start("scripts", 10)) for env in ("a", "b")]
+        closing = asyncio.ensure_future(scope.close())
+        await asyncio.sleep(0)
+        closing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await closing
+        await until_async(lambda: host.slots._value == 2 and not any(h.workdir.exists() for h in kept),
+                          what="both processes ended")
+        assert not host.live and all(h.process.returncode is not None for h in kept)
 
     asyncio.run(go())
 

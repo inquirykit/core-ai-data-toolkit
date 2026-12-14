@@ -206,12 +206,17 @@ class Harness:
         await self._end()
 
     async def _end(self) -> None:
-        """End the process (its whole group: anything it started) and delete its folder."""
+        """End the process (its whole group: anything it started) and delete its folder, all of it even when
+        cancelled."""
         self._kill()
         procs.untrack(self.process)
-        with contextlib.suppress(ProcessLookupError):
-            await asyncio.shield(self.process.wait())
-        await asyncio.shield(asyncio.to_thread(_removed, self.workdir))
+
+        async def ended() -> None:
+            with contextlib.suppress(ProcessLookupError):
+                await self.process.wait()
+            await asyncio.to_thread(_removed, self.workdir)
+
+        await asyncio.shield(ended())
 
 
 def _removed(folder: Path) -> None:

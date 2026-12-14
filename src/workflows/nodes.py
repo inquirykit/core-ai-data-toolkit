@@ -20,7 +20,6 @@ for the rows it could not do, each with ``_error`` saying why.
 import ast
 import asyncio
 import base64
-import contextlib
 import functools
 import logging
 import re
@@ -148,9 +147,8 @@ class Scope:
 
     async def close(self) -> None:
         kept, self.kept = list(self.kept.values()), {}
-        for thing in reversed(kept):
-            with contextlib.suppress(Exception):
-                await thing.close()
+        # Shielded: a cancel while the run ends (its task stopped) leaves no process unclosed.
+        await asyncio.shield(asyncio.gather(*(thing.close() for thing in kept), return_exceptions=True))
 
 
 @dataclass

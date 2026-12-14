@@ -2002,7 +2002,7 @@ GET  /workflows/runs/{run}                               # its status, rows alon
 
 The node types, with each one's settings as a JSON Schema, are
 `GET /workflows/nodes`: Table read, Task (any task of `GET /tasks`, its inputs
-JMESPaths on the row), File, Split and Search (below), Enrich, IF (outputs `true` and `false`), Switch (a
+JMESPaths on the row), File, Split, Explode, Gather and Search (below), Enrich, IF (outputs `true` and `false`), Switch (a
 case's number each, and `default`), Set, Merge (puts back together the rows
 of one source row that went different ways), SQL and Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
@@ -2062,8 +2062,9 @@ bucket's files for whoever invokes it, by the ids they send.
 
 A Split node cuts a text (`text`, the field that holds it, or one within one:
 `F.text`) into chunks of at most `size` characters (1,000 unless said), each a
-row of its own: the row's fields but that text, and under the node's id the chunk's `id` (the row's key, `#` and its place:
-`d1#0`), `index`, `start` (where in the text it starts) and `text`. A chunk
+row of its own: the row's fields but that text, its row's key in `_parent`, and under the node's id the chunk's `id`
+(the row's key, `#` and its place: `d1#0`, its `_row` too), `index`, `of` (how many chunks the text gave), `start`
+(where in the text it starts) and `text`. A chunk
 ends in its second half, at the last paragraph's end there, else a sentence's,
 else a space (`boundary`: `paragraph`, `sentence` or `word`), and the next
 repeats the `overlap`'s words before it (100 characters unless said, less than
@@ -2077,6 +2078,45 @@ the rows it was given. A Table write of the chunks takes its id from them
 `error` way, since each would be written over the one before. Written by
 `S.id`, a text split again writes its chunks in place; one that got shorter
 keeps its old last chunks.
+
+An Explode node makes each item of a list (`list`, the field that holds it, or
+one within one) a row of its own, as a Split does a text's chunks: the row's
+fields but that list, its key in `_parent`, its own `_row` (the row's key, `#`
+and its place), and under the node's id the `item`, its `index` and `of` (how
+many the list held). A list that is empty, not a list, or longer than
+`max_items` (1,000 unless said) goes to the `error` output, as does a row an
+Explode or a Split already made: one level at a time. A Gather node puts them
+back: for each row the items of the Explode it names (`explode`) were made of,
+one row, its first item's fields but the Explode's result, and under the
+node's id `items`, what its `fields` (JMESPaths) say of each item, in the
+list's order, `got` (how many came) and `of`. An item a node failed takes that
+node's `error` way, so `got` is less than `of`; a row none of whose items came
+gives none. The items of a row all go through one page, so a Gather sees them
+together. So each line of an invoice is classified, and the invoice written
+with its lines' labels:
+
+```bash
+POST /workflows {"name": "Label invoice lines",
+  "nodes": [
+    {"id": "A", "type": "table.read", "settings": {"workspace": "shop", "table": "invoices"}},
+    {"id": "E", "type": "explode", "settings": {"list": "lines"}},
+    {"id": "C", "type": "task", "settings": {"task": "text-classification", "model": "distilbert-base-uncased-finetuned-sst-2-english",
+                                             "inputs": {"text": "E.item.description"}}},
+    {"id": "G", "type": "gather", "settings": {"explode": "E", "fields": {"line": "E.index", "label": "C.label"}}},
+    {"id": "K", "type": "table.write", "settings": {"workspace": "shop", "table": "labelled",
+                                                    "fields": {"labels": "G.items", "complete": "G.got == G.of"}}},
+    {"id": "F", "type": "table.write", "settings": {"workspace": "shop", "table": "failed", "id": "_row",
+                                                    "fields": {"why": "_error.message"}}}],
+  "edges": [{"source": "A", "target": "E"}, {"source": "E", "target": "C"}, {"source": "C", "target": "G"},
+            {"source": "G", "target": "K"}, {"source": "E", "output": "error", "target": "F"},
+            {"source": "C", "output": "error", "target": "F"}]}
+```
+
+Items keep their row's `id`, so a Table write of them by it would write each
+over the one before: it sends all but the first of a row its `error` way, and
+writes them by their own key (`_row`, as `F` here) when told. A Set does not set
+`_parent`, an invoke's answer leaves it out as it does `_row`, and a `page`
+mode Script gets it with `_row`.
 
 A Search node finds, for each row, the `k` rows (5 unless said) of a table
 with a vector field nearest the row's `text` (a JMESPath), as the table's
@@ -2164,7 +2204,7 @@ def run(rows):
 
 `run` may give a list or, as here, a polars DataFrame. In `page` mode the
 rows it gives go on in place of the page's, as a SQL node's do (a row keeps its
-place by keeping `_row`). A row the code could not do goes to the node's
+place by keeping `_row`, and an item its row's by keeping `_parent`). A row the code could not do goes to the node's
 `error` output, as a Task's does, with `_error` saying why: in `map` mode its
 result is `{"_error": "why"}`, that key alone; in `page` mode it is a row
 carrying `_error`. An `_error` that is null or empty is no error (a

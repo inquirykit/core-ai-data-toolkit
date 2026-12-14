@@ -716,21 +716,42 @@ def test_branches_of_one_row_are_merged_by_row(client, tickets):
     assert merged["short"] is False and merged["loud"] is True
 
 
-@pytest.mark.parametrize("edges", [
-    [edge("A", "S"), edge("A", "T"), edge("S", "B"), edge("T", "B")],  # a diamond
-    [edge("A", "S"), edge("S", "B"), edge("A", "B")],  # a way round and a short cut
-    [edge("A", "S"), edge("A", "T"), edge("S", "M"), edge("T", "M"), edge("M", "B"), edge("S", "B")],  # past the Merge
-    # One output's rows taken two ways, though IFs after send each copy one of theirs.
-    [edge("A", "I"), edge("A", "J"), edge("I", "B", "true"), edge("J", "B", "false")],
-])
-def test_a_node_a_row_reaches_by_two_ways_is_refused_saying_to_merge_them_first(client, tickets, edges):
-    sets = [{"id": id, "type": "set", "settings": {"fields": {id: "`true`"}}} for id in ("S", "T")]
-    ifs = [{"id": id, "type": "if", "settings": {"condition": "length(body) < `6`"}} for id in ("I", "J")]
+def two_ways(edges):
+    """The nodes the ``edges`` name, of: sets S and T, IFs I and J, a Merge M, an Explode E and its Gather G, the
+    classifier B, and Table writes K (of two fields) and W (of every field)."""
     named = {e[end] for e in edges for end in ("source", "target")}
-    nodes = [n for n in [read(), *sets, *ifs, {"id": "M", "type": "merge"}, CLASSIFY] if n["id"] in named]
-    r = client.post("/workflows", json=spec(nodes, edges))
-    assert r.status_code == 400 and "Node 'B' would get a row of 'A' by two ways" in r.json()["detail"], r.text
+    pool = [read(), *[{"id": id, "type": "set", "settings": {"fields": {id: "`true`"}}} for id in ("S", "T")],
+            *[{"id": id, "type": "if", "settings": {"condition": "length(body) < `6`"}} for id in ("I", "J")],
+            {"id": "M", "type": "merge"}, {"id": "E", "type": "explode", "settings": {"list": "lines"}},
+            {"id": "G", "type": "gather", "settings": {"explode": "E", "fields": {"item": "E.item"}}}, CLASSIFY,
+            write("K", "both", fields={"S": "S", "T": "T"}), write("W", "both")]
+    return spec([n for n in pool if n["id"] in named], edges)
+
+
+@pytest.mark.parametrize("edges, node", [
+    ([edge("A", "S"), edge("A", "T"), edge("S", "B"), edge("T", "B")], "B"),  # a diamond
+    ([edge("A", "S"), edge("S", "B"), edge("A", "B")], "B"),  # a way round and a short cut
+    ([edge("A", "S"), edge("A", "T"), edge("S", "M"), edge("T", "M"), edge("M", "B"), edge("S", "B")], "B"),  # past M
+    # One output's rows taken two ways, though IFs after send each copy one of theirs.
+    ([edge("A", "I"), edge("A", "J"), edge("I", "B", "true"), edge("J", "B", "false")], "B"),
+])
+def test_a_node_a_row_reaches_by_two_ways_is_refused_saying_to_merge_them_first(client, tickets, edges, node):
+    r = client.post("/workflows", json=two_ways(edges))
+    assert r.status_code == 400 and f"Node {node!r} would get a row of 'A' by two ways" in r.json()["detail"], r.text
     assert "put a Merge before it" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("edges", [
+    # A Merge, or a Gather, on one way only: the IF's true and false ways still take different rows.
+    [edge("A", "I"), edge("A", "T"), edge("I", "M", "true"), edge("M", "B"), edge("I", "B", "false")],
+    [edge("A", "I"), edge("A", "T"), edge("I", "E", "true"), edge("E", "G"), edge("G", "B"), edge("I", "B", "false")],
+    # A Gather puts an item that came two ways back into one, a write of every field a row by its id.
+    [edge("A", "E"), edge("E", "S"), edge("E", "T"), edge("S", "G"), edge("T", "G")],
+    [edge("A", "S"), edge("A", "T"), edge("S", "W"), edge("T", "W")],
+])
+def test_ways_that_take_different_rows_or_meet_where_they_are_put_back_together_are_saved(client, tickets, edges):
+    r = client.post("/workflows", json=two_ways(edges))
+    assert r.status_code == 201, r.text
 
 
 def test_the_ways_of_an_if_meet_again_and_each_row_is_done_once(client, tickets):

@@ -183,7 +183,7 @@ class Graph:
                         raise Refused(f"Node {node!r} would get a row of {id!r} by two ways from its {output} output, "
                                       f"and do it twice: put a Merge before it, which puts the ways back together")
                     for edge in self.out_of[node]:
-                        joined = kind == "merge" or (kind == "gather" and edge.output == "out")
+                        joined = len(got) > 1 and (kind == "merge" or (kind == "gather" and edge.output == "out"))
                         ways.setdefault(edge.target, set()).update({node} if joined else got)
 
     def _check_file_content(self, file: str) -> None:

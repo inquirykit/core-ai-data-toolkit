@@ -883,6 +883,21 @@ def test_a_write_of_every_field_is_refused_where_a_files_content_reaches_it(node
         graph()
 
 
+def test_a_queued_run_of_a_spec_a_check_now_refuses_fails_keeping_its_spec(client, media, monkeypatch):
+    """Saved before the check, it fails as a run whose node a check refuses does, not as an error of its own."""
+    body = spec([media_read(), read_file("text"), write("K", "texts")], [edge("A", "F"), edge("F", "K")])
+    with monkeypatch.context() as m:
+        m.setattr(Graph, "_check_file_content", lambda self, file: None)
+        made = client.post("/workflows", json=body)
+    assert made.status_code == 201, made.text
+    # Queued as a trigger queues it: the run route checks the spec first.
+    queued = client.portal.call(functools.partial(client.app.state.tasks.submit, "workflow", ref=made.json()["id"],
+                                                  params={}))
+    run = finished(client, queued["id"])
+    assert run["status"] == "failed" and "give 'K' the fields to write" in run["error"], run
+    assert run["spec"]["nodes"][2]["id"] == "K"
+
+
 def test_a_file_it_cannot_read_takes_the_error_way(client, media):
     # Its error output's rows hold no content: a write of every field may take them.
     nodes = [media_read(), read_file("text", max_bytes=80), write("K", "texts", fields={"text": "F.content"}),

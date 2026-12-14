@@ -52,7 +52,7 @@ import logging
 from typing import Any
 from collections.abc import Awaitable, Callable
 
-from core.errors import Conflict, Forbidden, NotFound, ServiceError, Unavailable
+from core.errors import Conflict, Forbidden, NotFound, Refused, ServiceError, Unavailable
 from db.graph import GraphStore
 from models import ModelManager
 from models.events import on_behalf
@@ -306,7 +306,11 @@ class WorkflowRunner:
             spec = _spec_of(saved)
             # Its custom nodes as their Scripts are now, kept beside the spec, so a resume runs the code it started.
             scripts = await self.custom.scripts_of(spec)
-            graph = Graph(with_scripts(spec, scripts))
+            try:
+                graph = Graph(with_scripts(spec, scripts))
+            except Refused as e:  # saved before a check it fails now: it fails as the checks below fail it
+                await self.tasks.checkpoint(run_id, {"spec": spec.model_dump(mode="json"), "resolved": scripts})
+                raise TaskFailed(str(e), retry=False) from e
             source = graph.settings[graph.source]
             state = {"spec": spec.model_dump(mode="json"), "resolved": scripts,
                      "cursor": saved["last_read"] if source.only_new else 0,

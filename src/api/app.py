@@ -448,6 +448,7 @@ def create_app() -> FastAPI:
         background = [asyncio.create_task(loop) for loop in loops]
         # In the background: the service answers while they load.
         preload = asyncio.create_task(model_manager.preload(Config.PRELOAD_MODELS, Config.PINNED_MODELS))
+        await asyncio.to_thread(scripts.clear)
         # After the kinds' own start: queued tasks start as their kinds have room.
         await tasks.start()
         # Once the queue runs: a copy for each bucket whose files wait for its remote (uploaded while it failed).

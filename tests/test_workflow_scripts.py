@@ -195,6 +195,13 @@ def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs, work_dir):
     asyncio.run(go())
 
 
+def test_folders_left_by_a_service_that_died_go_at_startup():
+    leftover = Path(app_module.Config.SCRIPTS_DIR) / "script-left"
+    leftover.mkdir(parents=True, exist_ok=True)
+    with TestClient(app_module.app):
+        assert not leftover.exists()
+
+
 def test_no_file_the_code_writes_grows_past_the_cap(envs, work_dir):
     code = "import resource\ndef run(rows):\n    return [{'cap': resource.getrlimit(resource.RLIMIT_FSIZE)}]"
 

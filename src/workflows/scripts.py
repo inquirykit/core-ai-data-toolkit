@@ -56,6 +56,12 @@ class ScriptHost:
         self.slots = asyncio.Semaphore(processes)
         self.live: set[Harness] = set()
 
+    def clear(self) -> None:
+        """Remove the folders left in ``work_dir`` by the processes of a service that died (killed, crashed): run
+        at startup, before any process of this one has a folder there."""
+        for leftover in self.work_dir.glob("script-*"):
+            shutil.rmtree(leftover, ignore_errors=True)
+
     def allowed(self) -> None:
         """Forbidden while scripts are off."""
         if not self.enabled:

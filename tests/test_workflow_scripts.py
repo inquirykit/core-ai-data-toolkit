@@ -697,14 +697,27 @@ def test_spares_end_once_their_environment_is_idle_and_none_start_unless_asked_f
 
 
 def test_the_service_ends_its_spares_at_shutdown(envs, work_dir, monkeypatch):
+    host = app_module.app.state.workflows.scripts
+    monkeypatch.setattr(Config, "WORKFLOW_SCRIPTS", True)
+    for name, value in (("enabled", True), ("envs_dir", envs), ("work_dir", work_dir), ("spares", 1)):
+        monkeypatch.setattr(host, name, value)
     with TestClient(app_module.app) as c:
-        host = c.app.state.workflows.scripts
-        for name, value in (("enabled", True), ("envs_dir", envs), ("work_dir", work_dir), ("spares", 1)):
-            monkeypatch.setattr(host, name, value)
         c.portal.call(used, host)
         until(lambda: host.kept.get("scripts"), what="the refill loop started a spare")
         [spare] = host.kept["scripts"]
     assert spare.process.returncode is not None and not spare.workdir.exists() and not host.kept
+
+
+def test_no_refill_loop_runs_while_scripts_are_off(monkeypatch):
+    names = []
+
+    def every(seconds, fn, name, first=0.0):
+        names.append(name)
+        return asyncio.sleep(3600)
+
+    monkeypatch.setattr(app_module, "every", every)
+    with TestClient(app_module.app):
+        assert names and not any("spares" in name for name in names)
 
 
 # ------------------------------------------------------------- the real sandbox

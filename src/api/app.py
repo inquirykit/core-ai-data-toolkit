@@ -453,7 +453,7 @@ def create_app() -> FastAPI:
         # In the background: the service answers while they load.
         preload = asyncio.create_task(model_manager.preload(Config.PRELOAD_MODELS, Config.PINNED_MODELS))
         await asyncio.to_thread(scripts.clear)
-        if Config.SCRIPT_SPARES:  # after clear(), which deletes every script's folder
+        if Config.WORKFLOW_SCRIPTS and Config.SCRIPT_SPARES:  # after clear(), which deletes every script's folder
             background.append(asyncio.create_task(every(SPARES_REFILL_S, scripts.refill, "Starting the scripts' spares",
                                                         first=SPARES_REFILL_S)))
         # After the kinds' own start: queued tasks start as their kinds have room.

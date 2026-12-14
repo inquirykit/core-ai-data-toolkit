@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import functools
+import json
 import threading
 import time
 
@@ -541,6 +542,27 @@ def test_a_filter_on_the_read_tags_its_own_table_reading_only_the_rows_not_done(
     assert start()["rows"] == 0 and len(calls) == len(TICKETS)
     invoked = client.post(f"/workflows/{made.json()['id']}/invoke", json={"rows": [{"body": "hi", "label": "DONE"}]})
     assert [row["B"]["label"] for row in invoked.json()["rows"]] == ["POSITIVE"], invoked.text
+
+
+@pytest.mark.parametrize("filters, detail", [
+    ({"x:in": "a"}, "Filter x:in: a list of 1 to"),
+    ({"x:in": []}, "Filter x:in: a list of 1 to"),
+    ({"x": ["a", "b"]}, "Filter x: its value is a text"),
+    ({"score:gt": True}, "Filter score:gt: compare a number or a text"),
+    ({"label:gt": None}, "Filter label:gt: compare a number or a text"),
+    ({"x": float("nan")}, "Filter x: its value is a text"),
+    ({"id:gt": 5}, "Filter id=5: the field is string"),
+    # Against the table read, as it is when saved: n is an integer there.
+    ({"n": "x"}, 'Filter n="x": the field is integer'),
+])
+def test_a_filter_every_read_would_refuse_is_refused_on_save_naming_the_node(client, tickets, filters, detail):
+    assert client.put("/db/wf/tickets/_schema", json={"fields": [{"name": "n", "type": "integer"}]}).status_code == 200
+    body = spec([read(filters=filters), {"id": "S", "type": "set", "settings": {"fields": {"x": "`1`"}}}],
+                [edge("A", "S")])
+    # Sent as Python's json writes it, which writes a NaN as NaN, a token the service's parser takes.
+    r = client.post("/workflows", content=json.dumps(body), headers={"content-type": "application/json"})
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"].startswith("Node 'A': ") and detail in r.json()["detail"], r.text
 
 
 def test_only_new_with_a_filter_reads_the_new_rows_it_selects(client, tickets):

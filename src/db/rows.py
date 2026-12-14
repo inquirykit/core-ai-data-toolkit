@@ -628,6 +628,12 @@ class Rows(Workspaces):
 
     written_after = on_pool(_written_after)
 
+    def _filters_fit(self, workspace: str, table: str, filters: Filters) -> None:
+        """``check_filters`` against the table as it is now (no table yet: as on fields not declared)."""
+        check_filters(filters, self._schema(workspace, table))
+
+    filters_fit = on_pool(_filters_fit)
+
     def _last_write(self, workspace: str, table: str) -> int:
         """The number of the table's newest write (0 for none, or no table), once no write to the table is under way.
         A write takes its rows' numbers as it starts and may commit after a later one: a reader that goes up to the
@@ -928,3 +934,10 @@ class Rows(Workspaces):
             stored[row["id"]] = merged = {**stored.get(row["id"], {}), **row}
             out.append(check_row(merged, schema))
         return out
+
+
+def check_filters(filters: Filters, schema: TableSchema = EMPTY) -> None:
+    """Refuses (TableError) the filters a read of a table of ``schema`` would refuse, as a read takes them
+    (``Rows._where``): with no schema, their shape alone (an ``:in`` a list, a comparison a number or a text, an
+    ``id`` a text), as on fields not declared."""
+    Rows._where(filters, schema)

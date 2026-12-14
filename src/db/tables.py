@@ -77,7 +77,7 @@ written before have no vectors (ingest/ fills them).
 
 from .ddl import SCAN_BATCH, Ddl  # noqa: F401
 from .refs import BACK_LIMIT, EXPAND_DEPTH, Refs  # noqa: F401
-from .rows import Filters, Rows, decoded, split_words, words_held  # noqa: F401
+from .rows import Filters, Rows, check_filters, decoded, split_words, words_held  # noqa: F401
 from .actions import ActionName, ActionSpec  # noqa: F401
 from .schema import TableSchema  # noqa: F401
 from .vectors import PROBE, Embed, Prompts, Rerank, Vectors  # noqa: F401

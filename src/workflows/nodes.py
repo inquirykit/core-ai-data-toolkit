@@ -36,7 +36,7 @@ from pydantic import Field, field_validator, model_validator
 from core.bodies import NoExtra
 from core.errors import Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
 from core.text import file_text
-from db.tables import FILTER, MAX_K
+from db.tables import FILTER, MAX_K, TableError, check_filters
 from models import contracts, registry
 
 
@@ -290,6 +290,26 @@ class TableRead(Settings):
                     "matched as the JSON value it is (null: no value); field:gt (gte, lt, lte, ne) compares and "
                     "field:in takes a list of values. Read in the table's own query, so a run labelling its table "
                     "reads only the rows with no label yet (label: null)")
+
+    @field_validator("filters")
+    @classmethod
+    def _filters_read(cls, filters: dict[str, Any]) -> dict[str, Any]:
+        # As every read would take them: a NaN, an :in of no list, refused here rather than by each run.
+        try:
+            check_filters(list(filters.items()))
+        except TableError as e:
+            raise ValueError(str(e)) from None
+        return filters
+
+
+async def _check_read(step: Step) -> None:
+    """The workspace there, and the filters as a read of the table, as it is now, takes them (its fields' types)."""
+    await _workspace_there(step)
+    s = step.settings
+    try:
+        await step.runner.tables.filters_fit(s.workspace, s.table, list(s.filters.items()))
+    except TableError as e:
+        raise TableError(f"Node {step.id!r}: {e}") from None
 
 
 async def _read(step: Step, items: list[Row]) -> Outputs:
@@ -1104,7 +1124,7 @@ def _docs(step: Step, items: list[Row]) -> tuple[list[tuple[Row, Row]], list[Row
 
 
 NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
-    NodeType(type="table.read", label="Table read", settings=TableRead, run=_read, check=_workspace_there, source=True,
+    NodeType(type="table.read", label="Table read", settings=TableRead, run=_read, check=_check_read, source=True,
              description="The rows of a table, a page at a time"),
     NodeType(type="task", label="Task", settings=TaskNode, run=_task, check=_check_task, result=True, gives=_task_gives,
              fixed_gives=False, outputs=lambda s: ["out", "error"], expressions=lambda s: list(s.inputs.values()),

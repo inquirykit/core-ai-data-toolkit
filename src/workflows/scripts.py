@@ -1,7 +1,8 @@
 """
 The processes Script nodes run in (nodes.py, the Script node): Python an admin wrote, run on each page of a
-workflow's rows in a process of its own, sandboxed before the code is read (script_harness.py says how, and what the
-sandbox allows).
+workflow's rows in a process of its own, sandboxed before the code is read: it reads and writes only its own folder,
+with no network, and on macOS starts no program and reaches no mach service, the clipboard's included
+(script_harness.py says how, and what Linux allows).
 
 A Script node has one process for a run (a run, a dry run, an invoke: nodes.Scope), started at its first page and
 ended with the run. So a run's pages pay the start (Python, the sandbox, the code's imports: about half a second with

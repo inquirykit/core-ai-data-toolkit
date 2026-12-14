@@ -6,8 +6,9 @@ The process a Script node's code runs in (workflows/scripts.py starts it), sandb
 It is run by path, in a job environment's Python (JOB_ENVS_DIR/<env>, requirements-<env>.txt), and imports nothing of
 the service: only the standard library, nono_py and what the code imports. The first line in on stdin is
 {"code": ...}. It then applies the sandbox to itself (nono: Landlock on Linux, Seatbelt on macOS): it may read its
-environment's Python and packages and read and write ``workdir``, nothing else; no network. A program it starts (the
-system's own, which the sandbox lets it run) is held by the same sandbox.
+environment's Python and packages and read and write ``workdir``, nothing else; no network. On macOS it may also start
+no program (no fork, no subprocess) and reach no mach service, the clipboard's among them. Linux has no mach services
+and Landlock no rule for programs: there a program it starts is held to the same files and no network.
 Only then does it run the code, which defines ``run(rows)``, and write {"ready": true}, or {"error": ...} with
 "sandbox": false when the sandbox could not be applied (no nono_py, a system without it), so the code never ran.
 Then each line in is a page, {"rows": [...]}, and each line out {"rows": [what run gave]} or {"error": ...}; run
@@ -24,6 +25,9 @@ import traceback
 
 SOURCE = "<script>"
 ERROR_CHARS = 2000
+# The largest file the code may write, its prints' log included (RLIMIT_FSIZE): a write past it is an OSError. Per
+# file only: nothing caps the workdir as a whole.
+FILE_BYTES = 1 << 30
 
 
 def told(e: BaseException) -> str:
@@ -37,7 +41,10 @@ def told(e: BaseException) -> str:
 
 def sandbox(workdir: str) -> None:
     """Allow reading this Python and its packages (the environment, and the Python it was made from) and the
-    workdir, writing the workdir only; block the network. Irreversible, for this process and any it starts."""
+    workdir, writing the workdir only, no file past FILE_BYTES; block the network; on macOS, deny starting programs
+    and mach services. Irreversible, for this process and any it starts."""
+    import resource
+
     import nono_py as nono
 
     if not nono.is_supported():
@@ -47,6 +54,10 @@ def sandbox(workdir: str) -> None:
         caps.allow_path(path, nono.AccessMode.READ)
     caps.allow_path(workdir, nono.AccessMode.READ_WRITE)
     caps.block_network()
+    if sys.platform == "darwin":  # Seatbelt rules; nono ignores them on Linux
+        caps.platform_rule("(deny mach-lookup)")
+        caps.platform_rule("(deny process-fork)")
+    resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
     nono.apply(caps)
 
 

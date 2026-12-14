@@ -2171,15 +2171,17 @@ does a page that takes longer than `timeout_s` (60), whose process is stopped.
 The process is sandboxed before it reads the code (nono: Seatbelt on macOS,
 Landlock on Linux). It may read its environment's Python and packages and a
 folder of its own, which it may also write and which goes with the process,
-and nothing else; it has no network, not even this host; a program it starts
-(the system's own) is held the same way. It gets none of the service's
-environment, so no key. Where the sandbox cannot be applied (no `nono-py` in
-the environment, a Linux kernel without Landlock) the node answers 503 and the
-code never runs. The sandbox does not bound memory or CPU: `SCRIPT_PROCESSES`
+and nothing else; it has no network, not even this host. On macOS it can
+start no program and reach no system service, the clipboard included; on Linux
+a program it starts is held the same way as the script. It gets none of the
+service's environment, so no key. Where the sandbox cannot be applied (no
+`nono-py` in the environment, a Linux kernel without Landlock) the node answers
+503 and the code never runs. A file it writes stops at 1 GB, but the sandbox
+does not bound memory or CPU: `SCRIPT_PROCESSES`
 (4) caps the processes at once, and on macOS nothing else bounds what they
 use. Each Script node holds one for its whole run, so a workflow with more
 Script nodes than that is refused. The process is ended with its whole process
-group when the run ends, but a
+group when the run ends, but on Linux a
 script that starts a session of its own (setsid) can leave a process behind,
 still sandboxed, that the cap no longer counts. Scripts' folders are
 `DATA_DIR/.scripts`, never under `/var/folders` on macOS, where its sandbox lets

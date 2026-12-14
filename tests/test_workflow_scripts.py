@@ -18,6 +18,7 @@ from api import app as app_module
 from core import PROJECT_ROOT, SOURCE_ROOT, procs
 from tests.waits import until
 from workflows import ScriptHost
+from workflows.script_harness import FILE_BYTES
 from core.errors import Unavailable
 
 FAKE_NONO = '''
@@ -27,6 +28,7 @@ class AccessMode:
 class CapabilitySet:
     def allow_path(self, path, mode): pass
     def block_network(self): pass
+    def platform_rule(self, rule): pass
 
 def is_supported(): return True
 def support_info(): return "fake"
@@ -193,12 +195,25 @@ def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs, work_dir):
     asyncio.run(go())
 
 
+def test_no_file_the_code_writes_grows_past_the_cap(envs, work_dir):
+    code = "import resource\ndef run(rows):\n    return [{'cap': resource.getrlimit(resource.RLIMIT_FSIZE)}]"
+
+    async def go():
+        harness = await ScriptHost(True, envs, processes=1, work_dir=work_dir).start(code, "scripts", 10)
+        try:
+            return await harness.page([{}], 10)
+        finally:
+            await harness.close()
+
+    assert asyncio.run(go()) == [{"cap": [FILE_BYTES, FILE_BYTES]}]
+
+
 # ------------------------------------------------------------- the real sandbox
 REAL = procs.env_python(PROJECT_ROOT / "envs", "scripts")
 
 
 @pytest.mark.skipif(REAL is None, reason="the scripts environment is not set up (scripts/setup_job_env.sh scripts)")
-def test_the_sandbox_keeps_the_code_and_what_it_starts_off_files_and_the_network(tmp_path, work_dir):
+def test_the_sandbox_keeps_the_code_off_files_the_network_programs_and_the_clipboard(tmp_path, work_dir):
     secret = tmp_path / ".env"
     secret.write_text("API_KEY=secret")
     listener = socket.socket()
@@ -206,8 +221,26 @@ def test_the_sandbox_keeps_the_code_and_what_it_starts_off_files_and_the_network
     listener.listen()
     port = listener.getsockname()[1]
     code = f"""
-import os, socket, subprocess, sys
+import ctypes, os, socket, subprocess, sys, threading
 import polars
+
+def clipboard_service():  # as an app reading the clipboard looks it up, with no program started
+    lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    port = ctypes.c_uint(0)
+    lib.bootstrap_look_up.argtypes = [ctypes.c_uint, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint)]
+    if lib.bootstrap_look_up(ctypes.c_uint.in_dll(lib, "bootstrap_port"), b"com.apple.pasteboard.1", ctypes.byref(port)):
+        raise PermissionError("denied")
+
+def polars_on_threads():
+    polars.DataFrame({{"a": range(1000)}}).write_parquet("a.parquet")
+    sums = []
+    threads = [threading.Thread(target=lambda: sums.append(polars.read_parquet("a.parquet")["a"].sum()))
+               for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sums == [499500] * 8
 
 def attempt(work):
     try:
@@ -227,7 +260,11 @@ def run(rows):
         "look a name up": attempt(lambda: socket.getaddrinfo("example.org", 80)),
         "a program it starts reads a file outside":
             attempt(lambda: subprocess.run(["/bin/cat", {str(secret)!r}], check=True, capture_output=True)),
+        "start a program": attempt(lambda: subprocess.run(["/usr/bin/true"], check=True)),
+        "read the clipboard": attempt(lambda: subprocess.run(["/usr/bin/pbpaste"], check=True, capture_output=True)),
+        "reach the clipboard's service": attempt(clipboard_service),
         "write its own folder": attempt(lambda: open("mine", "w").write("x")),
+        "polars, threads and parquet": attempt(polars_on_threads),
         "environment": sorted(os.environ),
     }}]
 """
@@ -248,7 +285,10 @@ def run(rows):
     finally:
         listener.close()
     environment = found.pop("environment")
-    assert found.pop("write its own folder") == "allowed"
-    assert all(outcome != "allowed" for outcome in found.values()), found
+    assert found.pop("write its own folder") == found.pop("polars, threads and parquet") == "allowed"
+    if sys.platform != "darwin":  # Landlock has no rule for programs or the clipboard (script_harness.py)
+        for name in ("start a program", "read the clipboard", "reach the clipboard's service"):
+            found.pop(name)
+    assert [name for name, outcome in found.items() if outcome == "allowed"] == []
     assert not (tmp_path / "written").exists()
     assert "API_KEY" not in environment and not any(name.startswith("HF_") for name in environment)

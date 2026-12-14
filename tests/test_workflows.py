@@ -840,6 +840,24 @@ def test_a_dataset_add_after_rows_a_node_made_needs_a_key(client, tickets, datas
     client.delete(f"/workflows/{made.json()['id']}")
 
 
+def test_a_dataset_adds_examples_by_the_workflow_and_table_not_by_name(client, tickets, dataset):
+    """Two workflows of one name each add their rows, and a renamed one adds none again; one pointed at another table
+    adds that table's rows, though their ids are those it added."""
+    for row in TICKETS:
+        assert client.put(f"/db/wf/mails/{row['id']}", json={"id": row["id"], "body": "mail"}).status_code == 201
+    run = lambda id: finished(client, client.post(f"/workflows/{id}/run", json={}).json()["id"])
+    one = client.post("/workflows", json=spec([read(), add("D")], [edge("A", "D")])).json()
+    two = client.post("/workflows", json=spec([read(), add("D")], [edge("A", "D")])).json()
+    run(one["id"]), run(two["id"])
+    assert len(examples(client, dataset)) == 2 * len(TICKETS)
+    renamed = client.put(f"/workflows/{one['id']}", json=spec([read(), add("D")], [edge("A", "D")], name="Renamed"))
+    assert renamed.status_code == 200 and run(one["id"])["nodes"]["D"]["written"] == 0
+    moved = client.put(f"/workflows/{one['id']}", json=spec([read(table="mails"), add("D")], [edge("A", "D")]))
+    assert moved.status_code == 200 and run(one["id"])["nodes"]["D"]["written"] == len(TICKETS)
+    for workflow in (one, two):
+        client.delete(f"/workflows/{workflow['id']}")
+
+
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):
     from models import hub
     commit = "0123456789abcdef0123456789abcdef01234567"

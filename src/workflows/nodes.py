@@ -168,7 +168,7 @@ class Settings(NoExtra):
 class Scope:
     """What nodes keep from one page to the next of a run, a dry run or an invoke (the Script nodes' processes, by
     environment), ended with it: the runner closes it however the run ends. ``workflow``: the id of the workflow a
-    run is of (a Notify's message ids are its own)."""
+    run is of (a Notify's message ids, a Dataset add's examples are its own)."""
 
     kept: dict[str, Any] = field(default_factory=dict)
     workflow: str | None = None
@@ -1358,9 +1358,10 @@ async def _check_dataset(step: Step) -> None:
 
 async def _add(step: Step, items: list[Row]) -> Outputs:
     """Each row an example of the dataset, in one call for the page; the rows go on to out, one its expressions fail
-    on (or with no key) to error. An example's id is made from the workflow, the node, the dataset and the row's key,
-    and an example already there is not added again: so a page done again after a restart adds none twice, and
-    neither does a later run that reads the row again. Only a run adds: a dry run and an invoke add nothing."""
+    on (or with no key) to error. An example's id is made from the workflow (its id, not its name), the table read,
+    the node, the dataset and the row's key, and an example already there is not added again: so a page done again
+    after a restart adds none twice, and neither does a later run that reads the row again. Only a run adds: a dry
+    run and an invoke add nothing."""
     s = step.settings
     examples: list[dict[str, Any]] = []
 
@@ -1378,8 +1379,10 @@ async def _add(step: Step, items: list[Row]) -> Outputs:
     if step.write and examples:
         try:
             dataset = (await step.runner.find_dataset(s.dataset))["id"]
+            source = step.graph.settings[step.graph.source]
             for example in examples:
-                key = json.dumps([step.graph.spec.name, step.id, dataset, example.pop("key")], default=str)
+                key = json.dumps([step.scope.workflow, source.workspace, source.table, step.id, dataset,
+                                  example.pop("key")], default=str)
                 example["id"] = hashlib.sha256(key.encode()).hexdigest()[:32]
             step.stats["written"] = await step.runner.add_examples(dataset, examples)
         except NotFound as e:

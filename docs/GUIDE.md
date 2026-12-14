@@ -2082,8 +2082,8 @@ Evals below) as an example: its `input` (each of the task's inputs a JMESPath
 on the row), maybe its `reference`, and as its `suggestion` what a model
 answered, which the dataset's Label tab offers, the least confident first. So
 the tickets the classifier was unsure of are labeled by hand, and the model
-trained on them. An example's id is made from the workflow, the node, the
-dataset and the row's `key` (`_row`, the row's id in the table read, unless
+trained on them. An example's id is made from the workflow, the table read,
+the node, the dataset and the row's `key` (`_row`, the row's id in the table read, unless
 said; after a SQL or a page-mode Script node, whose rows that keep no `_row`
 have only their place in the page, it must be said), and one already there is not added again: a page done again after a
 restart, or a later run reading the row again, adds none twice, and a label

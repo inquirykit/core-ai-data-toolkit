@@ -236,6 +236,7 @@ describe("nodeSummary", () => {
     expect(nodeSummary("task", { task: "t", model: "m" })).toBe("m");
     expect(nodeSummary("switch", { cases: ["a", "b"] })).toBe("2 cases");
     expect(nodeSummary("set", { fields: { a: "x", b: "y" } })).toBe("a, b");
+    expect(nodeSummary("notify", { endpoints: ["slack"], fields: { ticket: "id", body: "body" } })).toBe("slack · ticket, body");
     expect(nodeSummary("merge", {})).toBe("");
     expect(nodeSummary("gather", { explode: "E", fields: { label: "C.label" } })).toBe("E");
     expect(nodeSummary("sql", { query: "SELECT * FROM rows" })).toBe("SELECT * FROM rows");

@@ -61,9 +61,10 @@ from models import ModelManager
 from models.events import on_behalf
 from tasks.runner import ON_BUSY, QUEUED, Kind, TaskFailed, TaskRunner, retryable
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
+from tasks.webhooks import Webhooks
 
 from .custom import CustomNode, CustomNodeStore, fits, with_scripts
-from .nodes import NODE_TYPES, NodeFailed, Scope, Step, check_code, described, node_types
+from .nodes import NODE_TYPES, NOTIFY_EVENT, NodeFailed, Scope, Step, check_code, described, node_types
 from .scripts import ScriptHost
 from .spec import Graph, WorkflowSpec
 from .store import WorkflowStore
@@ -90,13 +91,18 @@ class WorkflowRunner:
     run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich`` (``check_enrichers`` its
     ``check_names``), ``read_file`` the buckets'
     ``BucketFiles.read`` (a File node's), ``scripts`` runs Script nodes' code (off unless the
-    operator turned them on), and ``custom`` keeps the custom nodes, each a Script node saved by name."""
+    operator turned them on), ``custom`` keeps the custom nodes, each a Script node saved by name, and ``webhooks``
+    tells the endpoints of a Notify node's rows."""
 
     def __init__(self, store: WorkflowStore, tables: GraphStore, manager: ModelManager, tasks: TaskRunner,
                  scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]],
                  check_enrichers: Callable[[list[str]], Awaitable[None]], debug: bool = False,
-                 keep_days: float = 0, *, read_file: ReadFile, scripts: ScriptHost, custom: CustomNodeStore):
+                 keep_days: float = 0, *, read_file: ReadFile, scripts: ScriptHost, custom: CustomNodeStore,
+                 webhooks: Webhooks):
         self.store = store
+        # A Notify node's rows go out as workflow.row events, which the endpoints may name.
+        self.webhooks = webhooks
+        webhooks.declare(NOTIFY_EVENT)
         self.custom = custom
         self.read_file = read_file
         self.scripts = scripts

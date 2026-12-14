@@ -1,7 +1,8 @@
 """
 Webhooks: a POST to each configured URL when a task of a kind that names an
 event (``Kind.event``) finishes, or another part of the service sends one of
-the events it declared (``declare``: an alert firing). The URLs are
+the events it declared (``declare``: an alert firing, a row through a
+workflow's Notify node, which may tell only the endpoints it names). The URLs are
 ``WEBHOOK_URLS``, told of every event; the endpoints an admin saved from
 /admin (``Endpoints``, a spec each), told of the events each names (all when
 it names none); and the ``webhook_url`` the task was submitted with.
@@ -54,7 +55,7 @@ import re
 import time
 import uuid
 from typing import Any
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 
 from pydantic import Field
 
@@ -297,11 +298,18 @@ class Webhooks:
     async def send(self, event: str, data: Any, extra_urls: Iterable[str | None] = ()) -> int:
         """Queue ``event`` for WEBHOOK_URLS, the saved endpoints that name it (or name none) and ``extra_urls``, a
         delivery each (one per URL); returns how many."""
+        return await self.send_each(event, [data], extra_urls)
+
+    async def send_each(self, event: str, items: Iterable[Any], extra_urls: Iterable[str | None] = (),
+                        only: Collection[str] | None = None) -> int:
+        """``send`` of ``event`` once for each of ``items``, the data of each, in one write; returns how many
+        deliveries. ``only``: the saved endpoints of these names (that name the event or none) alone are told, not
+        WEBHOOK_URLS (a workflow's Notify node's)."""
         # A URL -> the saved endpoint it is (None: WEBHOOK_URLS' or the task's own, which are the host's or the admin's
         # for that one task). The host's win over an endpoint saved with the same URL.
-        targets: dict[str, dict[str, Any] | None] = dict.fromkeys(self.urls)
+        targets: dict[str, dict[str, Any] | None] = dict.fromkeys(self.urls if only is None else ())
         for endpoint in await self.endpoints.list():
-            if not endpoint["events"] or event in endpoint["events"]:
+            if (not endpoint["events"] or event in endpoint["events"]) and (only is None or endpoint["name"] in only):
                 targets.setdefault(endpoint["url"], endpoint)
         for url in extra_urls:
             if url:
@@ -309,20 +317,22 @@ class Webhooks:
         if not targets:
             return 0
         at = time.time()
-        message = {"event": event, "message_id": f"msg_{uuid.uuid4().hex}",
-                   # The job or run it tells of, for the list of deliveries.
-                   "about": data.get("id") if isinstance(data, dict) else None}
         asks = []
-        for url, endpoint in targets.items():
-            # An endpoint's name and its secret's variable, read again at each attempt (a key rotated meanwhile).
-            mine = {"endpoint": endpoint["name"], "secret": endpoint.get("secret")} if endpoint else {}
-            # Its body as it was when the event happened: a template changed later does not change it.
-            body = self.body(event, data, endpoint.get("body") if endpoint else None, at).decode()
-            asks.append({"ref": url, "params": {**message, "body": body, "url": url, **mine}, "retries": RETRIES,
-                         "retry_delay_s": RETRY_DELAY_S, "timeout_s": ATTEMPT_TIMEOUT_S})
+        for data in items:
+            message = {"event": event, "message_id": f"msg_{uuid.uuid4().hex}",
+                       # The job or run it tells of, for the list of deliveries.
+                       "about": data.get("id") if isinstance(data, dict) else None}
+            for url, endpoint in targets.items():
+                # An endpoint's name and its secret's variable, read again at each attempt (a key rotated meanwhile).
+                mine = {"endpoint": endpoint["name"], "secret": endpoint.get("secret")} if endpoint else {}
+                # Its body as it was when the event happened: a template changed later does not change it.
+                body = self.body(event, data, endpoint.get("body") if endpoint else None, at).decode()
+                asks.append({"ref": url, "params": {**message, "body": body, "url": url, **mine}, "retries": RETRIES,
+                             "retry_delay_s": RETRY_DELAY_S, "timeout_s": ATTEMPT_TIMEOUT_S})
         # One write for them all: an event to N receivers costs about what one to one does.
-        await self.tasks.submit_many(KIND, asks)
-        return len(targets)
+        if asks:
+            await self.tasks.submit_many(KIND, asks)
+        return len(asks)
 
     async def deliveries(self, limit: int = DELIVERIES) -> list[dict[str, Any]]:
         """The latest deliveries, newest first: what each told of, where to, and how it went."""

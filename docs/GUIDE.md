@@ -336,8 +336,9 @@ event to a receiver and reports its answer).
 Webhooks: every finished job (`job.finished`), eval run (`run.finished`),
 workflow run (`workflow.finished`), backup (`backup.finished`), import
 (`import.finished`), bucket copy (`copy.finished`) and vector fill
-(`vectors.finished`), and every alert firing or resolving (`alert.fired`,
-`alert.resolved`, below), is POSTed as `{"event", "time", "data"}` to
+(`vectors.finished`), every alert firing or resolving (`alert.fired`,
+`alert.resolved`, below), and every row through a workflow's Notify node
+(`workflow.row`, under Workflows), is POSTed as `{"event", "time", "data"}` to
 the URLs in `WEBHOOK_URLS`, to the endpoints saved in `/admin` that name it,
 and to the `webhook_url` the job, schedule or run
 names itself (`POST /jobs`, `POST /jobs/schedules`, `POST /admin/runs` and
@@ -2008,7 +2009,7 @@ The node types, with each one's settings as a JSON Schema, are
 JMESPaths on the row), File, Split, Explode, Gather and Search (below), Enrich, IF (outputs `true` and `false`), Switch (a
 case's number each, and `default`), Set (IF, Switch and Set also
 `error`, below), Merge (puts back together the rows
-of one source row that went different ways), SQL and Table write (merged
+of one source row that went different ways), SQL, Notify (below), Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
 kept, its vector among them; a row with no such id is added; a row the table
 refuses, a unique value taken or a field of another type, goes to its `error`
@@ -2032,6 +2033,32 @@ field it names, null where that way set none, which would be written over the
 other way's value. A Table delete may get a row two ways, and deletes it once.
 A write and a delete pass on each copy, so a node after them would get it
 twice.
+
+A Notify node tells the saved webhook endpoints (under Webhooks above) of
+each row that reaches it: a `workflow.row` event whose data is the
+`workflow`'s name, the `run`, the `node` and the `fields` it was given (each a
+JMESPath on the row). The endpoints it names hear it, each of which must name
+`workflow.row` among its events or name none; naming none, every endpoint that
+hears the event does, and `WEBHOOK_URLS`. So an endpoint's `body` template
+shapes the message for its receiver. The node queues the deliveries and its
+rows go on along `out`; the webhooks send and retry them by their own rules,
+so a receiver that is down does not hold up or fail the run. A dry run and an
+invoke send nothing. A page bringing it more than 100 rows fails the node,
+sending none, since that many is a graph letting through rows it was not meant
+to; and a page done again after a restart sends its rows again. Urgent tickets
+into a Slack channel:
+
+```bash
+PUT /queue/webhooks/endpoints/slack-support  {"name": "slack-support", "events": ["workflow.row"],
+      "url": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "body": {"text": "Urgent ticket {data.fields.ticket} from {data.fields.domain}: {data.fields.body}"}}
+# the Tag tickets workflow above, plus an IF on its out and a Notify on the IF's true:
+    {"id": "U", "type": "if", "settings": {"condition": "contains(body, 'urgent')"}},
+    {"id": "N", "type": "notify", "settings": {"endpoints": ["slack-support"],
+                                               "fields": {"ticket": "id", "domain": "domain", "body": "body"}}}
+    {"source": "B", "target": "U"}, {"source": "U", "output": "true", "target": "N"}
+# -> Slack gets {"text": "Urgent ticket 41 from acme.example: urgent: the export is down"}
+```
 
 A SQL node runs one SELECT over the rows that reach it, as a table named
 `rows` (each field a column; a node's result, being nested, is JSON), and the

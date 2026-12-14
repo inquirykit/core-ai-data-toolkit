@@ -185,7 +185,7 @@ class Scope:
 @dataclass
 class Step:
     """A node at work: its id and checked settings, the graph it is in, the runner whose services it uses (``manager``,
-    ``enrich``, ``check_enrichers``, ``read_file``, ``tables``, ``store``), whether the run writes (a dry run does not), the run's id, whether its rows go
+    ``enrich``, ``check_enrichers``, ``read_file``, ``tables``, ``store``, ``webhooks``), whether the run writes (a dry run does not), the run's id, whether its rows go
     back to a client (an invoke), and its counts, which ``run`` may add to (a Table write's ``written``, a Task's or a
     Script's ``revisions`` of each model)."""
 
@@ -1182,6 +1182,56 @@ async def _check_delete(step: Step) -> None:
                       f"reads another table")
 
 
+# Notify --------------------------------------------------------------
+# The event each row through a Notify node is, which the runner declares to the webhooks (tasks/webhooks.py), and the
+# most rows a node may send for a page: more is a graph letting through rows it was not meant to, not an alert.
+NOTIFY_EVENT = "workflow.row"
+NOTIFY_ROWS = 100
+
+
+class NotifyNode(Settings):
+    fields: dict[str, str] = Field(..., min_length=1, description="What each message tells of its row, each field "
+                                                                  "from a JMESPath: an endpoint's body template reads "
+                                                                  "them as {data.fields.<name>}")
+    endpoints: list[str] = Field(default_factory=list, max_length=16,
+                                 description="The saved webhook endpoints told, each of which must hear workflow.row; "
+                                             "none: every one that does, and WEBHOOK_URLS")
+
+
+async def _check_notify(step: Step) -> None:
+    """Refused for an endpoint that is not saved, or does not hear the node's event."""
+    for name in step.settings.endpoints:
+        try:
+            endpoint = await step.runner.webhooks.get_endpoint(name)
+        except NotFound:
+            raise NotFound(f"Node {step.id!r}: no webhook endpoint named {name!r}") from None
+        if endpoint["events"] and NOTIFY_EVENT not in endpoint["events"]:
+            raise Refused(f"Node {step.id!r}: the endpoint {name!r} does not hear {NOTIFY_EVENT}: add it to its events")
+
+
+async def _notify(step: Step, items: list[Row]) -> Outputs:
+    """Each row a workflow.row event to the webhook endpoints, which queue, sign and retry its deliveries by their own
+    rules: the node does not wait for them, and the rows go on to out. A row its fields' JMESPaths fail on goes to the
+    error output. Only a run sends: a dry run and an invoke tell no one. A page of more than NOTIFY_ROWS rows fails the
+    node, sending none of them (but for an invoke, which sends none anyway)."""
+    s = step.settings
+    if len(items) > NOTIFY_ROWS and not step.client:
+        raise NodeFailed(step.id, f"{len(items)} rows reached it in one page, and it sends at most {NOTIFY_ROWS}: "
+                                  f"let fewer through, or make the page smaller")
+    told: list[dict[str, Any]] = []
+
+    def way(row: Row) -> str:
+        told.append({name: search(path, row) for name, path in s.fields.items()})
+        return "out"
+
+    outputs = await asyncio.to_thread(_routed, step, items, way)
+    if step.write and told:
+        about = {"workflow": step.graph.spec.name, "run": step.run, "node": step.id}
+        await step.runner.webhooks.send_each(NOTIFY_EVENT, [{**about, "fields": fields} for fields in told],
+                                             only=s.endpoints or None)
+    return outputs
+
+
 NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="table.read", label="Table read", settings=TableRead, run=_read, check=_check_read, source=True,
              description="The rows of a table, a page at a time"),
@@ -1249,6 +1299,10 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              outputs=lambda s: ["out", "error"], expressions=lambda s: [s.id],
              description="Delete from a table the row of each row's id; the rows go on, a row with no id to its error "
                          "output. After a Table write's out, it moves the rows written out of the table read"),
+    NodeType(type="notify", label="Notify", settings=NotifyNode, run=_notify, check=_check_notify,
+             outputs=lambda s: ["out", "error"], expressions=lambda s: list(s.fields.values()),
+             description="Send each row's fields to the saved webhook endpoints that hear workflow.row (Slack, a SOC), "
+                         f"on a run only; the rows go on. At most {NOTIFY_ROWS} rows a page"),
 )}
 
 

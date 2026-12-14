@@ -9178,7 +9178,8 @@
               "script",
               "custom",
               "table.write",
-              "table.delete"
+              "table.delete",
+              "notify"
             ],
             "title": "Type",
             "type": "string"

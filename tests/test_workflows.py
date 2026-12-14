@@ -20,6 +20,7 @@ from models import servers
 from models.servers.entries import parse_entry
 from tests.fakes import FakeModel, registered
 from tests.waits import until
+from tasks.webhooks import RETRIES
 from workflows.nodes import chunks
 from workflows.spec import Graph, WorkflowSpec
 
@@ -84,7 +85,7 @@ def edge(source, target, output="out"):
 def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     nodes = {n["type"]: n for n in client.get("/workflows/nodes").json()["nodes"]}
     assert set(nodes) == {"table.read", "task", "file", "split", "explode", "gather", "search", "enrich", "if",
-                          "switch", "set", "merge", "sql", "script", "table.write", "table.delete"}
+                          "switch", "set", "merge", "sql", "script", "table.write", "table.delete", "notify"}
     assert nodes["if"]["outputs"] == ["true", "false", "error"] and nodes["switch"]["outputs"] is None
     assert nodes["table.write"]["outputs"] == nodes["table.delete"]["outputs"] == ["out", "error"]
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
@@ -538,6 +539,83 @@ def test_a_delete_reaching_the_table_read_by_its_refs_is_refused(client, tickets
     # Deleting from the table read itself, ordered last, is no loss: the comments are not read.
     r = client.post("/workflows", json=spec([read(), delete("D", "tickets")], [edge("A", "D")]))
     assert r.status_code == 201, r.text
+
+
+def notify(node, **more):
+    return {"id": node, "type": "notify", "settings": {"fields": {"ticket": "id", "body": "body"}, **more}}
+
+
+URGENT = {"id": "I", "type": "if", "settings": {"condition": "contains(['2', '4'], id)"}}
+
+
+@pytest.fixture
+def endpoints(client, monkeypatch):
+    """Saved endpoints for the rows a Notify node sends, and what was POSTed to them: slack hears workflow.row in its
+    own shape, soc every event, ops only workflow.finished. The first try at each URL is answered 500."""
+    import tasks.store
+
+    hooks = client.app.state.webhooks
+    monkeypatch.setattr(hooks, "urls", [])
+    monkeypatch.setattr(hooks, "allow_private", True)
+    monkeypatch.setattr(tasks.store, "retry_delay", lambda row: 0.1)
+    posted, tried = [], set()
+
+    async def post(url, body, headers):
+        if url not in tried:
+            tried.add(url)
+            return {"ok": False, "status": 500, "error": "HTTP 500"}, False
+        posted.append((url.split("/")[2], json.loads(body)))
+        return {"ok": True, "status": 200, "error": None}, False
+
+    monkeypatch.setattr(hooks, "_post", post)
+    saved = {"slack": {"events": ["workflow.row"], "body": {"text": "Urgent ticket {data.fields.ticket}: {data.fields.body}"}},
+             "soc": {"events": []}, "ops": {"events": ["workflow.finished"]}}
+    for name, more in saved.items():
+        r = client.put(f"/queue/webhooks/endpoints/{name}", json={"name": name, "url": f"http://{name}.test/hook", **more})
+        assert r.status_code == 200, r.text
+    yield posted
+    for name in saved:
+        client.delete(f"/queue/webhooks/endpoints/{name}")
+
+
+def test_a_notify_node_queues_each_row_for_the_endpoints_that_hear_it_on_a_run_only(client, tickets, endpoints):
+    """Each row through a Notify node is a workflow.row event, a webhook delivery to each endpoint that hears it (of
+    those the node names, when it names some), retried by the webhooks' own rules; a dry run and an invoke send
+    nothing."""
+    for named, detail in ((["nope"], "no webhook endpoint named 'nope'"), (["ops"], "'ops' does not hear workflow.row")):
+        r = client.post("/workflows", json=spec([read(), notify("N", endpoints=named)], [edge("A", "N")]))
+        assert r.status_code in (400, 404) and detail in r.json()["detail"], r.text
+    body = spec([read(), URGENT, notify("N", endpoints=["slack"]), notify("M", fields={"ticket": "id"})],
+                [edge("A", "I"), edge("I", "N", "true"), edge("N", "M")], invokable=True)
+    made = client.post("/workflows", json=body)
+    assert made.status_code == 201, made.text
+    dry = client.post("/workflows/dry-run", json={"spec": body}).json()
+    out = client.post(f"/workflows/{made.json()['id']}/invoke", json={"rows": [{"id": "2", "body": "bad"}]}).json()
+    assert dry["nodes"]["N"]["rows_out"] == 2 and out["nodes"]["N"]["rows_out"] == 1
+    run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
+    assert run["status"] == "succeeded" and run["nodes"]["M"]["rows_out"] == 2, run
+    # The first try at each URL failed, and was tried again by the webhooks' rules, not the run's.
+    rows = lambda: [(h, b) for h, b in endpoints if b.get("event") != "workflow.finished"]
+    until(lambda: len(rows()) == 6, what=lambda: f"the rows' deliveries: {endpoints}")
+    # N names slack: only it hears N's rows, in its own shape. M names none: every endpoint that hears workflow.row.
+    texts = sorted(b["text"] for h, b in rows() if h == "slack.test")
+    assert texts == ["Urgent ticket 2: ", "Urgent ticket 2: bad", "Urgent ticket 4: ", "Urgent ticket 4: spam offer"]
+    told = [b for h, b in rows() if h == "soc.test"]
+    assert {b["event"] for b in told} == {"workflow.row"} and len(rows()) == 6
+    deliveries = [d for d in client.get("/queue/webhooks").json()["deliveries"] if d["event"] == "workflow.row"]
+    assert sorted(d["retried"] for d in deliveries) == [0, 0, 0, 0, 1, 1] and deliveries[0]["retries"] == RETRIES
+    assert sorted(b["data"]["fields"]["ticket"] for b in told) == ["2", "4"]
+    assert {(b["data"]["workflow"], b["data"]["run"], b["data"]["node"]) for b in told} == {("Tag tickets", run["id"], "M")}
+    client.delete(f"/workflows/{made.json()['id']}")
+
+
+def test_a_page_of_more_rows_than_a_notify_node_may_send_fails_it_sending_none(client, tickets, endpoints, monkeypatch):
+    monkeypatch.setattr(workflow_nodes, "NOTIFY_ROWS", 4)
+    made = client.post("/workflows", json=spec([read(), notify("N")], [edge("A", "N")])).json()
+    run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
+    assert run["status"] == "failed" and "5 rows" in run["error"] and "at most 4" in run["error"], run
+    assert endpoints == []
+    client.delete(f"/workflows/{made['id']}")
 
 
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):

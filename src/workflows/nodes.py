@@ -99,7 +99,8 @@ def search(expression: str, row: Row) -> Any:
 
 def check_calls(expression: str) -> None:
     """Refused for a call search() could not make: a function it does not have (``lower(x)``), or one given a number
-    of arguments it does not take. JMESPath finds these only as it runs, so the first row would fail."""
+    of arguments it does not take. JMESPath finds these only as it runs, so the first row to reach the call would
+    fail; a call in a branch no row takes yet (``a || lower(b)``) is refused too."""
     def walk(node: Any) -> None:
         if not isinstance(node, dict):
             return  # a slice's numbers

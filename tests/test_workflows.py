@@ -96,6 +96,13 @@ def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     ([read(), CLASSIFY], [edge("A", "B", "nope")], "no output 'nope'"),
     ([read(), CLASSIFY, write("C", "out")], [edge("A", "B")], "Nothing leads to 'C'"),
     ([read(), {"id": "B", "type": "if", "settings": {"condition": "body =="}}], [edge("A", "B")], "not a JMESPath"),
+    # A call JMESPath cannot make would fail on the first row: a function it does not have, or too few arguments.
+    ([read(), {"id": "B", "type": "set", "settings": {"fields": {"x": "{a: [lower(body)]}"}}}], [edge("A", "B")],
+     "Node 'B': 'lower' is not a JMESPath function"),
+    ([read(), {"id": "B", "type": "if", "settings": {"condition": "contains(body)"}}], [edge("A", "B")],
+     "Node 'B': contains() takes 2 arguments, not 1"),
+    ([read(), {"id": "B", "type": "if", "settings": {"condition": "merge()"}}], [edge("A", "B")],
+     "Node 'B': merge() takes at least 1 argument, not 0"),
     ([read(), {"id": "B", "type": "set", "settings": {"fields": {"x": "body"}}},
       {"id": "C", "type": "set", "settings": {"fields": {"y": "body"}}}],
      [edge("A", "B"), edge("B", "C"), edge("C", "B")], "circle"),

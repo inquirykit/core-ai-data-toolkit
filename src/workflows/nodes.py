@@ -86,9 +86,36 @@ def _compiled(expression: str) -> Any:
     return jmespath.compile(expression)
 
 
+# The functions search() calls, JMESPath's own: one instance, so a search does not build its own, and check_calls()
+# knows the same ones.
+_FUNCTIONS = jmespath.functions.Functions()
+_OPTIONS = jmespath.Options(custom_functions=_FUNCTIONS)
+
+
 def search(expression: str, row: Row) -> Any:
     """``expression`` (a JMESPath) on ``row``, compiled once."""
-    return _compiled(expression).search(row)
+    return _compiled(expression).search(row, options=_OPTIONS)
+
+
+def check_calls(expression: str) -> None:
+    """Refused for a call search() could not make: a function it does not have (``lower(x)``), or one given a number
+    of arguments it does not take. JMESPath finds these only as it runs, so the first row would fail."""
+    def walk(node: Any) -> None:
+        if not isinstance(node, dict):
+            return  # a slice's numbers
+        if node["type"] == "function_expression":
+            name, given = node["value"], len(node["children"])
+            if name not in _FUNCTIONS.FUNCTION_TABLE:
+                raise Refused(f"{name!r} is not a JMESPath function (in {expression!r})")
+            signature = _FUNCTIONS.FUNCTION_TABLE[name]["signature"]
+            takes, variadic = len(signature), bool(signature) and signature[-1].get("variadic", False)
+            if given < takes or (given > takes and not variadic):
+                raise Refused(f"{name}() takes {'at least ' * variadic}{takes} argument{'s' * (takes != 1)}, not "
+                              f"{given} (in {expression!r})")
+        for child in node.get("children", []):
+            walk(child)
+
+    walk(_compiled(expression).parsed)
 
 
 # Where an expression's names are read from the element at hand, not the row: the right of these.
@@ -1129,4 +1156,4 @@ def node_types(custom: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
 
 
 __all__ = ["CUSTOM_NAME", "NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "ScriptMode", "ScriptNode", "Settings", "Step",
-           "check_code", "chunks", "each", "fields_of", "node_types", "reads", "search", "truthy"]
+           "check_calls", "check_code", "chunks", "each", "fields_of", "node_types", "reads", "search", "truthy"]

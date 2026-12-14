@@ -10,10 +10,10 @@ the canvas) is the editor's: nothing here reads it.
 
 ``Graph`` checks what can be told without running: ids, settings, edges and their
 outputs, one source, no cycle, every node reached from the source, every
-JMESPath compiled, no run reading back its own writes; a trigger is a
-Cadence, checked as the spec is read. What needs the service (a task's model,
-the workspaces) each node type checks itself, when the runner asks
-(runner.py).
+JMESPath compiled and calling only functions JMESPath has, no run reading
+back its own writes; a trigger is a Cadence, checked as the spec is read.
+What needs the service (a task's model, the workspaces) each node type checks
+itself, when the runner asks (runner.py).
 """
 
 from typing import Any, Literal
@@ -25,7 +25,7 @@ from core.bodies import NoExtra
 from core.errors import Refused
 from tasks.schedule import Cadence
 
-from .nodes import NODE_TYPES, Settings, reads
+from .nodes import NODE_TYPES, Settings, check_calls, reads
 
 NODE_ID = r"^[A-Za-z][A-Za-z0-9_]{0,39}$"
 MAX_NODES = 50
@@ -117,6 +117,10 @@ class Graph:
                     jmespath.compile(expression)
                 except jmespath.exceptions.JMESPathError as e:
                     raise Refused(f"Node {node.id!r}: {expression!r} is not a JMESPath ({e})") from e
+                try:
+                    check_calls(expression)
+                except Refused as e:
+                    raise Refused(f"Node {node.id!r}: {e}") from e
 
     def check_wiring(self) -> None:
         """Refused for an expression that reads a node's result where it is not there: the node is not on a way to

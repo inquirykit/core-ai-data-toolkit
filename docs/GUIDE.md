@@ -2180,7 +2180,8 @@ that is locked, and a scanned PDF, which has no text to split, go to `unread`
 with why.
 
 Saving checks the graph: one Table read, no cycle, every node reached, every
-JMESPath, each task known, given every input it needs and its model in
+JMESPath and the functions it calls (`lower(x)` is refused: JMESPath has no
+`lower`), each task known, given every input it needs and its model in
 `ALLOWED_MODELS`, and each node's result read only after it and by the fields
 it has (`B.lable` of a classifier is refused, saying it gives `label`,
 `confidence`, `scores`). A workflow that reads only new rows (`only_new`)

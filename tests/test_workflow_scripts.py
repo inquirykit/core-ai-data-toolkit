@@ -359,6 +359,25 @@ def test_the_models_time_does_not_count_against_the_pages_timeout(client, host, 
     assert out.json()["nodes"]["S"]["samples"][0]["S"] == "POSITIVE"
 
 
+# Every ask counts against the page's cap, an empty, malformed or oversized one too: a flood of them ends.
+FLOOD = ("def run(rows):\n    said = []\n    for _ in range(1000):\n        try:\n            {call}\n"
+         "            said.append('ok')\n        except RuntimeError as e:\n            said.append(str(e))\n"
+         "    return [[said.count('ok'), said[-1]] for r in rows]")
+
+
+@pytest.mark.parametrize("call, passed", [
+    ("ask('text-classification', 'test/labeller', [])", 20),
+    ("ask(None, 'test/labeller', [])", 0),
+    ("ask('text-classification', 'test/labeller', [{'text': 'x' * 20_000}])", 0),
+])
+def test_a_flood_of_asks_is_stopped_by_the_pages_cap(client, host, tickets, labeller, monkeypatch, call, passed):
+    monkeypatch.setattr(workflow_nodes, "ASK_BYTES", 10_000)
+    out = dry_run(client, spec(FLOOD.format(call=call), models=["test/labeller"]))
+    assert out.status_code == 200, out.text
+    ok, last = out.json()["nodes"]["S"]["samples"][0]["S"]
+    assert ok == passed and "4 inputs a row" in last, last
+
+
 def test_a_refusal_the_script_is_told_is_cut_short(client, host, tickets, labeller):
     out = dry_run(client, spec(refusal("ask('text-classification', 'm' * 100_000, [])"), models=["test/labeller"]))
     assert out.status_code == 200, out.text

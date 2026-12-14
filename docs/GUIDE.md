@@ -2187,9 +2187,10 @@ def run(rows):
     return ["billing" if "refund" in r["body"] else next(answers).get("label", "other") for r in rows]
 ```
 
-A page's asks send at most four inputs a row, each ask up to 16 MB; an ask
-past those, or of a model not in `models`, raises a `RuntimeError` in the code,
-which it may catch. The time the models take is not the page's `timeout_s`.
+A page's asks send at most four inputs a row (an input is one request, even
+one that carries many texts; an ask counts one at least, a refused or empty
+one too) and 16 MB in all; an ask past those, or of a model not in `models`,
+raises a `RuntimeError` in the code, which it may catch. The time the models take is not the page's `timeout_s`.
 A model with no room, or one that does not load, ends the page and the run is
 tried again later, as for a Task node; a model taken out of `ALLOWED_MODELS`
 fails the run. An invoke's asks are the workflow's: its models, not the

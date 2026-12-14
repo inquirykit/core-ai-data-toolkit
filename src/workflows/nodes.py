@@ -723,15 +723,14 @@ class Ask(NoExtra):
     inputs: list[Any]
 
 
-# The inputs a Script's asks may send for each row of a page, and the longest an ask's line may be.
+# The inputs a Script's asks may send for each row of a page (an ask counts one at least), and the bytes of a page's
+# asks in all: parsing JSON holds the GIL, even on a thread, about half a second for 16 MB of small values.
 ASK_PER_ROW = 4
 ASK_BYTES = 16 * 1024 * 1024
 
 
 def _ask_of(line: bytes) -> Ask:
     """An ask() line of a Script's code as its Ask; Refused when it is not one."""
-    if len(line) > ASK_BYTES:
-        raise Refused(f"{len(line)} bytes, more than an ask may be ({ASK_BYTES} bytes)")
     try:
         message = json.loads(line)["ask"]
     except RecursionError:
@@ -779,18 +778,26 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
              **({"_row": row["_row"]} if keep else {})} for row in items]
     harness = await step.scope.keep(s.env, lambda: host.start(s.env, s.timeout_s))
     await harness.load(step.id, s.code, s.timeout_s)
-    asked = 0
+    asked, read = 0, 0
+    most = ASK_PER_ROW * len(items)
+    full = f"a page's asks send at most {ASK_PER_ROW} inputs a row ({most} here), an ask one at least"
 
     async def answer(line: bytes) -> list[Any]:
         """Each input's result, or {"error": why}; Refused, which the code raises, for an ask the node does not
-        allow."""
-        nonlocal asked
+        allow. Every ask counts, a refused or empty one too, so a page's asks end."""
+        nonlocal asked, read
+        asked += 1
+        if asked > most:
+            raise Refused(full)
+        if read + len(line) > ASK_BYTES:
+            raise Refused(f"a page's asks may be {ASK_BYTES} bytes in all, and this one is {len(line)} bytes")
+        read += len(line)
         ask = await asyncio.to_thread(_ask_of, line)
         if ask.model not in s.models:
             raise Refused(f"{ask.model!r} is not one of the node's models ({', '.join(s.models) or 'none'})")
-        if asked + len(ask.inputs) > ASK_PER_ROW * len(items):
-            raise Refused(f"a page's asks send at most {ASK_PER_ROW} inputs a row ({ASK_PER_ROW * len(items)} here)")
-        asked += len(ask.inputs)
+        asked += max(len(ask.inputs), 1) - 1
+        if asked > most:
+            raise Refused(full)
         width = step.runner.manager.width(ask.model, ask.task)
         asking = [{"input": input} for input in ask.inputs]
         await each(step, asking, lambda row: _inferred(step, ask.model, ask.task, row["input"], width))

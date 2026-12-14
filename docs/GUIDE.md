@@ -2263,15 +2263,20 @@ page started it).
 
 So that an invoke does not pay that start, the service keeps spares:
 `SCRIPT_SPARES` (1) processes per environment a run used in the last 10
-minutes, started and sandboxed, with the top-level imports of the code last
-loaded there already imported, waiting for their first code. A run takes one
-and a new one starts in the background: an invoke's process is then ready in a
-few ms, not 0.2 to 0.8 s (measured with polars: about 200 ms a call without, 6
-ms with). Each spare costs about 67 MB while it waits and serves one run only,
-ended with it, so nothing a script keeps reaches the next. A spare holds one of
-`SCRIPT_PROCESSES`' places and gives it up to a run that finds none free; one
-started before its environment was set up again is ended unused. Set
-`SCRIPT_SPARES=0` for none.
+minutes, started and sandboxed, waiting for their first code with the modules
+already imported that the code run there imports first (its import lines at
+the top, before any other line). Code that must set something before a module
+is imported (an environment variable such as `POLARS_MAX_THREADS`) sets it
+before its first import: a module another node of the environment imports at
+its top may otherwise be imported already. A run takes one and a new one
+starts in the background: an invoke's process is then ready in a few ms, not
+0.2 to 0.8 s (measured with polars: about 200 ms a call without, 6 ms with).
+Each spare costs about 67 MB while it waits and serves one run only, ended
+with it, so nothing a script keeps reaches the next. A spare, even one still
+starting, holds one of `SCRIPT_PROCESSES`' places and gives it up to a run
+that finds none free; with more environments in use than free places, some
+have no spare. One started before its environment was set up again is ended
+unused. Set `SCRIPT_SPARES=0` for none.
 
 The process is sandboxed before it reads the code (nono: Seatbelt on macOS,
 Landlock on Linux). It may read its environment's Python and packages and a

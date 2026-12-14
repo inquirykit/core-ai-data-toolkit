@@ -4,10 +4,13 @@ workflow's rows in a process of its own, sandboxed before the code is read: it r
 with no network, and on macOS starts no program and reaches no mach service, the clipboard's included
 (script_harness.py says how, and what Linux allows).
 
-A Script node has one process for a run (a run, a dry run, an invoke: nodes.Scope), started at its first page and
-ended with the run. So a run's pages pay the start (Python, the sandbox, the code's imports: about half a second with
-polars) once, and nothing the code keeps reaches another run. A page that takes longer than the node's timeout, or a
-run cancelled while a page is under way, ends the process at once: an answer it still owes would be out of step.
+The Script nodes of a run (a run, a dry run, an invoke: nodes.Scope) that name one environment share one process,
+started at the first page any of them gets and ended with the run; each node's code is loaded into it at the node's
+first page, in a namespace of its own. So a run's pages pay the start (Python, the sandbox, the code's imports: about
+half a second with polars) once, and nothing the code keeps reaches another run. The nodes are one admin's, in one
+run, so sharing a process trusts no one more. A page that takes longer than the node's timeout, or a run cancelled
+while a page is under way, ends the process at once: an answer it still owes would be out of step. Any failure ends
+the run (nodes run one at a time), so a process ended for one node is never asked by another.
 
 The process runs a job environment's Python (JOB_ENVS_DIR/<env>, made by the setup-env job), never the service's,
 with an environment of its own: none of the service's variables, so no key or proxy reaches it. If the sandbox cannot
@@ -85,8 +88,8 @@ class ScriptHost:
         # Absolute, as the process starts in its own folder; not resolved, as a link names the environment's Python.
         return python.absolute()
 
-    async def start(self, code: str, env: str, timeout: float) -> Harness:
-        """A process running ``code``, ready for pages, once one of the places is free."""
+    async def start(self, env: str, timeout: float) -> Harness:
+        """A process of environment ``env``, sandboxed and ready for code, once one of the places is free."""
         python = self.check(env)
         try:
             await asyncio.wait_for(self.slots.acquire(), SLOT_WAIT_S)
@@ -94,22 +97,24 @@ class ScriptHost:
             raise Unavailable(f"{self.processes} scripts are running already (SCRIPT_PROCESSES): try again when one "
                               "ends") from None
         try:
-            return await Harness.start(self, python, code, timeout)
+            return await Harness.start(self, python, timeout)
         except BaseException:
             self.slots.release()
             raise
 
 
 class Harness:
-    """One Script node's process for one run: ``page`` sends it rows, ``close`` ends it and deletes its folder."""
+    """One environment's process for one run: ``load`` gives it a node's code, ``page`` sends that node rows,
+    ``close`` ends it and deletes its folder."""
 
     def __init__(self, host: ScriptHost, process: asyncio.subprocess.Process, workdir: Path):
         self.host = host
         self.process = process
         self.workdir = workdir
+        self.loaded: set[str] = set()
 
     @classmethod
-    async def start(cls, host: ScriptHost, python: Path, code: str, timeout: float) -> Harness:
+    async def start(cls, host: ScriptHost, python: Path, timeout: float) -> Harness:
         workdir = Path(await asyncio.to_thread(_made, host.work_dir))
         try:
             with open(workdir / LOG, "wb") as log:  # noqa: ASYNC230 (a local file, opened once a harness)
@@ -127,31 +132,40 @@ class Harness:
             raise
         harness = cls(host, process, workdir)
         try:
-            reply = await harness._ask({"code": code}, timeout, "starting")
+            reply = await harness._ask(None, timeout, "starting")
             if reply.get("sandbox") is False:
                 raise Unavailable(f"Scripts cannot run on this service: {reply.get('error')}")
-            if not reply.get("ready"):
-                raise ScriptFailed(str(reply.get("error")))
         except BaseException:
             await harness._end()
             raise
         host.live.add(harness)
         return harness
 
-    async def page(self, rows: list[dict[str, Any]], timeout: float) -> Any:
-        """What the code's ``run`` gave for ``rows``; ScriptFailed when it raised, took too long or its process ended."""
-        reply = await self._ask({"rows": rows}, timeout, "on a page")
+    async def load(self, node: str, code: str, timeout: float) -> None:
+        """Run node ``node``'s code (its imports, its ``run``), once; ScriptFailed when it raised or took too long."""
+        if node not in self.loaded:
+            reply = await self._ask({"load": {"node": node, "code": code}}, timeout, "loading its code")
+            if not reply.get("ready"):
+                raise ScriptFailed(str(reply.get("error")))
+            self.loaded.add(node)
+
+    async def page(self, node: str, rows: list[dict[str, Any]], params: dict[str, Any], timeout: float) -> Any:
+        """What node ``node``'s ``run`` gave for ``rows``; ScriptFailed when it raised, took too long or its process
+        ended."""
+        reply = await self._ask({"node": node, "rows": rows, "params": params}, timeout, "on a page")
         if "error" in reply:
             raise ScriptFailed(str(reply["error"]))
         return reply.get("rows")
 
-    async def _ask(self, message: dict[str, Any], timeout: float, doing: str) -> dict[str, Any]:
+    async def _ask(self, message: dict[str, Any] | None, timeout: float, doing: str) -> dict[str, Any]:
+        """The process's answer to ``message``, or (None) the line it writes once it is ready."""
         if self.process.returncode is not None:
             raise ScriptFailed(f"Its process has ended{await self._why()}")
 
         async def exchange() -> bytes:
-            self.process.stdin.write(json.dumps(message, default=str).encode() + b"\n")
-            await self.process.stdin.drain()
+            if message is not None:
+                self.process.stdin.write(json.dumps(message, default=str).encode() + b"\n")
+                await self.process.stdin.drain()
             return await self.process.stdout.readline()
 
         try:

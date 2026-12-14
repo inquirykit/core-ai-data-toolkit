@@ -1,6 +1,7 @@
-"""Script nodes (workflows/scripts.py): off unless turned on, one process per run, map and page modes, timeouts, and
-never a line of code run without the sandbox. Most tests run the harness in a fake environment whose nono_py applies
-nothing; the last runs the real sandbox where the scripts environment is set up (scripts/setup_job_env.sh scripts)."""
+"""Script nodes (workflows/scripts.py): off unless turned on, one process per run and environment, map and page modes,
+params, timeouts, and never a line of code run without the sandbox. Most tests run the harness in a fake
+environment whose nono_py applies nothing; the last runs the real sandbox where the scripts environment is set up
+(scripts/setup_job_env.sh scripts)."""
 
 import asyncio
 import os
@@ -105,11 +106,30 @@ def dry_run(client, body):
     return client.post("/workflows/dry-run", json={"spec": body, "limit": 10})
 
 
-def test_more_script_nodes_than_scripts_may_run_at_once_are_refused(client, host, tickets):
-    more = [{"id": f"S{i}", "type": "script", "settings": {"code": "def run(rows):\n    return rows"}} for i in (2, 3)]
+def test_more_environments_than_scripts_may_run_at_once_are_refused(client, host, tickets):
+    more = [{"id": f"S{i}", "type": "script", "settings": {"code": "def run(rows):\n    return rows", "env": env}}
+            for i, env in ((2, "two"), (3, "three"))]
     edges = [{"source": "S", "output": "out", "target": "S2"}, {"source": "S2", "output": "out", "target": "S3"}]
     r = client.post("/workflows", json=spec("def run(rows):\n    return rows", more=more, edges=edges))
-    assert r.status_code == 400 and "SCRIPT_PROCESSES" in r.json()["detail"], r.text
+    assert r.status_code == 400 and "3 environments" in r.json()["detail"], r.text
+
+
+def test_script_nodes_of_one_environment_share_its_process_each_with_its_own_names(client, host, tickets):
+    # Three nodes, more than the two places: one process, as each gives its pid; S's global is not S2's.
+    code = "import os\nmine = {!r}\ndef run(rows):\n    return [[os.getpid(), mine] for r in rows]"
+    more = [{"id": f"S{i}", "type": "script", "settings": {"code": code.format(f"S{i}")}} for i in (2, 3)]
+    edges = [{"source": "S", "output": "out", "target": "S2"}, {"source": "S2", "output": "out", "target": "S3"}]
+    out = dry_run(client, spec(code.format("S"), more=more, edges=edges))
+    assert out.status_code == 200, out.text
+    row = out.json()["nodes"]["S3"]["samples"][0]
+    assert row["S"][0] == row["S2"][0] == row["S3"][0]
+    assert [row[node][1] for node in ("S", "S2", "S3")] == ["S", "S2", "S3"]
+    assert not host.live and host.slots._value == 2
+
+
+def test_run_gets_the_nodes_params_when_it_takes_them(client, host, tickets):
+    out = dry_run(client, spec("def run(rows, params):\n    return [params['n'] for r in rows]", params={"n": 3}))
+    assert out.json()["nodes"]["S"]["samples"][0]["S"] == 3
 
 
 def test_script_nodes_are_off_unless_the_operator_turns_them_on(client, tickets):
@@ -182,11 +202,18 @@ def test_without_the_sandbox_the_code_never_runs(client, host, tickets, tmp_path
     assert not marker.exists() and not host.live
 
 
+async def started(host, code, timeout=10):
+    """A process of the scripts environment with ``code`` loaded as node S."""
+    harness = await host.start("scripts", timeout)
+    await harness.load("S", code, timeout)
+    return harness
+
+
 def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs, work_dir):
     async def go():
         host = ScriptHost(True, envs, processes=1, work_dir=work_dir)
-        harness = await host.start("import time\ndef run(rows):\n    time.sleep(30)", "scripts", 10)
-        page = asyncio.ensure_future(harness.page([{}], 10))
+        harness = await started(host, "import time\ndef run(rows):\n    time.sleep(30)")
+        page = asyncio.ensure_future(harness.page("S", [{}], {}, 10))
         await asyncio.sleep(0.2)
         page.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -205,9 +232,10 @@ def test_a_process_whose_service_died_ends_itself(envs, work_dir):
 import json, subprocess
 p = subprocess.Popen([{str(python)!r}, "-I", "-B", {str(harness)!r}, {str(work_dir)!r}], stdin=subprocess.PIPE,
                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
-p.stdin.write(json.dumps({{"code": "def run(rows):\\n    while True: pass"}}).encode() + b"\\n" + b'{{"rows": [{{}}]}}\\n')
+load = {{"load": {{"node": "S", "code": "def run(rows):\\n    while True: pass"}}}}
+p.stdin.write(json.dumps(load).encode() + b"\\n" + b'{{"node": "S", "rows": [{{}}], "params": {{}}}}\\n')
 p.stdin.flush()
-assert json.loads(p.stdout.readline()) == {{"ready": True}}
+assert [json.loads(p.stdout.readline()) for _ in "ab"] == [{{"ready": True}}] * 2  # the sandbox, then the code
 print(p.pid)
 """
     pid = int(subprocess.run([sys.executable, "-c", service], capture_output=True, check=True, timeout=30).stdout)
@@ -230,7 +258,7 @@ def test_a_folder_the_code_made_undeletable_is_named_in_the_log(envs, work_dir, 
     code = "import os\nos.makedirs('locked/in')\nos.chmod('locked', 0)\ndef run(rows):\n    return rows"
 
     async def go():
-        harness = await ScriptHost(True, envs, processes=1, work_dir=work_dir).start(code, "scripts", 10)
+        harness = await started(ScriptHost(True, envs, processes=1, work_dir=work_dir), code)
         await harness.close()
         return harness.workdir
 
@@ -252,9 +280,9 @@ def test_no_file_the_code_writes_grows_past_the_cap(envs, work_dir):
     code = "import resource\ndef run(rows):\n    return [{'cap': resource.getrlimit(resource.RLIMIT_FSIZE)}]"
 
     async def go():
-        harness = await ScriptHost(True, envs, processes=1, work_dir=work_dir).start(code, "scripts", 10)
+        harness = await started(ScriptHost(True, envs, processes=1, work_dir=work_dir), code)
         try:
-            return await harness.page([{}], 10)
+            return await harness.page("S", [{}], {}, 10)
         finally:
             await harness.close()
 
@@ -328,11 +356,11 @@ def run(rows):
     async def go():
         host = ScriptHost(True, PROJECT_ROOT / "envs", processes=1, work_dir=work_dir)
         try:
-            harness = await host.start(code, "scripts", 60)
+            harness = await started(host, code, 60)
         except Unavailable as e:
             pytest.skip(f"no sandbox here: {e}")
         try:
-            return (await harness.page([{}], 30))[0]
+            return (await harness.page("S", [{}], {}, 30))[0]
         finally:
             await harness.close()
 

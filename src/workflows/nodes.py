@@ -135,8 +135,8 @@ class Settings(NoExtra):
 
 @dataclass
 class Scope:
-    """What nodes keep from one page to the next of a run, a dry run or an invoke (a Script node's process, by the
-    node's id), ended with it: the runner closes it however the run ends."""
+    """What nodes keep from one page to the next of a run, a dry run or an invoke (the Script nodes' processes, by
+    environment), ended with it: the runner closes it however the run ends."""
 
     kept: dict[str, Any] = field(default_factory=dict)
 
@@ -684,30 +684,33 @@ async def _sql(step: Step, items: list[Row]) -> Outputs:
 # Script --------------------------------------------------------------
 class ScriptNode(Settings):
     code: str = Field(..., min_length=1, max_length=100_000, json_schema_extra={"contentMediaType": "text/x-python"},
-                      description="Python that defines run(rows): it gets the page's rows, a list of objects, and gives "
-                                  "a list (or a polars DataFrame). It runs sandboxed: no network, no files but a folder "
-                                  "of its own; it imports what its environment holds")
+                      description="Python that defines run(rows), or run(rows, params) to get the node's params too: "
+                                  "it gets the page's rows, a list of objects, and gives a list (or a polars "
+                                  "DataFrame). It runs sandboxed: no network, no files but a folder of its own; it "
+                                  "imports what its environment holds")
     mode: Literal["map", "page"] = Field("map", description="map: run gives one result per row, in order, put under "
                                                             "the node's id; page: the rows it gives go on in place of "
                                                             "those (a row keeps its place, for a Merge or an invoke, by "
                                                             "keeping _row)")
+    params: dict[str, Any] = Field(default_factory=dict, description="A JSON object run gets as params with each page")
     fields: list[str] = Field(default_factory=list, description="The fields of the row the code gets; none: every "
                                                                 "field not starting with _")
     env: str = Field("scripts", pattern=r"^[a-z0-9-]{1,64}$",
                      description="The job environment it runs in, whose packages it may import: requirements-<env>.txt, "
                                  "installed by the setup-env job")
-    timeout_s: float = Field(60, gt=0, le=3600, description="Seconds its start and each page may take; past them its "
-                                                            "process is stopped and the node fails")
+    timeout_s: float = Field(60, gt=0, le=3600, description="Seconds loading its code (and starting its process, "
+                                                            "for the node whose first page does) and each page may "
+                                                            "take; past them its process is stopped and the run fails")
 
 
 async def _check_script(step: Step) -> None:
     s, host = step.settings, step.runner.scripts
     host.allowed()
-    # Each holds a process for the whole run: past those that may run at once, the run could never start.
-    scripts = sum(node.type == "script" for node in step.graph.nodes.values())
-    if scripts > host.processes:
-        raise Refused(f"The workflow has {scripts} Script nodes, but {host.processes} scripts run at once "
-                      "(SCRIPT_PROCESSES), and each holds one for the whole run")
+    # Each environment holds a process for the whole run: past those that may run at once, the run could never start.
+    envs = len({step.graph.settings[id].env for id, node in step.graph.nodes.items() if node.type == "script"})
+    if envs > host.processes:
+        raise Refused(f"The workflow's Script nodes run in {envs} environments, but {host.processes} scripts run at "
+                      "once (SCRIPT_PROCESSES), and each environment holds one for the whole run")
     try:
         tree = ast.parse(s.code)
     except SyntaxError as e:
@@ -724,8 +727,9 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
     keep = s.mode == "page"
     sent = [{**({f: row.get(f) for f in s.fields} if s.fields else fields_of(row)),
              **({"_row": row["_row"]} if keep else {})} for row in items]
-    harness = await step.scope.keep(step.id, lambda: host.start(s.code, s.env, s.timeout_s))
-    out = await harness.page(sent, s.timeout_s)
+    harness = await step.scope.keep(s.env, lambda: host.start(s.env, s.timeout_s))
+    await harness.load(step.id, s.code, s.timeout_s)
+    out = await harness.page(step.id, sent, s.params, s.timeout_s)
     if s.mode == "map":
         if not isinstance(out, list) or len(out) != len(items):
             given = f"{len(out)} results" if isinstance(out, list) else type(out).__name__
@@ -861,7 +865,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              description="A SELECT over the rows and the workspace's tables: filter, join, reshape, count"),
     NodeType(type="script", label="Script", settings=ScriptNode, run=_script, check=_check_script, result=True,
              description="Python on each page of rows, sandboxed: a result per row under the node's id, or rows in "
-                         "place of the page's"),
+                         "place of the page's. The Script nodes of a run that share an environment share its process"),
     NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_check_write,
              outputs=lambda s: ["error"], expressions=lambda s: [s.id, *s.fields.values()],
              description="Write the rows to a table; a row it cannot (no id, a value the table refuses) goes to its "

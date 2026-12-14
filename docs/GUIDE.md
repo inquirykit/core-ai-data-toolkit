@@ -2142,9 +2142,11 @@ a parser, a rule too long for a JMESPath. It is off until the operator sets
 `WORKFLOW_SCRIPTS=true` and restarts, and it imports what a job environment
 holds, `scripts` by default (polars), installed once by the setup-env job
 with `{"name": "scripts"}` (or `scripts/setup_job_env.sh scripts`). The code
-defines `run(rows)`. In `map` mode, the default, it gets the fields the node
-names (`fields`; none: every field not starting with `_`) and gives one result
-per row, in order, which goes under the node's id as a Task's does. A node
+defines `run(rows)`, or `run(rows, params)` to get the node's `params` (a JSON
+object, `{}` by default) with each page, so one piece of code serves several
+nodes. In `map` mode, the default, it gets the fields the node names
+(`fields`; none: every field not starting with `_`) and gives one result per
+row, in order, which goes under the node's id as a Task's does. A node
 `L` with `"fields": ["body"]` and this code gives each row `L.words` and
 `L.shouting`:
 
@@ -2162,11 +2164,17 @@ def run(rows):
 
 `run` may give a list or, as here, a polars DataFrame. In `page` mode the
 rows it gives go on in place of the page's, as a SQL node's do (a row keeps its
-place by keeping `_row`). One process runs the node's code for a whole run, a
-dry run or an invoke: it starts at the first page, in about half a second with
-polars, and ends with the run, so what the code keeps in a global lasts the run
-and no longer. An exception fails the node, naming the line of the code; so
-does a page that takes longer than `timeout_s` (60), whose process is stopped.
+place by keeping `_row`).
+
+One process runs the code of every Script node of an environment for a whole
+run, a dry run or an invoke: it starts at the first page any of them gets, in
+about half a second with polars, and ends with the run, so what the code keeps
+in a global lasts the run and no longer. Each node's code is loaded at its
+first page, in a namespace of its own, so two nodes share no globals. An
+exception fails the run, naming the node and the line of its code; so does a
+load or a page that takes longer than its node's `timeout_s` (60), whose
+process is stopped (the process's start counts against the node whose first
+page started it).
 
 The process is sandboxed before it reads the code (nono: Seatbelt on macOS,
 Landlock on Linux). It may read its environment's Python and packages and a
@@ -2180,8 +2188,8 @@ service's environment, so no key. Where the sandbox cannot be applied (no
 prints too (past that, a print fails), but the sandbox does not bound memory
 or CPU: `SCRIPT_PROCESSES`
 (4) caps the processes at once, and on macOS nothing else bounds what they
-use. Each Script node holds one for its whole run, so a workflow with more
-Script nodes than that is refused. The process is ended with its whole process
+use. Each environment a workflow's Script nodes name holds one for the whole
+run, so a workflow with more environments than that is refused. The process is ended with its whole process
 group when the run ends, but on Linux a
 script that starts a session of its own (setsid) can leave a process behind,
 still sandboxed, that the cap no longer counts. Scripts' folders are

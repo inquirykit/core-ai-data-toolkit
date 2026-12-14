@@ -97,6 +97,8 @@ class WorkflowNodeCount(Out):
     error: str | None
     # A Table write's rows written (or, in a dry run, that it would write)
     written: int | None = None
+    # A Table delete's rows deleted (a run's: a dry run and an invoke delete none); a row not there is not counted
+    deleted: int | None = None
     # A dry run's: a few rows as they left the node
     samples: list[Json] | None = None
     # A Task's or a Script's: by model, the Hub commits of the weights that answered (usually one; none when not

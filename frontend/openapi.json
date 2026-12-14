@@ -18890,6 +18890,17 @@
       "WorkflowNodeCount": {
         "description": "A node's rows: in, out (along its outputs but error), failed (to its error output) with the first error.",
         "properties": {
+          "deleted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted"
+          },
           "error": {
             "anyOf": [
               {

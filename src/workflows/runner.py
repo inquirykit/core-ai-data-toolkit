@@ -440,7 +440,7 @@ class WorkflowRunner:
             failed = outputs.get("error", [])
             stats = {"rows_in": len(items), "rows_out": sum(len(v) for k, v in outputs.items() if k != "error"),
                      "failed": len(failed), "error": failed[0]["_error"]["message"] if failed else None}
-            stats.update(step.stats)  # a Table write's rows written, the revisions of the models it asked
+            stats.update(step.stats)  # a Table write's rows written, a Table delete's deleted, the revisions of the models it asked
             if failed and write and not any(e.output == "error" for e in graph.out_of[id]):
                 raise NodeFailed(id, stats["error"])
             if ended is not None:
@@ -491,7 +491,7 @@ def _add_counts(state: dict[str, Any], page: dict[str, Any]) -> None:
     state["edges"] = list(along.values())
     for id, stats in page["nodes"].items():
         total = state["nodes"].setdefault(id, {"rows_in": 0, "rows_out": 0, "failed": 0, "error": None})
-        for key in ("rows_in", "rows_out", "failed", "written"):
+        for key in ("rows_in", "rows_out", "failed", "written", "deleted"):
             if key in stats:
                 total[key] = total.get(key, 0) + stats[key]
         for model, revisions in stats.get("revisions", {}).items():

@@ -2437,8 +2437,9 @@ before the low-priority ones of runs, as someone waits for them.
 
 Each row a run writes says which run wrote it, in `_run` (a Table write's
 `stamp: false` leaves it out, as one into a strict table that does not
-declare `_run` must); a row it deletes leaves only the counts of its run, so
-write it elsewhere first, as the move above does, to keep it.
+declare `_run` must); a row it deletes leaves only its run's counts (a Table
+delete's `deleted`, the rows that were there), so write it elsewhere first, as
+the move above does, to keep it.
 `GET /workflows/runs/{run}` has what made it:
 the spec as it ran, and in the counts of each Task node (and Script node that
 asks) the `revisions`, by model, the Hub commits of the weights that answered

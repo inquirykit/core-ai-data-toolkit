@@ -1150,13 +1150,15 @@ class TableDelete(Settings):
 async def _delete(step: Step, items: list[Row]) -> Outputs:
     """The rows of the page's ids deleted from the table, in one call. Each row goes on to the out output, whether its
     row was deleted or was not there (the table holds none of its id either way), but one with no id, which goes to
-    the error output. A dry run and an invoke delete nothing. A delete the table refuses (rows of another table that
-    refer to one, a ref's restrict) fails the node, deleting none of the page's."""
+    the error output; ``deleted`` counts the rows there were. A dry run and an invoke delete nothing. A delete the
+    table refuses (rows of another table that refer to one, a ref's restrict) fails the node, deleting none of the
+    page's."""
     s = step.settings
     ids = await asyncio.to_thread(lambda: [_id_of(step, row) for row in items])
     if step.write and any(ids):
         try:
-            await step.runner.tables.delete(s.workspace, s.table, list(dict.fromkeys(i for i in ids if i)))
+            step.stats["deleted"] = await step.runner.tables.delete(s.workspace, s.table,
+                                                                    list(dict.fromkeys(i for i in ids if i)))
         except (ValueError, NotFound, Forbidden) as e:
             raise NodeFailed(step.id, described(e)) from e
     return {"out": [row for row, i in zip(items, ids) if i], "error": [row for row, i in zip(items, ids) if not i]}

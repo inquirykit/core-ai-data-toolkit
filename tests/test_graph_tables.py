@@ -495,9 +495,10 @@ def test_a_drop_that_meets_a_delete_of_an_edge_at_its_rows_runs_again_once_it_co
     real_check, attempts = store._check_unreferenced, []
 
     def paused(*args, **kwargs):
-        real(*args, **kwargs)
+        done = real(*args, **kwargs)
         inside.set()
         go.wait(5)
+        return done
 
     def counted(*args, **kwargs):  # once a drop's attempt
         attempts.append(True)

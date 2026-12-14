@@ -277,12 +277,12 @@ class Rows(Workspaces):
         insert, _, params = self._encoded(workspace, table, list(rows))
         return db.rows(f"{insert} RETURNING *", params)
 
-    def _delete_ids(self, db: Conn, workspace: str, table: str, ids: list[str]) -> None:
-        """Delete these rows, and the edges at them."""
+    def _delete_ids(self, db: Conn, workspace: str, table: str, ids: list[str]) -> int:
+        """Delete these rows, and the edges at them: how many rows were there to delete."""
         if self._schema(workspace, table).graph:
             db.execute(f"DELETE FROM {edges_of(workspace)} WHERE (from_table = $t AND from_id = ANY($ids)) OR "
                        "(to_table = $t AND to_id = ANY($ids))", {"t": table, "ids": ids})
-        db.execute(f"DELETE FROM {row_type(workspace, table)} WHERE id = ANY($ids)", {"ids": ids})
+        return db.execute(f"DELETE FROM {row_type(workspace, table)} WHERE id = ANY($ids)", {"ids": ids})
 
     # ---------------------------------------------------------------- filters
     @staticmethod
@@ -809,9 +809,10 @@ class Rows(Workspaces):
     def _transaction(self, workspace: str, puts: dict[str, builtins.list[dict[str, Any]]] | None = None,
                      deletes: dict[str, builtins.list[str]] | None = None, edges: Sequence[dict[str, Any]] = (),
                      delete_edges: Sequence[dict[str, Any]] = (), *, owner: str | None = None,
-                     merge: bool = False) -> None:
+                     merge: bool = False) -> int:
         """Upsert ``puts``, store ``edges``, delete ``delete_edges`` and then ``deletes`` (table -> rows or ids),
-        all at once or none of it. With ``merge``, each row put is merged over the one of its id (``_merged``)."""
+        all at once or none of it: how many rows of ``deletes`` were there to delete (not those their refs' cascades
+        deleted). With ``merge``, each row put is merged over the one of its id (``_merged``)."""
         puts, deletes = puts or {}, deletes or {}
         tables = self._tables(workspace)
         checked = {table: tables.get(check_name("table", table), EMPTY) for table in puts}
@@ -844,10 +845,10 @@ class Rows(Workspaces):
                 # Edges after the rows they may join, and before the rows they may hang on go.
                 if checked_edges or edge_refs:
                     self._apply_edges(db, workspace, checked_edges, edge_refs, gated)
-                for table, ids in deleting.items():
-                    self._delete_ids(db, workspace, table, ids)
+                deleted = sum(self._delete_ids(db, workspace, table, ids) for table, ids in deleting.items())
                 self._settle_refs(db, workspace, {table: [row["id"] for row in rows] for table, rows in puts.items()},
                                   deleting)
+        return deleted
 
     def _apply_edges(self, db: Conn, workspace: str, puts: builtins.list[tuple[EdgeRef, dict[str, Any]]],
                      deletes: builtins.list[EdgeRef], gated: set[str]) -> None:
@@ -857,7 +858,7 @@ class Rows(Workspaces):
     async def transaction(self, workspace: str, puts: dict[str, builtins.list[dict[str, Any]]] | None = None,
                           deletes: dict[str, builtins.list[str]] | None = None, edges: Sequence[dict[str, Any]] = (),
                           delete_edges: Sequence[dict[str, Any]] = (), *, owner: str | None = None,
-                          merge: bool = False) -> None:
+                          merge: bool = False) -> int:
         """``_transaction``, the rows' vectors embedded first, all of them in one batch per model, once the owner of
         every table and edge type it touches is known to be ``owner``. A row to ``merge`` is embedded as a patch is:
         only when it sets the text, else its vector stays as stored."""
@@ -865,12 +866,12 @@ class Rows(Workspaces):
             touched = [*(check_name("table", t) for t in deletes or {}),
                        *_ends(check_edge(e)[0] for e in edges), *_ends(check_edge_ref(e) for e in delete_edges)]
             puts = await self._embedded(workspace, puts, owner, patch=merge, touched=touched)
-        await self._run(functools.partial(self._transaction, workspace, puts, deletes, edges, delete_edges,
-                                          owner=owner, merge=merge))
+        return await self._run(functools.partial(self._transaction, workspace, puts, deletes, edges, delete_edges,
+                                                 owner=owner, merge=merge))
 
-    async def delete(self, workspace: str, table: str, ids: builtins.list[str], *, owner: str | None = None) -> None:
-        """Delete the rows with these ids; ids with no row are ignored."""
-        await self.transaction(workspace, deletes={table: ids}, owner=owner)
+    async def delete(self, workspace: str, table: str, ids: builtins.list[str], *, owner: str | None = None) -> int:
+        """Delete the rows with these ids; ids with no row are ignored: how many there were."""
+        return await self.transaction(workspace, deletes={table: ids}, owner=owner)
 
     async def bulk_put(self, workspace: str, table: str, rows: builtins.list[dict[str, Any]], *,
                        owner: str | None = None) -> None:

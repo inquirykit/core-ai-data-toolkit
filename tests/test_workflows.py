@@ -484,9 +484,11 @@ def test_a_move_writes_the_rows_and_deletes_from_the_table_read_only_those_writt
     # A dry run deletes nothing (and a unique value taken only a write finds).
     dry = client.post("/workflows/dry-run", json={"spec": body}).json()
     assert dry["nodes"]["D"]["rows_out"] == 2 and tickets_now() == ["1", "2", "3", "4", "5", "6"]
+    assert "deleted" not in dry["nodes"]["D"]
     run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
     assert run["status"] == "succeeded", run
     assert run["nodes"]["T"]["rows_out"] == 1 and run["nodes"]["D"]["rows_out"] == 1, run["nodes"]
+    assert run["nodes"]["D"]["deleted"] == 1
     assert [r["id"] for r in client.get("/db/wf/trash").json()["rows"]] == ["4"]
     # The row the trash refused stays where it was, and takes the write's error way.
     assert tickets_now() == ["1", "2", "3", "5", "6"]

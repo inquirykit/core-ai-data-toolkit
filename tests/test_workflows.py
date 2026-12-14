@@ -780,8 +780,9 @@ def test_a_dataset_add_node_adds_the_rows_as_examples_to_label_on_a_run_only_and
     suggestion; a dry run
     and an invoke add none, and a second run, reading the rows again, adds none twice."""
     for node, detail in ((add("D", dataset="nope"), "No dataset named 'nope'"),
-                         (add("D", task="text-classification", input={"txt": "body"}), "takes no txt")):
-        r = client.post("/workflows", json=spec([read(), node], [edge("A", "D")]))
+                         (add("D", task="text-classification", input={"txt": "body"}), "takes no txt"),
+                         (add("D", suggestion="B.label"), "'B.label' is no Task node on a way to it")):
+        r = client.post("/workflows", json=spec([read(), CLASSIFY, node], [edge("A", "B"), edge("B", "D")]))
         assert r.status_code in (400, 404) and detail in r.json()["detail"], r.text
     unsure = {"id": "I", "type": "if", "settings": {"condition": "B.confidence < `0.95` && id != '5'"}}
     body = spec([read(), CLASSIFY, unsure, add("D", suggestion="B", task="text-classification")],
@@ -797,6 +798,8 @@ def test_a_dataset_add_node_adds_the_rows_as_examples_to_label_on_a_run_only_and
     added = examples(client, dataset)
     assert sorted(e["input"]["text"] for e in added) == ["bad", "fine thanks", "great service", "spam offer"]
     assert {(e["task"], e["reference"]) for e in added} == {("text-classification", None)}
+    assert sorted(e["source_model_id"] or "" for e in added) == ["", "test/classifier", "test/classifier",
+                                                                 "test/classifier"]
     # The model's answer is each one's suggestion, the least sure first; the row it could not do has none.
     queue = client.get(f"/admin/datasets/{dataset}/to-label").json()
     assert queue["left"] == 4 and [e["suggestion"] and e["suggestion"]["confidence"] for e in queue["examples"]] == [

@@ -2079,8 +2079,10 @@ PUT /queue/webhooks/endpoints/slack-support  {"name": "slack-support", "events":
 
 A Dataset add node adds each row that reaches it to an eval dataset (under
 Evals below) as an example: its `input` (each of the task's inputs a JMESPath
-on the row), maybe its `reference`, and as its `suggestion` what a model
-answered, which the dataset's Label tab offers, the least confident first. So
+on the row), maybe its `reference`, and as its suggestion what a Task node
+before it answered (`suggestion`: the node's id; its model is the one the
+example came from), which the dataset's Label tab offers, the least confident
+first. So
 the tickets the classifier was unsure of are labeled by hand, and the model
 trained on them. An example's id is made from the workflow, the table read,
 the node, the dataset and the row's `key` (`_row`, the row's id in the table read, unless

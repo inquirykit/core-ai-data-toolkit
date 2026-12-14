@@ -1318,9 +1318,10 @@ class DatasetAdd(Settings):
     reference: str | None = Field(None, min_length=1, max_length=2000,
                                   description="Its expected answer (a label), from a JMESPath; none, or null on the "
                                               "row: an example to label")
-    suggestion: str | None = Field(None, min_length=1, max_length=2000,
-                                   description="What a model answered for it (a Task node's id), from a JMESPath: the "
-                                               "Label tab suggests it, the least confident first")
+    suggestion: str | None = Field(None, min_length=1, description="A Task node on a way to it, by its id: what it "
+                                                                   "answered for the row is the example's suggestion, "
+                                                                   "which the Label tab offers, the least confident "
+                                                                   "first")
     task: str | None = Field(None, min_length=1, description="The example's task, as GET /tasks lists it (a "
                                                              "token-classification one is labeled by marking its text)")
     key: str | None = Field(None, min_length=1, max_length=2000,
@@ -1339,6 +1340,9 @@ async def _check_dataset(step: Step) -> None:
     except NotFound as e:
         raise NotFound(f"Node {step.id!r}: {e}") from None
     graph = step.graph
+    if s.suggestion is not None and (s.suggestion not in graph.before(step.id)
+                                     or graph.nodes[s.suggestion].type != "task"):
+        raise Refused(f"Node {step.id!r}: {s.suggestion!r} is no Task node on a way to it, whose answers it suggests")
     makers = [id for id in graph.before(step.id) if graph.nodes[id].type == "sql"
               or (graph.nodes[id].type == "script" and graph.settings[id].mode == "page")]
     if s.key is None and makers:
@@ -1375,7 +1379,9 @@ async def _add(step: Step, items: list[Row]) -> Outputs:
         key = search(s.key, row) if s.key else row["_row"]
         example = {"key": key, "input": {name: search(path, row) for name, path in s.input.items()},
                    "reference": search(s.reference, row) if s.reference else None,
-                   "source_output": search(s.suggestion, row) if s.suggestion else None, "task": s.task}
+                   "source_output": row.get(s.suggestion) if s.suggestion else None, "task": s.task}
+        if example["source_output"] is not None:
+            example["source_model_id"] = step.graph.settings[s.suggestion].model
         size = len(json.dumps([example["input"], example["source_output"]], default=str).encode())
         missing = [name for name in required if example["input"].get(name) is None]
         if key is None or key == "":
@@ -1479,7 +1485,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
                          f"{NOTIFY_ROWS} a run"),
     NodeType(type="dataset.add", label="Dataset add", settings=DatasetAdd, run=_add, check=_check_dataset,
              outputs=lambda s: ["out", "error"],
-             expressions=lambda s: [*s.input.values(), *(e for e in (s.reference, s.suggestion, s.key) if e)],
+             expressions=lambda s: [*s.input.values(), *(e for e in (s.reference, s.key) if e)],
              description="Add each row to an eval dataset as an example (its input, maybe its reference and a "
                          "model's answer to suggest), to label and train on; on a run only, once a row; the rows go on"),
 )}

@@ -2167,7 +2167,8 @@ rows it gives go on in place of the page's, as a SQL node's do (a row keeps its
 place by keeping `_row`). A row the code could not do goes to the node's
 `error` output, as a Task's does, with `_error` saying why: in `map` mode its
 result is `{"_error": "why"}`, that key alone; in `page` mode it is a row
-carrying `_error`. With nothing on that output the run fails.
+carrying `_error`. An `_error` that is null or empty is no error (a
+DataFrame's column of them). With nothing on that output the run fails.
 
 One process runs the code of every Script node of an environment for a whole
 run, a dry run or an invoke: it starts at the first page any of them gets, in

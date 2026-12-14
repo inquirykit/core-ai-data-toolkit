@@ -691,7 +691,7 @@ class ScriptNode(Settings):
                                                             "row it could not do; page: the rows it gives go on in place "
                                                             "of those (a row keeps its place, for a Merge or an invoke, "
                                                             "by keeping _row), and one with _error saying why goes to "
-                                                            "the error output")
+                                                            "the error output. An _error null or empty is no error")
     params: dict[str, Any] = Field(default_factory=dict, description="A JSON object run gets as params with each page")
     fields: list[str] = Field(default_factory=list, description="The fields of the row the code gets; none: every "
                                                                 "field not starting with _")
@@ -701,6 +701,12 @@ class ScriptNode(Settings):
     timeout_s: float = Field(60, gt=0, le=3600, description="Seconds loading its code (and starting its process, "
                                                             "for the node whose first page does) and each page may "
                                                             "take; past them its process is stopped and the run fails")
+
+
+def _said(result: dict[str, Any]) -> bool:
+    """A Script's result or row says it could not be done: its _error is there, and neither null nor empty (a
+    DataFrame's column of them, a field passed through)."""
+    return result.get("_error") not in (None, "")
 
 
 async def _check_script(step: Step) -> None:
@@ -735,7 +741,7 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
             given = f"{len(out)} results" if isinstance(out, list) else type(out).__name__
             raise NodeFailed(step.id, f"run gave {given} for {len(items)} rows: in map mode it gives one result per "
                                       "row, in order")
-        errors = [isinstance(result, dict) and result.keys() == {"_error"} for result in out]
+        errors = [isinstance(result, dict) and result.keys() == {"_error"} and _said(result) for result in out]
         for row, result, error in zip(items, out, errors):
             if error:
                 row["_error"] = result["_error"]
@@ -746,7 +752,7 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
         if not isinstance(out, list) or not all(isinstance(row, dict) for row in out):
             raise NodeFailed(step.id, "run gave something other than a list of rows (objects): in page mode its rows "
                                       "go on")
-        errors = ["_error" in row for row in out]
+        errors = [_said(row) for row in out]
         for i, row in enumerate(out):
             if row.get("_row") is None:  # a row it made: one of its own
                 row["_row"] = f"{step.id}#{i}"

@@ -147,6 +147,16 @@ def test_a_row_error_goes_to_the_error_output_saying_why(client, host, tickets):
     assert out["nodes"]["S"]["failed"] == 1 and out["nodes"]["S"]["rows_out"] == 4
 
 
+@pytest.mark.parametrize("mode, code", [
+    # A null or empty _error is no error: a DataFrame's nullable column, a field passed through.
+    ("map", "def run(rows):\n    return [{'_error': None} for r in rows[:2]] + [{'_error': ''} for r in rows[2:]]"),
+    ("page", "def run(rows):\n    return rows"),
+])
+def test_a_null_or_empty_error_is_no_row_error(client, host, tickets, mode, code):
+    out = dry_run(client, spec(code, mode=mode, fields=["body", "_error"] if mode == "page" else [])).json()
+    assert out["nodes"]["S"]["failed"] == 0 and out["nodes"]["S"]["rows_out"] == 5, out
+
+
 def test_a_row_error_with_no_edge_from_error_fails_the_run(client, host, tickets):
     code = "def run(rows):\n    return [{'_error': 'spam'} if 'spam' in r['body'] else 1 for r in rows]"
     workflow = client.post("/workflows", json=spec(code)).json()

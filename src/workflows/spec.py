@@ -225,6 +225,12 @@ class Graph:
         node = self.nodes[id]
         return NODE_TYPES[node.type].outputs(self.settings[node.id])
 
+    def into_read(self, id: str) -> bool:
+        """Whether node ``id`` writes into the table read, or deletes from it."""
+        read = self.settings[self.source]
+        return (self.nodes[id].type in ("table.write", "table.delete")
+                and (self.settings[id].workspace, self.settings[id].table) == (read.workspace, read.table))
+
     def _ordered(self) -> list[str]:
         """The nodes, each after every node with an edge into it (Kahn's), and the Table writes into the table read
         and the Table deletes from it last; Refused for a cycle. A row written to the table read gets a new write
@@ -246,9 +252,7 @@ class Graph:
         if len(order) != len(self.nodes):
             looped = sorted(id for id in self.nodes if id not in order)
             raise Refused(f"The edges go round in a circle through {', '.join(repr(id) for id in looped)}")
-        read = self.settings[self.source]
-        back = {id for id in order if self.nodes[id].type in ("table.write", "table.delete")
-                and (self.settings[id].workspace, self.settings[id].table) == (read.workspace, read.table)}
+        back = {id for id in order if self.into_read(id)}
         writes = set(back)
         for id in order:  # in order, so a node after one of them comes after it here
             if any(e.source in back for e in self.into[id]):

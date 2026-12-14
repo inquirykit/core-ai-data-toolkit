@@ -2042,7 +2042,9 @@ The endpoints it names hear it, each of which must name `workflow.row` among
 its events or name none; naming none, every endpoint that hears the event
 does, and `WEBHOOK_URLS`. So an endpoint's `body` template shapes the message
 for its receiver. The messages are queued once the page is done, so a page
-that fails at any node sends none, and the webhooks send and retry them by
+that fails at a node sends none (but at a write into or a delete from the
+table read, which goes last and before which they go, since the page done
+again would not read the rows it wrote or deleted), and the webhooks send and retry them by
 their own rules, after other deliveries: a receiver that is down does not
 hold up or fail the run. A page done again after a restart sends its messages
 with the same `webhook-id`, by which a receiver drops them as seen. A dry run

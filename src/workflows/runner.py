@@ -23,7 +23,8 @@ does the work instead (tasks/store.py). A page cut short is done again: it write
 rows again (a Table write merges by id), asks the enrichers' cache again, and
 sends a Notify's messages again with their webhook-ids, which a receiver may
 drop as seen. A Notify's messages go once every node did the page, so a page
-that fails sends none. A
+that fails sends none; but before a write into or a delete from the table
+read, which would take its rows out of the page done again. A
 Table write into the table read, and a Table delete from it, go last in the
 page (spec.py), since a row written would be past what the run reads again,
 and one deleted gone.
@@ -431,7 +432,8 @@ class WorkflowRunner:
         stamps on the rows it writes. ``client``: the rows go back to a client (``Step.told``). ``scope`` keeps what
         nodes keep across the run's pages; the caller closes it. ``totals``: a run's counts of each node from its pages before
         (a Notify's messages sent). What the nodes held for the page to send (a Notify's messages) goes once every node
-        did its rows, so a page that fails sends nothing."""
+        did its rows, so a page that fails sends nothing; but before a write into or a delete from the table read
+        (last in the page), since a row it wrote or deleted would not be read again by the page done again."""
         inbox: dict[str, list[dict[str, Any]]] = {id: [] for id in graph.nodes}
         inbox[graph.source] = rows
         outbox: builtins.list[Any] = []
@@ -439,6 +441,10 @@ class WorkflowRunner:
         edges: list[dict[str, Any]] = []
         for id in graph.order:
             items = inbox[id]
+            if outbox and graph.into_read(id):
+                # Before a write into the table read, whose rows a page cut short after it would not read again.
+                await send_held(self.webhooks, outbox)
+                outbox.clear()
             step = Step(id, graph.settings[id], graph, self, write, run=run, client=client, scope=scope,
                         before=(totals or {}).get(id, {}), outbox=outbox)
             try:

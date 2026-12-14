@@ -551,7 +551,8 @@ URGENT = {"id": "I", "type": "if", "settings": {"condition": "contains(['2', '4'
 @pytest.fixture
 def endpoints(client, monkeypatch):
     """Saved endpoints for the rows a Notify node sends, and what was POSTed to them: slack hears workflow.row in its
-    own shape, soc every event, ops only workflow.finished. The first try at each URL is answered 500."""
+    own shape, soc every event, ops only workflow.finished. The first try of a row's message at each URL is answered
+    500."""
     import tasks.store
 
     hooks = client.app.state.webhooks
@@ -561,10 +562,11 @@ def endpoints(client, monkeypatch):
     posted, tried = [], set()
 
     async def post(url, body, headers):
-        if url not in tried:
+        sent = json.loads(body)
+        if url not in tried and "workflow.finished" not in body.decode():
             tried.add(url)
             return {"ok": False, "status": 500, "error": "HTTP 500"}, False
-        posted.append((url.split("/")[2], json.loads(body)))
+        posted.append((url.split("/")[2], sent))
         return {"ok": True, "status": 200, "error": None}, False
 
     monkeypatch.setattr(hooks, "_post", post)
@@ -648,6 +650,29 @@ def test_a_page_done_again_sends_its_messages_with_the_same_ids_at_low_priority(
     with pytest.raises(workflow_nodes.NodeFailed, match="soc"):
         page()
     assert len(row_deliveries(client, "r-again")) == 2
+
+
+def test_a_notify_sends_before_a_write_into_the_table_read_which_could_take_its_rows_out_of_a_redo(
+        client, tickets, endpoints, monkeypatch):
+    """A write into the table read goes last in its page, and a row it wrote is not read again: messages held until
+    after it would be lost if the page were cut short there, so they go before it (a redo sends the same ids)."""
+    tables = client.app.state.workflows.tables
+    real = tables.put_fitting
+
+    async def put_fitting(workspace, table, rows, **more):
+        if table == "tickets":
+            raise ValueError("the write was cut short")
+        return await real(workspace, table, rows, **more)
+
+    monkeypatch.setattr(tables, "put_fitting", put_fitting)
+    body = spec([read(), notify("N", endpoints=["soc"]), write("K", "tickets", fields={"seen": "`true`"})],
+                [edge("A", "N"), edge("N", "K")])
+    made = client.post("/workflows", json=body)
+    assert made.status_code == 201, made.text
+    run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
+    assert run["status"] == "failed" and "cut short" in run["error"], run
+    assert len(row_deliveries(client, run["id"])) == 5
+    client.delete(f"/workflows/{made.json()['id']}")
 
 
 def test_a_run_sends_at_most_notify_rows_messages_then_fails_the_node(client, tickets, endpoints, monkeypatch):

@@ -11,13 +11,13 @@ import { formSchema } from "../../shared/form-schema";
 import { SchemaForm, type FormSchema } from "../../shared/schema-form";
 import type { TaskInfo } from "../../shared/task-io/schema";
 import type { WorkflowNodeCount, WorkflowNodeType } from "./workflows";
-import { casesOf, nodeBadge, readable, rewireCases, taskInputs, type Settings, type StepEdge, type StepNode } from "./workflows";
+import { casesOf, entryKey, nodeBadge, readable, rewireCases, taskInputs, type Settings, type StepEdge, type StepNode } from "./workflows";
 
 /** The fields a node's result has, when they are known before it runs: its type's (a File's, a Split's), or a
  * Task's, its task's output. */
 export function givesOf(tasks: Record<string, TaskInfo> | undefined, types: Record<string, Pick<WorkflowNodeType, "gives">>) {
   return (node: Pick<StepNode, "data">): string[] | null => {
-    const fixed = types[node.data.type]?.gives;
+    const fixed = types[entryKey(node.data)]?.gives;
     if (fixed) return fixed;
     if (node.data.type !== "task") return null;
     const output = tasks?.[String(node.data.settings.task ?? "")]?.output;

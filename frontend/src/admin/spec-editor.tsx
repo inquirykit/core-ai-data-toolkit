@@ -20,6 +20,8 @@ export function useSpecEditor<V, S extends { name: string }>(opts: {
   fresh(schema: FormSchema): V;
   put(value: V): Promise<S>;
   list: QueryKey;
+  /** What else a save or a delete changes */
+  also?: QueryKey[];
   hash(name: string): string;
   remove?(name: string): Promise<void>;
 }) {
@@ -42,7 +44,7 @@ export function useSpecEditor<V, S extends { name: string }>(opts: {
       event.preventDefault();
       return opts.put(checked());
     },
-    { notice: true, success: (saved) => `Saved ${saved.name}.`, invalidates: [opts.list] },
+    { notice: true, success: (saved) => `Saved ${saved.name}.`, invalidates: [opts.list, ...(opts.also ?? [])] },
   );
   const submit = async (event: FormEvent) => {
     const saved = await save.run(event);
@@ -54,7 +56,7 @@ export function useSpecEditor<V, S extends { name: string }>(opts: {
     async () => {
       if (loaded) await opts.remove?.(loaded.name);
     },
-    { success: () => `Deleted ${loaded?.name}.`, failed: () => `Could not delete ${loaded?.name}`, invalidates: [opts.list] },
+    { success: () => `Deleted ${loaded?.name}.`, failed: () => `Could not delete ${loaded?.name}`, invalidates: [opts.list, ...(opts.also ?? [])] },
   );
 
   const fields = (uiSchema: UiSchema) =>

@@ -1,5 +1,6 @@
 // The canvas of a workflow, on React Flow: the palette of node types on the
-// left (click one, or drag it onto the canvas), the nodes and edges in the
+// left (click one, or drag it onto the canvas), the custom nodes after the
+// built-in ones, the nodes and edges in the
 // middle, placed freely, and the chosen node's settings on the right
 // (NodePanel.tsx). Each node has an input handle (but the source) and a
 // labelled handle per output; an edge that would go into the source, be there
@@ -22,14 +23,14 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "../../shared/flow.css";
-import { Cpu, Database, FileCode, FileText, Merge, PenLine, Route, ScanSearch, Sheet, Split, TableProperties, Workflow, type LucideIcon } from "lucide-react";
+import { Cpu, Database, FileCode, FileText, Merge, PenLine, Puzzle, Route, ScanSearch, Sheet, Split, TableProperties, Workflow, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { TaskInfo } from "../../shared/task-io/schema";
 import type { WorkflowNodeType } from "./workflows";
 import { NodePanel } from "./NodePanel";
-import { COLUMN, edgeLabel, flowEdge, freePlace, linkProblem, nextNodeId, nodeBadge, nodeSummary, outputsOf, type Counts, type StepEdge, type StepNode } from "./workflows";
+import { COLUMN, edgeLabel, entryKey, flowEdge, freePlace, linkProblem, newSettings, nextNodeId, nodeBadge, nodeSummary, outputsOf, type Counts, type StepEdge, type StepNode } from "./workflows";
 
 const ICONS: Record<string, LucideIcon> = {
   "table.read": Sheet,
@@ -42,11 +43,12 @@ const ICONS: Record<string, LucideIcon> = {
   merge: Merge,
   sql: Database,
   script: FileCode,
+  custom: Puzzle,
   "table.write": TableProperties,
 };
 const iconOf = (type: string) => ICONS[type] ?? Workflow;
 
-/** What every node on the canvas reads: the node types by name, and the counts shown. */
+/** What every node on the canvas reads: the palette's entries by key (entryKey), and the counts shown. */
 const CanvasContext = createContext<{ types: Record<string, WorkflowNodeType>; counts: Counts | null }>({ types: {}, counts: null });
 
 /** What a palette item carries when it is dragged onto the canvas. */
@@ -76,19 +78,19 @@ interface CanvasProps {
 function Canvas({ types, nodes, edges, setNodes, setEdges, counts, countsOf, tasks }: CanvasProps) {
   const flow = useReactFlow<StepNode, StepEdge>();
   const box = useRef<HTMLDivElement>(null);
-  const byType = useMemo(() => Object.fromEntries(types.map((t) => [t.type, t])), [types]);
+  const byType = useMemo(() => Object.fromEntries(types.map((t) => [t.key, t])), [types]);
   const context = useMemo(() => ({ types: byType, counts }), [byType, counts]);
   const picked = nodes.filter((n) => n.selected);
   const chosen = picked.length === 1 ? picked[0] : null;
-  const hasSource = nodes.some((n) => byType[n.data.type]?.source);
+  const hasSource = nodes.some((n) => byType[entryKey(n.data)]?.source);
   // The edges as drawn: labelled with the rows along each, the error outputs' in the error color.
   const shownEdges = useMemo(
     () => edges.map((e) => ({ ...e, label: edgeLabel(counts, e), style: e.sourceHandle === "error" ? { stroke: "var(--critical)" } : undefined })),
     [edges, counts],
   );
 
-  /** A node of ``type`` at ``at``, else beside the chosen node, else amid the canvas, on no other; it becomes the chosen one. */
-  const add = (type: string, at?: XYPosition) => {
+  /** A node of the palette's ``entry`` at ``at``, else beside the chosen node, else amid the canvas, on no other; it becomes the chosen one. */
+  const add = (entry: WorkflowNodeType, at?: XYPosition) => {
     let position = at;
     if (!position) {
       let near = chosen && { x: chosen.position.x + COLUMN, y: chosen.position.y };
@@ -99,44 +101,54 @@ function Canvas({ types, nodes, edges, setNodes, setEdges, counts, countsOf, tas
       }
       position = freePlace(nodes.map((n) => n.position), near);
     }
-    const node: StepNode = { id: nextNodeId(nodes.map((n) => n.id)), type: "step", position, data: { type: type as StepNode["data"]["type"], settings: {} }, selected: true };
+    const node: StepNode = { id: nextNodeId(nodes.map((n) => n.id)), type: "step", position, data: { type: entry.type as StepNode["data"]["type"], settings: newSettings(entry) }, selected: true };
     setNodes((ns) => [...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), node]);
   };
   const drop = (e: DragEvent) => {
-    const type = e.dataTransfer.getData(DRAG_TYPE);
-    if (!type) return;
+    const entry = byType[e.dataTransfer.getData(DRAG_TYPE)];
+    if (!entry) return;
     e.preventDefault();
     const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-    add(type, { x: at.x - 100, y: at.y - 20 });
+    add(entry, { x: at.x - 100, y: at.y - 20 });
   };
 
   return (
     <Card className="gap-0 overflow-hidden py-0">
       <div className="grid h-[640px] grid-cols-[10.5rem_minmax(0,1fr)] lg:grid-cols-[10.5rem_minmax(0,1fr)_22rem]">
         <nav aria-label="Node types" className="grid content-start gap-0.5 overflow-y-auto border-r p-2">
-          <p className="px-2 pt-1 pb-2 text-xs font-medium text-muted-foreground">Add a node</p>
-          {types.map((t) => {
-            const Icon = iconOf(t.type);
-            const off = t.source && hasSource;
-            return (
-              <button
-                key={t.type}
-                type="button"
-                draggable={!off}
-                disabled={off}
-                title={off ? "A workflow reads one table" : t.description}
-                onClick={() => add(t.type)}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData(DRAG_TYPE, t.type);
-                  e.dataTransfer.effectAllowed = "move";
-                }}
-                className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
-              >
-                <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {t.label}
-              </button>
-            );
-          })}
+          {[
+            { title: "Add a node", entries: types.filter((t) => t.type !== "custom") },
+            { title: "Custom nodes", entries: types.filter((t) => t.type === "custom") },
+          ].map(
+            (group) =>
+              group.entries.length > 0 && (
+                <div key={group.title} className="grid gap-0.5">
+                  <p className="px-2 pt-1 pb-2 text-xs font-medium text-muted-foreground">{group.title}</p>
+                  {group.entries.map((t) => {
+                    const Icon = iconOf(t.type);
+                    const off = t.source && hasSource;
+                    return (
+                      <button
+                        key={t.key}
+                        type="button"
+                        draggable={!off}
+                        disabled={off}
+                        title={off ? "A workflow reads one table" : t.description}
+                        onClick={() => add(t)}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(DRAG_TYPE, t.key);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ),
+          )}
         </nav>
         <div ref={box} className="flow-canvas relative min-w-0" onDragOver={(e) => e.preventDefault()} onDrop={drop}>
           {countsOf && <div className="absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground shadow-sm">{countsOf}</div>}
@@ -163,7 +175,7 @@ function Canvas({ types, nodes, edges, setNodes, setEdges, counts, countsOf, tas
             <NodePanel
               key={chosen.id}
               node={chosen}
-              type={byType[chosen.data.type]}
+              type={byType[entryKey(chosen.data)]}
               count={counts?.nodes[chosen.id] ?? null}
               nodes={nodes}
               edges={edges}
@@ -184,7 +196,7 @@ function Canvas({ types, nodes, edges, setNodes, setEdges, counts, countsOf, tas
 /** A node as the canvas draws it: its type and id, what it works on, an input, a handle per output, and its counts. */
 function StepCard({ id, data, selected }: NodeProps<StepNode>) {
   const { types, counts } = useContext(CanvasContext);
-  const type = types[data.type];
+  const type = types[entryKey(data)];
   const outputs = outputsOf(type, data.settings);
   // React Flow measures a node's handles when it first draws it: a Switch's cases changing adds or takes some away.
   const updateInternals = useUpdateNodeInternals();

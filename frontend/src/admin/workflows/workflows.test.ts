@@ -3,7 +3,10 @@ import { cadenceForm } from "../../shared/tasks";
 import type { WorkflowNodeType, WorkflowSpec } from "./workflows";
 import {
   COLUMN,
+  customNodeFromHash,
+  customNodeHash,
   edgeLabel,
+  entryKey,
   fieldsOf,
   flowEdge,
   freePlace,
@@ -11,6 +14,7 @@ import {
   linkProblem,
   locationFromHash,
   nextNodeId,
+  newSettings,
   nodeBadge,
   type NodeKind,
   nodeSummary,
@@ -33,6 +37,7 @@ import {
 } from "./workflows";
 
 const type = (t: string, outputs: string[] | null, source = false, result = false): WorkflowNodeType => ({
+  key: t,
   type: t,
   label: t,
   description: "",
@@ -76,6 +81,31 @@ describe("the hash", () => {
     for (const loc of [{ view: "list" }, { view: "new" }, { view: "edit", id: "ab12cd34" }] as const) {
       expect(locationFromHash(workflowHash(loc))).toEqual(loc);
     }
+  });
+
+  it("names the custom nodes, a new one or one by name, and back", () => {
+    expect(customNodeFromHash("#/custom-nodes")).toEqual({ view: "list" });
+    expect(customNodeFromHash("#/workflows/new")).toEqual({ view: "list" });
+    for (const loc of [{ view: "list" }, { view: "new" }, { view: "edit", name: "shout" }] as const) {
+      expect(customNodeFromHash(customNodeHash(loc))).toEqual(loc);
+    }
+  });
+});
+
+describe("the palette's entries", () => {
+  it("are a node's type, or a custom node's custom:<name>, which a new node of it is given", () => {
+    expect(entryKey({ type: "task", settings: { model: "m" } })).toBe("task");
+    expect(entryKey({ type: "custom", settings: { node: "shout", params: {} } })).toBe("custom:shout");
+    expect(newSettings({ key: "custom:shout", type: "custom" })).toEqual({ node: "shout" });
+    expect(newSettings({ key: "task", type: "task" })).toEqual({});
+  });
+
+  it("are what a custom node's edges and results are checked by", () => {
+    const shout = { ...type("custom", ["out", "error"], false, true), key: "custom:shout" };
+    const spec = { nodes: [SPEC.nodes[0], { id: "C", type: "custom" as const, settings: { node: "shout" } }], edges: [{ source: "A", target: "C" }] };
+    const { nodes, edges } = toFlow(spec);
+    expect(linkProblem({ source: "C", sourceHandle: "out", target: "A" }, nodes, edges, { ...TYPES, "custom:shout": shout })).toMatch(/reads the table/);
+    expect(readable("D", nodes, [...edges, flowEdge("C", "out", "D")], { "custom:shout": shout }, () => null)).toEqual(["C"]);
   });
 });
 

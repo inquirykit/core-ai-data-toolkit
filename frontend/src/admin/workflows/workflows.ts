@@ -2,8 +2,9 @@
 // is not drawing: where the hash points, the keys its loads are cached under,
 // a spec as React Flow's nodes and edges and back, each node's outputs, the
 // checks a new edge must pass, where a node with no place of its own goes, the
-// next free node id, the trigger its cadence form says, and the counts of a
-// dry run or a run as words on the canvas.
+// next free node id, the trigger its cadence form says, the counts of a
+// dry run or a run as words on the canvas, and where the Custom nodes tab's
+// hash points.
 
 import type { Edge, Node, XYPosition } from "@xyflow/react";
 import { parseHash } from "../../shared/browser";
@@ -28,6 +29,9 @@ export type WorkflowRun = Schemas["WorkflowRun"];
 export type WorkflowDryRun = Schemas["WorkflowDryRun"];
 export type WorkflowNodeCount = Schemas["WorkflowNodeCount"];
 export type WorkflowEdgeCount = Schemas["WorkflowEdgeCount"];
+/** A custom node: a Script node saved by name, with the JSON Schema of its params */
+export type CustomNode = Schemas["CustomNode"];
+export type CustomNodeInfo = Schemas["CustomNodeInfo"];
 
 // ------------------------------------------------------------------- hash
 export type WorkflowLocation = { view: "list" } | { view: "new" } | { view: "edit"; id: string };
@@ -50,6 +54,25 @@ export function workflowHash(loc: WorkflowLocation): string {
   }
 }
 
+export type CustomNodeLocation = { view: "list" } | { view: "new" } | { view: "edit"; name: string };
+
+/** What "#/custom-nodes", "#/custom-nodes/new" and "#/custom-nodes/<name>" point at. */
+export function customNodeFromHash(hash: string): CustomNodeLocation {
+  const [section, name] = parseHash(hash).parts;
+  if (section !== "custom-nodes" || !name) return { view: "list" };
+  return name === "new" ? { view: "new" } : { view: "edit", name };
+}
+
+export function customNodeHash(loc: CustomNodeLocation): string {
+  return loc.view === "list" ? "#/custom-nodes" : loc.view === "new" ? "#/custom-nodes/new" : `#/custom-nodes/${encodeURIComponent(loc.name)}`;
+}
+
+/** What a new custom node starts from: a run that gives each row its result, and no params. */
+export const NEW_CUSTOM_NODE: Partial<CustomNode> = {
+  code: "def run(rows, params):\n    return [len(r.get('body') or '') for r in rows]\n",
+  params: { type: "object", properties: {} },
+};
+
 // ------------------------------------------------------------------ loads
 // The keys the section's loads are cached under, each a prefix of every load of its kind: what a write invalidates.
 
@@ -59,6 +82,11 @@ export const WORKFLOWS = key("/workflows");
 export const WORKFLOW = key("/workflows/{id}");
 /** A workflow's runs (GET /workflows/{id}/runs). */
 export const WORKFLOW_RUNS = key("/workflows/{id}/runs");
+/** The palette: the node types, then the custom nodes (GET /workflows/nodes). */
+export const PALETTE = key("/workflows/nodes");
+/** The custom nodes, each page of them, and each one (GET /workflows/custom-nodes, /workflows/custom-nodes/{name}). */
+export const CUSTOM_NODES = key("/workflows/custom-nodes");
+export const CUSTOM_NODE = key("/workflows/custom-nodes/{name}");
 
 // ------------------------------------------------------------------ graph
 export type NodeKind = WorkflowNode["type"];
@@ -72,6 +100,14 @@ export interface StepData extends Record<string, unknown> {
 export type StepNode = Node<StepData, "step">;
 /** An edge on the canvas: the output of the source node it leaves from is its source handle. */
 export type StepEdge = Edge;
+
+/** The palette entry a node is of: its type, or for a custom node ``custom:<name>``, by the name its settings give. */
+export const entryKey = (data: Pick<StepData, "type" | "settings">): string =>
+  data.type === "custom" ? `custom:${String(data.settings.node ?? "")}` : data.type;
+
+/** A new node's settings, from its palette entry: a custom node's name its own. */
+export const newSettings = (entry: Pick<WorkflowNodeType, "key" | "type">): Settings =>
+  entry.type === "custom" ? { node: entry.key.slice("custom:".length) } : {};
 
 /** The outputs of a node of ``type``: the type's own, or a Switch's (null), a number per case and then default. */
 export function outputsOf(type: Pick<WorkflowNodeType, "outputs"> | undefined, settings: Settings): string[] {
@@ -186,7 +222,7 @@ export function linkProblem(link: Link, nodes: StepNode[], edges: StepEdge[], ty
   if (!source || !target) return "An edge joins two nodes";
   if (source === target) return "A node cannot lead to itself";
   const into = nodes.find((n) => n.id === target);
-  if (into && types[into.data.type]?.source) return `${target} reads the table: nothing goes into it`;
+  if (into && types[entryKey(into.data)]?.source) return `${target} reads the table: nothing goes into it`;
   if (edges.some((e) => e.source === source && (e.sourceHandle ?? "out") === output && e.target === target)) return "That edge is there already";
   if (nodesBefore(source, edges).has(target)) return "That edge would go round in a circle";
   return null;
@@ -248,6 +284,8 @@ export function nodeSummary(type: NodeKind, settings: Settings): string {
       return keys("fields");
     case "sql":
       return text("query");
+    case "custom":
+      return keys("params");
     case "script":
       return [text("mode") || "map", (settings.fields as string[] | undefined)?.join(", ")].filter(Boolean).join(" · ");
     default:
@@ -332,7 +370,7 @@ export function readable(
   const before = nodesBefore(id, edges);
   const out: string[] = [];
   for (const n of nodes) {
-    if (!before.has(n.id) || !types[n.data.type]?.result) continue;
+    if (!before.has(n.id) || !types[entryKey(n.data)]?.result) continue;
     const fields = gives(n);
     out.push(...(fields ? fields.map((f) => `${n.id}.${f}`) : [n.id]));
   }

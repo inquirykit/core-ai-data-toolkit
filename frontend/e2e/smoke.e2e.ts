@@ -122,6 +122,7 @@ const VIEWS = [
   "/admin#/evidence/inbox",
   "/admin#/evidence/_search?q=example",
   "/admin#/workflows/new",
+  "/admin#/custom-nodes/new",
   "/admin#/playground/text",
   "/admin#/playground?model=org/some-chat-model",
 ];

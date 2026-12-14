@@ -14,6 +14,7 @@ const AlertsSection = lazyPart(() => import("./alerts/AlertsSection").then((m) =
 const AuditSection = lazyPart(() => import("./audit/AuditSection").then((m) => ({ default: m.AuditSection })));
 const AutoGluonSection = lazyPart(() => import("./autogluon/AutoGluonSection").then((m) => ({ default: m.AutoGluonSection })));
 const BackupsSection = lazyPart(() => import("./backups/BackupsSection").then((m) => ({ default: m.BackupsSection })));
+const CustomNodesSection = lazyPart(() => import("./workflows/CustomNodes").then((m) => ({ default: m.CustomNodesSection })));
 const DataSection = lazyPart(() => import("./data/DataSection").then((m) => ({ default: m.DataSection })));
 const EnrichersSection = lazyPart(() => import("./enrichers/EnrichersSection").then((m) => ({ default: m.EnrichersSection })));
 const EvalsSection = lazyPart(() => import("./evals/EvalsSection").then((m) => ({ default: m.EvalsSection })));
@@ -57,6 +58,7 @@ export const SECTIONS: Record<Section, SectionView> = {
   autogluon: { render: () => <AutoGluonSection /> },
   jobs: { render: () => <JobsSection /> },
   workflows: { render: () => <WorkflowsSection /> },
+  "custom-nodes": { render: () => <CustomNodesSection /> },
   data: { render: () => <DataSection /> },
   remotes: { render: () => <RemotesSection /> },
   enrichers: { render: () => <EnrichersSection /> },

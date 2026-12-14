@@ -2261,6 +2261,18 @@ load or a page that takes longer than its node's `timeout_s` (60), whose
 process is stopped (the process's start counts against the node whose first
 page started it).
 
+So that an invoke does not pay that start, the service keeps spares:
+`SCRIPT_SPARES` (1) processes per environment a run used in the last 10
+minutes, started and sandboxed, with the top-level imports of the code last
+loaded there already imported, waiting for their first code. A run takes one
+and a new one starts in the background: an invoke's process is then ready in a
+few ms, not 0.2 to 0.8 s (measured with polars: about 200 ms a call without, 6
+ms with). Each spare costs about 67 MB while it waits and serves one run only,
+ended with it, so nothing a script keeps reaches the next. A spare holds one of
+`SCRIPT_PROCESSES`' places and gives it up to a run that finds none free; one
+started before its environment was set up again is ended unused. Set
+`SCRIPT_SPARES=0` for none.
+
 The process is sandboxed before it reads the code (nono: Seatbelt on macOS,
 Landlock on Linux). It may read its environment's Python and packages and a
 folder of its own (the process's, which the run's nodes share), which it may

@@ -2003,7 +2003,8 @@ GET  /workflows/runs/{run}                               # its status, rows alon
 The node types, with each one's settings as a JSON Schema, are
 `GET /workflows/nodes`: Table read, Task (any task of `GET /tasks`, its inputs
 JMESPaths on the row), File, Split, Explode, Gather and Search (below), Enrich, IF (outputs `true` and `false`), Switch (a
-case's number each, and `default`), Set, Merge (puts back together the rows
+case's number each, and `default`), Set (IF, Switch and Set also
+`error`, below), Merge (puts back together the rows
 of one source row that went different ways), SQL and Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
 kept, its vector among them; a row with no such id is added; a row the table
@@ -2343,9 +2344,11 @@ does not load, is no row's fault: the run stops after the pages it finished
 and is tried again later, a minute on, then two, then four. Those are three
 failures in a row: a try that finishes a page starts the count again, so a
 rate limit that lets some pages through does not end a long run. An
-expression a row's values do not fit (in an IF, a Switch, a Set, or a Table
-write's id or fields) is its node's fault: the run fails at once, naming the node, as a
-try again would meet the same row. The run's
+expression a row's values do not fit in an IF, a Switch or a Set (`length(x)`
+where `x` is null) fails that row alone, to the node's `error` output, as a
+Task's does: else, with `only_new`, every later run would stop at the same
+row. In a Table write's id or fields it is the node's fault: the run fails at
+once, naming the node, as a try again would meet the same row. The run's
 requests are low priority: a client's request for the same model goes first.
 After each page the run stores how far it read, so a run the service stopped
 under goes on from there. A page cut short is done again whole: a Table write into the table

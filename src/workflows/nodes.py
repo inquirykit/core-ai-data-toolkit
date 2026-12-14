@@ -729,14 +729,27 @@ async def _nearest(step: Step, items: list[Row]) -> Outputs:
 
 
 # IF and Switch -------------------------------------------------------
+def _routed(step: Step, items: list[Row], way: Callable[[Row], str]) -> Outputs:
+    """Each row to the output ``way`` names for it, or to ``error``, with ``_error`` saying why, when its expressions
+    fail on it (``length(x)`` of a null): one bad row would else fail the run, and with ``only_new`` every later one."""
+    outputs: Outputs = {"error": []}
+    for row in items:
+        try:
+            name = way(row)
+        except ValueError as e:
+            row["_error"] = {"node": step.id, "message": step.told(e)}
+            name = "error"
+        outputs.setdefault(name, []).append(row)
+    return outputs
+
+
 class IfNode(Settings):
     condition: str = Path
 
 
 @on_thread
 def _if(step: Step, items: list[Row]) -> Outputs:
-    held = [truthy(search(step.settings.condition, row)) for row in items]
-    return {"true": [r for r, h in zip(items, held) if h], "false": [r for r, h in zip(items, held) if not h]}
+    return _routed(step, items, lambda row: "true" if truthy(search(step.settings.condition, row)) else "false")
 
 
 class SwitchNode(Settings):
@@ -744,17 +757,15 @@ class SwitchNode(Settings):
                                                                            "first that is true, else default")
 
 
-def _cases(settings: SwitchNode) -> list[str]:
-    return [str(i) for i in range(len(settings.cases))] + ["default"]
+def _switch_outputs(settings: SwitchNode) -> list[str]:
+    return [str(i) for i in range(len(settings.cases))] + ["default", "error"]
 
 
 @on_thread
 def _switch(step: Step, items: list[Row]) -> Outputs:
-    outputs: Outputs = {name: [] for name in _cases(step.settings)}
-    for row in items:
-        case = next((str(i) for i, c in enumerate(step.settings.cases) if truthy(search(c, row))), "default")
-        outputs[case].append(row)
-    return outputs
+    cases = step.settings.cases
+    return _routed(step, items, lambda row: next((str(i) for i, c in enumerate(cases) if truthy(search(c, row))),
+                                                "default"))
 
 
 # Set and Merge -------------------------------------------------------
@@ -772,10 +783,11 @@ class SetNode(Settings):
 
 @on_thread
 def _set(step: Step, items: list[Row]) -> Outputs:
-    for row in items:
+    def way(row: Row) -> str:
         for name, expression in step.settings.fields.items():
             row[name] = search(expression, row)
-    return {"out": items}
+        return "out"
+    return _routed(step, items, way)
 
 
 class MergeNode(Settings):
@@ -1110,14 +1122,17 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              expressions=lambda s: [s.text, *s.filters.values()],
              description="Find the rows of a table nearest the row's text, by the table's vector field: under the "
                          "node's id its results, each the row found and its distance (and score), nearest first"),
-    NodeType(type="if", label="IF", settings=IfNode, run=_if, outputs=lambda s: ["true", "false"],
+    NodeType(type="if", label="IF", settings=IfNode, run=_if, outputs=lambda s: ["true", "false", "error"],
              expressions=lambda s: [s.condition],
-             description="Rows the condition holds for go one way, the rest the other"),
-    NodeType(type="switch", label="Switch", settings=SwitchNode, run=_switch, outputs=_cases, fixed_outputs=False,
-             expressions=lambda s: list(s.cases),
-             description="Each row takes the first case that holds, else default"),
-    NodeType(type="set", label="Set", settings=SetNode, run=_set, expressions=lambda s: list(s.fields.values()),
-             description="Set fields of the row"),
+             description="Rows the condition holds for go one way, the rest the other; a row it fails on (length() of "
+                         "a null) goes to its error output"),
+    NodeType(type="switch", label="Switch", settings=SwitchNode, run=_switch, outputs=_switch_outputs,
+             fixed_outputs=False, expressions=lambda s: list(s.cases),
+             description="Each row takes the first case that holds, else default; a row a case fails on goes to its "
+                         "error output"),
+    NodeType(type="set", label="Set", settings=SetNode, run=_set, outputs=lambda s: ["out", "error"],
+             expressions=lambda s: list(s.fields.values()),
+             description="Set fields of the row; a row a field's JMESPath fails on goes to its error output"),
     NodeType(type="merge", label="Merge", settings=MergeNode, run=_merge,
              description="Put back together the rows of one source row that took different ways"),
     NodeType(type="sql", label="SQL", settings=SqlNode, run=_sql, check=_check_sql,

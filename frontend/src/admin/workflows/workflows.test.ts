@@ -110,11 +110,11 @@ describe("the palette's entries", () => {
 });
 
 describe("outputsOf", () => {
-  it("is the type's outputs, or a Switch's cases by number and then default", () => {
+  it("is the type's outputs, or a Switch's cases by number, then default and error", () => {
     expect(outputsOf(TYPES.task, {})).toEqual(["out", "error"]);
     expect(outputsOf(TYPES["table.write"], {})).toEqual([]);
-    expect(outputsOf(TYPES.switch, { cases: ["a", "b"] })).toEqual(["0", "1", "default"]);
-    expect(outputsOf(TYPES.switch, {})).toEqual(["default"]);
+    expect(outputsOf(TYPES.switch, { cases: ["a", "b"] })).toEqual(["0", "1", "default", "error"]);
+    expect(outputsOf(TYPES.switch, {})).toEqual(["default", "error"]);
     expect(outputsOf(undefined, {})).toEqual([]);
   });
 });
@@ -212,18 +212,18 @@ describe("linkProblem", () => {
 });
 
 describe("rewireCases", () => {
-  const edges = [flowEdge("S", "0", "Trash"), flowEdge("S", "1", "Billing"), flowEdge("S", "2", "Bugs"), flowEdge("S", "default", "Rest"), flowEdge("B", "1", "T")];
+  const edges = [flowEdge("S", "0", "Trash"), flowEdge("S", "1", "Billing"), flowEdge("S", "2", "Bugs"), flowEdge("S", "default", "Rest"), flowEdge("S", "error", "Bad"), flowEdge("B", "1", "T")];
   const ids = (es: StepEdge[]) => es.map((e) => e.id);
 
   it("takes a removed case's edges with it, and the others follow their case", () => {
     const rewired = rewireCases(edges, "S", ["spam", "billing", "bug"], ["billing", "bug"]);
-    expect(ids(rewired)).toEqual(["S:0>Billing", "S:1>Bugs", "S:default>Rest", "B:1>T"]);
+    expect(ids(rewired)).toEqual(["S:0>Billing", "S:1>Bugs", "S:default>Rest", "S:error>Bad", "B:1>T"]);
     expect(rewired[0].sourceHandle).toBe("0");
   });
 
   it("keeps a case being edited where it is, and follows cases moved", () => {
     expect(ids(rewireCases(edges, "S", ["spam", "billing", "bug"], ["spam", "billin", "bug"]))).toEqual(ids(edges));
-    expect(ids(rewireCases(edges, "S", ["spam", "billing", "bug"], ["bug", "spam", "billing"]))).toEqual(["S:1>Trash", "S:2>Billing", "S:0>Bugs", "S:default>Rest", "B:1>T"]);
+    expect(ids(rewireCases(edges, "S", ["spam", "billing", "bug"], ["bug", "spam", "billing"]))).toEqual(["S:1>Trash", "S:2>Billing", "S:0>Bugs", "S:default>Rest", "S:error>Bad", "B:1>T"]);
     expect(ids(rewireCases(edges, "S", ["spam", "billing", "bug"], ["spam", "billing", "bug", ""]))).toEqual(ids(edges));
   });
 });

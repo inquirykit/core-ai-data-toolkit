@@ -109,12 +109,12 @@ export const entryKey = (data: Pick<StepData, "type" | "settings">): string =>
 export const newSettings = (entry: Pick<WorkflowNodeType, "key" | "type">): Settings =>
   entry.type === "custom" ? { node: entry.key.slice("custom:".length) } : {};
 
-/** The outputs of a node of ``type``: the type's own, or a Switch's (null), a number per case and then default. */
+/** The outputs of a node of ``type``: the type's own, or a Switch's (null), a number per case, default and error. */
 export function outputsOf(type: Pick<WorkflowNodeType, "outputs"> | undefined, settings: Settings): string[] {
   if (!type) return [];
   if (type.outputs) return type.outputs;
   const cases = Array.isArray(settings.cases) ? settings.cases.length : 0;
-  return [...Array.from({ length: cases }, (_, i) => String(i)), "default"];
+  return [...Array.from({ length: cases }, (_, i) => String(i)), "default", "error"];
 }
 
 const edgeId = (source: string, output: string, target: string) => `${source}:${output}>${target}`;
@@ -232,7 +232,7 @@ export function linkProblem(link: Link, nodes: StepNode[], edges: StepEdge[], ty
  * The edges after Switch ``id``'s cases went from ``before`` to ``after``. An output is a case's number, so each
  * case's edges follow it, found by its text, to its new number, and a case removed takes its edges with it. When
  * the cases left whose text is new are as many as those gone (a case being edited), they keep their places.
- * ``default`` stays as it is.
+ * ``default`` and ``error`` stay as they are.
  */
 export function rewireCases(edges: StepEdge[], id: string, before: string[], after: string[]): StepEdge[] {
   const moved = new Map<string, string>();
@@ -249,7 +249,7 @@ export function rewireCases(edges: StepEdge[], id: string, before: string[], aft
   if (gone.length === free.size) [...free].forEach((j, n) => moved.set(String(gone[n]), String(j)));
   return edges.flatMap((e) => {
     const output = e.sourceHandle ?? "out";
-    if (e.source !== id || output === "default") return [e];
+    if (e.source !== id || output === "default" || output === "error") return [e];
     const to = moved.get(output);
     return to === undefined ? [] : [{ ...e, ...flowEdge(id, to, e.target) }];
   });

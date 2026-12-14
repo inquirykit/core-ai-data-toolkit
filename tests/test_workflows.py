@@ -83,7 +83,7 @@ def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     nodes = {n["type"]: n for n in client.get("/workflows/nodes").json()["nodes"]}
     assert set(nodes) == {"table.read", "task", "file", "split", "explode", "gather", "search", "enrich", "if",
                           "switch", "set", "merge", "sql", "script", "table.write"}
-    assert nodes["if"]["outputs"] == ["true", "false"] and nodes["switch"]["outputs"] is None
+    assert nodes["if"]["outputs"] == ["true", "false", "error"] and nodes["switch"]["outputs"] is None
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
     # What a result holds, where its settings do not decide it, for the editor's panel.
     assert nodes["split"]["gives"] == ["id", "parent", "index", "of", "start", "text"] and nodes["search"]["gives"] == ["results"]
@@ -1415,16 +1415,28 @@ def test_a_trigger_too_long_for_a_schedule_is_refused_before_anything_is_saved(c
     assert name not in {w["name"] for w in client.get("/workflows").json()["workflows"]}
 
 
-def test_an_expression_that_fails_on_a_row_fails_its_node_and_the_run_at_once(client, tickets):
-    """length() of a field a row lacks: a dry run answers 400 naming the node, and a run fails, not tried again on
-    its retries, which would meet the same row."""
+def test_a_row_an_expression_fails_on_goes_to_the_error_output_and_unwired_fails_the_run(client, tickets):
+    """length() of a field a row lacks: IF, Switch and Set send that row to their error output, with _error, and the
+    other rows go on. With no edge from there a run fails at the node, not tried again on its retries, which would
+    meet the same row, and a dry run shows the row failed."""
     assert client.put("/db/wf/tickets/9", json={"domain": "nobody.example"}).status_code == 201  # no body
-    body = spec([read(), {"id": "I", "type": "if", "settings": {"condition": "length(body) > `3`"}},
-                 write("K", "long")], [edge("A", "I"), edge("I", "K", "true")])
-    dry = client.post("/workflows/dry-run", json={"spec": body})
-    assert dry.status_code == 400 and dry.json()["detail"].startswith("Node 'I': JMESPathTypeError"), dry.text
-    run_id = client.post(f"/workflows/{client.post('/workflows', json=body).json()['id']}/run", json={}).json()["id"]
-    run = finished(client, run_id)
+    for node in ({"id": "I", "type": "if", "settings": {"condition": "length(body) > `3`"}},
+                 {"id": "I", "type": "switch", "settings": {"cases": ["length(body) > `3`"]}},
+                 {"id": "I", "type": "set", "settings": {"fields": {"size": "length(body)"}}}):
+        wired = spec([read(), node, write("F", "bad", fields={"why": "_error.message"})], [edge("A", "I"),
+                                                                                         edge("I", "F", "error")])
+        out = client.post("/workflows/dry-run", json={"spec": wired}).json()["nodes"]["I"]
+        assert (out["rows_out"], out["failed"]) == (len(TICKETS), 1), (node["type"], out)
+        assert out["error"].startswith("JMESPathTypeError"), out
+    made = client.post("/workflows", json=wired)
+    assert made.status_code == 201, made.text
+    run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
+    assert run["status"] == "succeeded", run
+    assert "JMESPathTypeError" in client.get("/db/wf/bad/9").json()["why"]
+    unwired = spec([read(), node, write("K", "long")], [edge("A", "I"), edge("I", "K")])
+    assert client.post("/workflows/dry-run", json={"spec": unwired}).json()["nodes"]["I"]["failed"] == 1
+    run = finished(client, client.post(f"/workflows/{client.post('/workflows', json=unwired).json()['id']}/run",
+                                       json={}).json()["id"])
     assert run["status"] == "failed" and "Node 'I': JMESPathTypeError" in run["error"]
 
 

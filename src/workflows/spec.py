@@ -11,7 +11,8 @@ the canvas) is the editor's: nothing here reads it.
 ``Graph`` checks what can be told without running: ids, settings, edges and their
 outputs, one source, no cycle, every node reached from the source, every
 JMESPath compiled and calling only functions JMESPath has, no run reading
-back its own writes; a trigger is a Cadence, checked as the spec is read.
+back its own writes, no file's content written by a Table write of every
+field; a trigger is a Cadence, checked as the spec is read.
 What needs the service (a task's model, the workspaces) each node type checks
 itself, when the runner asks (runner.py).
 """
@@ -111,6 +112,9 @@ class Graph:
         unreached = [id for id in self.nodes if id != self.source and not self.into[id]]
         if unreached:
             raise Refused(f"Nothing leads to {', '.join(repr(id) for id in unreached)}")
+        for id, node in self.nodes.items():
+            if node.type == "table.write" and not self.settings[id].fields:
+                self._check_no_file(id)
         for node in spec.nodes:
             for expression in NODE_TYPES[node.type].expressions(self.settings[node.id]):
                 try:
@@ -150,6 +154,16 @@ class Graph:
                 seen.add(source)
                 waiting.extend(e.source for e in self.into[source])
         return seen
+
+    def _check_no_file(self, write: str) -> None:
+        """Refused for a File node whose rows reach ``write``, a Table write of every field, by any way from its out
+        output: the write would put the file's content (up to 25 MiB of base64) in the table. Its error output's rows
+        hold none. A node between them is no cut: a SQL's SELECT *, a Gather's first item, keep it."""
+        way = self.before(write) | {write}
+        for id in sorted(way):
+            if self.nodes[id].type == "file" and any(e.output == "out" and e.target in way for e in self.out_of[id]):
+                raise Refused(f"Node {write!r} writes every field of its rows, and {id!r} puts a file's content on "
+                              f"them: give {write!r} the fields to write")
 
     def outputs(self, id: str) -> list[str]:
         node = self.nodes[id]

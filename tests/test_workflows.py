@@ -115,6 +115,11 @@ def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     ([read(), {"id": "K", "type": "table.write", "settings": {"workspace": "enrichers", "table": "results"}}],
      [edge("A", "K")], "Node 'K': 'enrichers' is read-only here"),
     ([read(only_new=True), write("K", "tickets")], [edge("A", "K")], "read back the rows the last one wrote"),
+    # A write of every field would write a file's content: by any way from the File node's out, a SQL's among them.
+    ([read(), {"id": "F", "type": "file", "settings": {"workspace": "wf", "bucket": "media"}},
+      {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": "SELECT * FROM rows"}}, write("K", "texts")],
+     [edge("A", "F"), edge("F", "Q"), edge("Q", "K")], "Node 'K' writes every field of its rows, and 'F' puts a "
+                                                       "file's content on them: give 'K' the fields to write"),
     ([read(), {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": "DELETE FROM tickets"}}],
      [edge("A", "Q")], "Node 'Q': The SQL is a DELETE"),
     ([read(), {**CLASSIFY, "settings": {**CLASSIFY["settings"], "task": "question-answering",
@@ -843,7 +848,9 @@ def test_a_file_node_reads_a_few_files_at_once(client, media, monkeypatch):
 
 
 def test_a_file_it_cannot_read_takes_the_error_way(client, media):
-    nodes = [media_read(), read_file("text", max_bytes=80), write("K", "texts"), write("E", "unread")]
+    # Its error output's rows hold no content: a write of every field may take them.
+    nodes = [media_read(), read_file("text", max_bytes=80), write("K", "texts", fields={"text": "F.content"}),
+             write("E", "unread")]
     edges = [edge("A", "F"), edge("F", "K"), edge("F", "E", "error")]
     out = client.post("/workflows/dry-run", json={"spec": spec(nodes, edges)}).json()["nodes"]["F"]
     # The page fits, the recording is too large, the image is not text.

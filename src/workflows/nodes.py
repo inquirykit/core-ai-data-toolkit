@@ -1015,7 +1015,9 @@ class TableWrite(Settings):
                                                       "its id (the fields written set, its others kept) or added")
     id: str = Field("id", min_length=1, max_length=2000, description="The row's id, from a JMESPath on the row")
     fields: dict[str, str] = Field(default_factory=dict, description="The fields to write, each from a JMESPath; none: "
-                                                                     "every field of the row not starting with _")
+                                                                     "every field of the row not starting with _, "
+                                                                     "refused where a File node's rows reach it, whose "
+                                                                     "content it would write")
     stamp: bool = Field(True, description="Each row a run writes says which run wrote it, in _run: the run keeps the "
                                           "spec it ran and its models' revisions (GET /workflows/runs/{run}). Off for "
                                           "a strict table that does not declare _run")

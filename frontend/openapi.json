@@ -3225,7 +3225,7 @@
           },
           "mode": {
             "default": "map",
-            "description": "map: run gives one result per row, in order, put under the node's id, or {\"_error\": why} (that key alone) for a row it could not do; page: the rows it gives go on in place of those (a row keeps its place, for a Merge or an invoke, by keeping _row, and an item its parent's by keeping _parent), and one with _error saying why goes to the error output. An _error null or empty is no error",
+            "description": "map: run gives one result per row, in order, put under the node's id, or {\"_error\": why} (that key alone) for a row it could not do; page: the rows it gives go on in place of those (a row keeps its place, for a Merge or an invoke, by keeping _row), and one with _error saying why goes to the error output. An _error null or empty is no error",
             "enum": [
               "map",
               "page"

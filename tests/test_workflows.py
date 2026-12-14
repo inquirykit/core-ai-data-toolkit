@@ -86,7 +86,7 @@ def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     assert nodes["if"]["outputs"] == ["true", "false"] and nodes["switch"]["outputs"] is None
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
     # What a result holds, where its settings do not decide it, for the editor's panel.
-    assert nodes["split"]["gives"] == ["id", "index", "of", "start", "text"] and nodes["search"]["gives"] == ["results"]
+    assert nodes["split"]["gives"] == ["id", "parent", "index", "of", "start", "text"] and nodes["search"]["gives"] == ["results"]
     assert nodes["task"]["gives"] is None and nodes["enrich"]["gives"] is None and nodes["if"]["gives"] is None
 
 
@@ -896,8 +896,8 @@ def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(clie
     made = out["nodes"]["S"]
     assert made["rows_in"] == 4 and made["failed"] == 2 and made["rows_out"] == out["nodes"]["K"]["written"]
     first = made["samples"][0]
-    assert first["id"] == "d1" and first["lang"] == "en" and first["S"]["id"] == "d1#0" and first["_row"] == "d1#0"
-    assert first["_parent"] == "d1"  # what a Table write and a Gather know its row by
+    assert first["id"] == "d1" and first["lang"] == "en" and first["S"]["id"] == "d1#S#0" and first["_row"] == "d1#S#0"
+    assert first["S"]["parent"] == "d1" and first["S"]["of"] > 1  # what a Gather puts it back by
     assert first["S"]["index"] == 0 and first["S"]["start"] == 0 and len(first["S"]["text"]) <= 100
     assert "text" not in first  # the text it was cut from, which it holds a part of
 
@@ -908,7 +908,7 @@ def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(clie
         rows = client.get("/db/wf/chunks", params={"_limit": 100}).json()["rows"]
         # The same chunks, written again in place: as many after the second run as after the first.
         assert len(rows) == made["rows_out"]
-    assert {r["id"] for r in rows if r["doc"] == "d2"} == {"d2#0"}
+    assert {r["id"] for r in rows if r["doc"] == "d2"} == {"d2#S#0"}
     whys = sorted(r["why"] for r in client.get("/db/wf/unsplit").json()["rows"])
     assert "is empty on this row" in whys[0] and "is not a text" in whys[1]
 
@@ -921,10 +921,10 @@ def test_a_splits_chunks_are_not_written_over_each_other_by_their_rows_id(client
     by_row = spec([read(), split, write("K", "chunks", fields={"text": "S.text"})], [edge("A", "S"), edge("S", "K")])
     out = client.post("/workflows/dry-run", json={"spec": by_row}).json()
     assert out["nodes"]["K"]["failed"] == out["nodes"]["K"]["rows_in"] - len(TICKETS) - 1 > 0, out["nodes"]["K"]
-    assert "another item of '9' has the id '9'" in out["nodes"]["K"]["error"]
+    assert "another item of 'S' has the id '9'" in out["nodes"]["K"]["error"]
     workflow = client.post("/workflows", json=by_row).json()
     run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
-    assert run["status"] == "failed" and "_row" in run["error"], run
+    assert run["status"] == "failed" and "S.id" in run["error"], run
     by_chunk = {**by_row, "nodes": [read(), split, write("K", "by_chunk", fields={"text": "S.text"})]}
     by_chunk["nodes"][2]["settings"]["id"] = "S.id"
     assert client.put(f"/workflows/{workflow['id']}", json=by_chunk).status_code == 200
@@ -982,6 +982,13 @@ def invoices(client, tickets):
     return {"id": "A", "type": "table.read", "settings": {"workspace": "wf", "table": "invoices"}}
 
 
+def write_by(id, table, **more):
+    """A Table write K, by ``id``."""
+    node = write("K", table, **more)
+    node["settings"]["id"] = id
+    return node
+
+
 def test_an_explode_and_a_gather_take_a_rows_list_through_the_nodes_and_back_in_order(client, invoices):
     # The spam line goes the IF's true way, the others through a Set: the gather has them out of order.
     nodes = [invoices, EXPLODE, LABEL, {"id": "I", "type": "if", "settings": {"condition": "C.label == 'SPAM'"}},
@@ -994,51 +1001,107 @@ def test_an_explode_and_a_gather_take_a_rows_list_through_the_nodes_and_back_in_
     assert counts["E"] == (5, 5, 2) and counts["C"] == (5, 3, 2) and counts["G"] == (3, 2, 0), counts
     assert "lines is empty" in out["nodes"]["E"]["error"]
     item = out["nodes"]["E"]["samples"][0]
-    assert item["E"] == {"item": {"text": "lovely"}, "index": 0, "of": 3} and "lines" not in item
-    assert item["_row"] == "i1#0" and item["_parent"] == "i1" and item["id"] == "i1"
+    assert item["E"] == {"id": "i1#E#0", "parent": "i1", "item": {"text": "lovely"}, "index": 0, "of": 3}
+    assert item["_row"] == "i1#E#0" and item["id"] == "i1" and "lines" not in item
     i1, i2 = out["nodes"]["G"]["samples"]  # i5's one line failed: no row
     assert i1["G"] == {"items": [{"text": "lovely", "label": "POSITIVE"}, {"text": "spam offer", "label": "SPAM"}],
                        "got": 2, "of": 3}
-    assert i1["_row"] == i1["id"] == "i1" and "_parent" not in i1 and "E" not in i1 and "lines" not in i1
+    assert i1["_row"] == i1["id"] == "i1" and "E" not in i1 and "lines" not in i1
     assert i2["G"] == {"items": [{"text": "great", "label": "POSITIVE"}], "got": 1, "of": 1}
 
-    # An invoke answers the gathered row in its parent's place, and no row of it says _parent (or _row).
+    # An invoke answers the gathered row in its parent's place, and each item after, its parent's in E.parent.
     workflow = client.post("/workflows", json=spec(nodes, edges, invokable=True)).json()
     answer = client.post(f"/workflows/{workflow['id']}/invoke", json={"rows": INVOICES[:2]}).json()["rows"]
     assert answer[0]["G"]["got"] == 2 and answer[1]["G"]["items"][0]["label"] == "POSITIVE"
-    assert len(answer) == 2 + 4 and not [r for r in answer if "_parent" in r or "_row" in r], answer
+    assert [r["E"]["parent"] for r in answer[2:]] == [0, 0, 0, 1] and not [r for r in answer if "_row" in r]
 
 
-def test_a_gather_names_an_explode_on_its_way(client, invoices):
+def test_a_gather_takes_an_item_once_however_it_came_and_leaves_out_its_error(client, invoices):
+    # Each item comes twice, by two Sets, and the classifier's failed ones by its error way.
+    marks = [{"id": id, "type": "set", "settings": {"fields": {id: "`true`"}}} for id in ("S", "T")]
+    edges = [edge("A", "E"), edge("E", "C"), edge("C", "S"), edge("C", "T"), edge("S", "G"), edge("T", "G"),
+             edge("C", "G", "error")]
+    out = client.post("/workflows/dry-run", json={"spec": spec([invoices, EXPLODE, LABEL, *marks, GATHER], edges)})
+    gathered = {row["id"]: row for row in out.json()["nodes"]["G"]["samples"]}
+    i1, i5 = gathered["i1"], gathered["i5"]
+    assert (i1["G"]["got"], i1["G"]["of"], i1["S"], i1["T"]) == (3, 3, True, True), i1
+    assert [item["label"] for item in i1["G"]["items"]] == ["POSITIVE", None, "SPAM"]
+    # i5's one item failed: its row says how many came, not the item's error.
+    assert i5["G"]["got"] == 1 and "_error" not in i5 and "_error" not in i1, i5
+
+
+def test_a_gather_names_an_explode_on_its_way_and_sends_other_rows_its_error_way(client, invoices):
     for named, why in (("C", "'C' is no Explode or Split"), ("Z", "'Z' is no Explode or Split")):
         gather = {**GATHER, "settings": {**GATHER["settings"], "explode": named}}
         r = client.post("/workflows", json=spec([invoices, EXPLODE, LABEL, gather],
                                                 [edge("A", "E"), edge("E", "C"), edge("C", "G")]))
         assert r.status_code == 400 and why in r.json()["detail"], r.text
+    gather = {**GATHER, "settings": {"explode": "E", "fields": {"text": "E.item.text"}}}
+    out = client.post("/workflows/dry-run", json={"spec": spec([invoices, EXPLODE, gather], [
+        edge("A", "E"), edge("E", "G"), edge("A", "G")])}).json()["nodes"]["G"]
+    assert (out["rows_out"], out["failed"]) == (3, 5) and "no item of 'E'" in out["error"], out
 
 
-def test_an_explode_refuses_an_item_too_long_a_list_and_a_page_of_too_many(client, invoices, monkeypatch):
-    again = {"id": "F", "type": "explode", "settings": {"list": "E.item.parts"}}
-    assert client.put("/db/wf/invoices/i2", json={"lines": [{"parts": [1, 2]}]}).status_code == 200
+def test_items_of_items_are_gathered_back_a_level_at_a_time(client, tickets):
+    for row in ({"id": "o1", "boxes": [{"parts": ["a", "b"]}, {"parts": ["c"]}], "note": "Word " * 60},
+                {"id": "o2", "boxes": [{"parts": ["d"]}], "note": "Short."}):
+        assert client.put(f"/db/wf/orders/{row['id']}", json=row).status_code == 201
+    orders = {"id": "A", "type": "table.read", "settings": {"workspace": "wf", "table": "orders"}}
+    nodes = [orders, {"id": "E", "type": "explode", "settings": {"list": "boxes"}},
+             {"id": "F", "type": "explode", "settings": {"list": "E.item.parts"}},
+             {"id": "H", "type": "gather", "settings": {"explode": "F", "fields": {"part": "F.item"}}},
+             {"id": "G", "type": "gather", "settings": {"explode": "E", "fields": {"parts": "H.items[*].part"}}}]
+    out = client.post("/workflows/dry-run", json={"spec": spec(nodes, [edge("A", "E"), edge("E", "F"),
+                                                                      edge("F", "H"), edge("H", "G")])}).json()
+    assert out["nodes"]["F"]["samples"][0]["F"]["id"] == "o1#E#0#F#0"
+    o1, o2 = out["nodes"]["G"]["samples"]
+    assert o1["G"] == {"items": [{"parts": ["a", "b"]}, {"parts": ["c"]}], "got": 2, "of": 2}
+    assert o2["G"]["items"] == [{"parts": ["d"]}] and o1["_row"] == "o1"
+    # A chunk is split again, as an item is exploded again.
+    split = [orders, {"id": "S", "type": "split", "settings": {"text": "note", "size": 100, "overlap": 0}},
+             {"id": "T", "type": "split", "settings": {"text": "S.text", "size": 50, "overlap": 0}}]
+    out = client.post("/workflows/dry-run", json={"spec": spec(split, [edge("A", "S"), edge("S", "T")])}).json()
+    assert out["nodes"]["T"]["failed"] == 0 and out["nodes"]["T"]["rows_out"] > out["nodes"]["S"]["rows_out"]
+    assert out["nodes"]["T"]["samples"][0]["T"]["id"] == "o1#S#0#T#0"
+
+
+def test_two_explodes_of_one_row_make_items_of_their_own(client, tickets):
+    assert client.put("/db/wf/two/p", json={"lines": ["a", "b"], "tags": ["x", "y", "z"]}).status_code == 201
+    nodes = [{"id": "A", "type": "table.read", "settings": {"workspace": "wf", "table": "two"}},
+             {"id": "E", "type": "explode", "settings": {"list": "lines"}},
+             {"id": "F", "type": "explode", "settings": {"list": "tags"}}, {"id": "M", "type": "merge"},
+             write_by("_row", "two_items")]
+    edges = [edge("A", "E"), edge("A", "F"), edge("E", "M"), edge("F", "M"), edge("M", "K")]
+    out = client.post("/workflows/dry-run", json={"spec": spec(nodes, edges)}).json()
+    assert out["nodes"]["M"]["rows_out"] == 5 and out["nodes"]["K"]["written"] == 5, out["nodes"]
+
+
+def test_an_explode_refuses_too_long_a_list_and_a_page_of_too_many(client, invoices, monkeypatch):
     out = client.post("/workflows/dry-run", json={"spec": spec(
-        [invoices, {**EXPLODE, "settings": {"list": "lines", "max_items": 2}}, again],
-        [edge("A", "E"), edge("E", "F")])}).json()
+        [invoices, {**EXPLODE, "settings": {"list": "lines", "max_items": 2}}], [edge("A", "E")])}).json()
     assert out["nodes"]["E"]["failed"] == 3 and "more than 2 items" in out["nodes"]["E"]["error"]
-    assert out["nodes"]["F"]["failed"] == 2 and "already: an item is not split or exploded again" in out["nodes"]["F"]["error"]
     monkeypatch.setattr(workflow_nodes, "SPLIT_ROWS", 3)
     r = client.post("/workflows/dry-run", json={"spec": spec([invoices, EXPLODE], [edge("A", "E")])})
     assert r.status_code == 400 and "more than 3 rows" in r.json()["detail"], r.text
 
 
-def test_a_table_write_refuses_two_items_of_a_row_under_one_id(client, invoices):
-    nodes = [invoices, EXPLODE, write("K", "lines", fields={"text": "E.item.text"})]
-    edges = [edge("A", "E"), edge("E", "K")]
-    out = client.post("/workflows/dry-run", json={"spec": spec(nodes, edges)}).json()
-    assert out["nodes"]["K"]["failed"] == 2 and out["nodes"]["K"]["written"] == 3, out["nodes"]["K"]
-    assert "another item of 'i1' has the id 'i1'" in out["nodes"]["K"]["error"]
-    nodes[2]["settings"]["id"] = "_row"
-    out = client.post("/workflows/dry-run", json={"spec": spec(nodes, edges)}).json()
-    assert out["nodes"]["K"]["failed"] == 0 and out["nodes"]["K"]["written"] == 5, out["nodes"]["K"]
+def test_a_table_write_refuses_items_of_one_node_under_one_id_whatever_their_parents(client, invoices):
+    by_all = write_by("'all'", "lines", fields={"text": "E.item.text"})
+    out = client.post("/workflows/dry-run", json={"spec": spec([invoices, EXPLODE, by_all],
+                                                               [edge("A", "E"), edge("E", "K")])}).json()
+    assert (out["nodes"]["K"]["failed"], out["nodes"]["K"]["written"]) == (4, 1), out["nodes"]["K"]
+    assert "another item of 'E' has the id 'all'" in out["nodes"]["K"]["error"] and "E.id" in out["nodes"]["K"]["error"]
+    split = {"id": "S", "type": "split", "settings": {"text": "body", "size": 100, "overlap": 0}}
+    out = client.post("/workflows/dry-run", json={"spec": spec([read(), split, {**by_all, "settings": {
+        **by_all["settings"], "fields": {}}}], [edge("A", "S"), edge("S", "K")])}).json()
+    assert out["nodes"]["K"]["failed"] == len(TICKETS) - 1, out["nodes"]["K"]
+    # A SQL node that keeps the explode's result but not _row: still refused by it, and written by E.id.
+    sql = {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": "SELECT id, E FROM rows"}}
+    for id, failed, written in (("id", 2, 3), ("E.id", 0, 5)):
+        body = spec([invoices, EXPLODE, sql, write_by(id, "lines", fields={"text": "E.item.text"})],
+                    [edge("A", "E"), edge("E", "Q"), edge("Q", "K")])
+        out = client.post("/workflows/dry-run", json={"spec": body}).json()["nodes"]["K"]
+        assert (out["failed"], out["written"]) == (failed, written), out
 
 
 class Embedder(FakeModel):
@@ -1367,8 +1430,7 @@ def test_a_dry_run_into_a_table_not_there_yet_checks_its_rows_as_the_first_write
     assert node["written"] == 0 and node["failed"] == node["rows_in"] > 0 and "id" in node["error"]
 
 
-@pytest.mark.parametrize("field", ["_row", "_parent", "_error"])
-def test_a_set_node_cannot_set_the_workflows_own_fields(client, tickets, field):
-    body = spec([read(), {"id": "S", "type": "set", "settings": {"fields": {field: "body"}}}], [edge("A", "S")])
+def test_a_set_node_cannot_set_the_workflows_own_fields(client, tickets):
+    body = spec([read(), {"id": "S", "type": "set", "settings": {"fields": {"_row": "body"}}}], [edge("A", "S")])
     r = client.post("/workflows", json=body)
-    assert r.status_code == 400 and field in r.json()["detail"], r.text
+    assert r.status_code == 400 and "_row" in r.json()["detail"], r.text

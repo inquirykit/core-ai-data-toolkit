@@ -13,10 +13,10 @@ is one entry here, and spec.py and runner.py stay as they are.
 A row is a JSON object: the source table's row, its key in ``_row``, and
 each node's result under the node's id (``B.label``), read by a JMESPath on
 the row (``B.score > `0.8```); a row an Explode or a Split made holds its
-parent's key in ``_parent``, by which a Gather puts them back together.
-``run`` answers the rows by output name: ``out``, ``true``/``false``, a
-case's number or ``default``, and ``error`` for the rows it could not do,
-each with ``_error`` saying why.
+own id and its parent's key in the node's result, by which a Gather puts
+them back together. ``run`` answers the rows by output name: ``out``,
+``true``/``false``, a case's number or ``default``, and ``error`` for the
+rows it could not do, each with ``_error`` saying why.
 """
 
 import ast
@@ -117,7 +117,7 @@ def reads(expression: str) -> list[tuple[str, str | None]]:
 
 
 def fields_of(row: Row) -> dict[str, Any]:
-    """The row's fields that are not the workflow's own (``_row``, ``_parent``, ``_error``)."""
+    """The row's fields that are not the workflow's own (``_row``, ``_error``)."""
     return {k: v for k, v in row.items() if not k.startswith("_")}
 
 
@@ -499,25 +499,24 @@ def _without(row: Row, path: list[str]) -> Row:
 def _made(step: Step, items: list[Row], path: str, make: Callable[[Row], list[dict[str, Any]]]) -> Outputs:
     """A Split's or an Explode's rows: each of what ``make`` makes of a row (RowFailed for one it cannot) a row of its
     own, its parent's fields but ``path``, which it holds a part of (a text's chunks each carrying it whole would make
-    an invoke's answer, or a Table write, its length times theirs), and under the node's id what it was made of, its
-    index and how many its parent gave (``of``, which a Gather says it got of). Its key is its parent's, ``#`` and its
-    index (for a Merge, an invoke's answer; a Table write by it writes a row split again in place), and ``_parent`` is
-    its parent's key. A row made so is not split or exploded again: a Gather puts back one level."""
+    an invoke's answer, or a Table write, its length times theirs), and under the node's id its ``id`` (its key too:
+    the parent's key, the node's id and its index, so a Table write by it writes a row split again in place, and no
+    other node's items share it), its ``parent``'s key (which a Gather puts it back by, and an invoke's answer ties it
+    to its row with), what it was made of, its ``index`` and how many its parent gave (``of``)."""
     out: list[Row] = []
     failed: list[Row] = []
     for row in items:
         try:
-            if row.get("_parent") is not None:
-                raise RowFailed(f"this row is an item of {row['_parent']!r} already: an item is not split or exploded "
-                                "again")
             made = make(row)
         except RowFailed as e:
             row["_error"] = {"node": step.id, "message": step.told(e)}
             failed.append(row)
             continue
         parent = _without(row, path.split("."))
-        out.extend({**parent, step.id: {**result, "index": index, "of": len(made)}, "_row": f"{row['_row']}#{index}",
-                    "_parent": row["_row"]} for index, result in enumerate(made))
+        for index, result in enumerate(made):
+            key = f"{row['_row']}#{step.id}#{index}"
+            out.append({**parent, step.id: {"id": key, "parent": row["_row"], **result, "index": index,
+                                            "of": len(made)}, "_row": key})
         if len(out) > SPLIT_ROWS:
             raise NodeFailed(step.id, f"The page gives more than {SPLIT_ROWS:,} rows: lower the workflow's page_size")
     return {"out": out, "error": failed}
@@ -536,7 +535,7 @@ def _split_page(step: Step, items: list[Row]) -> Outputs:
         if len(found) > s.max_chunks:
             raise RowFailed(f"{s.text} gives more than {s.max_chunks} chunks of {s.size} characters: raise "
                             "max_chunks or the size")
-        return [{"id": f"{row['_row']}#{index}", "start": at, "text": piece} for index, (at, piece) in enumerate(found)]
+        return [{"start": at, "text": piece} for at, piece in found]
 
     return _made(step, items, s.text, cut)
 
@@ -593,23 +592,25 @@ async def _check_gather(step: Step) -> None:
 
 @on_thread
 def _gather(step: Step, items: list[Row]) -> Outputs:
-    """One row of each parent the page's items are of: its first item's fields but the explode's result, and under
-    the node's id each item's ``fields`` in its order, how many it ``got`` and how many its parent gave (``of``). A
-    parent none of whose items came gives none."""
+    """One row of each parent the page's items are of, by the explode's result (which a SQL node or a Script keeps
+    where it may drop ``_row``): its first item's fields but that result and an error, and under the node's id each
+    item's ``fields`` in its order, how many it ``got`` and how many its parent gave (``of``). A parent none of whose
+    items came gives none."""
     s = step.settings
     failed: list[Row] = []
     parents: dict[Any, dict[Any, Row]] = {}
     for row in items:
-        if row.get("_parent") is None or not isinstance(row.get(s.explode), dict):
+        made = row.get(s.explode)
+        if not isinstance(made, dict) or "parent" not in made:
             row["_error"] = {"node": step.id, "message": f"this row is no item of {s.explode!r}"}
             failed.append(row)
             continue
         # An item that came two ways is merged, as a Merge would.
-        parents.setdefault(row["_parent"], {}).setdefault(row["_row"], {}).update(row)
+        parents.setdefault(made["parent"], {}).setdefault(made.get("id"), {}).update(row)
     out: list[Row] = []
-    for key, by_row in parents.items():
-        got = sorted(by_row.values(), key=lambda item: item[s.explode].get("index", 0))
-        first = {k: v for k, v in got[0].items() if k not in (s.explode, "_parent")}
+    for key, by_id in parents.items():
+        got = sorted(by_id.values(), key=lambda item: item[s.explode].get("index", 0))
+        first = {k: v for k, v in got[0].items() if k not in (s.explode, "_error")}
         out.append({**first, "_row": key, step.id: {
             "items": [{name: search(path, item) for name, path in s.fields.items()} for item in got],
             "got": len(got), "of": got[0][s.explode].get("of")}})
@@ -713,10 +714,9 @@ class SetNode(Settings):
     @field_validator("fields")
     @classmethod
     def _not_the_workflows(cls, value: dict[str, str]) -> dict[str, str]:
-        own = [name for name in value if name in ("_row", "_parent", "_error")]
+        own = [name for name in value if name in ("_row", "_error")]
         if own:
-            raise ValueError(f"{', '.join(own)}: the workflow's own, which keeps a row's place, its parent's and its "
-                             "error")
+            raise ValueError(f"{', '.join(own)}: the workflow's own, which keeps a row's place and its error")
         return value
 
 
@@ -789,8 +789,7 @@ class ScriptNode(Settings):
                                                             "the node's id, or {\"_error\": why} (that key alone) for a "
                                                             "row it could not do; page: the rows it gives go on in place "
                                                             "of those (a row keeps its place, for a Merge or an invoke, "
-                                                            "by keeping _row, and an item its parent's by keeping "
-                                                            "_parent), and one with _error saying why goes to "
+                                                            "by keeping _row), and one with _error saying why goes to "
                                                             "the error output. An _error null or empty is no error")
     params: dict[str, Any] = Field(default_factory=dict, description="A JSON object run gets as params with each page")
     fields: list[str] = Field(default_factory=list, description="The fields of the row the code gets; none: every "
@@ -871,7 +870,7 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
     s, host = step.settings, step.runner.scripts
     keep = s.mode == "page"
     sent = [{**({f: row.get(f) for f in s.fields} if s.fields else fields_of(row)),
-             **({k: row[k] for k in ("_row", "_parent") if k in row} if keep else {})} for row in items]
+             **({"_row": row["_row"]} if keep else {})} for row in items]
     harness = await step.scope.keep(s.env, lambda: host.start(s.env, s.timeout_s))
     await harness.load(step.id, s.code, s.timeout_s)
     asked, read = 0, 0
@@ -994,10 +993,11 @@ async def _check_write(step: Step) -> None:
 
 def _docs(step: Step, items: list[Row]) -> tuple[list[tuple[Row, Row]], list[Row]]:
     """The rows a Table write writes, each with what it writes of it, and those it cannot: with no id, or another
-    item of one row (a Split's chunk, an Explode's item) by the id of one before it in the page, which it would be
-    written over (items written by their row's id, not their own). Rows of one id otherwise are merged, as two ways of
-    one row, or many rows kept as one, are meant to be."""
+    item of a Split or an Explode by the id of one before it in the page, which it would be written over (items
+    written by their row's id, or another they share, not their own). Rows of one id otherwise are merged, as two ways
+    of one row, or many rows kept as one, are meant to be."""
     s = step.settings
+    makers = [id for id, node in step.graph.nodes.items() if node.type in ("split", "explode")]
     docs: list[tuple[Row, Row]] = []
     failed: list[Row] = []
     first: dict[str, Row] = {}
@@ -1008,10 +1008,11 @@ def _docs(step: Step, items: list[Row]) -> tuple[list[tuple[Row, Row]], list[Row
             failed.append(row)
             continue
         before = first.setdefault(str(row_id), row)
-        parent = row.get("_parent")
-        if parent is not None and before.get("_parent") == parent and before["_row"] != row["_row"]:
-            row["_error"] = {"node": step.id, "message": f"another item of {parent!r} has the id {row_id!r}: write the "
-                                                         "items by their own (_row)"}
+        maker = next((id for id in makers if isinstance(row.get(id), dict) and isinstance(before.get(id), dict)
+                      and row[id].get("id") != before[id].get("id")), None)
+        if maker is not None:
+            row["_error"] = {"node": step.id, "message": f"another item of {maker!r} has the id {row_id!r}: write the "
+                                                         f"items by their own ({maker}.id)"}
             failed.append(row)
             continue
         doc = {name: search(path, row) for name, path in s.fields.items()} if s.fields else fields_of(row)
@@ -1035,16 +1036,17 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              expressions=lambda s: [s.file],
              description="Read the bucket file the row names; its content goes under the node's id"),
     NodeType(type="split", label="Split", settings=SplitNode, run=_split, result=True,
-             gives=lambda s: ["id", "index", "of", "start", "text"], outputs=lambda s: ["out", "error"],
+             gives=lambda s: ["id", "parent", "index", "of", "start", "text"], outputs=lambda s: ["out", "error"],
              expressions=lambda s: [s.text],
              description="Cut a text into chunks, each a row of its own: the row's fields but that text, and under "
-                         "the node's id the chunk's id, index, how many chunks the text gave (of), start and text; a "
-                         "Table write by its id writes a text split again in place"),
+                         "the node's id the chunk's id, its row's key (parent), index, how many chunks the text gave "
+                         "(of), start and text; a Table write by its id writes a text split again in place"),
     NodeType(type="explode", label="Explode", settings=ExplodeNode, run=_explode, result=True,
-             gives=lambda s: ["item", "index", "of"], outputs=lambda s: ["out", "error"],
+             gives=lambda s: ["id", "parent", "item", "index", "of"], outputs=lambda s: ["out", "error"],
              expressions=lambda s: [s.list],
              description="Make each item of a list a row of its own: the row's fields but that list, and under the "
-                         "node's id the item, its index and how many the list held (of); a Gather puts them back"),
+                         "node's id the item's id, its row's key (parent), the item, its index and how many the list "
+                         "held (of); a Gather puts them back"),
     NodeType(type="gather", label="Gather", settings=GatherNode, run=_gather, check=_check_gather, result=True,
              gives=lambda s: ["items", "got", "of"], outputs=lambda s: ["out", "error"],
              expressions=lambda s: list(s.fields.values()),

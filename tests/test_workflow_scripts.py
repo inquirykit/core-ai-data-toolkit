@@ -248,15 +248,6 @@ def test_page_mode_rows_go_on_in_place_of_the_pages(client, host, tickets):
     assert not host.live
 
 
-def test_page_mode_gets_an_items_parent_and_a_row_it_keeps_keeps_it(client, host, tickets):
-    body = spec("def run(rows):\n    return [{**r, 'saw': r['_parent']} for r in rows]", mode="page", fields=["body"])
-    body["nodes"][1:1] = [{"id": "P", "type": "set", "settings": {"fields": {"parts": "[body]"}}},
-                          {"id": "E", "type": "explode", "settings": {"list": "parts"}}]
-    body["edges"] = [{"source": a, "output": "out", "target": b} for a, b in (("A", "P"), ("P", "E"), ("E", "S"))]
-    row = dry_run(client, body).json()["nodes"]["S"]["samples"][0]
-    assert row["saw"] == row["_parent"] == "1" and row["_row"] == "1#0", row
-
-
 def test_an_error_says_the_line_of_the_code(client, host, tickets):
     r = dry_run(client, spec("def run(rows):\n    return [1 / 0 for r in rows]"))
     assert r.status_code == 400 and "line 2: ZeroDivisionError" in r.json()["detail"]

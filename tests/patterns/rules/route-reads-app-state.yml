@@ -1,0 +1,7 @@
+id: route-reads-app-state
+language: python
+files: ["src/api/*_routes.py"]
+message: Take the service through api/deps.py's Annotated types; a route that must read app.state says why.
+severity: error
+rule:
+  pattern: $R.app.state

@@ -1,0 +1,8 @@
+id: write-row-in-loop
+valid:
+  - store.write_rows(workspace, table, rows)
+  - store.write_row(workspace, table, row)
+invalid:
+  - |
+    for row in rows:
+        store.write_row(workspace, table, row)

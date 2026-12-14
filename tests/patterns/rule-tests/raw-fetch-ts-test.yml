@@ -1,0 +1,5 @@
+id: raw-fetch-ts
+valid:
+  - void query.refetch();
+invalid:
+  - export const load = () => fetch("/tasks");

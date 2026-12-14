@@ -1,0 +1,17 @@
+id: raw-fetch
+language: tsx
+files: ["frontend/src/**/*.tsx"]
+ignores: ["frontend/src/**/*.test.tsx"]
+message: Call the API through the typed client (shared/api.ts), so tsc checks the path and the reply.
+severity: error
+rule:
+  pattern: fetch($$$)
+---
+id: raw-fetch-ts
+language: typescript
+files: ["frontend/src/**/*.ts"]
+ignores: ["frontend/src/**/*.test.ts", "frontend/src/shared/api-schema.d.ts"]
+message: Call the API through the typed client (shared/api.ts), so tsc checks the path and the reply.
+severity: error
+rule:
+  pattern: fetch($$$)

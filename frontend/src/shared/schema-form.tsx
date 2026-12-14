@@ -62,6 +62,8 @@ export function useApiSchema(name: string): { schema: RJSFSchema | null; error: 
   const doc = useQuery({
     queryKey: ["openapi.json"],
     queryFn: async ({ signal }) => {
+      // The schema document itself, which is no route of the typed client.
+      // ast-grep-ignore: raw-fetch
       const response = await fetch("/openapi.json", { signal });
       if (!response.ok) throw new Error(`Could not read the API's schema (HTTP ${response.status})`);
       return (await response.json()) as RJSFSchema;

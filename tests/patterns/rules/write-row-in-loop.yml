@@ -1,0 +1,12 @@
+id: write-row-in-loop
+language: python
+files: ["src/**"]
+message: One write_rows call is one statement; write_row in a loop costs a statement (about 1.5 ms) a row.
+severity: error
+rule:
+  pattern: $S.write_row($$$)
+  inside:
+    any:
+      - kind: for_statement
+      - kind: while_statement
+    stopBy: end

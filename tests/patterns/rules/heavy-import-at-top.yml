@@ -1,0 +1,12 @@
+id: heavy-import-at-top
+language: python
+files: ["src/models/**", "src/jobs/**"]
+message: Every model and job file is imported at first use; import heavy libraries inside load(), predict() or run().
+severity: error
+rule:
+  any:
+    - kind: import_statement
+    - kind: import_from_statement
+  inside:
+    kind: module
+  regex: ^(import|from) (torch|torchvision|transformers|sentence_transformers|accelerate|datasets|huggingface_hub|autogluon|sklearn|numpy|pandas|polars|PIL|onnxruntime|mlx|mlx_lm|vegaml|strands_decider)\b

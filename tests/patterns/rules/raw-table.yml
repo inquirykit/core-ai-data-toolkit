@@ -1,0 +1,14 @@
+id: raw-table
+language: tsx
+files: ["frontend/src/**/*.tsx"]
+ignores:
+  - frontend/src/components/ui/**
+  # Its confusion matrix is a matrix of counts, not a list of rows. (JSX children take no ast-grep-ignore comment.)
+  - frontend/src/admin/evals/EvalsReport.tsx
+message: List rows with DataGrid (shared/grid.tsx); a table that is not a list of rows says why.
+severity: error
+rule:
+  kind: jsx_opening_element
+  has:
+    field: name
+    regex: ^table$

@@ -60,6 +60,8 @@ class SetupRequest(SetupCode):
 def _check_code(request: Request, code: str) -> None:
     if not Config.needs_setup():
         raise Conflict("This instance is already set up")
+    # The setup code is no service: create_app() makes it at startup, and a finished setup clears it.
+    # ast-grep-ignore: route-reads-app-state
     expected = request.app.state.setup_code
     if not expected or not secrets.compare_digest(code.encode(), expected.encode()):
         raise Forbidden("Wrong setup code: use the one in the server log")
@@ -92,6 +94,7 @@ async def complete_setup(request: Request, body: SetupRequest):
     if body.cors_origins != Config.CORS_ORIGINS:
         notes.append("Restart the server for the browser access (CORS) setting to take effect.")
     Config.apply({k: v for k, v in values.items() if k != "CORS_ORIGINS"})
+    # ast-grep-ignore: route-reads-app-state
     request.app.state.setup_code = None
     logger.info("Setup complete; settings written to %s", Config.ENV_FILE)
     return {"env_file": str(Config.ENV_FILE), "restart_required": bool(notes), "notes": notes}
@@ -103,6 +106,7 @@ async def skip_setup(request: Request, body: SetupCode):
     _check_code(request, body.code)
     await write_settings({"SETUP_WIZARD": "false"})
     Config.apply({"SETUP_WIZARD": "false"})
+    # ast-grep-ignore: route-reads-app-state
     request.app.state.setup_code = None
     logger.info("Setup skipped; SETUP_WIZARD=false written to %s", Config.ENV_FILE)
     return {"env_file": str(Config.ENV_FILE)}

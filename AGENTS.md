@@ -255,6 +255,7 @@ These tests guard the structure. When one fails, fix the code, not the test:
 | `tests/test_paging.py` | a GET answering a list takes no `limit` and `cursor` and is not named as small or still to page |
 | `tests/test_docs.py` | a route has no docstring, a router no row in `STRUCTURE.md`'s API table, a folder of source files no line in its map, or a task no row in its Tasks table |
 | `tests/test_errors.py` | a refusal lost its status |
+| `tests/test_patterns.py` | code breaks a rule in `tests/patterns/rules/` (an `HTTPException`, an `@app.middleware`, a route reading `app.state`, a heavy import at the top of a model or job file, `write_row` in a loop, a raw `fetch` or `<table>` in the pages), or a rule misses its own samples. A deliberate exception says why, then `# ast-grep-ignore: <rule>` |
 | `tests/conftest.py` | any test makes a database call on the event loop (a thread running one opens a cursor), or leaves an environment variable changed |
 | `npm run typecheck` | a menu entry lacks its view, a task category lacks its tab, a call names a path the API lacks |
 | `npm run test:e2e` | a page, an /admin section in the menu or Settings' tabs, a playground tab, or a kind of page of the Data section (`PAGE_SAMPLES`) fails to open, throws, logs an error or gets a 5xx |

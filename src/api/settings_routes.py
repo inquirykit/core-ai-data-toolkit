@@ -94,6 +94,7 @@ async def change_config(store: deps.Monitoring, manager: deps.Manager, body: Con
 def _restarter(request: Request):
     # From app.state, not deps: main.py puts it there when it runs the server itself, which a test client, a reloader
     # (RELOAD) or a server started some other way does not.
+    # ast-grep-ignore: route-reads-app-state
     return getattr(request.app.state, "restart", None)
 
 

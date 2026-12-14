@@ -1,0 +1,5 @@
+# ast-grep: the AGENTS.md rules a pattern can check, run by tests/test_patterns.py. A deliberate exception says why
+# in a comment, then `# ast-grep-ignore: <rule id>` on the line above it.
+ruleDirs: [tests/patterns/rules]
+testConfigs:
+  - testDir: tests/patterns/rule-tests

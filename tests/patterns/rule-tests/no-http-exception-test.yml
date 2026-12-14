@@ -1,0 +1,6 @@
+id: no-http-exception
+valid:
+  - raise NotFound("no such table")
+invalid:
+  - raise HTTPException(status_code=404)
+  - raise fastapi.HTTPException(404)

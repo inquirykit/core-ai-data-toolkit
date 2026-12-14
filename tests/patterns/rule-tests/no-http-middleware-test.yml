@@ -1,0 +1,9 @@
+id: no-http-middleware
+valid:
+  - |
+    @router.get("/x")
+    async def x(): ...
+invalid:
+  - |
+    @app.middleware("http")
+    async def timing(request, call_next): ...

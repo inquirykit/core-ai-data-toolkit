@@ -1,0 +1,7 @@
+id: raw-fetch
+valid:
+  - |
+    const { data } = client.useQuery("get", "/jobs/{id}", { params: { path: { id } } });
+  - refetch();
+invalid:
+  - const r = await fetch("/jobs");

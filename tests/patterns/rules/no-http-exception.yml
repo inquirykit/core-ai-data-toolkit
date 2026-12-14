@@ -1,0 +1,9 @@
+id: no-http-exception
+language: python
+files: ["src/**"]
+message: Raise a refusal from core/errors.py (Refused, NotFound, Conflict, ...); api/app.py answers it with its status.
+severity: error
+rule:
+  any:
+    - pattern: raise HTTPException($$$)
+    - pattern: raise $M.HTTPException($$$)

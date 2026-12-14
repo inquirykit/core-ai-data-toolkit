@@ -1,0 +1,8 @@
+id: no-http-middleware
+language: python
+files: ["src/**"]
+message: Each @app.middleware("http") costs about 0.25 ms a request; work on every request goes in api/app.py's Requests.
+severity: error
+rule:
+  kind: decorator
+  pattern: "@$APP.middleware($$$)"

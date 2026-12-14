@@ -1,0 +1,12 @@
+id: heavy-import-at-top
+valid:
+  - |
+    from typing import Any
+    def load(self):
+        import torch
+  - |
+    import torchmetrics_lite
+invalid:
+  - import torch
+  - from transformers import AutoModel
+  - import numpy as np

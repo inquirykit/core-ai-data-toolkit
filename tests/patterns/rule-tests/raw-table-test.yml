@@ -1,0 +1,5 @@
+id: raw-table
+valid:
+  - const A = () => <DataGrid rows={rows} />;
+invalid:
+  - const A = () => <table><tbody /></table>;

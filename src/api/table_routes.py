@@ -54,14 +54,13 @@ from . import responses
 from .uploads import said_length, streamed_body
 
 
-async def admin_for_kept(request: Request) -> None:
+async def admin_for_kept(request: Request, tables: deps.Tables) -> None:
     """The service's own workspaces (evals, the playground...) and kept tables (evidence's) hold its data: reading
     them here needs the admin key (so does one the database marks as a store's that this run does not have). The
     table store refuses their writes, which change through their own APIs, so a write with the admin key gets 403
     there. The file routes (api/file_routes.py) take it too, so a bucket's files are under the same rules as its
     rows."""
     workspace = request.path_params.get("workspace")
-    tables = request.app.state.tables
     if workspace is None:
         return
     # The table a route reads: its path's (a bucket's, for the file routes), or the graph view's _table.

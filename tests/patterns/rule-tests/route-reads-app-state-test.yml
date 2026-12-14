@@ -1,0 +1,8 @@
+id: route-reads-app-state
+valid:
+  - |
+    async def rows(tables: deps.Tables): ...
+invalid:
+  - |
+    async def rows(request: Request):
+        tables = request.app.state.tables

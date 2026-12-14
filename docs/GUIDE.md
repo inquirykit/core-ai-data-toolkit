@@ -2176,8 +2176,9 @@ start no program and reach no system service, the clipboard included; on Linux
 a program it starts is held the same way as the script. It gets none of the
 service's environment, so no key. Where the sandbox cannot be applied (no
 `nono-py` in the environment, a Linux kernel without Landlock) the node answers
-503 and the code never runs. A file it writes stops at 1 GB, but the sandbox
-does not bound memory or CPU: `SCRIPT_PROCESSES`
+503 and the code never runs. A file it writes stops at 1 GB, the log of its
+prints too (past that, a print fails), but the sandbox does not bound memory
+or CPU: `SCRIPT_PROCESSES`
 (4) caps the processes at once, and on macOS nothing else bounds what they
 use. Each Script node holds one for its whole run, so a workflow with more
 Script nodes than that is refused. The process is ended with its whole process

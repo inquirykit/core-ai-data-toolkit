@@ -217,7 +217,7 @@ comes from its `category`. Where an operator would want to change it, make it ed
 
 ```sh
 make test                                  # pytest on every core, then vitest; no model downloads, no torch needed
-make lint                                  # ruff, pyright on api/app.py, then tsc
+make lint                                  # ruff, pyright on the Makefile's TYPED, then tsc
 uv run --frozen pytest -m 'not schemathesis' -q   # quicker; --frozen keeps uv.lock as it is
 cd frontend && npm run gen:api             # after any API change: frontend/openapi.json and api-schema.d.ts
 cd frontend && npm run build               # the pages the service serves (api/static/)
@@ -233,9 +233,10 @@ model server entries), and `FakeModel` starts each test reset. A test that waits
 fixture, a database of its own. `make test` spreads the test files over processes, a file's tests in one, after
 any other files: a test checks what it made, not that nothing else is there, and leaves `os.environ` as it found it.
 
-Python's type hints are documentation, but for `api/app.py`, the composition root, which pyright checks (`make lint`):
-every service `create_app()` hands to another must fit the parameter or port it fills. The frontend is type-checked
-whole (`tsc`).
+Python's type hints are documentation, but for what pyright checks (`make lint`, the Makefile's `TYPED`). In `api/app.py`,
+the composition root, every service `create_app()` hands to another must fit the parameter or port it fills; the
+packages in `TYPED` are those that pass clean, and one joins once it does (`scripts/bloat_report.py` counts the rest).
+The frontend is type-checked whole (`tsc`).
 
 These tests guard the structure. When one fails, fix the code, not the test:
 

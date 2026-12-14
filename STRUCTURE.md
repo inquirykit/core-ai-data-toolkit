@@ -123,7 +123,7 @@ scripts/setup_job_env.sh autogluon
 
 # Unit tests (no model downloads, no torch needed)
 make test                    # uv run pytest on every core, then the frontend's vitest
-make lint                    # uv run ruff check, pyright on api/app.py, then the frontend's tsc
+make lint                    # uv run ruff check, pyright on the Makefile's TYPED, then the frontend's tsc
 (cd frontend && npm run test:e2e)   # build the pages and open each in a browser (Playwright; npx playwright install chromium once)
 ```
 

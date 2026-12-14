@@ -26,6 +26,15 @@ RADON = "radon@6.0.1"
 DEPTRY = "deptry@0.23.0"
 JSCPD = "jscpd@4.0.5"
 KNIP = "knip@5"
+PYRIGHT = "pyright==1.1.414"
+OXLINT = "oxlint@1.98.0"
+# pyright's rules whose hits here are the repo's own patterns, not faults: Literal[TYPES] made from a tuple, and
+# attributes that start as None and are set before use.
+PYRIGHT_EXPECTED = {"reportInvalidTypeForm", "reportOptionalMemberAccess", "reportOptionalSubscript"}
+# What tsc cannot see in the pages: a hook's missing dependency, state set in an effect, a ref read during render,
+# an impure render, a value changed in place.
+REACT_RULES = ("react-hooks/exhaustive-deps", "react/set-state-in-effect", "react/refs", "react/purity",
+               "react/immutability")
 # Uses vulture cannot see: routes, registered models, jobs and tasks, and Pydantic's validators are reached by name.
 CALLED_BY_NAME = "@router.*,@admin_router.*,@app.*,@register*,@*.get,@*.post,@*.put,@*.delete,@*_validator,@*_serializer"
 
@@ -69,6 +78,33 @@ def complex_functions(top: int) -> list[str]:
             rows.append((b["complexity"], f"| {path}:{b['lineno']} | {name} | {b['complexity']} | {b['rank']} |"))
     rows.sort(reverse=True)
     return ["| where | function | complexity | grade |", "|---|---|---|---|", *[r for _, r in rows[:top]]]
+
+
+def type_errors(top: int) -> list[str]:
+    """pyright's errors in src/, the packages with the fewest first: those are nearest to joining the Makefile's TYPED."""
+    python = ROOT / ".venv" / "bin" / "python"
+    if not python.exists():
+        raise RuntimeError("no .venv here: run it from the main checkout")
+    out = json.loads(run(["uvx", "-q", PYRIGHT, "--pythonpath", str(python), "--outputjson", "src"]))
+    errors = [d for d in out["generalDiagnostics"]
+              if d["severity"] == "error" and d.get("rule") not in PYRIGHT_EXPECTED]
+    package = Counter(Path(d["file"]).relative_to(ROOT / "src").parts[0] for d in errors)
+    errors.sort(key=lambda d: (package[Path(d["file"]).relative_to(ROOT / "src").parts[0]], d["file"]))
+    head = ", ".join(f"{name} {n}" for name, n in sorted(package.items(), key=lambda kv: kv[1]))
+    rows = [f"- {Path(d['file']).relative_to(ROOT)}:{d['range']['start']['line'] + 1}: {d.get('rule', '')}: "
+            f"{d['message'].splitlines()[0]}" for d in errors[:top]]
+    return [f"{len(errors)} errors, by package: {head}.", "", *rows] + more(len(errors), top)
+
+
+def react_rules(top: int) -> list[str]:
+    """oxlint's REACT_RULES over the pages."""
+    flags = [arg for rule in REACT_RULES for arg in ("-D", rule)]
+    out = run(["npx", "-y", OXLINT, "-A", "all", "--react-plugin", *flags, "-f", "json", "src"], cwd=ROOT / "frontend")
+    hits = json.loads(out)["diagnostics"]
+    rows = [f"- frontend/{h['filename']}:{h['labels'][0]['span'].get('line', '?')}: {h['code']}: {h['message']}"
+            for h in hits[:top]]
+    return [f"{len(hits)} hits: " + ", ".join(f"{c} {n}" for c, n in Counter(h["code"] for h in hits).most_common()),
+            "", *rows] + more(len(hits), top)
 
 
 def unused_python(top: int) -> list[str]:
@@ -119,6 +155,8 @@ def main() -> None:
     sections = [
         ("Hotspots (changes × lines)", lambda: hotspots(a.top, a.since)),
         ("Complex Python functions", lambda: complex_functions(a.top)),
+        ("Type errors outside the Makefile's TYPED (pyright)", lambda: type_errors(a.top)),
+        ("React rules (oxlint)", lambda: react_rules(a.top)),
         ("Unused Python code (vulture)", lambda: unused_python(a.top)),
         ("Unused frontend code (knip)", lambda: unused_frontend(a.top)),
         ("Duplicated blocks (jscpd)", lambda: duplicates(a.top)),

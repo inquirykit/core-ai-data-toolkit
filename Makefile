@@ -3,6 +3,8 @@
 .DEFAULT_GOAL := help
 # Podman: make up COMPOSE="podman compose"
 COMPOSE ?= docker compose
+# What pyright checks: the wiring, and the packages that pass it clean. A package joins once it does.
+TYPED := src/api/app.py src/alerts src/buckets src/monitoring
 
 help:  ## List these commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -26,9 +28,9 @@ test:  ## Unit tests, Python and frontend (no model downloads, no torch needed)
 	uv run pytest -n auto --dist loadfile --no-loadscope-reorder
 	cd frontend && npm test
 
-lint:  ## Unused imports and variables, undefined names (ruff); the wiring's types (pyright on src/api/app.py); the frontend's types (tsc)
+lint:  ## Unused imports and variables, undefined names (ruff); the wiring's types (pyright on TYPED); the frontend's types (tsc)
 	uv run ruff check .
-	uvx pyright==1.1.414 --pythonpath "$$(uv run python -c 'import sys; print(sys.executable)')" src/api/app.py
+	uvx pyright==1.1.414 --pythonpath "$$(uv run python -c 'import sys; print(sys.executable)')" $(TYPED)
 	cd frontend && npm run typecheck
 
 lock:  ## After editing pyproject.toml: refresh uv.lock and the requirements files the image installs (CPU, CUDA)

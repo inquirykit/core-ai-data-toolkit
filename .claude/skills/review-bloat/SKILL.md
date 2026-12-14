@@ -1,6 +1,6 @@
 ---
 name: review-bloat
-description: Review the code for bloat (dead code, duplication, needless complexity, scale traps) from a tool-ranked report, read by reviewer subagents, merged into one short list. Proposes; changes nothing.
+description: Review the code for bloat and quality (dead code, duplication, needless complexity, type errors, React faults, scale traps) from a tool-ranked report, read by reviewer subagents, merged into one short list. Proposes; changes nothing.
 argument-hint: "[path prefix, or 'diff' for the branch's changes]"
 disable-model-invocation: true
 ---
@@ -44,6 +44,9 @@ One Agent per group, `model: "fable"`, all in one message. Each brief carries it
 - An "unused" candidate is confirmed by `grep -rnw <name> src tests frontend/src frontend/e2e main.py scripts`
   before it is reported. vulture and knip miss uses by name: routes, `@register`, `BaseModel` hooks, framework
   overrides (`HTMLParser.handle_*`, httpx `auth_flow`), lazy imports.
+- A type error or a React hit is a fault only once read: report the real ones (a None that can reach the call, a
+  hook reading a value it does not list), and for a package one or two errors from clean, the fix that lets it join
+  the Makefile's `TYPED`.
 - Ask of each: can it be deleted, merged with its twin, or written with fewer branches, with every test still
   passing? Size alone is not a finding: AGENTS.md's structure and `$SCRATCH/decided.md` stand.
 - Scale: report only what is seen in the code read: a statement per row where one set-based statement would do, a

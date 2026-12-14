@@ -183,7 +183,7 @@ models may take), and `PRELOAD_MODELS`.
 ```bash
 make dev        # run with auto-reload
 make test       # Python and frontend tests (no model downloads, no torch needed)
-make lint       # ruff, pyright on the wiring (api/app.py), and the frontend's type check
+make lint       # ruff, pyright on the wiring (api/app.py) and the packages the Makefile's TYPED names, and the frontend's type check
 cd frontend && npm run dev   # the pages with hot reload, calling the API on :8000
 ```
 

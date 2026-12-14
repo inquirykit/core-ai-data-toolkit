@@ -66,7 +66,7 @@ make install    # uv sync (Python deps from uv.lock into .venv) + build the page
 make run        # python main.py; then open the setup link it logs
 make dev        # the same with auto-reload
 make test       # unit tests, Python and frontend (no model downloads, no torch needed)
-make lint       # ruff (unused imports and variables, undefined names), pyright on api/app.py, and the frontend's tsc
+make lint       # ruff (unused imports and variables, undefined names), pyright on api/app.py and the Makefile's TYPED, and the frontend's tsc
 ```
 
 On Linux, uv installs torch's CPU build. With an NVIDIA GPU, leave out the

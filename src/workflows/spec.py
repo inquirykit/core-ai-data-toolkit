@@ -108,7 +108,8 @@ class Graph:
                 if node.type == "table.write" and (into.workspace, into.table) == (read.workspace, read.table):
                     raise Refused(f"Node {id!r} writes to {read.table}, which is read for its new rows only: each "
                                   "run would read back the rows the last one wrote and do them again. Write to "
-                                  "another table, or read every row and let an IF pass only the rows not done yet")
+                                  "another table, or read every row (not only_new) with a filter that leaves out "
+                                  "the rows done, such as label: null")
         self.order = self._ordered()
         unreached = [id for id in self.nodes if id != self.source and not self.into[id]]
         if unreached:

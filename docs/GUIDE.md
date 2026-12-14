@@ -2206,6 +2206,26 @@ it has (`B.lable` of a classifier is refused, saying it gives `label`,
 cannot write into its own table: each run would read back what the last one
 wrote. A node's panel in the editor lists what it can read.
 
+To tag a table in place, read it with `filters` instead: a /db list's
+filters (`"label": null`, `"score:lt": 0.5`, `"lang:in": ["en", "de"]`), all of
+which must hold, applied in the table's own query. So each run reads only the
+rows with no label yet, and the rows it labels never come back:
+
+```bash
+POST /workflows {"name": "Label tickets", "trigger": {"interval_s": 3600},
+  "nodes": [
+    {"id": "A", "type": "table.read", "settings": {"workspace": "support", "table": "tickets", "filters": {"label": null}}},
+    {"id": "B", "type": "task", "settings": {"task": "text-classification", "model": "distilbert-base-uncased-finetuned-sst-2-english",
+                                             "inputs": {"text": "body"}}},
+    {"id": "K", "type": "table.write", "settings": {"workspace": "support", "table": "tickets", "fields": {"label": "B.label"}}},
+    {"id": "F", "type": "table.write", "settings": {"workspace": "support", "table": "tickets", "fields": {"label": "'FAILED'"}}}],
+  "edges": [{"source": "A", "target": "B"}, {"source": "B", "target": "K"}, {"source": "B", "output": "error", "target": "F"}]}
+```
+
+A row the Task fails would else keep no label and be tried by every run: `F`
+marks it. A dry run reads by the filters too; an invoke takes the rows it is
+given.
+
 #### Scripts in workflows
 
 A Script node runs Python you write on each page of rows: a polars transform,

@@ -1,9 +1,10 @@
 """
 Runs workflows: a kind of task (tasks/runner.py), one page of rows at a time.
 
-A run reads its source table a page (``page_size`` rows) at a time, oldest
-write first, up to the table's newest write when it started, so the rows it
-writes to that table itself are not read again in the same run. So a row
+A run reads its source table a page (``page_size`` rows) at a time, the rows
+its filters select (in the read's own query), oldest write first, up to the
+table's newest write when it started, so the rows it writes to that table
+itself are not read again in the same run. So a row
 written while it runs, an edit of one it has not read yet too, is left for the
 next run. Each page goes through the graph in memory, the nodes in order
 (spec.py), each doing what its type does (nodes.py).
@@ -338,7 +339,8 @@ class WorkflowRunner:
         try:
             while True:
                 rows, last = await self.tables.written_after(source.workspace, source.table, state["cursor"],
-                                                             state["upto"], graph.spec.page_size)
+                                                             state["upto"], graph.spec.page_size,
+                                                             list(source.filters.items()))
                 if not rows:
                     break
                 try:
@@ -372,7 +374,8 @@ class WorkflowRunner:
             graph = await self.check(spec)
             await self._source_there(graph)
             source = graph.settings[graph.source]
-            rows, _ = await self.tables.written_after(source.workspace, source.table, 0, None, min(limit, DRY_RUN_ROWS))
+            rows, _ = await self.tables.written_after(source.workspace, source.table, 0, None, min(limit, DRY_RUN_ROWS),
+                                                      list(source.filters.items()))
             scope = Scope()
             try:
                 counts = await self._page(graph, _keyed(rows), write=False, samples=SAMPLES, scope=scope)

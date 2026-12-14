@@ -605,21 +605,24 @@ class Rows(Workspaces):
         """The row, whole, with what its ``expand`` paths reach (refs.py)."""
         return await self._run(self._get_expanded, workspace, table, row_id, expand)
 
-    def _written_after(self, workspace: str, table: str, after: int, upto: int | None, limit: int
-                       ) -> tuple[builtins.list[dict[str, Any]], int]:
-        """Up to ``limit`` rows (without their vector) last written after write number ``after`` and, with ``upto``,
-        no later than it, oldest write first, and the number of the last one (``after`` when none). A reader that
-        keeps the number reads every row once, and again only once it is written again (a workflow's run)."""
+    def _written_after(self, workspace: str, table: str, after: int, upto: int | None, limit: int,
+                       filters: Filters = ()) -> tuple[builtins.list[dict[str, Any]], int]:
+        """Up to ``limit`` rows (without their vector) the filters select, as the list's do, last written after write
+        number ``after`` and, with ``upto``, no later than it, oldest write first, and the number of the last one
+        (``after`` when none). A reader that keeps the number reads every row once, and again only once it is written
+        again (a workflow's run)."""
         if not self._has(workspace, table):
             return [], after
-        field = self._schema(workspace, table).vector
-        leave_out = field.name if field is not None else None
+        schema = self._schema(workspace, table)
+        leave_out = schema.vector.name if schema.vector is not None else None
         columns = f"* EXCLUDE ({quote(leave_out)})" if leave_out else "*"
-        params: dict[str, Any] = {"after": after, "limit": limit}
-        until = ""
+        terms, params = self._where(filters, schema)
+        terms.append("_seq > $after")
+        params.update(after=after, limit=limit)
         if upto is not None:
-            until, params["upto"] = " AND _seq <= $upto", upto
-        rows = self._query(f"SELECT {columns} FROM {row_type(workspace, table)} WHERE _seq > $after{until} "
+            terms.append("_seq <= $upto")
+            params["upto"] = upto
+        rows = self._query(f"SELECT {columns} FROM {row_type(workspace, table)} WHERE {' AND '.join(terms)} "
                            "ORDER BY _seq LIMIT $limit", params)
         return [ordered(decoded(r, leave_out)) for r in rows], (rows[-1]["_seq"] if rows else after)
 

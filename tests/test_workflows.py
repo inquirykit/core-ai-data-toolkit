@@ -115,7 +115,7 @@ def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     ([read(), write("K", "Bad Name!")], [edge("A", "K")], "Node 'K': Bad table name"),
     ([read(), {"id": "K", "type": "table.write", "settings": {"workspace": "enrichers", "table": "results"}}],
      [edge("A", "K")], "Node 'K': 'enrichers' is read-only here"),
-    ([read(only_new=True), write("K", "tickets")], [edge("A", "K")], "read back the rows the last one wrote"),
+    ([read(only_new=True), write("K", "tickets")], [edge("A", "K")], "a filter that leaves out the rows done, such as label: null"),
     # A write of every field would write a file's content: by any way from the File node's out, a SQL's among them.
     ([read(), {"id": "F", "type": "file", "settings": {"workspace": "wf", "bucket": "media"}},
       {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": "SELECT * FROM rows"}}, write("K", "texts")],
@@ -508,6 +508,52 @@ def test_only_new_reads_what_came_since_the_last_run_and_reset_reads_all_again(c
     assert start()["rows"] == 0
     assert client.post(f"/workflows/{workflow['id']}/reset").json()["last_read"] == 0
     assert start()["rows"] == 6
+
+
+def test_a_filter_on_the_read_tags_its_own_table_reading_only_the_rows_not_done(client, tickets, monkeypatch):
+    """Table read's filters are a /db list's, applied in its read: a workflow labelling its own table reads only the
+    rows with no label, so the next run reads none. A run a busy model stopped goes on from its last page, still
+    filtered; a dry run reads as a run does; an invoke takes every row it is given."""
+    calls = []
+
+    async def busy_once(self, request):
+        calls.append(request.text)
+        if len(calls) == 3:
+            raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+
+    monkeypatch.setattr(Classifier, "predict", busy_once)
+    monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 1)
+    assert client.put("/db/wf/tickets/2", json={"body": "bad", "label": "DONE"}).status_code == 200
+    seen = {"id": "S", "type": "set", "settings": {"fields": {"seen": "`true`"}}}
+    preview = client.post("/workflows/dry-run", json={"spec": spec([read(filters={"label": None}), seen],
+                                                                   [edge("A", "S")])})
+    assert preview.json()["rows"] == len(TICKETS) - 1, preview.text
+    body = spec([read(filters={"label": None}), CLASSIFY, write("K", "tickets", fields={"label": "B.label"})],
+                [edge("A", "B"), edge("B", "K")], page_size=1, invokable=True)
+    made = client.post("/workflows", json=body)
+    assert made.status_code == 201, made.text
+    start = lambda: finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
+    done = start()
+    assert done["status"] == "succeeded" and done["rows"] == len(TICKETS) - 1, done
+    assert len(calls) == len(TICKETS)  # the four not done, and the busy one again
+    assert client.get("/db/wf/tickets/_count", params={"label": "POSITIVE"}).json()["count"] == len(TICKETS) - 1
+    assert start()["rows"] == 0 and len(calls) == len(TICKETS)
+    invoked = client.post(f"/workflows/{made.json()['id']}/invoke", json={"rows": [{"body": "hi", "label": "DONE"}]})
+    assert [row["B"]["label"] for row in invoked.json()["rows"]] == ["POSITIVE"], invoked.text
+
+
+def test_only_new_with_a_filter_reads_the_new_rows_it_selects(client, tickets):
+    seen = {"id": "S", "type": "set", "settings": {"fields": {"seen": "`true`"}}}
+    body = spec([read(only_new=True, filters={"domain:ne": "b.example"}), seen, write("K", "seen")],
+                [edge("A", "S"), edge("S", "K")])
+    workflow = client.post("/workflows", json=body).json()
+    start = lambda: finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    assert start()["rows"] == len(TICKETS) - 1
+    assert client.put("/db/wf/tickets/6", json={"body": "new", "domain": "b.example"}).status_code == 201
+    assert client.put("/db/wf/tickets/7", json={"body": "newer", "domain": "z.example"}).status_code == 201
+    assert start()["rows"] == 1
+    assert start()["rows"] == 0
 
 
 def _held(gate, asked=None):

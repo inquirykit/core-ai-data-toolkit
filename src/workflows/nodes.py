@@ -27,7 +27,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from collections.abc import Awaitable, Callable, Sequence
 
 import jmespath
@@ -36,7 +36,7 @@ from pydantic import Field, field_validator, model_validator
 from core.bodies import NoExtra
 from core.errors import Forbidden, NotFound, Refused, ServiceError, Unavailable, describe
 from core.text import file_text
-from db.tables import MAX_K
+from db.tables import FILTER, MAX_K
 from models import contracts, registry
 
 
@@ -276,14 +276,24 @@ async def _workspace_there(step: Step) -> None:
 
 
 # Table read ----------------------------------------------------------
+# A filter's value, matched as the JSON value it is, as a /db search's body takes it.
+_FilterValue = str | int | float | bool | None
+
+
 class TableRead(Settings):
     workspace: str = Field(..., min_length=1, description="The workspace the table is in")
     table: str = Field(..., min_length=1, description="The table whose rows go through the workflow")
     only_new: bool = Field(False, description="Each run reads only the rows written since the last run finished")
+    filters: dict[Annotated[str, Field(pattern=FILTER.pattern)], _FilterValue | list[_FilterValue]] = Field(
+        default_factory=dict, max_length=64,
+        description="Only the rows these select, as GET /db's filters: field: value, all of which must hold, each "
+                    "matched as the JSON value it is (null: no value); field:gt (gte, lt, lte, ne) compares and "
+                    "field:in takes a list of values. Read in the table's own query, so a run labelling its table "
+                    "reads only the rows with no label yet (label: null)")
 
 
 async def _read(step: Step, items: list[Row]) -> Outputs:
-    # The runner reads the page; the source hands it on.
+    # The runner reads the page, the filters in its query (runner.py); the source hands it on.
     return {"out": items}
 
 

@@ -25,7 +25,7 @@ from core import PROJECT_ROOT, SOURCE_ROOT, procs
 from core.config import Config
 from tests.fakes import FakeModel, registered
 from tests.waits import until, until_async
-from workflows import ScriptHost, runner as workflow_runner, scripts
+from workflows import ScriptHost, nodes as workflow_nodes, runner as workflow_runner, scripts
 from workflows.nodes import Scope
 from workflows.script_harness import FILE_BYTES
 from core.errors import Unavailable
@@ -342,7 +342,7 @@ def test_a_pages_asks_take_at_most_four_inputs_a_row(client, host, tickets, labe
 
 
 def test_an_ask_line_past_its_cap_is_refused_and_the_script_goes_on(client, host, tickets, labeller, monkeypatch):
-    monkeypatch.setattr(scripts, "ASK_BYTES", 1000)
+    monkeypatch.setattr(workflow_nodes, "ASK_BYTES", 1000)
     code = ("def run(rows):\n    try:\n        ask('text-classification', 'test/labeller', [{'text': 'x' * 2000}])\n"
             "    except RuntimeError as e:\n        said = str(e)\n"
             "    return [[said, ask('text-classification', 'test/labeller', [{'text': 'x'}])[0]['label']] for r in rows]")
@@ -357,6 +357,32 @@ def test_the_models_time_does_not_count_against_the_pages_timeout(client, host, 
     out = dry_run(client, spec(LABELS, models=["test/labeller"], page_size=1, timeout_s=0.5))
     assert out.status_code == 200, out.text
     assert out.json()["nodes"]["S"]["samples"][0]["S"] == "POSITIVE"
+
+
+def test_a_refusal_the_script_is_told_is_cut_short(client, host, tickets, labeller):
+    out = dry_run(client, spec(refusal("ask('text-classification', 'm' * 100_000, [])"), models=["test/labeller"]))
+    assert out.status_code == 200, out.text
+    said = out.json()["nodes"]["S"]["samples"][0]["S"]
+    assert said.startswith("ask() was refused: 'mmm") and len(said) < 2100, said[:100]
+
+
+# Code that writes to the service's channel itself: the one pipe past stderr.
+CHANNEL = ("import json, os, stat, sys\n"
+           "def pipe(fd):\n    try:\n        return stat.S_ISFIFO(os.fstat(fd).st_mode)\n    except OSError:\n"
+           "        return False\n"
+           "channel = next(fd for fd in range(3, 64) if pipe(fd))\n"
+           "def say(line):\n    with open(channel, 'wb', closefd=False) as f:\n        f.write(line)\n"
+           "DEEP = b'[' * 200_000 + b']' * 200_000\n")
+
+
+def test_a_line_nested_too_deep_to_read_is_refused_not_an_internal_error(client, host, tickets, labeller):
+    asked = CHANNEL + ("def run(rows):\n    say(b'{\"ask\": ' + DEEP + b'}\\n')\n"
+                       "    said = json.loads(sys.stdin.readline())['error']\n    return [said for r in rows]")
+    out = dry_run(client, spec(asked, models=["test/labeller"]))
+    assert out.status_code == 200 and "nested too deep" in out.json()["nodes"]["S"]["samples"][0]["S"], out.text
+    rows = CHANNEL + "def run(rows):\n    say(b'{\"rows\": ' + DEEP + b'}\\n')\n    return rows"
+    r = dry_run(client, spec(rows))
+    assert r.status_code == 400 and "nested too deep" in r.json()["detail"], r.text
 
 
 def test_a_model_outside_allowed_models_is_refused_on_save_and_ends_a_run(client, host, tickets, labeller,

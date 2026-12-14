@@ -21,6 +21,7 @@ import ast
 import asyncio
 import base64
 import functools
+import json
 import logging
 import re
 from dataclasses import dataclass, field
@@ -722,8 +723,23 @@ class Ask(NoExtra):
     inputs: list[Any]
 
 
-# The inputs a Script's asks may send for each row of a page.
+# The inputs a Script's asks may send for each row of a page, and the longest an ask's line may be.
 ASK_PER_ROW = 4
+ASK_BYTES = 16 * 1024 * 1024
+
+
+def _ask_of(line: bytes) -> Ask:
+    """An ask() line of a Script's code as its Ask; Refused when it is not one."""
+    if len(line) > ASK_BYTES:
+        raise Refused(f"{len(line)} bytes, more than an ask may be ({ASK_BYTES} bytes)")
+    try:
+        message = json.loads(line)["ask"]
+    except RecursionError:
+        raise Refused("it is nested too deep to read") from None
+    # Before pydantic, which would name each unknown key, at length.
+    if not isinstance(message, dict) or not message.keys() <= Ask.model_fields.keys():
+        raise Refused(f"an ask has {', '.join(Ask.model_fields)} only")
+    return Ask.model_validate(message)
 
 
 def _said(result: dict[str, Any]) -> bool:
@@ -765,11 +781,11 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
     await harness.load(step.id, s.code, s.timeout_s)
     asked = 0
 
-    async def answer(message: Any) -> list[Any]:
+    async def answer(line: bytes) -> list[Any]:
         """Each input's result, or {"error": why}; Refused, which the code raises, for an ask the node does not
         allow."""
         nonlocal asked
-        ask = Ask.model_validate(message)
+        ask = await asyncio.to_thread(_ask_of, line)
         if ask.model not in s.models:
             raise Refused(f"{ask.model!r} is not one of the node's models ({', '.join(s.models) or 'none'})")
         if asked + len(ask.inputs) > ASK_PER_ROW * len(items):

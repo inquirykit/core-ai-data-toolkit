@@ -44,10 +44,10 @@ HARNESS = Path(__file__).with_name("script_harness.py")
 SLOT_WAIT_S = 30
 # The process's stderr: the code's prints and its tracebacks, kept in its folder; the end of it says why it died.
 LOG = "stderr.log"
-LOG_CHARS = 2000
-# The longest line a page's answer may be, and an ask() of its code.
+# The most of an error's text kept: the end of the log, a refusal the code is told.
+ERROR_CHARS = 2000
+# The longest line a page's answer may be.
 LINE_LIMIT = 256 * 1024 * 1024
-ASK_BYTES = 16 * 1024 * 1024
 
 
 class ScriptFailed(Refused):
@@ -155,11 +155,11 @@ class Harness:
             self.loaded.add(node)
 
     async def page(self, node: str, rows: list[dict[str, Any]], params: dict[str, Any], timeout: float,
-                   answer: Callable[[Any], Awaitable[list[Any]]]) -> Any:
+                   answer: Callable[[bytes], Awaitable[list[Any]]]) -> Any:
         """What node ``node``'s ``run`` gave for ``rows``; ScriptFailed when it raised, took longer than ``timeout``
-        or its process ended. ``answer`` answers each ask() of the code (script_harness.py) with a list, or refuses it
-        with a ValueError (Refused), which the code raises; the time it takes is not the page's. Anything else it
-        raises (Unavailable, Forbidden) ends the process, which waits for an answer, and is raised."""
+        or its process ended. ``answer`` answers each ask() line of the code (script_harness.py) with a list, or
+        refuses it with a ValueError (Refused), which the code raises; the time it takes is not the page's. Anything
+        else it raises (Unavailable, Forbidden) ends the process, which waits for an answer, and is raised."""
         message: dict[str, Any] = {"node": node, "rows": rows, "params": params}
         clock, left = asyncio.get_running_loop().time, timeout
         while True:
@@ -169,27 +169,23 @@ class Harness:
             if not line.startswith(b'{"ask"'):
                 break
             message = await self._answered(line, answer)
-        reply = await asyncio.to_thread(json.loads, line)
+        reply = await asyncio.to_thread(_parsed, line)
         if "error" in reply:
             raise ScriptFailed(str(reply["error"]))
         return reply.get("rows")
 
-    async def _answered(self, line: bytes, answer: Callable[[Any], Awaitable[list[Any]]]) -> dict[str, Any]:
+    async def _answered(self, line: bytes, answer: Callable[[bytes], Awaitable[list[Any]]]) -> dict[str, Any]:
         try:
-            if len(line) > ASK_BYTES:
-                raise Refused(f"{len(line)} bytes, more than an ask may be ({ASK_BYTES} bytes)")
-            return {"answer": await answer((await asyncio.to_thread(json.loads, line))["ask"])}
+            return {"answer": await answer(line)}
         except ValueError as e:
-            return {"error": str(e)}
+            return {"error": str(e)[:ERROR_CHARS]}
         except BaseException:
             self._kill()
             raise
 
     async def _ask(self, message: dict[str, Any] | None, timeout: float, doing: str) -> dict[str, Any]:
         """The process's answer to ``message``, or (None) the line it writes once it is ready."""
-        line = await self._line(message, timeout, doing)
-        # Up to LINE_LIMIT: off the event loop.
-        return await asyncio.to_thread(json.loads, line)
+        return await asyncio.to_thread(_parsed, await self._line(message, timeout, doing))
 
     async def _line(self, message: dict[str, Any] | None, timeout: float, doing: str,
                     left: float | None = None) -> bytes:
@@ -197,10 +193,12 @@ class Harness:
         said)."""
         if self.process.returncode is not None:
             raise ScriptFailed(f"Its process has ended{await self._why()}")
+        # A page's rows, an ask's answers: large, so off the event loop, as is reading the answer.
+        sent = None if message is None else await asyncio.to_thread(_dumped, message)
 
         async def exchange() -> bytes:
-            if message is not None:
-                self.process.stdin.write(json.dumps(message, default=str).encode() + b"\n")
+            if sent is not None:
+                self.process.stdin.write(sent)
                 await self.process.stdin.drain()
             return await self.process.stdout.readline()
 
@@ -226,7 +224,7 @@ class Harness:
             text = await asyncio.to_thread(_tail, self.workdir / LOG)
         except OSError:
             return ""
-        return f": {text.strip()[-LOG_CHARS:]}" if text.strip() else ""
+        return f": {text.strip()[-ERROR_CHARS:]}" if text.strip() else ""
 
     def _kill(self) -> None:
         if self.process.returncode is None:
@@ -254,6 +252,18 @@ class Harness:
         await asyncio.shield(ended())
 
 
+def _dumped(message: dict[str, Any]) -> bytes:
+    return json.dumps(message, default=str).encode() + b"\n"
+
+
+def _parsed(line: bytes) -> Any:
+    """A line of the process's; ScriptFailed for one nested deeper than Python reads."""
+    try:
+        return json.loads(line)
+    except RecursionError:
+        raise ScriptFailed("Its answer is nested too deep to read") from None
+
+
 def _removed(folder: Path) -> None:
     """Delete a script's folder. One the script made undeletable (a folder it took every permission from, a file it
     made immutable) is left, and logged."""
@@ -268,9 +278,9 @@ def _made(work_dir: Path) -> str:
 
 
 def _tail(path: Path) -> str:
-    """The end of a log, however long the script made it: what LOG_CHARS keeps, and some more for its line breaks."""
+    """The end of a log, however long the script made it: what ERROR_CHARS keeps, and some more for its line breaks."""
     with open(path, "rb") as f:
-        f.seek(max(0, f.seek(0, 2) - 4 * LOG_CHARS))
+        f.seek(max(0, f.seek(0, 2) - 4 * ERROR_CHARS))
         return f.read().decode(errors="replace")
 
 

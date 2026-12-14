@@ -2174,7 +2174,10 @@ One process runs the code of every Script node of an environment for a whole
 run, a dry run or an invoke: it starts at the first page any of them gets, in
 about half a second with polars, and ends with the run, so what the code keeps
 in a global lasts the run and no longer. Each node's code is loaded at its
-first page, in a namespace of its own, so two nodes share no globals. An
+first page, in a namespace of its own, so one node's globals are not
+another's; but the nodes share the process's folder and working directory,
+its log, its imported modules, and one can reach the other's objects: they
+are the same admin's code in the same run. An
 exception fails the run, naming the node and the line of its code; so does a
 load or a page that takes longer than its node's `timeout_s` (60), whose
 process is stopped (the process's start counts against the node whose first
@@ -2182,8 +2185,9 @@ page started it).
 
 The process is sandboxed before it reads the code (nono: Seatbelt on macOS,
 Landlock on Linux). It may read its environment's Python and packages and a
-folder of its own, which it may also write and which goes with the process,
-and nothing else; it has no network, not even this host. On macOS it can
+folder of its own (the process's, which the run's nodes share), which it may
+also write and which goes with the process, and nothing else; it has no
+network, not even this host. On macOS it can
 start no program and reach no system service, the clipboard included; on Linux
 a program it starts is held the same way as the script. It gets none of the
 service's environment, so no key. Where the sandbox cannot be applied (no

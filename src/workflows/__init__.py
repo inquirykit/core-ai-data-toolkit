@@ -2,8 +2,9 @@
 Workflows: rows of a table taken through a graph of nodes (models, enrichers,
 conditions, SQL, sandboxed scripts, writes), as JSON specs edited on /admin's
 canvas. spec.py says what a workflow is, nodes.py what each node type does,
-store.py keeps them, runner.py runs them as a kind of task, scripts.py runs a
-Script node's code in its own sandboxed process (script_harness.py).
+store.py keeps them, runner.py runs them as a kind of task, scripts.py runs
+Script nodes' code in a sandboxed process per environment and run
+(script_harness.py).
 """
 
 from .runner import WorkflowRunner

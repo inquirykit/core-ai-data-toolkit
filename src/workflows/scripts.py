@@ -7,8 +7,9 @@ with no network, and on macOS starts no program and reaches no mach service, the
 The Script nodes of a run (a run, a dry run, an invoke: nodes.Scope) that name one environment share one process,
 started at the first page any of them gets and ended with the run; each node's code is loaded into it at the node's
 first page, in a namespace of its own. So a run's pages pay the start (Python, the sandbox, the code's imports: about
-half a second with polars) once, and nothing the code keeps reaches another run. The nodes are one admin's, in one
-run, so sharing a process trusts no one more. A page that takes longer than the node's timeout, or a run cancelled
+half a second with polars) once, and nothing the code keeps reaches another run. A namespace is no wall: the nodes
+share the process's folder and working directory, its log, its imported modules and builtins, and one can reach the
+other's objects. That is the same admin's code in the same run, so sharing a process trusts no one more. A page that takes longer than the node's timeout, or a run cancelled
 while a page is under way, ends the process at once: an answer it still owes would be out of step. Any failure ends
 the run (nodes run one at a time), so a process ended for one node is never asked by another.
 

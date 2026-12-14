@@ -281,7 +281,7 @@ class WorkflowRunner:
         else:
             graph = Graph(WorkflowSpec.model_validate(state["spec"]))
             source = graph.settings[graph.source]
-        # What its nodes keep from page to page (a Script node's process), ended with the run however it ends.
+        # What its nodes keep from page to page (the Script nodes' processes), ended with the run however it ends.
         scope = Scope()
         try:
             while True:

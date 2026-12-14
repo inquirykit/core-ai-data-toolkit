@@ -1,5 +1,6 @@
 """
-The process a Script node's code runs in (workflows/scripts.py starts it), sandboxed before the code is read:
+The process a run's Script nodes of one environment share (workflows/scripts.py starts it), sandboxed before any code
+is read:
 
     <job environment>/bin/python -I -B workflows/script_harness.py <workdir>
 

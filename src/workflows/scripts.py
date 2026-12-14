@@ -19,6 +19,7 @@ the only bound on their memory on macOS. This module never reads the settings: a
 import asyncio
 import contextlib
 import json
+import logging
 import shutil
 import signal
 import sys
@@ -28,6 +29,8 @@ from typing import Any
 
 from core import procs
 from core.errors import Forbidden, Refused, Unavailable
+
+logger = logging.getLogger(__name__)
 
 HARNESS = Path(__file__).with_name("script_harness.py")
 # Seconds a process waits for a place among SCRIPT_PROCESSES before it gives up: 503.
@@ -60,7 +63,7 @@ class ScriptHost:
         """Remove the folders left in ``work_dir`` by the processes of a service that died (killed, crashed): run
         at startup, before any process of this one has a folder there."""
         for leftover in self.work_dir.glob("script-*"):
-            shutil.rmtree(leftover, ignore_errors=True)
+            _removed(leftover)
 
     def allowed(self) -> None:
         """Forbidden while scripts are off."""
@@ -194,7 +197,15 @@ class Harness:
         procs.untrack(self.process)
         with contextlib.suppress(ProcessLookupError):
             await asyncio.shield(self.process.wait())
-        await asyncio.shield(asyncio.to_thread(shutil.rmtree, self.workdir, True))
+        await asyncio.shield(asyncio.to_thread(_removed, self.workdir))
+
+
+def _removed(folder: Path) -> None:
+    """Delete a script's folder. One the script made undeletable (a folder it took every permission from, a file it
+    made immutable) is left, and logged."""
+    shutil.rmtree(folder, ignore_errors=True)
+    if folder.exists():
+        logger.warning("A script's folder could not be deleted: %s", folder)
 
 
 def _made(work_dir: Path) -> str:

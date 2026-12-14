@@ -226,6 +226,21 @@ print(p.pid)
             os.kill(pid, signal.SIGKILL)
 
 
+def test_a_folder_the_code_made_undeletable_is_named_in_the_log(envs, work_dir, caplog):
+    code = "import os\nos.makedirs('locked/in')\nos.chmod('locked', 0)\ndef run(rows):\n    return rows"
+
+    async def go():
+        harness = await ScriptHost(True, envs, processes=1, work_dir=work_dir).start(code, "scripts", 10)
+        await harness.close()
+        return harness.workdir
+
+    workdir = asyncio.run(go())
+    try:
+        assert workdir.exists() and str(workdir) in caplog.text
+    finally:
+        (workdir / "locked").chmod(0o700)
+
+
 def test_folders_left_by_a_service_that_died_go_at_startup():
     leftover = Path(app_module.Config.SCRIPTS_DIR) / "script-left"
     leftover.mkdir(parents=True, exist_ok=True)

@@ -237,8 +237,8 @@ class Graph:
         number, past what the run reads, and a row deleted is gone, so a page cut short after it (a busy model, a
         failed node, a restart) would not read that row again: written or deleted last, a page cut short has not
         done it yet, and is done again whole. Only the nodes after their error outputs, which take the rows they did
-        not write or delete, go after them (but for a write or a delete among those): no edge leaves their out
-        outputs (refused above)."""
+        not write or delete, go after them (but for a write or a delete among those, which goes as late as its edges let):
+        no edge leaves their out outputs (refused above)."""
         waiting = {id: len({e.source for e in edges}) for id, edges in self.into.items()}
         ready = [id for id, n in waiting.items() if n == 0]
         order: list[str] = []
@@ -257,10 +257,18 @@ class Graph:
         for id in order:  # in order, so a node after one of them comes after it here
             if any(e.source in back for e in self.into[id]):
                 back.add(id)
-        # The writes with none of those before them first, then the rest of those, in order.
+        # The writes with none of those before them first, then the rest of those: each write or delete as late as the
+        # edges let, so a node on an error way that does not lead to it (a Notify, whose messages go before it) does
+        # its rows before it writes them.
         first = [id for id in order if id in writes and not any(e.source in back for e in self.into[id])]
-        return ([id for id in order if id not in back] + first
-                + [id for id in order if id in back and id not in first])
+        placed = [id for id in order if id not in back] + first
+        rest = [id for id in order if id in back and id not in first]
+        while rest:
+            ready = [id for id in rest if all(e.source in placed for e in self.into[id])]
+            id = next((id for id in ready if id not in writes), ready[0])
+            placed.append(id)
+            rest.remove(id)
+        return placed
 
 
 def first_error(e: ValidationError) -> str:

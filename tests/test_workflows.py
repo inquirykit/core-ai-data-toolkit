@@ -697,6 +697,12 @@ def test_a_notify_after_a_node_that_makes_rows_needs_a_key(client, tickets):
     client.delete(f"/workflows/{r.json()['id']}")
 
 
+def test_a_notify_goes_before_a_write_into_the_table_read_on_the_same_error_way():
+    body = spec([read(), write("W1", "tickets"), write("W2", "tickets"), notify("N")],
+                [edge("A", "W1"), edge("W1", "W2", "error"), edge("W1", "N", "error")])
+    assert Graph(WorkflowSpec.model_validate(body)).order == ["A", "W1", "N", "W2"]
+
+
 def test_a_notify_sends_before_a_write_into_the_table_read_which_could_take_its_rows_out_of_a_redo(
         client, tickets, endpoints, monkeypatch):
     """A write into the table read goes last in its page, and a row it wrote is not read again: messages held until

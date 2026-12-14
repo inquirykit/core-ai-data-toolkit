@@ -245,6 +245,10 @@ class Harness:
         procs.untrack(self.process)
 
         async def ended() -> None:
+            # What it left on its channel is read and dropped: a full reader stops reading, and the process's end,
+            # which wait() waits for, would never be seen.
+            while await self.process.stdout.read(1 << 20):
+                pass
             with contextlib.suppress(ProcessLookupError):
                 await self.process.wait()
             await asyncio.to_thread(_removed, self.workdir)

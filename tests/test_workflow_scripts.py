@@ -568,6 +568,22 @@ def test_a_folder_the_code_made_undeletable_is_named_in_the_log(envs, work_dir, 
         (workdir / "locked").chmod(0o700)
 
 
+def test_a_process_that_left_its_channel_full_is_closed(envs, work_dir, monkeypatch):
+    # More than twice the line limit left unread after its answer: the service stops reading the pipe.
+    monkeypatch.setattr(scripts, "LINE_LIMIT", 1024)
+    code = CHANNEL + "import threading\ndef run(rows):\n    threading.Timer(0.1, os.write, (channel, b'x' * 50_000)).start()\n" \
+                     "    return rows"
+
+    async def go():
+        harness = await started(ScriptHost(True, envs, processes=1, work_dir=work_dir), code)
+        assert await harness.page("S", [{}], {}, 10, None) == [{}]
+        await asyncio.sleep(0.5)
+        await asyncio.wait_for(harness.close(), 5)
+        return harness
+
+    assert not asyncio.run(go()).workdir.exists()
+
+
 def test_folders_left_by_a_service_that_died_go_at_startup():
     leftover = Path(app_module.Config.SCRIPTS_DIR) / "script-left"
     leftover.mkdir(parents=True, exist_ok=True)

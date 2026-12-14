@@ -608,9 +608,10 @@ class Rows(Workspaces):
     def _written_after(self, workspace: str, table: str, after: int, upto: int | None, limit: int,
                        filters: Filters = ()) -> tuple[builtins.list[dict[str, Any]], int]:
         """Up to ``limit`` rows (without their vector) the filters select, as the list's do, last written after write
-        number ``after`` and, with ``upto``, no later than it, oldest write first, and the number of the last one
-        (``after`` when none). A reader that keeps the number reads every row once, and again only once it is written
-        again (a workflow's run)."""
+        number ``after`` and, with ``upto``, no later than it, oldest write first, each with its write number in
+        ``_seq``, and the number of the last one (``after`` when none). A reader that keeps the number reads every row
+        once, and again only once it is written again (a workflow's run, whose Notify tells of each version of a row
+        once)."""
         if not self._has(workspace, table):
             return [], after
         schema = self._schema(workspace, table)
@@ -624,7 +625,8 @@ class Rows(Workspaces):
             params["upto"] = upto
         rows = self._query(f"SELECT {columns} FROM {row_type(workspace, table)} WHERE {' AND '.join(terms)} "
                            "ORDER BY _seq LIMIT $limit", params)
-        return [ordered(decoded(r, leave_out)) for r in rows], (rows[-1]["_seq"] if rows else after)
+        return ([{**ordered(decoded(r, leave_out)), "_seq": r["_seq"]} for r in rows],
+                (rows[-1]["_seq"] if rows else after))
 
     written_after = on_pool(_written_after)
 

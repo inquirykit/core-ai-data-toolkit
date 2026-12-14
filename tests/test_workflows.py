@@ -652,6 +652,51 @@ def test_a_page_done_again_sends_its_messages_with_the_same_ids_at_low_priority(
     assert len(row_deliveries(client, "r-again")) == 2
 
 
+def ids_by_ticket(client, run_id):
+    """Each ticket's message id in a run's deliveries to soc."""
+    return {json.loads(t["params"]["body"])["data"]["fields"]["ticket"]: t["params"]["message_id"]
+            for t in row_deliveries(client, run_id) if t["params"]["endpoint"] == "soc"}
+
+
+def test_a_notify_sends_one_message_per_version_of_a_row(client, tickets, endpoints):
+    """A message's id is the workflow's, the node's, the row's key and its write number: a later run that sends an
+    unchanged row sends it under the same id, which a receiver drops; an edited row is a new message."""
+    made = client.post("/workflows", json=spec([read(), notify("N", endpoints=["soc"])], [edge("A", "N")])).json()
+    runs = [finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])["id"]]
+    assert client.put("/db/wf/tickets/2", json={"body": "bad, again"}).status_code == 200
+    runs.append(finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])["id"])
+    first, second = (ids_by_ticket(client, run) for run in runs)
+    assert len(first) == len(second) == 5 and len(set(first.values())) == 5
+    assert {t for t in first if first[t] == second[t]} == {"1", "3", "4", "5"}
+    client.delete(f"/workflows/{made['id']}")
+
+
+def test_a_page_a_write_into_the_table_read_failed_sends_its_unwritten_rows_again_under_their_ids(
+        client, tickets, endpoints):
+    assert client.put("/db/wf/tickets/_schema", json={"fields": [{"name": "score", "type": "integer"}]}
+                      ).status_code == 200
+    body = spec([read(filters={"seen": None}), notify("N", endpoints=["soc"]),
+                 write("K", "tickets", fields={"seen": "`true`", "score": "id == '2' && 'x' || `1`"})],
+                [edge("A", "N"), edge("N", "K")])
+    made = client.post("/workflows", json=body)
+    assert made.status_code == 201, made.text
+    runs = [finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"]) for _ in "12"]
+    assert [r["status"] for r in runs] == ["failed", "failed"], runs
+    first, second = (ids_by_ticket(client, run["id"]) for run in runs)
+    assert len(first) == 5 and second == {"2": first["2"]}
+    client.delete(f"/workflows/{made.json()['id']}")
+
+
+def test_a_notify_after_a_node_that_makes_rows_needs_a_key(client, tickets):
+    group = {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": "SELECT domain, count(*) AS n FROM rows GROUP BY domain"}}
+    r = client.post("/workflows", json=spec([read(), group, notify("N", fields={"n": "n"})], [edge("A", "Q"), edge("Q", "N")]))
+    assert r.status_code == 400 and "give key" in r.json()["detail"], r.text
+    r = client.post("/workflows", json=spec([read(), group, notify("N", fields={"n": "n"}, key="domain")],
+                                            [edge("A", "Q"), edge("Q", "N")]))
+    assert r.status_code == 201, r.text
+    client.delete(f"/workflows/{r.json()['id']}")
+
+
 def test_a_notify_sends_before_a_write_into_the_table_read_which_could_take_its_rows_out_of_a_redo(
         client, tickets, endpoints, monkeypatch):
     """A write into the table read goes last in its page, and a row it wrote is not read again: messages held until
@@ -682,6 +727,15 @@ def test_a_run_sends_at_most_notify_rows_messages_then_fails_the_node(client, ti
     assert run["status"] == "failed" and "at most 3" in run["error"], run
     # The first page's went; the second's would have passed the cap, so none of it did.
     assert run["nodes"]["N"]["sent"] == 2 and len(row_deliveries(client, run["id"])) == 4  # two endpoints each
+    client.delete(f"/workflows/{made['id']}")
+
+
+def test_a_notify_nobody_hears_counts_nothing_sent_and_uses_none_of_its_cap(client, tickets, monkeypatch):
+    monkeypatch.setattr(client.app.state.webhooks, "urls", [])
+    monkeypatch.setattr(workflow_nodes, "NOTIFY_ROWS", 3)
+    made = client.post("/workflows", json=spec([read(), notify("N")], [edge("A", "N")], page_size=2)).json()
+    run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
+    assert run["status"] == "succeeded" and run["nodes"]["N"]["sent"] == 0, run
     client.delete(f"/workflows/{made['id']}")
 
 

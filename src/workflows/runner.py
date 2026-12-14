@@ -347,7 +347,7 @@ class WorkflowRunner:
             graph = Graph(with_scripts(WorkflowSpec.model_validate(state["spec"]), state.get("resolved") or {}))
             source = graph.settings[graph.source]
         # What its nodes keep from page to page (the Script nodes' processes), ended with the run however it ends.
-        scope = Scope()
+        scope = Scope(workflow=workflow_id)
         try:
             while True:
                 rows, last = await self.tables.written_after(source.workspace, source.table, state["cursor"],
@@ -443,7 +443,7 @@ class WorkflowRunner:
             items = inbox[id]
             if outbox and graph.into_read(id):
                 # Before a write into the table read, whose rows a page cut short after it would not read again.
-                await send_held(self.webhooks, outbox)
+                _count_sent(nodes, await send_held(self.webhooks, outbox))
                 outbox.clear()
             step = Step(id, graph.settings[id], graph, self, write, run=run, client=client, scope=scope,
                         before=(totals or {}).get(id, {}), outbox=outbox)
@@ -479,7 +479,7 @@ class WorkflowRunner:
                 inbox[edge.target].extend(along)
                 edges.append({"source": edge.source, "output": edge.output, "target": edge.target, "rows": len(along)})
         if outbox:
-            await send_held(self.webhooks, outbox)
+            _count_sent(nodes, await send_held(self.webhooks, outbox))
         return {"edges": edges, "nodes": nodes}
 
 
@@ -499,6 +499,12 @@ def _source_of(spec: dict[str, Any]) -> tuple[Any, Any]:
 def _keyed(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A table's rows, each with its key (its id) in ``_row``, as ``_page`` takes them."""
     return [{**row, "_row": row["id"]} for row in rows]
+
+
+def _count_sent(nodes: dict[str, dict[str, Any]], sent: dict[str, int]) -> None:
+    """A page's Notify counts: the messages each node's ``send_held`` queued."""
+    for id, n in sent.items():
+        nodes[id]["sent"] = nodes[id].get("sent", 0) + n
 
 
 def _add_counts(state: dict[str, Any], page: dict[str, Any]) -> None:

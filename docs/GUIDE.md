@@ -2035,23 +2035,34 @@ A write and a delete pass on each copy, so a node after them would get it
 twice.
 
 A Notify node tells the saved webhook endpoints (under Webhooks above) of
-each row that reaches it: a `workflow.row` event whose data is the
-`workflow`'s name, the `run`, the `node` and the `fields` it was given (each a
-JMESPath on the row; their names are what a template reads, `{data.fields.x}`).
-The endpoints it names hear it, each of which must name `workflow.row` among
-its events or name none; naming none, every endpoint that hears the event
-does, and `WEBHOOK_URLS`. So an endpoint's `body` template shapes the message
-for its receiver. The messages are queued once the page is done, so a page
-that fails at a node sends none (but at a write into or a delete from the
-table read, which goes last and before which they go, since the page done
-again would not read the rows it wrote or deleted), and the webhooks send and retry them by
-their own rules, after other deliveries: a receiver that is down does not
-hold up or fail the run. A page done again after a restart sends its messages
-with the same `webhook-id`, by which a receiver drops them as seen. A dry run
-and an invoke send nothing. A row whose fields are more than 64 KiB as JSON
-goes to the node's `error` output. A run sends at most 1,000 messages from a
-node: a page that would pass that fails the node, sending none of it, since
-that many is a graph letting through rows it was not meant to. Urgent tickets
+each new or changed row that reaches it: a `workflow.row` event whose data
+is the `workflow`'s name, the `run`, the `node` and the `fields` it was given
+(each a JMESPath on the row; their names are what a template reads,
+`{data.fields.x}`). The endpoints it names hear it, each of which must name
+`workflow.row` among its events or name none; naming none, every endpoint
+that hears the event does, and `WEBHOOK_URLS`. So an endpoint's `body`
+template shapes the message for its receiver.
+
+It sends one message per version of a row: the message's `webhook-id` is
+made from the workflow, the node, the row's id and its write number. A page
+done again after a restart, a retry, or a later run that reads the row
+unchanged sends it under the same id, which a receiver drops as seen; an
+edited row is a new message. So a Notify is for new or changed rows, not a
+reminder repeated about a row that stays as it is. After a SQL or a
+page-mode Script node, whose rows may be made anew on each page, it needs a
+`key` (a JMESPath on what makes a row one), and a key told once is not told
+again.
+
+The messages are queued once the page is done, so a page that fails at a
+node sends none, but for a write into or a delete from the table read: that
+goes last, and they go before it, since the page done again would not read
+the rows it wrote or deleted. The webhooks send and retry them by their own
+rules, after other deliveries: a receiver that is down does not hold up or
+fail the run. A dry run and an invoke send nothing. A row whose fields are
+more than 64 KiB as JSON goes to the node's `error` output. A run queues at
+most 1,000 messages from a node (none counted when nobody hears the event): a
+page that would pass that fails the node, sending none of it, since that many
+is a graph letting through rows it was not meant to. Urgent tickets
 into a Slack channel:
 
 ```bash

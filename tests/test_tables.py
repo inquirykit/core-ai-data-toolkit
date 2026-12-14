@@ -296,7 +296,8 @@ def test_a_write_of_one_id_twice_keeps_the_last_at_its_place(own_db):
     store._create_workspace("w")
     asyncio.run(store.bulk_put("w", "t", [{"id": "a", "n": 1}, {"id": "b", "n": 2}, {"id": "a", "n": 3, "x": "y"}]))
     rows, _ = store._written_after("w", "t", 0, None, 10)
-    assert rows == [{"id": "b", "n": 2}, {"id": "a", "n": 3, "x": "y"}]
+    assert [{k: v for k, v in r.items() if k != "_seq"} for r in rows] == [{"id": "b", "n": 2}, {"id": "a", "n": 3, "x": "y"}]
+    assert rows[0]["_seq"] < rows[1]["_seq"]
 
 
 def test_schema_changes_check_the_rows_first(client, shop):

@@ -22,11 +22,11 @@ Scripts are off unless the operator turns them on (WORKFLOW_SCRIPTS), and SCRIPT
 the only bound on their memory on macOS. This module never reads the settings: api/app.py passes them (``ScriptHost``).
 
 Spares (SCRIPT_SPARES) take the start off an invoke: for each environment a run started a process of in the last
-IDLE_S, ``refill`` (an every() loop of api/app.py's) keeps that many processes started, sandboxed and with the top-level
-imports of the code last loaded there imported, waiting for their first code. A run's start takes one (a few ms, where
-a start is 0.2 to 0.8 s), and it ends with that run as any process does: a spare is used once, so it carries nothing
-from one run to another. A spare holds one of the SCRIPT_PROCESSES places and gives it up to a run that finds none
-free; one started before its environment was last set up (its ``.ready``) is ended unused.
+IDLE_S, ``refill`` (an every() loop of api/app.py's) keeps that many processes started, sandboxed and with the modules
+imported that the code loaded there imports first (its leading import lines, before any of its code runs), waiting for
+their first code. A run's start takes one (a few ms, where a start is 0.2 to 0.8 s), and it ends with that run as any
+process does: a spare is used once, so it carries nothing from one run to another. A spare holds one of the
+SCRIPT_PROCESSES places and gives it up to a run that finds none free; one started before its environment was last set up (its ``.ready``) is ended unused.
 """
 
 import ast
@@ -61,6 +61,8 @@ LINE_LIMIT = 256 * 1024 * 1024
 IDLE_S = 600
 # Seconds a spare has to start and import what it is given.
 SPARE_START_S = 60
+# The most module names an environment's spares import.
+IMPORTS_KEPT = 64
 # Seconds between ``refill``'s runs (api/app.py), so the next invoke finds a spare again soon after one is taken.
 REFILL_S = 1.0
 
@@ -82,8 +84,8 @@ class ScriptHost:
         self.slots = asyncio.Semaphore(processes)
         self.live: set[Harness] = set()
         self.spares = spares
-        # By environment: the spares ready, when a run last started a process (monotonic), and the top-level imports
-        # of the code last loaded.
+        # By environment: the spares ready, when a run last started a process (monotonic), and the leading imports
+        # of the code loaded there.
         self.kept: dict[str, list[Harness]] = {}
         self.used: dict[str, float] = {}
         self.imports: dict[str, list[str]] = {}
@@ -214,17 +216,10 @@ class ScriptHost:
         self.slots.release()
         await spare._end()
 
-    def remember(self, env: str, code: str) -> None:
-        """Note ``code``'s top-level imports as what ``env``'s spares import, when there are spares."""
-        if not self.spares:
-            return
-        try:
-            body = ast.parse(code).body
-        except SyntaxError:
-            return
-        names = [alias.name for n in body if isinstance(n, ast.Import) for alias in n.names]
-        names += [n.module for n in body if isinstance(n, ast.ImportFrom) and n.module and not n.level]
-        self.imports[env] = names
+    def remember(self, env: str, names: list[str]) -> None:
+        """Add ``names``, the leading imports of code loaded in ``env``, to what its spares import (IMPORTS_KEPT at
+        most)."""
+        self.imports[env] = list(dict.fromkeys([*self.imports.get(env, []), *names]))[:IMPORTS_KEPT]
 
 
 class Harness:
@@ -275,7 +270,8 @@ class Harness:
             if not reply.get("ready"):
                 raise ScriptFailed(str(reply.get("error", "ask() is for run, not while the code loads")))
             self.loaded.add(node)
-            self.host.remember(self.env, code)
+            if self.host.spares:
+                self.host.remember(self.env, await asyncio.to_thread(_leading_imports, code))
 
     async def page(self, node: str, rows: list[dict[str, Any]], params: dict[str, Any], timeout: float,
                    answer: Callable[[bytes], Awaitable[list[Any]]]) -> Any:
@@ -377,6 +373,26 @@ class Harness:
             await asyncio.to_thread(_removed, self.workdir)
 
         await asyncio.shield(ended())
+
+
+def _leading_imports(code: str) -> list[str]:
+    """The modules the import statements at the top of ``code`` name (a docstring aside): what a spare may import
+    before the code comes, as none of the code runs before them."""
+    try:
+        body = ast.parse(code).body
+    except SyntaxError:
+        return []
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+        body = body[1:]
+    names: list[str] = []
+    for statement in body:
+        if isinstance(statement, ast.Import):
+            names += [alias.name for alias in statement.names]
+        elif isinstance(statement, ast.ImportFrom):
+            names += [statement.module] if statement.module and not statement.level else []
+        else:
+            break
+    return names
 
 
 def _dumped(message: dict[str, Any]) -> bytes:

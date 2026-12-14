@@ -617,11 +617,17 @@ async def used(host, code="def run(rows):\n    return rows"):
         await harness.close()
 
 
-def test_a_spare_imports_the_last_codes_imports_and_forgets_them_when_it_dies_importing(envs, work_dir):
-    site = next((envs / "scripts" / "lib").glob("python*/site-packages"))
-    (site / "spare_probe.py").write_text("")
+def site_packages(envs, env="scripts"):
+    return next((envs / env / "lib").glob("python*/site-packages"))
+
+
+def test_a_spare_imports_the_codes_imports_and_forgets_them_when_it_dies_importing(envs, work_dir):
+    site = site_packages(envs)
+    # Whether the code imported it, or something before the code came.
+    (site / "spare_probe.py").write_text("import inspect\n"
+                                         "BY_CODE = any(f.filename == '<script>' for f in inspect.stack())\n")
     (site / "spare_dies.py").write_text("import os\nos._exit(1)\n")
-    code = "import sys\nseen = 'spare_probe' in sys.modules\nimport spare_probe\ndef run(rows):\n    return [seen]"
+    code = "import spare_probe\ndef run(rows):\n    return [not spare_probe.BY_CODE]"
 
     async def go():
         host = ScriptHost(True, envs, processes=1, work_dir=work_dir, spares=1)
@@ -637,6 +643,23 @@ def test_a_spare_imports_the_last_codes_imports_and_forgets_them_when_it_dies_im
         assert len(host.kept["scripts"]) == 1  # the next starts without them
         await host.close()
         assert host.slots._value == 1 and not spare.workdir.exists()
+
+    asyncio.run(go())
+
+
+def test_a_spare_imports_the_leading_imports_of_each_code_loaded_there(envs, work_dir, monkeypatch):
+    # What the code does before an import (an environment variable a module reads as it is imported) stays first.
+    first = ('"""Doc."""\nimport os\nfrom json import loads\nos.environ["X"] = "1"\nimport csv\n'
+             'def run(rows):\n    return rows')
+
+    async def go():
+        host = ScriptHost(True, envs, processes=1, work_dir=work_dir, spares=1)
+        await used(host, first)
+        await used(host, "import os, re\ndef run(rows):\n    return rows")
+        assert host.imports["scripts"] == ["os", "json", "re"]
+        monkeypatch.setattr(scripts, "IMPORTS_KEPT", 4)
+        await used(host, "import abc, ast\ndef run(rows):\n    return rows")
+        assert host.imports["scripts"] == ["os", "json", "re", "abc"]
 
     asyncio.run(go())
 

@@ -397,7 +397,7 @@ class WorkflowRunner:
                                           ended=ended, client=True, scope=scope)
             finally:
                 await scope.close()
-        out = [{k: v for k, v in row.items() if k != "_row"} for row in ended.values()]
+        out = [{k: v for k, v in row.items() if k not in ("_row", "_parent")} for row in ended.values()]
         return {"rows": out, **counts}
 
     # --------------------------------------------------------------- a page

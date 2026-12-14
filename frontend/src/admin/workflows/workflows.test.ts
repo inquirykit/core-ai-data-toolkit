@@ -235,6 +235,7 @@ describe("nodeSummary", () => {
     expect(nodeSummary("switch", { cases: ["a", "b"] })).toBe("2 cases");
     expect(nodeSummary("set", { fields: { a: "x", b: "y" } })).toBe("a, b");
     expect(nodeSummary("merge", {})).toBe("");
+    expect(nodeSummary("gather", { explode: "E", fields: { label: "C.label" } })).toBe("E");
     expect(nodeSummary("sql", { query: "SELECT * FROM rows" })).toBe("SELECT * FROM rows");
     expect(nodeSummary("file", { workspace: "calls", bucket: "recordings" })).toBe("calls / recordings");
     expect(nodeSummary("script", { code: "def run(rows): ...", fields: ["body"] })).toBe("map · body");

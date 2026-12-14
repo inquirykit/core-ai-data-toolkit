@@ -385,6 +385,15 @@ def test_a_refusal_the_script_is_told_is_cut_short(client, host, tickets, labell
     assert said.startswith("ask() was refused: 'mmm") and len(said) < 2100, said[:100]
 
 
+def test_a_node_named_input_gets_its_asks_errors(client, host, tickets, labeller):
+    body = spec(LABELS, models=["test/labeller"])
+    body["nodes"][1]["id"] = "input"
+    body["edges"][0]["target"] = "input"
+    out = dry_run(client, body)
+    assert out.status_code == 200, out.text
+    assert out.json()["nodes"]["input"]["samples"][1]["input"] == "RuntimeError: cannot read this one"
+
+
 # Code that writes to the service's channel itself: the one pipe past stderr.
 CHANNEL = ("import json, os, stat, sys\n"
            "def pipe(fd):\n    try:\n        return stat.S_ISFIFO(os.fstat(fd).st_mode)\n    except OSError:\n"

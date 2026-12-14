@@ -801,7 +801,8 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
         width = step.runner.manager.width(ask.model, ask.task)
         asking = [{"input": input} for input in ask.inputs]
         await each(step, asking, lambda row: _inferred(step, ask.model, ask.task, row["input"], width))
-        return [row[step.id] if step.id in row else {"error": row["_error"]["message"]} for row in asking]
+        # A failed row keeps its input, under a key the node's id may be.
+        return [{"error": row["_error"]["message"]} if "_error" in row else row[step.id] for row in asking]
 
     out = await harness.page(step.id, sent, s.params, s.timeout_s, answer)
     if s.mode == "map":

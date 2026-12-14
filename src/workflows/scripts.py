@@ -20,8 +20,16 @@ with an environment of its own: none of the service's variables, so no key or pr
 be applied there (no nono_py in the environment, a system without Landlock or Seatbelt), the code does not run: 503.
 Scripts are off unless the operator turns them on (WORKFLOW_SCRIPTS), and SCRIPT_PROCESSES caps the processes at once,
 the only bound on their memory on macOS. This module never reads the settings: api/app.py passes them (``ScriptHost``).
+
+Spares (SCRIPT_SPARES) take the start off an invoke: for each environment a run started a process of in the last
+IDLE_S, ``refill`` (an every() loop of api/app.py's) keeps that many processes started, sandboxed and with the top-level
+imports of the code last loaded there imported, waiting for their first code. A run's start takes one (a few ms, where
+a start is 0.2 to 0.8 s), and it ends with that run as any process does: a spare is used once, so it carries nothing
+from one run to another. A spare holds one of the SCRIPT_PROCESSES places and gives it up to a run that finds none
+free; one started before its environment was last set up (its ``.ready``) is ended unused.
 """
 
+import ast
 import asyncio
 import contextlib
 import json
@@ -30,12 +38,13 @@ import shutil
 import signal
 import sys
 import tempfile
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 from core import procs
-from core.errors import Forbidden, Refused, Unavailable
+from core.errors import Forbidden, Refused, ServiceError, Unavailable
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +57,12 @@ LOG = "stderr.log"
 ERROR_CHARS = 2000
 # The longest line a page's answer may be.
 LINE_LIMIT = 256 * 1024 * 1024
+# Seconds after its last run's start that an environment's spares are kept; then they end and it is forgotten.
+IDLE_S = 600
+# Seconds a spare has to start and import what it is given.
+SPARE_START_S = 60
+# Seconds between ``refill``'s runs (api/app.py), so the next invoke finds a spare again soon after one is taken.
+REFILL_S = 1.0
 
 
 class ScriptFailed(Refused):
@@ -57,15 +72,23 @@ class ScriptFailed(Refused):
 class ScriptHost:
     """Scripts as the service lets them run, from api/app.py: at all (``enabled``, WORKFLOW_SCRIPTS), in the job
     environments of ``envs_dir`` (JOB_ENVS_DIR), ``processes`` at once (SCRIPT_PROCESSES), each in a folder of its own
-    in ``work_dir`` (DATA_DIR/.scripts)."""
+    in ``work_dir`` (DATA_DIR/.scripts), with ``spares`` (SCRIPT_SPARES) waiting per environment used lately."""
 
-    def __init__(self, enabled: bool, envs_dir: Path, processes: int = 4, *, work_dir: Path):
+    def __init__(self, enabled: bool, envs_dir: Path, processes: int = 4, *, work_dir: Path, spares: int = 0):
         self.enabled = enabled
         self.envs_dir = envs_dir
         self.work_dir = work_dir
         self.processes = processes
         self.slots = asyncio.Semaphore(processes)
         self.live: set[Harness] = set()
+        self.spares = spares
+        # By environment: the spares ready, when a run last started a process (monotonic), and the top-level imports
+        # of the code last loaded.
+        self.kept: dict[str, list[Harness]] = {}
+        self.used: dict[str, float] = {}
+        self.imports: dict[str, list[str]] = {}
+        # Runs waiting for a place: while one does, no spare is started.
+        self.waiting = 0
 
     def clear(self) -> None:
         """Remove the folders left in ``work_dir`` by the processes of a service that died (killed, crashed): run
@@ -96,30 +119,130 @@ class ScriptHost:
     async def start(self, env: str, timeout: float) -> Harness:
         """A process of environment ``env``, sandboxed and ready for code, once one of the places is free."""
         python = self.check(env)
+        self.used[env] = time.monotonic()
+        kept = self.kept.get(env, [])
+        while kept:
+            spare = kept.pop()
+            if self._fresh(env, spare):
+                self.live.add(spare)
+                return spare
+            await self._drop(spare)
+        self.waiting += 1
         try:
+            # None free: a spare gives its place (of any environment), so a run never waits for one.
+            if self.slots.locked():
+                await self._drop(next((s for spares in self.kept.values() for s in spares), None))
             await asyncio.wait_for(self.slots.acquire(), SLOT_WAIT_S)
         except TimeoutError:
             raise Unavailable(f"{self.processes} scripts are running already (SCRIPT_PROCESSES): try again when one "
                               "ends") from None
+        finally:
+            self.waiting -= 1
         try:
-            return await Harness.start(self, python, timeout)
+            harness = await Harness.start(self, env, python, timeout)
         except BaseException:
             self.slots.release()
             raise
+        self.live.add(harness)
+        return harness
+
+    async def refill(self) -> None:
+        """Start the spares missing for each environment used in the last IDLE_S, while places are free and no run
+        waits for one; forget an environment idle longer, or that can no longer run (scripts turned off, the
+        environment gone), and end its spares."""
+        for env in list(self.used):
+            try:
+                python = self.check(env) if time.monotonic() - self.used[env] <= IDLE_S else None
+            except ServiceError:
+                python = None
+            if python is None:
+                self.used.pop(env)
+                self.imports.pop(env, None)
+                for spare in self.kept.pop(env, []):
+                    await self._drop(spare)
+                continue
+            kept = self.kept.setdefault(env, [])
+            for spare in [s for s in kept if not self._fresh(env, s)]:
+                await self._drop(spare)
+            while len(kept) < self.spares and not self.waiting and not self.slots.locked():
+                await self.slots.acquire()  # free: no wait
+                imports = self.imports.get(env, [])
+                try:
+                    spare = await Harness.start(self, env, python, SPARE_START_S)
+                except BaseException as e:
+                    self.slots.release()
+                    if isinstance(e, ServiceError):
+                        logger.warning("A spare of the %s environment could not start: %s", env, e)
+                        self.used.pop(env, None)
+                        break
+                    raise
+                try:
+                    if imports:
+                        await spare._ask({"preload": imports}, SPARE_START_S, "importing")
+                except BaseException as e:
+                    await self._drop(spare)
+                    if isinstance(e, ServiceError):  # it died importing them: the next starts without
+                        self.imports.pop(env, None)
+                        break
+                    raise
+                if self.waiting or env not in self.used:  # a run came for its place, or the env was forgotten
+                    await self._drop(spare)
+                    break
+                kept.append(spare)
+
+    async def close(self) -> None:
+        """End every spare: at shutdown, once ``refill`` no longer runs."""
+        kept, self.kept, self.used = self.kept, {}, {}
+        for spare in (s for spares in kept.values() for s in spares):
+            await self._drop(spare)
+
+    def _fresh(self, env: str, spare: Harness) -> bool:
+        """Whether ``spare`` still runs and its environment was not set up again (or is being) since it started, so
+        its modules are the environment's."""
+        try:
+            return spare.process.returncode is None and (self.envs_dir / env / ".ready").stat().st_mtime <= spare.born
+        except OSError:
+            return False
+
+    async def _drop(self, spare: Harness | None) -> None:
+        """End a spare never used and give back its place."""
+        if spare is None:
+            return
+        for kept in self.kept.values():
+            if spare in kept:
+                kept.remove(spare)
+        self.slots.release()
+        await spare._end()
+
+    def remember(self, env: str, code: str) -> None:
+        """Note ``code``'s top-level imports as what ``env``'s spares import, when there are spares."""
+        if not self.spares:
+            return
+        try:
+            body = ast.parse(code).body
+        except SyntaxError:
+            return
+        names = [alias.name for n in body if isinstance(n, ast.Import) for alias in n.names]
+        names += [n.module for n in body if isinstance(n, ast.ImportFrom) and n.module and not n.level]
+        self.imports[env] = names
 
 
 class Harness:
     """One environment's process for one run: ``load`` gives it a node's code, ``page`` sends that node rows,
     ``close`` ends it and deletes its folder."""
 
-    def __init__(self, host: ScriptHost, process: asyncio.subprocess.Process, workdir: Path):
+    def __init__(self, host: ScriptHost, env: str, process: asyncio.subprocess.Process, workdir: Path, born: float):
         self.host = host
+        self.env = env
         self.process = process
         self.workdir = workdir
+        # When it started (time.time(), as a file's mtime): a spare older than its environment's .ready is stale.
+        self.born = born
         self.loaded: set[str] = set()
 
     @classmethod
-    async def start(cls, host: ScriptHost, python: Path, timeout: float) -> Harness:
+    async def start(cls, host: ScriptHost, env: str, python: Path, timeout: float) -> Harness:
+        born = time.time()
         workdir = Path(await asyncio.to_thread(_made, host.work_dir))
         try:
             with open(workdir / LOG, "wb") as log:  # noqa: ASYNC230 (a local file, opened once a harness)
@@ -135,7 +258,7 @@ class Harness:
             if isinstance(e, OSError):  # too many processes or open files: not the script's fault
                 raise Unavailable(f"A script's process could not start: {e}") from e
             raise
-        harness = cls(host, process, workdir)
+        harness = cls(host, env, process, workdir, born)
         try:
             reply = await harness._ask(None, timeout, "starting")
             if reply.get("sandbox") is False:
@@ -143,7 +266,6 @@ class Harness:
         except BaseException:
             await harness._end()
             raise
-        host.live.add(harness)
         return harness
 
     async def load(self, node: str, code: str, timeout: float) -> None:
@@ -153,6 +275,7 @@ class Harness:
             if not reply.get("ready"):
                 raise ScriptFailed(str(reply.get("error", "ask() is for run, not while the code loads")))
             self.loaded.add(node)
+            self.host.remember(self.env, code)
 
     async def page(self, node: str, rows: list[dict[str, Any]], params: dict[str, Any], timeout: float,
                    answer: Callable[[bytes], Awaitable[list[Any]]]) -> Any:

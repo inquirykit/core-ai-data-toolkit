@@ -16,7 +16,8 @@ Then each line in is a node's code, {"load": {"node": id, "code": ...}}, run in 
 {"ready": true} or {"error": ...}; or a page for a node loaded, {"node": id, "rows": [...], "params": {...}}, answered
 {"rows": [what run gave]} or {"error": ...}. The code defines ``run(rows)``, or ``run(rows, params)`` to get the
 node's params as well (a parameter named ``params`` gets them); run may give a polars DataFrame, sent as its rows. The nodes of one run in one environment share
-the process (scripts.py).
+the process (scripts.py). A spare (scripts.py) is sent {"preload": [module names]} before any code: it imports each it
+can, skipping any that fails, and answers {"ready": true}.
 
 While a page runs, the code may call ``ask(task, model, inputs)``: it writes {"ask": {"task", "model", "inputs"}} and
 waits for the service's {"answer": [...]}, each input's result or {"error": why}, which it returns; an ask the node
@@ -27,6 +28,8 @@ What the code prints goes to stderr, a file in ``workdir`` the service reads whe
 the service's. Lines in and out are JSON; a value JSON has no type for (a date) goes out as its text.
 """
 
+import contextlib
+import importlib
 import inspect
 import json
 import os
@@ -135,6 +138,13 @@ def main(argv: list[str]) -> int:
         if not line.strip():
             continue
         message = json.loads(line)
+        if "preload" in message:
+            for name in message["preload"]:
+                # One not there, or failing: the code that imports it says so when it loads.
+                with contextlib.suppress(Exception):
+                    importlib.import_module(name)
+            send(ready=True)
+            continue
         if "load" in message:
             try:
                 found = loaded(message["load"]["code"], ask)

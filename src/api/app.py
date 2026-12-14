@@ -46,6 +46,7 @@ from tasks.runner import TaskRunner, TaskStore
 from tasks.schedule import POLL_S, Scheduler
 from tasks.webhooks import Endpoints, Webhooks
 from workflows import CustomNodeStore, ScriptHost, WorkflowRunner, WorkflowStore
+from workflows.scripts import REFILL_S as SPARES_REFILL_S
 from enrichers import EnrichService, EnricherStore, ResultCache
 from evidence import CaptureFiles, EvidenceStore, Signer, Tsa, timestamp_pending
 from playground import PlaygroundStore
@@ -395,7 +396,8 @@ def create_app() -> FastAPI:
     # trigger a schedule. They read and write tables as the admin does through /db, and a bucket's files whole.
     # Script nodes run their code sandboxed, in a job environment's Python, only if the operator turned them on; custom
     # nodes are Script nodes an admin saved by name.
-    scripts = ScriptHost(Config.WORKFLOW_SCRIPTS, Config.JOB_ENVS_DIR, Config.SCRIPT_PROCESSES, work_dir=Config.SCRIPTS_DIR)
+    scripts = ScriptHost(Config.WORKFLOW_SCRIPTS, Config.JOB_ENVS_DIR, Config.SCRIPT_PROCESSES,
+                         work_dir=Config.SCRIPTS_DIR, spares=Config.SCRIPT_SPARES)
     workflows = WorkflowRunner(WorkflowStore(database), tables, model_manager, tasks, scheduler,
                                enrich=enrichers.enrich, check_enrichers=enrichers.check_names, debug=Config.DEBUG,
                                keep_days=Config.WORKFLOW_RUN_DAYS, read_file=buckets.read, scripts=scripts,
@@ -451,6 +453,9 @@ def create_app() -> FastAPI:
         # In the background: the service answers while they load.
         preload = asyncio.create_task(model_manager.preload(Config.PRELOAD_MODELS, Config.PINNED_MODELS))
         await asyncio.to_thread(scripts.clear)
+        if Config.SCRIPT_SPARES:  # after clear(), which deletes every script's folder
+            background.append(asyncio.create_task(every(SPARES_REFILL_S, scripts.refill, "Starting the scripts' spares",
+                                                        first=SPARES_REFILL_S)))
         # After the kinds' own start: queued tasks start as their kinds have room.
         await tasks.start()
         # Once the queue runs: a copy for each bucket whose files wait for its remote (uploaded while it failed).
@@ -467,6 +472,8 @@ def create_app() -> FastAPI:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        # The spares' refill stopped above; now the spares themselves.
+        await scripts.close()
         await webhooks.close()
         await model_manager.clear_all_models()
         # Model servers that are asleep rather than loaded, too.

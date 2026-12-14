@@ -372,9 +372,10 @@ class Config:
     # Python an admin writes, run on each page of rows in a process of its own, sandboxed (no network, no files but its
     # own folder), in a job environment's Python. Off unless turned on here: it lets the admin key run code on this
     # host, inside that sandbox. SCRIPT_PROCESSES caps the scripts' processes at once (on macOS the only bound on their
-    # memory).
+    # memory); SCRIPT_SPARES of them per environment used in the last 10 minutes wait started, for a run to take.
     WORKFLOW_SCRIPTS = setting(flag, False)
     SCRIPT_PROCESSES = setting(int, 4, minimum=1, admin="restart")
+    SCRIPT_SPARES = setting(int, 1, minimum=0, admin="restart")
 
     # Days a workflow's finished runs are kept (workflows/): each run's task, its
     # counts and the spec it ran, which the rows it wrote name in _run; deleted

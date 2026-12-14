@@ -58,6 +58,7 @@ def _environment(envs: Path, name: str, nono: bool) -> None:
 def envs(tmp_path_factory):
     envs = tmp_path_factory.mktemp("envs")
     _environment(envs, "scripts", nono=True)
+    _environment(envs, "other", nono=True)
     _environment(envs, "bare", nono=False)
     return envs
 
@@ -606,6 +607,106 @@ def test_no_file_the_code_writes_grows_past_the_cap(envs, work_dir):
     assert asyncio.run(go()) == [{"cap": [cap, cap]}]
 
 
+# ---------------------------------------------------------------------------------------------------------- spares
+async def used(host, code="def run(rows):\n    return rows"):
+    """What a run's page of one row gives from ``code``, in a process of the scripts environment, ended after."""
+    harness = await started(host, code)
+    try:
+        return await harness.page("S", [{}], {}, 10, None)
+    finally:
+        await harness.close()
+
+
+def test_a_spare_imports_the_last_codes_imports_and_forgets_them_when_it_dies_importing(envs, work_dir):
+    site = next((envs / "scripts" / "lib").glob("python*/site-packages"))
+    (site / "spare_probe.py").write_text("")
+    (site / "spare_dies.py").write_text("import os\nos._exit(1)\n")
+    code = "import sys\nseen = 'spare_probe' in sys.modules\nimport spare_probe\ndef run(rows):\n    return [seen]"
+
+    async def go():
+        host = ScriptHost(True, envs, processes=1, work_dir=work_dir, spares=1)
+        assert await used(host, code) == [False]
+        await host.refill()
+        [spare] = host.kept["scripts"]
+        assert await used(host, code) == [True]  # the spare's, which imported it before the code came
+        assert spare.process.returncode is not None and host.slots._value == 1  # used once
+        host.imports["scripts"] = ["spare_dies"]
+        await host.refill()
+        assert "scripts" not in host.imports and not host.kept["scripts"] and host.slots._value == 1
+        await host.refill()
+        assert len(host.kept["scripts"]) == 1  # the next starts without them
+        await host.close()
+        assert host.slots._value == 1 and not spare.workdir.exists()
+
+    asyncio.run(go())
+
+
+def test_spares_give_their_place_to_a_run_and_wait_for_none(envs, work_dir):
+    async def go():
+        host = ScriptHost(True, envs, processes=1, work_dir=work_dir, spares=1)
+        await used(host)
+        await host.refill()
+        [spare] = host.kept["scripts"]
+        assert host.slots._value == 0
+        # Another environment's run takes the spare's place at once, not after SLOT_WAIT_S.
+        harness = await asyncio.wait_for(host.start("other", 10), 5)
+        assert spare.process.returncode is not None and not host.kept["scripts"]
+        await asyncio.wait_for(host.refill(), 5)  # no place free: none started, none waited for
+        assert not any(host.kept.values())
+        await harness.close()
+        await host.refill()
+        assert sum(map(len, host.kept.values())) == 1
+        await host.close()
+        assert host.slots._value == 1
+
+    asyncio.run(go())
+
+
+def test_a_spare_started_before_its_environment_was_set_up_again_is_never_used(envs, work_dir):
+    async def go():
+        host = ScriptHost(True, envs, processes=2, work_dir=work_dir, spares=1)
+        await used(host)
+        await host.refill()
+        [spare] = host.kept["scripts"]
+        os.utime(envs / "scripts" / ".ready")  # set up again
+        harness = await host.start("scripts", 10)
+        assert harness is not spare and spare.process.returncode is not None
+        await harness.close()
+        assert host.slots._value == 2
+
+    asyncio.run(go())
+
+
+def test_spares_end_once_their_environment_is_idle_and_none_start_unless_asked_for(envs, work_dir, monkeypatch):
+    async def go():
+        host = ScriptHost(True, envs, processes=2, work_dir=work_dir, spares=2)
+        await used(host)
+        await host.refill()
+        spares = host.kept["scripts"]
+        assert len(spares) == 2 and host.slots._value == 0
+        monkeypatch.setattr(scripts, "IDLE_S", 0)
+        await host.refill()
+        assert not host.kept and not host.used and host.slots._value == 2
+        assert all(s.process.returncode is not None and not s.workdir.exists() for s in spares)
+        none = ScriptHost(True, envs, processes=2, work_dir=work_dir)  # SCRIPT_SPARES=0
+        await used(none, "import json\ndef run(rows):\n    return rows")
+        await none.refill()
+        assert not none.kept.get("scripts") and not none.imports and none.slots._value == 2
+
+    asyncio.run(go())
+
+
+def test_the_service_ends_its_spares_at_shutdown(envs, work_dir, monkeypatch):
+    with TestClient(app_module.app) as c:
+        host = c.app.state.workflows.scripts
+        for name, value in (("enabled", True), ("envs_dir", envs), ("work_dir", work_dir), ("spares", 1)):
+            monkeypatch.setattr(host, name, value)
+        c.portal.call(used, host)
+        until(lambda: host.kept.get("scripts"), what="the refill loop started a spare")
+        [spare] = host.kept["scripts"]
+    assert spare.process.returncode is not None and not spare.workdir.exists() and not host.kept
+
+
 # ------------------------------------------------------------- the real sandbox
 REAL = procs.env_python(PROJECT_ROOT / "envs", "scripts")
 
@@ -727,6 +828,25 @@ def shout(client, host):
             client.delete(f"/workflows/{workflow['id']}")
     for name in (SHOUT["name"], "whisper", "label_it"):
         client.delete(f"/workflows/custom-nodes/{name}")
+
+
+def test_an_invoke_through_a_custom_node_takes_a_spare_started_before_it(client, host, shout, tickets, monkeypatch):
+    monkeypatch.setattr(host, "spares", 1)
+    pid = "import os\ndef run(rows, params):\n    return [os.getpid() for r in rows]"
+    assert save_node(client, code=pid).status_code == 200
+    workflow = client.post("/workflows", json={**with_custom(write=False), "invokable": True}).json()
+
+    def invoke():
+        r = client.post(f"/workflows/{workflow['id']}/invoke", json={"rows": [{"body": "hi"}]})
+        assert r.status_code == 200, r.text
+        return r.json()["rows"][0]["S"]
+
+    invoke()  # its environment is used from now on, and the code's imports known
+    assert host.imports["scripts"] == ["os"]
+    client.portal.call(host.refill)
+    [spare] = host.kept["scripts"]
+    assert invoke() == spare.process.pid
+    assert spare.process.returncode is not None and not host.kept["scripts"] and host.slots._value == 2
 
 
 def test_a_custom_node_is_saved_listed_replaced_and_deleted(client, shout):

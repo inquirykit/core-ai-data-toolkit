@@ -2025,7 +2025,11 @@ WHERE r.B->>'label' <> 'SPAM'
 
 It reads, never writes, within 30 seconds and 10,000 rows a page. A row
 keeps its place (for a Merge after, and in an invoke's answer) by keeping
-`_row`; a row the SQL makes (a count) is one of its own. It sees one page at a
+`_row`; a row the SQL makes (a count, or one that leaves out `_row`) is one
+of its own, keyed by its place in the page (`Q#0`), which the next page's
+rows take again: write such rows, and the items a Split or an Explode makes
+of them, by a field of their own, not by a key or an item id made from them.
+It sees one page at a
 time (`page_size`, at most 1,000 rows), so a count or a dedupe is of a page,
 not of the whole table; a join reads the whole of the other table.
 A File node reads the bucket file each row names (`file`, a JMESPath, `id` by
@@ -2077,14 +2081,16 @@ the rows it was given, each tied to its row by `S.parent`. A Table write of the 
 (`S.id`): written by their row's id, or any other id chunks share, all but the first go the write's
 `error` way, since each would be written over the one before. Written by
 `S.id`, a text split again writes its chunks in place; one that got shorter
-keeps its old last chunks.
+keeps its old last chunks. The id holds the node's id, so a Split deleted and
+added again under another id writes its chunks beside the old ones.
 
 An Explode node makes each item of a list (`list`, the field that holds it, or
 one within one) a row of its own, as a Split does a text's chunks: the row's
 fields but that list (so each item carries its row's other fields: explode a
 row whose other fields are small), and under the node's id the item's `id`
 (the row's key, the node's id and its place: `i1#E#0`, its `_row` too),
-`parent` (the row's key), the `item`, its `index` and `of` (how many the list
+`parent` (the row's key; in an invoke, its place among the rows sent: 0, 1,
+...), the `item`, its `index` and `of` (how many the list
 held). A list that is empty, not a list, or longer than `max_items` (1,000
 unless said) goes to the `error` output. A Gather node puts them back: for
 each row the items of the Explode (or Split) it names (`explode`) were made
@@ -2096,7 +2102,9 @@ than `of` unless that way leads to the Gather too; a row none of whose items
 came gives none, and a row that is no item of the Explode goes to the Gather's
 `error` way. The items of a row all go through one page, so a Gather sees them
 together, after a SQL node too as long as it keeps the Explode's column. An
-item may be exploded (or split) again, and gathered back a level at a time.
+item may be exploded (or split) again, and gathered back a level at a time:
+a Gather of the outer level over inner items not gathered yet fails, saying to
+gather the inner ones first.
 So each line of an invoice is classified, and the invoice written
 with its lines' labels:
 

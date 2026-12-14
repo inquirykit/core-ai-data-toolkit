@@ -18,6 +18,11 @@ Then each line in is a node's code, {"load": {"node": id, "code": ...}}, run in 
 node's params as well (a parameter named ``params`` gets them); run may give a polars DataFrame, sent as its rows. The nodes of one run in one environment share
 the process (scripts.py).
 
+While a page runs, the code may call ``ask(task, model, inputs)``: it writes {"ask": {"task", "model", "inputs"}} and
+waits for the service's {"answer": [...]}, each input's result or {"error": why}, which it returns; an ask the node
+does not allow is answered {"error": why}, which it raises (RuntimeError). Lines still go one each way in turn, so
+ask is for run's own thread only.
+
 What the code prints goes to stderr, a file in ``workdir`` the service reads when this process dies: stdout is
 the service's. Lines in and out are JSON; a value JSON has no type for (a date) goes out as its text.
 """
@@ -82,10 +87,10 @@ def ends_with(parent: int) -> None:
     os._exit(1)
 
 
-def loaded(code: str) -> tuple[Callable[..., Any], bool] | None:
+def loaded(code: str, ask: Callable[..., Any]) -> tuple[Callable[..., Any], bool] | None:
     """The code's ``run`` (None if it defines none), and whether it takes the node's params too: only when it has a
     parameter named ``params``, so code written for run(rows) runs as it did, whatever else it takes."""
-    namespace: dict[str, Any] = {"__name__": "script"}
+    namespace: dict[str, Any] = {"__name__": "script", "ask": ask}
     exec(compile(code, SOURCE, "exec"), namespace)
     run = namespace.get("run")
     if not callable(run):
@@ -108,6 +113,16 @@ def main(argv: list[str]) -> int:
         channel.write(json.dumps(message, default=str) + "\n")
         channel.flush()
 
+    def ask(task: str, model: str, inputs: list[Any]) -> list[Any]:
+        """``model``'s answer for each of ``inputs`` to ``task``: its result, or {"error": why} where it failed."""
+        if threading.current_thread() is not threading.main_thread():
+            raise RuntimeError("ask() is for run's own thread only, not one it starts")
+        send(ask={"task": task, "model": model, "inputs": inputs})
+        reply = json.loads(sys.stdin.readline())
+        if "error" in reply:
+            raise RuntimeError(f"ask() was refused: {reply['error']}")
+        return reply["answer"]
+
     try:
         sandbox(workdir)
     except Exception as e:
@@ -122,7 +137,7 @@ def main(argv: list[str]) -> int:
         message = json.loads(line)
         if "load" in message:
             try:
-                found = loaded(message["load"]["code"])
+                found = loaded(message["load"]["code"], ask)
             except BaseException as e:
                 send(error=told(e))
                 continue

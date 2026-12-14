@@ -11,7 +11,9 @@ half a second with polars) once, and nothing the code keeps reaches another run.
 share the process's folder and working directory, its log, its imported modules and builtins, and one can reach the
 other's objects. That is the same admin's code in the same run, so sharing a process trusts no one more. A page that takes longer than the node's timeout, or a run cancelled
 while a page is under way, ends the process at once: an answer it still owes would be out of step. Any failure ends
-the run (nodes run one at a time), so a process ended for one node is never asked by another.
+the run (nodes run one at a time), so a process ended for one node is never asked by another. While a page runs, its
+code may ask models (ask(), script_harness.py): the page answers each ask through what the node passes it, so this
+module asks no model itself, and the time that takes is not the page's.
 
 The process runs a job environment's Python (JOB_ENVS_DIR/<env>, made by the setup-env job), never the service's,
 with an environment of its own: none of the service's variables, so no key or proxy reaches it. If the sandbox cannot
@@ -28,6 +30,7 @@ import shutil
 import signal
 import sys
 import tempfile
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -42,8 +45,9 @@ SLOT_WAIT_S = 30
 # The process's stderr: the code's prints and its tracebacks, kept in its folder; the end of it says why it died.
 LOG = "stderr.log"
 LOG_CHARS = 2000
-# The longest line a page's answer may be.
+# The longest line a page's answer may be, and an ask() of its code.
 LINE_LIMIT = 256 * 1024 * 1024
+ASK_BYTES = 16 * 1024 * 1024
 
 
 class ScriptFailed(Refused):
@@ -147,19 +151,50 @@ class Harness:
         if node not in self.loaded:
             reply = await self._ask({"load": {"node": node, "code": code}}, timeout, "loading its code")
             if not reply.get("ready"):
-                raise ScriptFailed(str(reply.get("error")))
+                raise ScriptFailed(str(reply.get("error", "ask() is for run, not while the code loads")))
             self.loaded.add(node)
 
-    async def page(self, node: str, rows: list[dict[str, Any]], params: dict[str, Any], timeout: float) -> Any:
-        """What node ``node``'s ``run`` gave for ``rows``; ScriptFailed when it raised, took too long or its process
-        ended."""
-        reply = await self._ask({"node": node, "rows": rows, "params": params}, timeout, "on a page")
+    async def page(self, node: str, rows: list[dict[str, Any]], params: dict[str, Any], timeout: float,
+                   answer: Callable[[Any], Awaitable[list[Any]]]) -> Any:
+        """What node ``node``'s ``run`` gave for ``rows``; ScriptFailed when it raised, took longer than ``timeout``
+        or its process ended. ``answer`` answers each ask() of the code (script_harness.py) with a list, or refuses it
+        with a ValueError (Refused), which the code raises; the time it takes is not the page's. Anything else it
+        raises (Unavailable, Forbidden) ends the process, which waits for an answer, and is raised."""
+        message: dict[str, Any] = {"node": node, "rows": rows, "params": params}
+        clock, left = asyncio.get_running_loop().time, timeout
+        while True:
+            started = clock()
+            line = await self._line(message, timeout, "on a page", left)
+            left -= clock() - started
+            if not line.startswith(b'{"ask"'):
+                break
+            message = await self._answered(line, answer)
+        reply = await asyncio.to_thread(json.loads, line)
         if "error" in reply:
             raise ScriptFailed(str(reply["error"]))
         return reply.get("rows")
 
+    async def _answered(self, line: bytes, answer: Callable[[Any], Awaitable[list[Any]]]) -> dict[str, Any]:
+        try:
+            if len(line) > ASK_BYTES:
+                raise Refused(f"{len(line)} bytes, more than an ask may be ({ASK_BYTES} bytes)")
+            return {"answer": await answer((await asyncio.to_thread(json.loads, line))["ask"])}
+        except ValueError as e:
+            return {"error": str(e)}
+        except BaseException:
+            self._kill()
+            raise
+
     async def _ask(self, message: dict[str, Any] | None, timeout: float, doing: str) -> dict[str, Any]:
         """The process's answer to ``message``, or (None) the line it writes once it is ready."""
+        line = await self._line(message, timeout, doing)
+        # Up to LINE_LIMIT: off the event loop.
+        return await asyncio.to_thread(json.loads, line)
+
+    async def _line(self, message: dict[str, Any] | None, timeout: float, doing: str,
+                    left: float | None = None) -> bytes:
+        """The line the process answers ``message`` with, within ``left`` seconds of its ``timeout`` (all of it unless
+        said)."""
         if self.process.returncode is not None:
             raise ScriptFailed(f"Its process has ended{await self._why()}")
 
@@ -170,7 +205,7 @@ class Harness:
             return await self.process.stdout.readline()
 
         try:
-            line = await asyncio.wait_for(exchange(), timeout)
+            line = await asyncio.wait_for(exchange(), timeout if left is None else left)
         except TimeoutError:
             self._kill()
             raise ScriptFailed(f"No answer after {timeout:g} s {doing}: its process was stopped") from None
@@ -183,8 +218,7 @@ class Harness:
         if not line:
             await self.process.wait()
             raise ScriptFailed(f"Its process ended (exit {self.process.returncode}) {doing}{await self._why()}")
-        # Up to LINE_LIMIT: off the event loop.
-        return await asyncio.to_thread(json.loads, line)
+        return line
 
     async def _why(self) -> str:
         """The end of what the process wrote to stderr, which says why it died (a crash, out of memory)."""

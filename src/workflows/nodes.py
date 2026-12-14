@@ -289,21 +289,27 @@ def _task_gives(settings: TaskNode) -> list[str] | None:
 
 
 async def _task(step: Step, items: list[Row]) -> Outputs:
-    s, manager = step.settings, step.runner.manager
+    s = step.settings
     # One gate for the page's rows: one at a time until the model is loaded, then as wide as it takes.
-    width = manager.width(s.model, s.task)
-    # The Hub commits of the weights that answered: which model did the rows, for good (usually one).
-    revisions: list[str] = step.stats.setdefault("revisions", [])
+    width = step.runner.manager.width(s.model, s.task)
+    step.stats.setdefault("revisions", [])
 
     async def one(row: Row) -> Any:
         request = {**s.params, **{name: search(path, row) for name, path in s.inputs.items()}}
-        async with width:
-            answer = await manager.run_inference(s.model, s.task, request)
-        if answer.get("revision") and answer["revision"] not in revisions:
-            revisions.append(answer["revision"])
-        return _plain(answer["result"])
+        return await _inferred(step, s.model, s.task, request, width)
 
     return await each(step, items, one)
+
+
+async def _inferred(step: Step, model: str, task: str, request: Any, width: Any) -> Any:
+    """``model``'s result for ``request`` as JSON, asked through ``width``; the Hub commit of the weights that gave it
+    goes on the node's ``revisions``: which model did the rows, for good (usually one)."""
+    async with width:
+        answer = await step.runner.manager.run_inference(model, task, request)
+    revisions: list[str] = step.stats.setdefault("revisions", [])
+    if answer.get("revision") and answer["revision"] not in revisions:
+        revisions.append(answer["revision"])
+    return _plain(answer["result"])
 
 
 # Enrich --------------------------------------------------------------
@@ -686,7 +692,8 @@ class ScriptNode(Settings):
                                   "params too (only a parameter named params gets them): it gets the page's rows, a "
                                   "list of objects, and gives a list (or a polars DataFrame). It runs sandboxed: no "
                                   "network, no files but its process's folder, which the run's other Script nodes of "
-                                  "its environment share; it imports what its environment holds")
+                                  "its environment share; it imports what its environment holds. It may call "
+                                  "ask(task, model, inputs) for one of the node's models")
     mode: Literal["map", "page"] = Field("map", description="map: run gives one result per row, in order, put under "
                                                             "the node's id, or {\"_error\": why} (that key alone) for a "
                                                             "row it could not do; page: the rows it gives go on in place "
@@ -701,7 +708,22 @@ class ScriptNode(Settings):
                                  "installed by the setup-env job")
     timeout_s: float = Field(60, gt=0, le=3600, description="Seconds loading its code (and starting its process, "
                                                             "for the node whose first page does) and each page may "
-                                                            "take; past them its process is stopped and the run fails")
+                                                            "take, but for the time its asks wait for the models; "
+                                                            "past them its process is stopped and the run fails")
+    models: list[str] = Field(default_factory=list, description="The models ask() may name; none: the code asks no "
+                                                                 "model")
+
+
+class Ask(NoExtra):
+    """An ask() of a Script's code (workflows/script_harness.py): each of ``inputs`` to ``model`` for ``task``."""
+
+    task: str
+    model: str
+    inputs: list[Any]
+
+
+# The inputs a Script's asks may send for each row of a page.
+ASK_PER_ROW = 4
 
 
 def _said(result: dict[str, Any]) -> bool:
@@ -727,6 +749,8 @@ async def _check_script(step: Step) -> None:
         raise Refused(f"Node {step.id!r}: the code defines no run(rows)")
     if isinstance(runs[-1], ast.AsyncFunctionDef):
         raise Refused(f"Node {step.id!r}: run is an async def: it must be a plain def, called with each page")
+    for model in s.models:
+        step.runner.manager.check_allowed(model)
     host.check(s.env)
 
 
@@ -739,7 +763,24 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
              **({"_row": row["_row"]} if keep else {})} for row in items]
     harness = await step.scope.keep(s.env, lambda: host.start(s.env, s.timeout_s))
     await harness.load(step.id, s.code, s.timeout_s)
-    out = await harness.page(step.id, sent, s.params, s.timeout_s)
+    asked = 0
+
+    async def answer(message: Any) -> list[Any]:
+        """Each input's result, or {"error": why}; Refused, which the code raises, for an ask the node does not
+        allow."""
+        nonlocal asked
+        ask = Ask.model_validate(message)
+        if ask.model not in s.models:
+            raise Refused(f"{ask.model!r} is not one of the node's models ({', '.join(s.models) or 'none'})")
+        if asked + len(ask.inputs) > ASK_PER_ROW * len(items):
+            raise Refused(f"a page's asks send at most {ASK_PER_ROW} inputs a row ({ASK_PER_ROW * len(items)} here)")
+        asked += len(ask.inputs)
+        width = step.runner.manager.width(ask.model, ask.task)
+        asking = [{"input": input} for input in ask.inputs]
+        await each(step, asking, lambda row: _inferred(step, ask.model, ask.task, row["input"], width))
+        return [row[step.id] if step.id in row else {"error": row["_error"]["message"]} for row in asking]
+
+    out = await harness.page(step.id, sent, s.params, s.timeout_s, answer)
     if s.mode == "map":
         if not isinstance(out, list) or len(out) != len(items):
             given = f"{len(out)} results" if isinstance(out, list) else type(out).__name__

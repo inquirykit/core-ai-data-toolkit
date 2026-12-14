@@ -1,9 +1,10 @@
 """Script nodes (workflows/scripts.py): off unless turned on, one process per run and environment, map and page modes,
-params, row errors, timeouts, and never a line of code run without the sandbox. Most tests run the harness in a fake
+params, row errors, asks of models, timeouts, and never a line of code run without the sandbox. Most tests run the harness in a fake
 environment whose nono_py applies nothing; the last runs the real sandbox where the scripts environment is set up
 (scripts/setup_job_env.sh scripts)."""
 
 import asyncio
+import functools
 import os
 import resource
 import shutil
@@ -18,10 +19,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from access import ClientKeys, Grants
 from api import app as app_module
 from core import PROJECT_ROOT, SOURCE_ROOT, procs
+from core.config import Config
+from tests.fakes import FakeModel, registered
 from tests.waits import until, until_async
-from workflows import ScriptHost, scripts
+from workflows import ScriptHost, runner as workflow_runner, scripts
 from workflows.nodes import Scope
 from workflows.script_harness import FILE_BYTES
 from core.errors import Unavailable
@@ -262,6 +266,160 @@ def test_without_the_sandbox_the_code_never_runs(client, host, tickets, tmp_path
     assert not marker.exists() and not host.live
 
 
+# ------------------------------------------------------------------ ask()
+class Labeller(FakeModel):
+    """Labels a text POSITIVE; a text that is only "bad" it cannot do."""
+
+    async def predict(self, request):
+        self.calls["predict"] += 1
+        await asyncio.sleep(self.predict_delay)
+        if request.text == "bad":
+            raise RuntimeError("cannot read this one")
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+
+
+@pytest.fixture
+def labeller():
+    with registered(Labeller, task="text-classification", ids=["test/labeller"]):
+        yield
+
+
+# Each row's label, or the error its input met.
+LABELS = ("def run(rows):\n"
+          "    out = ask('text-classification', 'test/labeller', [{'text': r['body']} for r in rows])\n"
+          "    return [a.get('label') or a['error'] for a in out]")
+
+
+def refusal(call):
+    """Code whose each row gets what ``call`` (an ask) raised: the script sees a refusal and goes on."""
+    return (f"def run(rows):\n    try:\n        {call}\n        return ['asked' for r in rows]\n"
+            "    except RuntimeError as e:\n        return [str(e) for r in rows]")
+
+
+def finished(client, run_id):
+    return until(lambda: (r := client.get(f"/workflows/runs/{run_id}").json())["status"] in
+                 ("succeeded", "failed", "cancelled") and r, what=f"run {run_id} to finish")
+
+
+def test_ask_answers_each_input_with_its_result_or_its_error_and_keeps_the_models_revision(
+        client, host, tickets, labeller, monkeypatch):
+    from models import hub
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    monkeypatch.setattr(hub, "commit_of", lambda repo_id, revision=None: commit)
+    client.delete("/models/clear")  # loaded afresh, so its revision is read
+    out = dry_run(client, spec(LABELS, models=["test/labeller"]))
+    assert out.status_code == 200, out.text
+    S = out.json()["nodes"]["S"]
+    assert [row["S"] for row in S["samples"]][:3] == ["POSITIVE", "RuntimeError: cannot read this one", "POSITIVE"]
+    assert S["revisions"] == [commit]
+    client.delete("/models/clear")
+
+
+@pytest.mark.parametrize("models, call, said", [
+    ([], "ask('text-classification', 'test/labeller', [{'text': 'x'}])", "not one of the node's models"),
+    (["test/labeller"], "ask('text-classification', 'test/other', [{'text': 'x'}])", "'test/other' is not one"),
+    # A malformed ask: what the parent cannot read as one.
+    (["test/labeller"], "ask(None, 'test/labeller', [{'text': 'x'}])", "task"),
+    (["test/labeller"], "ask('text-classification', 'test/labeller', 'x')", "inputs"),
+])
+def test_an_ask_the_node_does_not_allow_is_refused_inside_the_script(client, host, tickets, labeller, models, call,
+                                                                     said):
+    out = dry_run(client, spec(refusal(call), models=models))
+    assert out.status_code == 200, out.text
+    answer = out.json()["nodes"]["S"]["samples"][0]["S"]
+    assert answer.startswith("ask() was refused") and said in answer, answer
+    assert Labeller.instances == []  # no model was asked
+
+
+def test_a_pages_asks_take_at_most_four_inputs_a_row(client, host, tickets, labeller):
+    code = ("def run(rows):\n    first = ask('text-classification', 'test/labeller', [{'text': 'x'}] * (4 * len(rows)))\n"
+            "    try:\n        ask('text-classification', 'test/labeller', [{'text': 'x'}])\n"
+            "    except RuntimeError as e:\n        return [[len(first), str(e)] for r in rows]")
+    out = dry_run(client, spec(code, models=["test/labeller"]))
+    assert out.status_code == 200, out.text
+    given, said = out.json()["nodes"]["S"]["samples"][0]["S"]
+    assert given == 20 and "4 inputs a row" in said, said
+
+
+def test_an_ask_line_past_its_cap_is_refused_and_the_script_goes_on(client, host, tickets, labeller, monkeypatch):
+    monkeypatch.setattr(scripts, "ASK_BYTES", 1000)
+    code = ("def run(rows):\n    try:\n        ask('text-classification', 'test/labeller', [{'text': 'x' * 2000}])\n"
+            "    except RuntimeError as e:\n        said = str(e)\n"
+            "    return [[said, ask('text-classification', 'test/labeller', [{'text': 'x'}])[0]['label']] for r in rows]")
+    out = dry_run(client, spec(code, models=["test/labeller"]))
+    assert out.status_code == 200, out.text
+    said, label = out.json()["nodes"]["S"]["samples"][0]["S"]
+    assert "1000 bytes" in said and label == "POSITIVE", said
+
+
+def test_the_models_time_does_not_count_against_the_pages_timeout(client, host, tickets, labeller):
+    Labeller.predict_delay = 1.0
+    out = dry_run(client, spec(LABELS, models=["test/labeller"], page_size=1, timeout_s=0.5))
+    assert out.status_code == 200, out.text
+    assert out.json()["nodes"]["S"]["samples"][0]["S"] == "POSITIVE"
+
+
+def test_a_model_outside_allowed_models_is_refused_on_save_and_ends_a_run(client, host, tickets, labeller,
+                                                                          monkeypatch):
+    # test_allowed_models.py finds fields named model or model_id; a Script node's are its models.
+    monkeypatch.setattr(Config, "ALLOWED_MODELS", ["test/labeller"])
+    r = client.post("/workflows", json=spec(LABELS, models=["test/labeller", "test/other"]))
+    assert r.status_code == 403, r.text
+    workflow = client.post("/workflows", json=spec(LABELS, models=["test/labeller"])).json()
+    # Taken out of the list once the run was asked for: a run is checked when it is asked for, not when it starts.
+    monkeypatch.setattr(Config, "ALLOWED_MODELS", ["allowed/model"])
+    tasks = client.app.state.tasks
+    run = client.portal.call(functools.partial(tasks.submit, "workflow", ref=workflow["id"], params={}, retries=2))
+    done = finished(client, run["id"])
+    assert done["status"] == "failed" and "refused" in done["error"], done
+    assert client.portal.call(tasks.lookup, run["id"])["retried"] == 0
+    assert not host.live and host.slots._value == 2
+
+
+def test_a_busy_model_ends_the_page_and_the_run_is_tried_again(client, host, tickets, labeller, monkeypatch):
+    calls = []
+
+    async def busy_once(self, request):
+        calls.append(request.text)
+        if len(calls) == 3:
+            raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+
+    monkeypatch.setattr(Labeller, "predict", busy_once)
+    monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 1)
+    body = spec(LABELS, models=["test/labeller"], page_size=1,
+                more=[{"id": "W", "type": "table.write",
+                       "settings": {"workspace": "sc", "table": "asked", "fields": {"label": "S"}}}],
+                edges=[{"source": "S", "output": "out", "target": "W"}])
+    workflow = client.post("/workflows", json=body).json()
+    done = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    assert done["status"] == "succeeded", done
+    assert len(calls) == 6  # the pages before the busy one are not asked again
+    assert {r["label"] for r in client.get("/db/sc/asked").json()["rows"]} == {"POSITIVE"}
+    assert not host.live and host.slots._value == 2
+
+
+def test_an_invokes_asks_are_held_to_the_nodes_models_not_the_keys(client, host, tickets, labeller, own_db,
+                                                                    monkeypatch):
+    code = ("def run(rows):\n    try:\n        ask('text-classification', 'someone/else', [{'text': 'x'}])\n"
+            "    except RuntimeError as e:\n        said = str(e)\n"
+            "    labels = ask('text-classification', 'test/labeller', [{'text': r['body']} for r in rows])\n"
+            "    return [[a['label'], said] for a in labels]")
+    workflow = client.post("/workflows", json={**spec(code, models=["test/labeller"]), "invokable": True}).json()
+    keys = ClientKeys(own_db)
+    monkeypatch.setattr(client.app.state, "client_keys", keys)
+    _, token = keys._make("worker", grants=Grants(models=["someone/else"]))
+    as_key = {"Authorization": f"Bearer {token}"}
+    r = client.post(f"/workflows/{workflow['id']}/invoke", json={"rows": [{"body": "lovely"}]}, headers=as_key)
+    assert r.status_code == 200, r.text
+    label, said = r.json()["rows"][0]["S"]
+    assert label == "POSITIVE" and "'someone/else' is not one of the node's models" in said
+    # And to ALLOWED_MODELS.
+    monkeypatch.setattr(Config, "ALLOWED_MODELS", ["someone/else"])
+    r = client.post(f"/workflows/{workflow['id']}/invoke", json={"rows": [{"body": "lovely"}]}, headers=as_key)
+    assert r.status_code == 403, r.text
+
+
 async def started(host, code, timeout=10):
     """A process of the scripts environment with ``code`` loaded as node S."""
     harness = await host.start("scripts", timeout)
@@ -273,7 +431,7 @@ def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs, work_dir):
     async def go():
         host = ScriptHost(True, envs, processes=1, work_dir=work_dir)
         harness = await started(host, "import time\ndef run(rows):\n    time.sleep(30)")
-        page = asyncio.ensure_future(harness.page("S", [{}], {}, 10))
+        page = asyncio.ensure_future(harness.page("S", [{}], {}, 10, None))
         await asyncio.sleep(0.2)
         page.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -358,7 +516,7 @@ def test_no_file_the_code_writes_grows_past_the_cap(envs, work_dir):
     async def go():
         harness = await started(ScriptHost(True, envs, processes=1, work_dir=work_dir), code)
         try:
-            return await harness.page("S", [{}], {}, 10)
+            return await harness.page("S", [{}], {}, 10, None)
         finally:
             await harness.close()
 
@@ -436,7 +594,7 @@ def run(rows):
         except Unavailable as e:
             pytest.skip(f"no sandbox here: {e}")
         try:
-            return (await harness.page("S", [{}], {}, 30))[0]
+            return (await harness.page("S", [{}], {}, 30, None))[0]
         finally:
             await harness.close()
 

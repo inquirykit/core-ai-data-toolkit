@@ -9,9 +9,10 @@ takes, gives and does, are in nodes.py. A spec's ``ui`` (each node's place on
 the canvas) is the editor's: nothing here reads it.
 
 ``Graph`` checks what can be told without running: ids, settings, edges and their
-outputs, one source, no cycle, every node reached from the source, every
-JMESPath compiled and calling only functions JMESPath has, no run reading
-back its own writes, no file's content written by a Table write of every
+outputs, one source, no cycle, every node reached from the source, no node
+getting a row twice (by two ways from one output, not put back together by a
+Merge), every JMESPath compiled and calling only functions JMESPath has, no run
+reading back its own writes, no file's content written by a Table write of every
 field; a trigger is a Cadence, checked as the spec is read.
 What needs the service (a task's model, the workspaces) each node type checks
 itself, when the runner asks (runner.py).
@@ -112,6 +113,7 @@ class Graph:
         unreached = [id for id in self.nodes if id != self.source and not self.into[id]]
         if unreached:
             raise Refused(f"Nothing leads to {', '.join(repr(id) for id in unreached)}")
+        self._check_once()
         for id, node in self.nodes.items():
             if node.type == "file":
                 self._check_file_content(id)
@@ -154,6 +156,35 @@ class Graph:
                 seen.add(source)
                 waiting.extend(e.source for e in self.into[source])
         return seen
+
+    def _check_once(self) -> None:
+        """Refused for a node that would get a row twice: an output with several edges gives each a copy of its rows,
+        so ways from there that meet again bring the row twice, and the node would do it twice (ask a model twice).
+        A node's outputs take different rows (an IF's true and false), so ways that part at different outputs may
+        meet. A Merge puts the ways it gets back into one (by _row), a Gather the items (by id), and a Table write
+        writes a row once by its id, so these may get a row two ways. A row made of a row (a chunk, an SQL's) counts
+        as that row: a row and its chunks meeting is refused too, though they are not one row."""
+        for id in self.order:
+            outputs: dict[str, list[Edge]] = {}
+            for edge in self.out_of[id]:
+                outputs.setdefault(edge.output, []).append(edge)
+            for output, edges in outputs.items():
+                if len(edges) < 2:
+                    continue
+                # Each node's ways from here: the edge each copy left by, or the Merge or Gather that joined them.
+                ways: dict[str, set] = {}
+                for i, edge in enumerate(edges):
+                    ways.setdefault(edge.target, set()).add(i)
+                for node in self.order:
+                    got, kind = ways.get(node), self.nodes[node].type
+                    if not got:
+                        continue
+                    if len(got) > 1 and kind not in ("merge", "gather", "table.write"):
+                        raise Refused(f"Node {node!r} would get a row of {id!r} by two ways from its {output} output, "
+                                      f"and do it twice: put a Merge before it, which puts the ways back together")
+                    for edge in self.out_of[node]:
+                        joined = kind == "merge" or (kind == "gather" and edge.output == "out")
+                        ways.setdefault(edge.target, set()).update({node} if joined else got)
 
     def _check_file_content(self, file: str) -> None:
         """Refused for a Table write of every field that the rows of ``file``, a File node, reach with its content: a

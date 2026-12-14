@@ -2010,7 +2010,13 @@ into the row of the same id: the fields it writes are set, the row's others
 kept, its vector among them; a row with no such id is added; a row the table
 refuses, a unique value taken or a field of another type, goes to its `error`
 output while the others are written). A node with
-several edges in gets the rows of all of them.
+several edges in gets the rows of all of them. An output with several edges
+gives each a copy of its rows, so ways from it that meet again would bring a
+node each row twice: such a workflow is refused, saying to put a Merge before
+that node. Ways that part at different outputs (an IF's `true` and `false`)
+take different rows and may meet. A Gather and a Table write may get a row two
+ways too: each puts it back into one, an item by its id, a row by the id it is
+written under.
 
 A SQL node runs one SELECT over the rows that reach it, as a table named
 `rows` (each field a column; a node's result, being nested, is JSON), and the

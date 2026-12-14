@@ -716,6 +716,33 @@ def test_branches_of_one_row_are_merged_by_row(client, tickets):
     assert merged["short"] is False and merged["loud"] is True
 
 
+@pytest.mark.parametrize("edges", [
+    [edge("A", "S"), edge("A", "T"), edge("S", "B"), edge("T", "B")],  # a diamond
+    [edge("A", "S"), edge("S", "B"), edge("A", "B")],  # a way round and a short cut
+    [edge("A", "S"), edge("A", "T"), edge("S", "M"), edge("T", "M"), edge("M", "B"), edge("S", "B")],  # past the Merge
+    # One output's rows taken two ways, though IFs after send each copy one of theirs.
+    [edge("A", "I"), edge("A", "J"), edge("I", "B", "true"), edge("J", "B", "false")],
+])
+def test_a_node_a_row_reaches_by_two_ways_is_refused_saying_to_merge_them_first(client, tickets, edges):
+    sets = [{"id": id, "type": "set", "settings": {"fields": {id: "`true`"}}} for id in ("S", "T")]
+    ifs = [{"id": id, "type": "if", "settings": {"condition": "length(body) < `6`"}} for id in ("I", "J")]
+    named = {e[end] for e in edges for end in ("source", "target")}
+    nodes = [n for n in [read(), *sets, *ifs, {"id": "M", "type": "merge"}, CLASSIFY] if n["id"] in named]
+    r = client.post("/workflows", json=spec(nodes, edges))
+    assert r.status_code == 400 and "Node 'B' would get a row of 'A' by two ways" in r.json()["detail"], r.text
+    assert "put a Merge before it" in r.json()["detail"]
+
+
+def test_the_ways_of_an_if_meet_again_and_each_row_is_done_once(client, tickets):
+    # An IF's true and false ways take different rows, so the classifier after both asks once a row.
+    body = spec([read(), {"id": "I", "type": "if", "settings": {"condition": "length(body) < `6`"}},
+                 {"id": "S", "type": "set", "settings": {"fields": {"short": "`true`"}}}, CLASSIFY],
+                [edge("A", "I"), edge("I", "S", "true"), edge("S", "B"), edge("I", "B", "false")])
+    assert client.post("/workflows", json=body).status_code == 201
+    out = client.post("/workflows/dry-run", json={"spec": body}).json()
+    assert out["nodes"]["B"]["rows_in"] == len(TICKETS), out["nodes"]
+
+
 # ----------------------------------------------------------------------- SQL
 def test_a_sql_node_joins_the_rows_with_a_table_filters_and_reshapes_them(client, tickets):
     for domain, owner in (("a.example", "ann"), ("d.example", "dan")):

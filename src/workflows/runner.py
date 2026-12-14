@@ -21,8 +21,9 @@ After each page the run keeps how far it read, and its counts, on its task
 (``on_interrupt="resume"``), unless a newer run of the workflow waits, which
 does the work instead (tasks/store.py). A page cut short is done again: it writes the same
 rows again (a Table write merges by id) and asks the enrichers' cache again. A
-Table write into the table read goes last in the page (spec.py), since a row it
-wrote would be past what the run reads again.
+Table write into the table read, and a Table delete from it, go last in the
+page (spec.py), since a row written would be past what the run reads again,
+and one deleted gone.
 With ``only_new``, a run that fails or is cancelled still keeps how far its
 finished pages read, so the next one does not do them again. Runs of a
 workflow never overlap (``one_per_ref``).

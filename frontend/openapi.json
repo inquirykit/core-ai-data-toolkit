@@ -9177,7 +9177,8 @@
               "sql",
               "script",
               "custom",
-              "table.write"
+              "table.write",
+              "table.delete"
             ],
             "title": "Type",
             "type": "string"

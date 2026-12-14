@@ -232,6 +232,7 @@ describe("rewireCases", () => {
 describe("nodeSummary", () => {
   it("says what a node works on", () => {
     expect(nodeSummary("table.read", { workspace: "support", table: "tickets" })).toBe("support / tickets");
+    expect(nodeSummary("table.delete", { workspace: "support", table: "tickets" })).toBe("support / tickets");
     expect(nodeSummary("task", { task: "t", model: "m" })).toBe("m");
     expect(nodeSummary("switch", { cases: ["a", "b"] })).toBe("2 cases");
     expect(nodeSummary("set", { fields: { a: "x", b: "y" } })).toBe("a, b");

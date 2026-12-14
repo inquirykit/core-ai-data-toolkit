@@ -265,6 +265,7 @@ export function nodeSummary(type: NodeKind, settings: Settings): string {
   switch (type) {
     case "table.read":
     case "table.write":
+    case "table.delete":
       return [text("workspace"), text("table")].filter(Boolean).join(" / ");
     case "task":
       return text("model") || text("task");

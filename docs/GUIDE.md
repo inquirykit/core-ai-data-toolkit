@@ -1979,8 +1979,9 @@ width, up, down, remove).
 A workflow takes the rows of one table through a graph of nodes and writes
 what comes out. Each row is a JSON object: the table's row, and each node's
 result under the node's id, so a later node reads an earlier one's by a
-JMESPath on the row. Tag new tickets, send the spam to one table and the rest,
-with their label, to another; rows the classifier cannot do go to a third:
+JMESPath on the row. Tag new tickets, move the spam out of `tickets` into
+`trash` (written there, then deleted from `tickets`), and send the rest, with
+their label, to another table; rows the classifier cannot do go to a third:
 
 ```bash
 POST /workflows {"name": "Tag tickets", "page_size": 100, "trigger": {"interval_s": 3600},
@@ -1990,12 +1991,14 @@ POST /workflows {"name": "Tag tickets", "page_size": 100, "trigger": {"interval_
                                              "inputs": {"text": "body"}}},
     {"id": "S", "type": "switch", "settings": {"cases": ["B.label == 'SPAM'"]}},
     {"id": "T", "type": "table.write", "settings": {"workspace": "support", "table": "trash"}},
+    {"id": "D", "type": "table.delete", "settings": {"workspace": "support", "table": "tickets"}},
     {"id": "K", "type": "table.write", "settings": {"workspace": "support", "table": "tagged",
                                                     "fields": {"text": "body", "label": "B.label", "score": "B.confidence"}}},
     {"id": "F", "type": "table.write", "settings": {"workspace": "support", "table": "failed", "fields": {"why": "_error.message"}}}],
   "edges": [{"source": "A", "target": "B"}, {"source": "B", "target": "S"}, {"source": "B", "output": "error", "target": "F"},
-            {"source": "S", "output": "0", "target": "T"}, {"source": "S", "output": "default", "target": "K"}]}
-POST /workflows/dry-run {"spec": {...}, "limit": 20}   # the first rows through it, nothing written
+            {"source": "S", "output": "0", "target": "T"}, {"source": "T", "target": "D"},
+            {"source": "S", "output": "default", "target": "K"}]}
+POST /workflows/dry-run {"spec": {...}, "limit": 20}   # the first rows through it, nothing written or deleted
 POST /workflows/{id}/run {}                              # 202 with the run (webhook_url: told when it ends)
 GET  /workflows/runs/{run}                               # its status, rows along each edge, each node's counts
 ```
@@ -2009,7 +2012,12 @@ of one source row that went different ways), SQL and Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
 kept, its vector among them; a row with no such id is added; a row the table
 refuses, a unique value taken or a field of another type, goes to its `error`
-output while the others are written). A node with
+output while the others are written and go on along its `out`) and Table
+delete (deletes from a table the row of each row's id, `id` unless its `id`
+JMESPath says; the rows go on along its `out`, a row whose row was not there
+too). Wired after a write's `out`, as `D` above, a delete takes out only the
+rows written: a ticket `trash` refused stays in `tickets`. A delete a ref to
+the row refuses (`restrict`) fails the node, and the page deletes none. A node with
 several edges in gets the rows of all of them. An output with several edges
 gives each a copy of its rows, so ways from it that meet again would bring a
 node a row twice: such a workflow is refused, saying to put a Merge before
@@ -2021,7 +2029,9 @@ write of every field (no `fields`) may get a row two ways, and writes it once
 by its id, the later way's fields winning field by field. A Table write that
 names its fields is refused like any other node: each way's row holds every
 field it names, null where that way set none, which would be written over the
-other way's value.
+other way's value. A Table delete may get a row two ways, and deletes it once.
+A write and a delete pass on each copy, so a node after them would get it
+twice.
 
 A SQL node runs one SELECT over the rows that reach it, as a table named
 `rows` (each field a column; a node's result, being nested, is JSON), and the
@@ -2391,7 +2401,8 @@ once, naming the node, as a try again would meet the same row. The run's
 requests are low priority: a client's request for the same model goes first.
 After each page the run stores how far it read, so a run the service stopped
 under goes on from there. A page cut short is done again whole: a Table write into the table
-read goes last in its page, so a row marked there as done was done. A row
+read, or a Table delete from it, goes last in its page, so a row marked there
+as done, or gone from there, was done. A row
 written while a run reads, an edit too, is left for the next
 run. With `only_new`, each run reads only the rows written since the last one,
 which counts as far as the pages it finished even when it failed or was
@@ -2406,9 +2417,9 @@ expression or every `interval_s` seconds, as a job's schedule does.
 
 A saved workflow can also be a call: `POST /workflows/{id}/invoke` takes up to
 100 rows in place of its table's, all at once, and answers each, in order,
-with every node's result it got. It writes nothing (Table write nodes count
-what they would write), so it takes the client key: several models and a
-branch as one request. Only a workflow saved with `"invokable": true` takes
+with every node's result it got. It writes and deletes nothing (Table write
+nodes count what they would write), so it takes the client key: several
+models and a branch as one request. Only a workflow saved with `"invokable": true` takes
 one (403 otherwise), since its SQL nodes read as the admin, the service's own
 tables among them. With the workflow above, made invokable:
 
@@ -2426,7 +2437,9 @@ before the low-priority ones of runs, as someone waits for them.
 
 Each row a run writes says which run wrote it, in `_run` (a Table write's
 `stamp: false` leaves it out, as one into a strict table that does not
-declare `_run` must). `GET /workflows/runs/{run}` has what made it:
+declare `_run` must); a row it deletes leaves only the counts of its run, so
+write it elsewhere first, as the move above does, to keep it.
+`GET /workflows/runs/{run}` has what made it:
 the spec as it ran, and in the counts of each Task node (and Script node that
 asks) the `revisions`, by model, the Hub commits of the weights that answered
 (usually one). So a label in a table

@@ -1055,9 +1055,9 @@ class TableWrite(Settings):
 
 
 async def _write(step: Step, items: list[Row]) -> Outputs:
-    """The page's rows written, but those the table refuses (a unique value taken, a field of another type), which go
-    to the error output as a row a node could not do does. What is not a row's (the table dropped, a workspace the
-    service keeps) fails the node."""
+    """The page's rows written, on to the out output, but those the table refuses (a unique value taken, a field of
+    another type), which go to the error output as a row a node could not do does. What is not a row's (the table
+    dropped, a workspace the service keeps) fails the node."""
     s = step.settings
     docs, failed = await asyncio.to_thread(_docs, step, items)
     refused: list[tuple[int, str]] = []
@@ -1076,19 +1076,35 @@ async def _write(step: Step, items: list[Row]) -> Outputs:
     # Rows, not writes: a row that came two ways is merged into one.
     gone = {i for i, _ in refused}
     step.stats["written"] = len({doc["id"] for i, (_, doc) in enumerate(docs) if i not in gone})
-    return {"error": failed}
+    return {"out": [row for i, (row, _) in enumerate(docs) if i not in gone], "error": failed}
 
 
 async def _check_write(step: Step) -> None:
-    """Refused for a write the table store would refuse whole: a bad name, a workspace the service keeps, a kept table
-    or a bucket, or fields a strict table does not declare (a run's stamp, _run, among them). A table not there yet
-    passes: the first write makes it."""
+    """Refused for a write the table store would refuse whole, or fields a strict table does not declare (a run's
+    stamp, _run, among them)."""
+    s = step.settings
+    await _check_table(step, [*s.fields, *(["_run"] if s.stamp else [])])
+
+
+async def _check_table(step: Step, fields: Sequence[str] = ()) -> None:
+    """Refused for a write (or a delete) of rows the table store would refuse whole: a bad name, a workspace the
+    service keeps, a kept table or a bucket, or ``fields`` a strict table does not declare. A table not there yet
+    passes: the first write makes it, and a delete from it deletes nothing."""
     s = step.settings
     await _workspace_there(step)
     try:
-        await step.runner.tables.check_writable(s.workspace, s.table, fields=[*s.fields, *(["_run"] if s.stamp else [])])
+        await step.runner.tables.check_writable(s.workspace, s.table, fields=fields)
     except (Refused, Forbidden) as e:
         raise Refused(f"Node {step.id!r}: {e}") from None
+
+
+def _id_of(step: Step, row: Row) -> str | None:
+    """The row's id by the node's ``id`` JMESPath; None, with ``_error`` saying so, for a row that has none."""
+    row_id = search(step.settings.id, row)
+    if row_id is None or row_id == "":
+        row["_error"] = {"node": step.id, "message": f"{step.settings.id} is empty on this row: it is the row's id"}
+        return None
+    return str(row_id)
 
 
 def _docs(step: Step, items: list[Row]) -> tuple[list[tuple[Row, Row]], list[Row]]:
@@ -1103,25 +1119,47 @@ def _docs(step: Step, items: list[Row]) -> tuple[list[tuple[Row, Row]], list[Row
     # The first item of each Split or Explode written under each id.
     first: dict[tuple[str, str], Any] = {}
     for row in items:
-        row_id = search(s.id, row)
-        if row_id is None or row_id == "":
-            row["_error"] = {"node": step.id, "message": f"{s.id} is empty on this row: it is the row's id"}
+        row_id = _id_of(step, row)
+        if row_id is None:
             failed.append(row)
             continue
         made = {id: row[id].get("id") for id in makers if isinstance(row.get(id), dict)}
-        maker = next((id for id, item in made.items() if first.get((str(row_id), id), item) != item), None)
+        maker = next((id for id, item in made.items() if first.get((row_id, id), item) != item), None)
         if maker is not None:
             row["_error"] = {"node": step.id, "message": f"another item of {maker!r} has the id {row_id!r}: write the "
                                                          f"items by their own ({maker}.id)"}
             failed.append(row)
             continue
         for id, item in made.items():
-            first.setdefault((str(row_id), id), item)
+            first.setdefault((row_id, id), item)
         doc = {name: search(path, row) for name, path in s.fields.items()} if s.fields else fields_of(row)
         if s.stamp and step.run:
             doc["_run"] = step.run
-        docs.append((row, {**doc, "id": str(row_id)}))
+        docs.append((row, {**doc, "id": row_id}))
     return docs, failed
+
+
+# Table delete --------------------------------------------------------
+class TableDelete(Settings):
+    workspace: str = Field(..., min_length=1, description="The workspace the table is in")
+    table: str = Field(..., min_length=1, description="The table the rows are deleted from")
+    id: str = Field("id", min_length=1, max_length=2000, description="The id of the row to delete, from a JMESPath "
+                                                                     "on the row")
+
+
+async def _delete(step: Step, items: list[Row]) -> Outputs:
+    """The rows of the page's ids deleted from the table, in one call. Each row goes on to the out output, whether its
+    row was deleted or was not there (the table holds none of its id either way), but one with no id, which goes to
+    the error output. A dry run and an invoke delete nothing. A delete the table refuses (rows of another table that
+    refer to one, a ref's restrict) fails the node, deleting none of the page's."""
+    s = step.settings
+    ids = await asyncio.to_thread(lambda: [_id_of(step, row) for row in items])
+    if step.write and any(ids):
+        try:
+            await step.runner.tables.delete(s.workspace, s.table, list(dict.fromkeys(i for i in ids if i)))
+        except (ValueError, NotFound, Forbidden) as e:
+            raise NodeFailed(step.id, described(e)) from e
+    return {"out": [row for row, i in zip(items, ids) if i], "error": [row for row, i in zip(items, ids) if not i]}
 
 
 NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
@@ -1184,9 +1222,13 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              outputs=lambda s: ["out", "error"],
              description="A custom node saved from /admin: the Script node it stands for, given its params"),
     NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_check_write,
-             outputs=lambda s: ["error"], expressions=lambda s: [s.id, *s.fields.values()],
-             description="Write the rows to a table; a row it cannot (no id, a value the table refuses) goes to its "
-                         "error output"),
+             outputs=lambda s: ["out", "error"], expressions=lambda s: [s.id, *s.fields.values()],
+             description="Write the rows to a table; the rows written go on, a row it cannot (no id, a value the "
+                         "table refuses) to its error output"),
+    NodeType(type="table.delete", label="Table delete", settings=TableDelete, run=_delete, check=_check_table,
+             outputs=lambda s: ["out", "error"], expressions=lambda s: [s.id],
+             description="Delete from a table the row of each row's id; the rows go on, a row with no id to its error "
+                         "output. After a Table write's out, it moves the rows written out of the table read"),
 )}
 
 

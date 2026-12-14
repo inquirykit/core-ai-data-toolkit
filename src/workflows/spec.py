@@ -163,10 +163,11 @@ class Graph:
         so ways from there that meet again bring the row twice, and the node would do it twice (ask a model twice).
         A node's outputs take different rows (an IF's true and false), so ways that part at different outputs may
         meet. A Merge puts the ways it gets back into one (by _row), a Gather the items (by id), and a Table write
-        of every field writes a row once by its id, the later way's fields winning field by field, so these may get a
-        row two ways; a write of named fields is not one of them, since each way's copy holds every field it names,
-        null where that way set none, and would write over the other's. A row made of a row (a chunk, an SQL's)
-        counts as that row: a row and its chunks meeting is refused too, though they are not one row."""
+        of every field writes a row once by its id, the later way's fields winning field by field, and a Table delete
+        deletes it once, so these may get a row two ways; a write of named fields is not one of them, since each
+        way's copy holds every field it names, null where that way set none, and would write over the other's. A
+        write and a delete pass each copy on, so a node after them gets it twice. A row made of a row (a chunk, an
+        SQL's) counts as that row: a row and its chunks meeting is refused too, though they are not one row."""
         for id in self.order:
             outputs: dict[str, list[Edge]] = {}
             for edge in self.out_of[id]:
@@ -182,7 +183,8 @@ class Graph:
                     got, kind = ways.get(node), self.nodes[node].type
                     if not got:
                         continue
-                    joins = kind in ("merge", "gather") or (kind == "table.write" and not self.settings[node].fields)
+                    joins = (kind in ("merge", "gather", "table.delete")
+                             or (kind == "table.write" and not self.settings[node].fields))
                     if len(got) > 1 and not joins:
                         raise Refused(f"Node {node!r} would get a row of {id!r} by two ways from its {output} output, "
                                       f"and do it twice: put a Merge before it, which puts the ways back together")
@@ -217,10 +219,12 @@ class Graph:
 
     def _ordered(self) -> list[str]:
         """The nodes, each after every node with an edge into it (Kahn's), and the Table writes into the table read
-        last; Refused for a cycle. A row written to the table read gets a new write number, past what the run reads,
-        so a page cut short after it (a busy model, a failed node, a restart) would not read that row again: written
-        last, a page cut short has not written it yet, and is done again whole. Only the nodes after their error
-        outputs, which take the rows they did not write, go after them (but for a write into it among those)."""
+        and the Table deletes from it last; Refused for a cycle. A row written to the table read gets a new write
+        number, past what the run reads, and a row deleted is gone, so a page cut short after it (a busy model, a
+        failed node, a restart) would not read that row again: written or deleted last, a page cut short has not
+        done it yet, and is done again whole. Only the nodes after them go after them (but for a write or a delete
+        among those). A delete gives no row a new write number, so it never makes a run read back a row, as a write
+        into a table read for its new rows only would."""
         waiting = {id: len({e.source for e in edges}) for id, edges in self.into.items()}
         ready = [id for id, n in waiting.items() if n == 0]
         order: list[str] = []
@@ -235,7 +239,7 @@ class Graph:
             looped = sorted(id for id in self.nodes if id not in order)
             raise Refused(f"The edges go round in a circle through {', '.join(repr(id) for id in looped)}")
         read = self.settings[self.source]
-        back = {id for id in order if self.nodes[id].type == "table.write"
+        back = {id for id in order if self.nodes[id].type in ("table.write", "table.delete")
                 and (self.settings[id].workspace, self.settings[id].table) == (read.workspace, read.table)}
         writes = set(back)
         for id in order:  # in order, so a node after one of them comes after it here

@@ -84,8 +84,9 @@ def edge(source, target, output="out"):
 def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     nodes = {n["type"]: n for n in client.get("/workflows/nodes").json()["nodes"]}
     assert set(nodes) == {"table.read", "task", "file", "split", "explode", "gather", "search", "enrich", "if",
-                          "switch", "set", "merge", "sql", "script", "table.write"}
+                          "switch", "set", "merge", "sql", "script", "table.write", "table.delete"}
     assert nodes["if"]["outputs"] == ["true", "false", "error"] and nodes["switch"]["outputs"] is None
+    assert nodes["table.write"]["outputs"] == nodes["table.delete"]["outputs"] == ["out", "error"]
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
     # What a result holds, where its settings do not decide it, for the editor's panel.
     assert nodes["split"]["gives"] == ["id", "parent", "index", "of", "start", "text"] and nodes["search"]["gives"] == ["results"]
@@ -116,6 +117,8 @@ def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     ([read(), write("K", "Bad Name!")], [edge("A", "K")], "Node 'K': Bad table name"),
     ([read(), {"id": "K", "type": "table.write", "settings": {"workspace": "enrichers", "table": "results"}}],
      [edge("A", "K")], "Node 'K': 'enrichers' is read-only here"),
+    ([read(), {"id": "D", "type": "table.delete", "settings": {"workspace": "enrichers", "table": "results"}}],
+     [edge("A", "D")], "Node 'D': 'enrichers' is read-only here"),
     ([read(only_new=True), write("K", "tickets")], [edge("A", "K")], "a filter that leaves out the rows done, such as label: null"),
     # A write of every field would write a file's content: by any way from the File node's out, a SQL's among them.
     ([read(), {"id": "F", "type": "file", "settings": {"workspace": "wf", "bucket": "media"}},
@@ -457,6 +460,55 @@ def test_a_write_into_the_table_read_goes_last_and_the_nodes_after_its_error_way
                  write("E", "errors")],
                 [edge("A", "W1"), edge("W1", "X", "error"), edge("X", "E"), edge("A", "T"), edge("T", "W2")])
     assert Graph(WorkflowSpec.model_validate(body)).order == ["A", "T", "W1", "W2", "X", "E"]
+
+
+def delete(node, table, **more):
+    return {"id": node, "type": "table.delete", "settings": {"workspace": "wf", "table": table, **more}}
+
+
+SPAM = {"id": "I", "type": "if", "settings": {"condition": "contains(body, 'spam')"}}
+
+
+def test_a_move_writes_the_rows_and_deletes_from_the_table_read_only_those_written(client, tickets):
+    """A Table write's out gives the rows it wrote, not those the table refused; a Table delete after it takes them
+    out of the table read. A delete gives no row a new write number, so reading only new rows is not refused."""
+    assert client.put("/db/wf/tickets/6", json={"body": "spam offer", "domain": "f.example"}).status_code == 201
+    assert client.put("/db/wf/trash/_schema", json={"fields": [{"name": "body", "type": "string", "unique": True}]}
+                      ).status_code == 200
+    body = spec([read(only_new=True), SPAM, write("T", "trash", fields={"body": "body"}), delete("D", "tickets"),
+                 write("F", "refused", fields={"why": "_error.message"})],
+                [edge("A", "I"), edge("I", "T", "true"), edge("T", "D"), edge("T", "F", "error")])
+    made = client.post("/workflows", json=body)
+    assert made.status_code == 201, made.text
+    tickets_now = lambda: sorted(r["id"] for r in client.get("/db/wf/tickets").json()["rows"])
+    # A dry run deletes nothing (and a unique value taken only a write finds).
+    dry = client.post("/workflows/dry-run", json={"spec": body}).json()
+    assert dry["nodes"]["D"]["rows_out"] == 2 and tickets_now() == ["1", "2", "3", "4", "5", "6"]
+    run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
+    assert run["status"] == "succeeded", run
+    assert run["nodes"]["T"]["rows_out"] == 1 and run["nodes"]["D"]["rows_out"] == 1, run["nodes"]
+    assert [r["id"] for r in client.get("/db/wf/trash").json()["rows"]] == ["4"]
+    # The row the trash refused stays where it was, and takes the write's error way.
+    assert tickets_now() == ["1", "2", "3", "5", "6"]
+    assert "spam offer" in client.get("/db/wf/refused/6").json()["why"]
+
+
+def test_an_invoke_deletes_nothing_and_a_row_with_no_id_takes_the_deletes_error_way(client, tickets):
+    body = spec([read(), delete("D", "tickets", id="ticket")], [edge("A", "D")], invokable=True)
+    workflow = client.post("/workflows", json=body).json()
+    out = client.post(f"/workflows/{workflow['id']}/invoke", json={"rows": [{"ticket": "1"}, {"x": 1}]}).json()
+    assert out["nodes"]["D"]["rows_out"] == 1 and out["nodes"]["D"]["failed"] == 1, out["nodes"]
+    assert "ticket is empty on this row" in out["rows"][1]["_error"]["message"]
+    assert client.get("/db/wf/tickets/1").status_code == 200
+
+
+def test_a_delete_from_the_table_read_goes_last_and_may_get_a_row_two_ways():
+    marks = [{"id": id, "type": "set", "settings": {"fields": {id: "`true`"}}} for id in ("S", "T")]
+    body = spec([read(), delete("D", "tickets"), write("O", "other")], [edge("A", "D"), edge("A", "O")])
+    assert Graph(WorkflowSpec.model_validate(body)).order == ["A", "O", "D"]
+    # It deletes a row once by its id, however many ways it came.
+    body = spec([read(), *marks, delete("D", "trash")], [edge("A", "S"), edge("A", "T"), edge("S", "D"), edge("T", "D")])
+    assert Graph(WorkflowSpec.model_validate(body)).order[-1] == "D"
 
 
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):
@@ -804,6 +856,8 @@ def two_ways(edges):
     ([edge("A", "I"), edge("A", "J"), edge("I", "B", "true"), edge("J", "B", "false")], "B"),
     # A write of named fields would write each way's, null where it set none, over the other's.
     ([edge("A", "S"), edge("A", "T"), edge("S", "K"), edge("T", "K")], "K"),
+    # A write of every field writes a row once, but gives on each copy it wrote: done twice after it.
+    ([edge("A", "S"), edge("A", "T"), edge("S", "W"), edge("T", "W"), edge("W", "B")], "B"),
 ])
 def test_a_node_a_row_reaches_by_two_ways_is_refused_saying_to_merge_them_first(client, tickets, edges, node):
     r = client.post("/workflows", json=two_ways(edges))

@@ -2044,10 +2044,7 @@ at most: every row of a page holds its file at once) or not text goes to its
 `error` output, as does a PDF or a Word document locked by a password, broken,
 or longer than 2,000 pages or 10 million characters. A PDF's pages are apart
 by a blank line, a Word document's paragraphs a line each; a scanned PDF,
-pictures of its pages, has no text to give. A Table write the File node's
-rows reach by any way from its `out` output names the fields it writes: with
-none it would write every field, the file's content among them, so the
-workflow is refused. So the recordings
+pictures of its pages, has no text to give. So the recordings
 uploaded to a bucket are transcribed into a table, a page of files at a time:
 
 ```bash
@@ -2067,6 +2064,12 @@ data URL: `"inputs": {"text": "'Describe it'", "messages": "[{role: 'user',
 content: [{type: 'text', text: 'Describe it'}, {type: 'image_url', image_url:
 {url: F.content}}]}]"}`. An invokable workflow with a File node reads its
 bucket's files for whoever invokes it, by the ids they send.
+
+A Table write the File node's rows reach with their content (by any way from
+its `out` output but a Split of `F.content`, whose chunks leave it out) names
+the fields it writes: with none it would write every field, the content among
+them, so the workflow is refused. A field named writes what its JMESPath
+gives, so `F` or `@` still writes the content.
 
 A Split node cuts a text (`text`, the field that holds it, or one within one:
 `F.text`) into chunks of at most `size` characters (1,000 unless said), each a

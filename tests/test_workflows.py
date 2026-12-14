@@ -1416,28 +1416,41 @@ def test_a_trigger_too_long_for_a_schedule_is_refused_before_anything_is_saved(c
 
 
 def test_a_row_an_expression_fails_on_goes_to_the_error_output_and_unwired_fails_the_run(client, tickets):
-    """length() of a field a row lacks: IF, Switch and Set send that row to their error output, with _error, and the
-    other rows go on. With no edge from there a run fails at the node, not tried again on its retries, which would
-    meet the same row, and a dry run shows the row failed."""
-    assert client.put("/db/wf/tickets/9", json={"domain": "nobody.example"}).status_code == 201  # no body
-    for node in ({"id": "I", "type": "if", "settings": {"condition": "length(body) > `3`"}},
-                 {"id": "I", "type": "switch", "settings": {"cases": ["length(body) > `3`"]}},
-                 {"id": "I", "type": "set", "settings": {"fields": {"size": "length(body)"}}}):
-        wired = spec([read(), node, write("F", "bad", fields={"why": "_error.message"})], [edge("A", "I"),
-                                                                                         edge("I", "F", "error")])
+    """length() of a field a row lacks: IF, Switch and Set send that row, as it came, to their error output with
+    _error, and the other rows go on; an invoke's client reads why. With no edge from there a run fails at the node,
+    not tried again on its retries, which would meet the same row, and a dry run shows the row failed."""
+    assert client.put("/db/wf/tickets/9", json={"domain": "nobody.example", "a": "old"}).status_code == 201  # no body
+    for node, way in (({"id": "I", "type": "if", "settings": {"condition": "length(body) > `3`"}}, "true"),
+                      ({"id": "I", "type": "switch", "settings": {"cases": ["length(body) > `3`"]}}, "default"),
+                      ({"id": "I", "type": "set", "settings": {"fields": {"a": "`1`", "size": "length(body)"}}}, "out")):
+        wired = spec([read(), node, write("F", "bad", fields={"why": "_error.message", "a": "a"})],
+                     [edge("A", "I"), edge("I", "F", "error")], name=f"bad rows {node['type']}", invokable=True)
         out = client.post("/workflows/dry-run", json={"spec": wired}).json()["nodes"]["I"]
         assert (out["rows_out"], out["failed"]) == (len(TICKETS), 1), (node["type"], out)
         assert out["error"].startswith("JMESPathTypeError"), out
-    made = client.post("/workflows", json=wired)
-    assert made.status_code == 201, made.text
-    run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
-    assert run["status"] == "succeeded", run
-    assert "JMESPathTypeError" in client.get("/db/wf/bad/9").json()["why"]
-    unwired = spec([read(), node, write("K", "long")], [edge("A", "I"), edge("I", "K")])
-    assert client.post("/workflows/dry-run", json={"spec": unwired}).json()["nodes"]["I"]["failed"] == 1
-    run = finished(client, client.post(f"/workflows/{client.post('/workflows', json=unwired).json()['id']}/run",
-                                       json={}).json()["id"])
-    assert run["status"] == "failed" and "Node 'I': JMESPathTypeError" in run["error"]
+        made = client.post("/workflows", json=wired).json()
+        run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
+        assert run["status"] == "succeeded", run
+        bad = client.get("/db/wf/bad/9").json()
+        assert "JMESPathTypeError" in bad["why"] and bad["a"] == "old", (node["type"], bad)
+        [row] = client.post(f"/workflows/{made['id']}/invoke", json={"rows": [{"id": "x"}]}).json()["rows"]
+        assert row["_error"]["message"].startswith("JMESPathTypeError: In function length()"), row
+        unwired = spec([read(), node, write("K", "long")], [edge("A", "I"), edge("I", "K", way)],
+                       name=f"unwired {node['type']}")
+        assert client.post("/workflows/dry-run", json={"spec": unwired}).json()["nodes"]["I"]["failed"] == 1
+        run = finished(client, client.post(f"/workflows/{client.post('/workflows', json=unwired).json()['id']}/run",
+                                           json={}).json()["id"])
+        assert run["status"] == "failed" and "Node 'I': JMESPathTypeError" in run["error"], run
+        client.delete(f"/workflows/{made['id']}")
+
+
+def test_an_expression_wrong_whatever_the_row_fails_its_node_not_the_row(client, tickets):
+    """A slice step of 0 is no row's fault, though only a row with a list meets it: the node fails, naming it."""
+    assert client.put("/db/wf/tickets/9", json={"tags": ["a"]}).status_code == 201
+    body = spec([read(), {"id": "I", "type": "if", "settings": {"condition": "tags[::0]"}}, write("F", "bad")],
+                [edge("A", "I"), edge("I", "F", "error")])
+    dry = client.post("/workflows/dry-run", json={"spec": body})
+    assert dry.status_code == 400 and dry.json()["detail"].startswith("Node 'I': ValueError"), dry.text
 
 
 def test_a_table_write_to_a_strict_table_is_checked_as_it_is_saved_and_in_a_dry_run(client, tickets):

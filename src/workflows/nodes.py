@@ -731,13 +731,15 @@ async def _nearest(step: Step, items: list[Row]) -> Outputs:
 # IF and Switch -------------------------------------------------------
 def _routed(step: Step, items: list[Row], way: Callable[[Row], str]) -> Outputs:
     """Each row to the output ``way`` names for it, or to ``error``, with ``_error`` saying why, when its expressions
-    fail on it (``length(x)`` of a null): one bad row would else fail the run, and with ``only_new`` every later one."""
+    fail on it (``length(x)`` of a null): one bad row would else fail the run, and with ``only_new`` every later one.
+    Its JMESPath's error is made to be read, so an invoke's client gets its text too. Any other error (a slice step
+    of 0) is the expression's, whatever the row: it fails the node."""
     outputs: Outputs = {"error": []}
     for row in items:
         try:
             name = way(row)
-        except ValueError as e:
-            row["_error"] = {"node": step.id, "message": step.told(e)}
+        except jmespath.exceptions.JMESPathError as e:
+            row["_error"] = {"node": step.id, "message": described(e)}
             name = "error"
         outputs.setdefault(name, []).append(row)
     return outputs
@@ -784,8 +786,11 @@ class SetNode(Settings):
 @on_thread
 def _set(step: Step, items: list[Row]) -> Outputs:
     def way(row: Row) -> str:
+        # On a copy, each field reading those set before it, so a row that fails goes to error as it came.
+        changed = dict(row)
         for name, expression in step.settings.fields.items():
-            row[name] = search(expression, row)
+            changed[name] = search(expression, changed)
+        row.update(changed)
         return "out"
     return _routed(step, items, way)
 

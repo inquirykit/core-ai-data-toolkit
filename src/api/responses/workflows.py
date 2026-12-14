@@ -40,7 +40,7 @@ class WorkflowNodeType(Out):
     source: bool
     # Puts its result on the row under its id, for the nodes after it to read (a Task's: its task's output)
     result: bool
-    # Its outputs; null when its settings decide them (a Switch: a case's number each, and default)
+    # Its outputs; null when its settings decide them (a Switch: a case's number each, default and error)
     outputs: list[str] | None
     # Its result's fields (a File's: content, name...); null when its settings decide them (a Task's: its task's
     # output) or they are not known before it runs (an Enrich's)

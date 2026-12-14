@@ -131,8 +131,8 @@ def mhtml_text(data: bytes) -> str:
             kind = part.get_content_type()
             if kind not in ("text/html", "text/plain"):
                 continue
-            payload = part.get_payload(decode=True) or b""
-            text = _decode(payload, part.get_content_charset())
+            payload = part.get_payload(decode=True)
+            text = _decode(payload if isinstance(payload, bytes) else b"", part.get_content_charset())
             texts.append(html_text(text) if kind == "text/html" else _tidy(text))
         return "\n".join(t for t in texts if t)
     except Exception:
@@ -181,7 +181,7 @@ def _capped(name: str, length: int, most: int | None = None) -> None:
         raise Refused(f"{name} holds more than {most:,} characters of text, more than this reads")
 
 
-_spare = None  # the reader started ahead (subprocess.Popen), its imports done, and when (time.monotonic())
+_spare: tuple | None = None  # the reader started ahead (subprocess.Popen), its imports done, and when (time.monotonic())
 _spare_lock = threading.Lock()
 
 

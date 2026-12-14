@@ -84,9 +84,10 @@ UNITS = {"b": 1, "k": 1e3, "kb": 1e3, "kib": 2**10, "m": 1e6, "mb": 1e6, "mib": 
 def memory(text: str) -> str:
     """An amount of memory such as 1GB, 512MB, 1.5GiB or 50%, as DuckDB's memory_limit takes it: at least 64 MB or 1%,
     below which every statement fails for want of memory."""
-    if not MEMORY.fullmatch(text):
+    parts = re.fullmatch(r"\s*([\d.]+)\s*(\S+)\s*", text)
+    if not MEMORY.fullmatch(text) or not parts:
         raise ValueError("give an amount such as 1GB, 512MB or 50%")
-    number, unit = re.fullmatch(r"\s*([\d.]+)\s*(\S+)\s*", text).groups()
+    number, unit = parts.groups()
     if unit == "%" and float(number) < 1 or unit != "%" and float(number) * UNITS[unit.lower()] < 64e6:
         raise ValueError("give at least 64MB (or 1%): the database cannot work in less")
     return text.strip()

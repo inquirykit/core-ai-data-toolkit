@@ -12,6 +12,10 @@ from urllib.parse import urlsplit
 from .record import now_iso
 
 
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def hosts_of(client: Any) -> list[tuple[str, str]]:
     """What to look up for a capture: (kind, value), in order, without repeats."""
     found: list[tuple[str, str]] = []
@@ -32,9 +36,9 @@ def hosts_of(client: Any) -> list[tuple[str, str]]:
 
     if not isinstance(client, dict):
         return found
-    network = client.get("network") if isinstance(client.get("network"), dict) else {}
-    main = network.get("mainFrame") if isinstance(network.get("mainFrame"), dict) else {}
-    page = client.get("page") if isinstance(client.get("page"), dict) else {}
+    network = _dict(client.get("network"))
+    main = _dict(network.get("mainFrame"))
+    page = _dict(client.get("page"))
     add("ip", main.get("ip"))
     add("host", host_of(page.get("documentUrl")))
     for hop in main.get("redirects") or []:

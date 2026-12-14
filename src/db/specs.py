@@ -15,7 +15,7 @@ there, a name a dashboard uses).
 
 import json
 import time
-from typing import Any
+from typing import Any, Literal, overload
 
 import duckdb
 
@@ -62,6 +62,12 @@ class SpecStore(DocumentStore):
         rows = self._select(f"SELECT *{placed(ORDER)} FROM {self.TABLE}{where} ORDER BY {', '.join(map(str, ORDER))} "
                             "LIMIT $l", {**where.params, "s": scope, "l": limit + 1})
         return [self._spec(r) for r in rows[:limit]], next_place(rows, ORDER, limit)
+
+    @overload
+    def _save(self, scope: str, name: str, spec: dict[str, Any], create: Literal[True] = True) -> dict[str, Any]: ...
+
+    @overload
+    def _save(self, scope: str, name: str, spec: dict[str, Any], create: bool) -> dict[str, Any] | None: ...
 
     def _save(self, scope: str, name: str, spec: dict[str, Any], create: bool = True) -> dict[str, Any] | None:
         """Create or replace the spec, keeping when it was made and its extras; the spec as stored. With ``create``

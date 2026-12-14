@@ -127,7 +127,7 @@ Source = Annotated[SqlSource | SearchSource | RowsSource, Field(discriminator="k
 class TableDisplay(NoExtra):
     """The rows as a table."""
     type: Literal["table"]
-    columns: list[ColumnName] | None = Field(None, max_length=64, description="The fields shown, in this order; "
+    columns: list[ColumnName] | None = Field(default=None, max_length=64, description="The fields shown, in this order; "
                                                                                  "all, as first seen, when left out")
 
 

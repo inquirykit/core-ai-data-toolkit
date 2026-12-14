@@ -53,11 +53,10 @@ def read(text: str, field: dict[str, Any] | None, number: Callable[[str], float 
     """A CSV cell as its field's type (ValueError when it is not one), or as an undeclared field's (``_loose``); a
     number written with the file's decimal comma (``number``: Rows.number) is a number, for a number field or any."""
     written = number(text)
-    loose = field is None or (field["type"] == "any" and not field.get("list"))
-    if written is not None and (loose or (field["type"] == "number" and not field.get("list"))):
+    if field is None or (field["type"] == "any" and not field.get("list")):
+        return _loose(text) if written is None else written
+    if written is not None and field["type"] == "number" and not field.get("list"):
         return written
-    if loose:
-        return _loose(text)
     kind = field["type"]
     try:
         if field.get("list") or kind in ("object", "vector"):

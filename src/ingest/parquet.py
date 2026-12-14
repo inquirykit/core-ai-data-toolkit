@@ -107,7 +107,7 @@ class ParquetRows:
         self.con = _database(path.parent)
         try:
             described = self.con.execute("DESCRIBE SELECT * FROM read_parquet($p)", self.source).fetchall()
-            self.total = max(1, self.con.execute("SELECT count(*) FROM read_parquet($p)", self.source).fetchone()[0])
+            self.total = max(1, (self.con.execute("SELECT count(*) FROM read_parquet($p)", self.source).fetchone() or (0,))[0])
         except duckdb.Error as e:
             self.con.close()
             raise Unreadable(f"The file cannot be read as Parquet: {_said(e, path)}") from None

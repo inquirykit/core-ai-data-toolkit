@@ -42,7 +42,9 @@ class KeyStore:
         """Every key it can open, by variable. What it cannot open is logged, so the service still starts."""
         try:
             tokens = self._read()
-            box = self._box() if tokens else None
+            if not tokens:
+                return {}
+            box = self._box()
         except Unavailable as e:
             logger.error("The saved API keys cannot be opened: %s", e)
             return {}

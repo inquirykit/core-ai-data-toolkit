@@ -145,7 +145,7 @@ def _batch(rows: Rows | ParquetRows, columns: dict[str, str] | None, fields: dic
         if isinstance(row, dict) and "id" in row and (
                 rows.format == "parquet" or type(row["id"]) in (int, float)):  # not a bool
             row["id"] = str(row["id"])
-        if columns is not None and isinstance(row, dict):
+        if columns is not None and isinstance(rows, Rows) and isinstance(row, dict):
             try:
                 row = {columns[c]: (cell if columns[c] == "id" else cells.read(cell, fields.get(columns[c]), rows.number))
                        for c, cell in row.items() if cell != ""}

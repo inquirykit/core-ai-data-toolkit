@@ -4,7 +4,7 @@
 # Podman: make up COMPOSE="podman compose"
 COMPOSE ?= docker compose
 # What pyright checks: the wiring, and the packages that pass it clean. A package joins once it does.
-TYPED := src/api/app.py src/alerts src/buckets src/monitoring
+TYPED := src/api/app.py src/alerts src/buckets src/core src/evidence src/ingest src/monitoring src/views
 
 help:  ## List these commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'

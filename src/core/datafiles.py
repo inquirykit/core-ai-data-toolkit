@@ -63,7 +63,8 @@ def format_of(path: str | Path) -> str | None:
 def duckdb_source(path: str | Path) -> tuple[str, dict[str, Any]]:
     """How DuckDB reads the data file at ``path`` as the other readers do: the table function to select from (its
     path the parameter ``$p``) and the parameters it takes. Unreadable for a file of no format FORMATS names."""
-    format, source = _format(path), {"p": str(path)}
+    format = _format(path)
+    source: dict[str, Any] = {"p": str(path)}
     if format in ("csv", "tsv"):
         source["delim"], source["decimal"], source["names"] = _csv(path, format)
         return ("read_csv($p, delim = $delim, decimal_separator = $decimal, header = true, names = $names, "

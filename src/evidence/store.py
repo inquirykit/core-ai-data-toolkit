@@ -132,6 +132,8 @@ class Ledger(DocumentStore):
     workspace one that cannot be dropped (api/evidence_routes.py).
     """
 
+    _t: TableStore  # always given: the evidence lives in /db tables
+
     def __init__(self, database: Database, tables: TableStore, workspace: str, files: CaptureFiles,
                  signer: Signer, version: str):
         super().__init__(database, tables, workspace)
@@ -515,6 +517,8 @@ class Ledger(DocumentStore):
 
 class EvidenceStore(DocumentStore):
     """The evidence of every workspace, each kept by its ``Ledger``; see the module docstring."""
+
+    _t: TableStore  # always given: the evidence lives in /db tables
 
     def __init__(self, database: Database, tables: TableStore, files: CaptureFiles, signer: Signer,
                  version: str):

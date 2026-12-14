@@ -85,7 +85,8 @@ def edge(source, target, output="out"):
 def test_the_palette_lists_every_node_type_with_its_settings_schema(client):
     nodes = {n["type"]: n for n in client.get("/workflows/nodes").json()["nodes"]}
     assert set(nodes) == {"table.read", "task", "file", "split", "explode", "gather", "search", "enrich", "if",
-                          "switch", "set", "merge", "sql", "script", "table.write", "table.delete", "notify"}
+                          "switch", "set", "merge", "sql", "script", "table.write", "table.delete", "notify",
+                          "dataset.add"}
     assert nodes["if"]["outputs"] == ["true", "false", "error"] and nodes["switch"]["outputs"] is None
     assert nodes["table.write"]["outputs"] == nodes["table.delete"]["outputs"] == ["out", "error"]
     assert nodes["table.read"]["source"] and "workspace" in nodes["table.read"]["settings"]["properties"]
@@ -757,6 +758,73 @@ def test_a_notify_row_too_large_to_send_takes_its_error_way_and_field_names_are_
     assert r.status_code in (400, 422), r.text
 
 
+@pytest.fixture
+def dataset(client):
+    """An eval dataset for a Dataset add node, made afresh; yields its id."""
+    made = client.post("/admin/datasets", json={"name": "unsure"})
+    assert made.status_code == 200, made.text
+    yield made.json()["id"]
+    client.delete(f"/admin/datasets/{made.json()['id']}")
+
+
+def add(node, **more):
+    return {"id": node, "type": "dataset.add", "settings": {"dataset": "unsure", "input": {"text": "body"}, **more}}
+
+
+def examples(client, dataset):
+    return client.get(f"/admin/datasets/{dataset}/examples").json()["examples"]
+
+
+def test_a_dataset_add_node_adds_the_rows_as_examples_to_label_on_a_run_only_and_once(client, tickets, dataset):
+    """The rows a model was unsure of, or could not do, go into the dataset as examples to label, its answer the
+    suggestion; a dry run
+    and an invoke add none, and a second run, reading the rows again, adds none twice."""
+    for node, detail in ((add("D", dataset="nope"), "No dataset named 'nope'"),
+                         (add("D", task="text-classification", input={"txt": "body"}), "takes no txt")):
+        r = client.post("/workflows", json=spec([read(), node], [edge("A", "D")]))
+        assert r.status_code in (400, 404) and detail in r.json()["detail"], r.text
+    unsure = {"id": "I", "type": "if", "settings": {"condition": "B.confidence < `0.95` && id != '5'"}}
+    body = spec([read(), CLASSIFY, unsure, add("D", suggestion="B", task="text-classification")],
+                [edge("A", "B"), edge("B", "I"), edge("I", "D", "true"), edge("B", "D", "error")], invokable=True)
+    made = client.post("/workflows", json=body)
+    assert made.status_code == 201, made.text
+    dry = client.post("/workflows/dry-run", json={"spec": body}).json()
+    out = client.post(f"/workflows/{made.json()['id']}/invoke", json={"rows": [{"id": "1", "body": "fine"}]}).json()
+    assert dry["nodes"]["D"]["rows_out"] == 4 and out["nodes"]["D"]["rows_out"] == 1 and examples(client, dataset) == []
+    for _ in range(2):
+        run = finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])
+        assert run["status"] == "succeeded", run["error"]
+    added = examples(client, dataset)
+    assert sorted(e["input"]["text"] for e in added) == ["bad", "fine thanks", "great service", "spam offer"]
+    assert {(e["task"], e["reference"]) for e in added} == {("text-classification", None)}
+    # The model's answer is each one's suggestion, the least sure first; the row it could not do has none.
+    queue = client.get(f"/admin/datasets/{dataset}/to-label").json()
+    assert queue["left"] == 4 and [e["suggestion"] and e["suggestion"]["confidence"] for e in queue["examples"]] == [
+        0.9, 0.9, 0.9, None]
+    client.delete(f"/workflows/{made.json()['id']}")
+
+
+def test_a_page_done_again_after_a_busy_model_adds_its_examples_once(client, tickets, dataset, monkeypatch):
+    """The first page's rows are added, then its classifier is busy: the run is tried again from that page, which
+    adds the same rows again, as the same examples."""
+    calls = []
+
+    async def busy_once(self, request):
+        calls.append(request.text)
+        if len(calls) == 1:
+            raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+
+    monkeypatch.setattr(Classifier, "predict", busy_once)
+    monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 1)
+    body = spec([read(), add("D"), CLASSIFY], [edge("A", "D"), edge("D", "B")], page_size=2)
+    made = client.post("/workflows", json=body).json()
+    run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
+    assert run["status"] == "succeeded" and len(calls) > len(TICKETS), run  # a page asked again
+    assert sorted(e["input"]["text"] for e in examples(client, dataset)) == sorted(t["body"] for t in TICKETS)
+    client.delete(f"/workflows/{made['id']}")
+
+
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):
     from models import hub
     commit = "0123456789abcdef0123456789abcdef01234567"
@@ -1387,7 +1455,7 @@ def test_a_split_makes_a_row_of_each_chunk_and_a_rerun_writes_them_in_place(clie
     workflow = client.post("/workflows", json=spec(nodes, edges)).json()
     for _ in range(2):
         run = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
-        assert run["status"] == "succeeded", run
+        assert run["status"] == "succeeded", run["error"]
         rows = client.get("/db/wf/chunks", params={"_limit": 100}).json()["rows"]
         # The same chunks, written again in place: as many after the second run as after the first.
         assert len(rows) == made["rows_out"]
@@ -1906,7 +1974,7 @@ def test_a_row_an_expression_fails_on_goes_to_the_error_output_and_unwired_fails
         assert out["error"].startswith("JMESPathTypeError"), out
         made = client.post("/workflows", json=wired).json()
         run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
-        assert run["status"] == "succeeded", run
+        assert run["status"] == "succeeded", run["error"]
         bad = client.get("/db/wf/bad/9").json()
         assert "JMESPathTypeError" in bad["why"] and bad["a"] == "old", (node["type"], bad)
         [row] = client.post(f"/workflows/{made['id']}/invoke", json={"rows": [{"id": "x"}]}).json()["rows"]

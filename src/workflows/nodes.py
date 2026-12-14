@@ -188,8 +188,9 @@ class Scope:
 @dataclass
 class Step:
     """A node at work: its id and checked settings, the graph it is in, the runner whose services it uses (``manager``,
-    ``enrich``, ``check_enrichers``, ``read_file``, ``tables``, ``store``, ``webhooks``), whether the run writes (a dry run does not), the run's id, whether its rows go
-    back to a client (an invoke), and its counts, which ``run`` may add to (a Table write's ``written``, a Task's or a
+    ``enrich``, ``check_enrichers``, ``read_file``, ``tables``, ``store``, ``webhooks``, ``find_dataset``,
+    ``add_examples``), whether the run writes (a dry run does not), the run's id, whether its rows go back to a client
+    (an invoke), and its counts, which ``run`` may add to (a Table write's ``written``, a Task's or a
     Script's ``revisions`` of each model)."""
 
     id: str
@@ -1306,6 +1307,78 @@ async def send_held(webhooks: Any, outbox: list[Held]) -> dict[str, int]:
     return sent
 
 
+# Dataset add ---------------------------------------------------------
+class DatasetAdd(Settings):
+    dataset: str = Field(..., min_length=1, description="The eval dataset the rows are added to, by its name")
+    input: dict[str, str] = Field(..., min_length=1, description="The example's input, each of the task's inputs from "
+                                                                 "a JMESPath on the row (text: body)")
+    reference: str | None = Field(None, min_length=1, max_length=2000,
+                                  description="Its expected answer (a label), from a JMESPath; none, or null on the "
+                                              "row: an example to label")
+    suggestion: str | None = Field(None, min_length=1, max_length=2000,
+                                   description="What a model answered for it (a Task node's id), from a JMESPath: the "
+                                               "Label tab suggests it, the least confident first")
+    task: str | None = Field(None, min_length=1, description="The example's task, as GET /tasks lists it (a "
+                                                             "token-classification one is labeled by marking its text)")
+    key: str = Field("_row", min_length=1, max_length=2000,
+                     description="The row's key, from a JMESPath: a key added once is not added again (by a page "
+                                 "done again, a later run). _row: the row's id in the table read, an item's own; a row "
+                                 "a SQL or Script node made has only its place in the page, so give it one of its own")
+
+
+async def _check_dataset(step: Step) -> None:
+    """Refused for a dataset that is not there, a task the service does not know, or inputs the task does not take
+    or lacks."""
+    s = step.settings
+    try:
+        await step.runner.find_dataset(s.dataset)
+    except NotFound as e:
+        raise NotFound(f"Node {step.id!r}: {e}") from None
+    if s.task is None:
+        return
+    if s.task not in set(await asyncio.to_thread(registry.known_tasks)) | set(contracts.defined()):
+        raise Refused(f"Node {step.id!r}: no task {s.task!r} (GET /tasks lists them)")
+    contract = contracts.get(s.task)
+    if contract is not None:
+        fields = contract.input.model_fields
+        unknown = sorted(set(s.input) - set(fields))
+        missing = [name for name, f in fields.items() if f.is_required() and name not in s.input]
+        if unknown or missing:
+            raise Refused(f"Node {step.id!r}: {s.task} " + (f"takes no {', '.join(unknown)}" if unknown else
+                                                            f"needs {', '.join(missing)} in input"))
+
+
+async def _add(step: Step, items: list[Row]) -> Outputs:
+    """Each row an example of the dataset, in one call for the page; the rows go on to out, one its expressions fail
+    on (or with no key) to error. An example's id is made from the workflow, the node, the dataset and the row's key,
+    and an example already there is not added again: so a page done again after a restart adds none twice, and
+    neither does a later run that reads the row again. Only a run adds: a dry run and an invoke add nothing."""
+    s = step.settings
+    examples: list[dict[str, Any]] = []
+
+    def way(row: Row) -> str:
+        key = search(s.key, row)
+        if key is None or key == "":
+            row["_error"] = {"node": step.id, "message": f"{s.key} is empty on this row: it is what makes its example one"}
+            return "error"
+        examples.append({"key": key, "input": {name: search(path, row) for name, path in s.input.items()},
+                         "reference": search(s.reference, row) if s.reference else None,
+                         "source_output": search(s.suggestion, row) if s.suggestion else None, "task": s.task})
+        return "out"
+
+    outputs = await asyncio.to_thread(_routed, step, items, way)
+    if step.write and examples:
+        try:
+            dataset = (await step.runner.find_dataset(s.dataset))["id"]
+            for example in examples:
+                key = json.dumps([step.graph.spec.name, step.id, dataset, example.pop("key")], default=str)
+                example["id"] = hashlib.sha256(key.encode()).hexdigest()[:32]
+            step.stats["written"] = await step.runner.add_examples(dataset, examples)
+        except NotFound as e:
+            raise NodeFailed(step.id, described(e)) from e
+    return outputs
+
+
 NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="table.read", label="Table read", settings=TableRead, run=_read, check=_check_read, source=True,
              description="The rows of a table, a page at a time"),
@@ -1378,6 +1451,11 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              description="Send the fields of each new or changed row, once, to the saved webhook endpoints that hear "
                          "workflow.row (Slack, a SOC) when the page is done, on a run only; the rows go on. At most "
                          f"{NOTIFY_ROWS} a run"),
+    NodeType(type="dataset.add", label="Dataset add", settings=DatasetAdd, run=_add, check=_check_dataset,
+             outputs=lambda s: ["out", "error"],
+             expressions=lambda s: [*s.input.values(), *(e for e in (s.reference, s.suggestion) if e), s.key],
+             description="Add each row to an eval dataset as an example (its input, maybe its reference and a "
+                         "model's answer to suggest), to label and train on; on a run only, once a row; the rows go on"),
 )}
 
 

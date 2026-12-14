@@ -23,7 +23,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "../../shared/flow.css";
-import { Cpu, Database, FileCode, FileText, Merge, PenLine, Puzzle, Route, ScanSearch, Send, Sheet, Split, TableProperties, Trash2, Workflow, type LucideIcon } from "lucide-react";
+import { Cpu, Database, FileCode, FileText, Merge, PenLine, Puzzle, Route, ScanSearch, Send, Sheet, Split, TableProperties, TagPlus, Trash2, Workflow, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -47,6 +47,7 @@ const ICONS: Record<string, LucideIcon> = {
   "table.write": TableProperties,
   "table.delete": Trash2,
   notify: Send,
+  "dataset.add": TagPlus,
 };
 const iconOf = (type: string) => ICONS[type] ?? Workflow;
 

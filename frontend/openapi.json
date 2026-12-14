@@ -9179,7 +9179,8 @@
               "custom",
               "table.write",
               "table.delete",
-              "notify"
+              "notify",
+              "dataset.add"
             ],
             "title": "Type",
             "type": "string"

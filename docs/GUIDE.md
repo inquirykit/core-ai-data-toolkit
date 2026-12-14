@@ -2009,7 +2009,7 @@ The node types, with each one's settings as a JSON Schema, are
 JMESPaths on the row), File, Split, Explode, Gather and Search (below), Enrich, IF (outputs `true` and `false`), Switch (a
 case's number each, and `default`), Set (IF, Switch and Set also
 `error`, below), Merge (puts back together the rows
-of one source row that went different ways), SQL, Notify (below), Table write (merged
+of one source row that went different ways), SQL, Notify and Dataset add (below), Table write (merged
 into the row of the same id: the fields it writes are set, the row's others
 kept, its vector among them; a row with no such id is added; a row the table
 refuses, a unique value taken or a field of another type, goes to its `error`
@@ -2075,6 +2075,28 @@ PUT /queue/webhooks/endpoints/slack-support  {"name": "slack-support", "events":
                                                "fields": {"ticket": "id", "domain": "domain", "body": "body"}}}
     {"source": "B", "target": "U"}, {"source": "U", "output": "true", "target": "N"}
 # -> Slack gets {"text": "Urgent ticket 41 from acme.example: urgent: the export is down"}
+```
+
+A Dataset add node adds each row that reaches it to an eval dataset (under
+Evals below) as an example: its `input` (each of the task's inputs a JMESPath
+on the row), maybe its `reference`, and as its `suggestion` what a model
+answered, which the dataset's Label tab offers, the least confident first. So
+the tickets the classifier was unsure of are labeled by hand, and the model
+trained on them. An example's id is made from the workflow, the node, the
+dataset and the row's `key` (`_row`, the row's id in the table read, unless
+said), and one already there is not added again: a page done again after a
+restart, or a later run reading the row again, adds none twice, and a label
+given meanwhile stays. A dry run and an invoke add nothing. The tickets the
+classifier was unsure of, and those it could not do, to a dataset named
+`unsure tickets`:
+
+```bash
+# the Tag tickets workflow above, plus an IF on its out, and a Dataset add on the IF's true and B's error:
+    {"id": "L", "type": "if", "settings": {"condition": "B.confidence < `0.6`"}},
+    {"id": "U", "type": "dataset.add", "settings": {"dataset": "unsure tickets", "input": {"text": "body"},
+                                                    "suggestion": "B", "task": "text-classification"}}
+    {"source": "B", "target": "L"}, {"source": "L", "output": "true", "target": "U"},
+    {"source": "B", "output": "error", "target": "U"}
 ```
 
 A SQL node runs one SELECT over the rows that reach it, as a table named

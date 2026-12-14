@@ -401,7 +401,8 @@ def create_app() -> FastAPI:
     workflows = WorkflowRunner(WorkflowStore(database), tables, model_manager, tasks, scheduler,
                                enrich=enrichers.enrich, check_enrichers=enrichers.check_names, debug=Config.DEBUG,
                                keep_days=Config.WORKFLOW_RUN_DAYS, read_file=buckets.read, scripts=scripts,
-                               custom=CustomNodeStore(database), webhooks=webhooks)
+                               custom=CustomNodeStore(database), webhooks=webhooks,
+                               find_dataset=evals.dataset_named, add_examples=evals.add_examples)
 
     # Evidence capture (/evidence) shares the database too; its files and key live in DATA_DIR/evidence.
     evidence_tsa = Tsa(Config.EVIDENCE_TSA_URL, version=APP_VERSION)

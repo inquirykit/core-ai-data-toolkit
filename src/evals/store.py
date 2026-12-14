@@ -269,6 +269,14 @@ class EvalStore(DocumentStore):
     dataset = on_pool(_dataset)
 
     @on_pool
+    def dataset_named(self, name: str) -> dict[str, Any]:
+        """The dataset of this name (names are unique, and never change): a workflow's Dataset add node names one."""
+        rows = self._dataset_rows(self._db(), "WHERE name = $n", {"n": name})
+        if not rows:
+            raise NotFound(f"No dataset named {name!r}")
+        return rows[0]
+
+    @on_pool
     def create_dataset(self, name: str, description: str = "", labels: list[str] | None = None) -> dict[str, Any]:
         db = self._db()
         if self._rows(db, f"SELECT id FROM {DATASET} WHERE name = $n", {"n": name}):
@@ -315,7 +323,7 @@ class EvalStore(DocumentStore):
         """The example as given: a run sends its input to the model as it is, so nothing is cut here."""
         inp = example.get("input")
         reference = example.get("reference")
-        example_id = new_id()
+        example_id = example.get("id") or new_id()
         return {
             "id": example_id, "split_hash": split_hash(example_id), "dataset_id": dataset_id, "created": time.time(),
             "task": example.get("task"),
@@ -327,11 +335,12 @@ class EvalStore(DocumentStore):
 
     def _add_examples(self, dataset_id: str, examples: list[dict[str, Any]],
                       traces: Sequence[dict[str, Any]] = ()) -> int:
-        """Each example: input (required), reference, task, tags; and one copied from each of ``traces`` (the request
-        log's: monitoring/store.py) the dataset has no example of yet: its input, and the output it got when it went
-        well. Refused for a trace whose input was cut when it was kept, before anything is added. A trace's feedback
-        labels its example: its correction is the reference, or, with a good score (GOOD_FEEDBACK), the output it
-        got."""
+        """Each example: input (required), reference, task, tags, source_output (a model's answer, the suggestion to
+        label it by), and its own id if it has one (a workflow's): one of an id already there is skipped, so an add
+        done again adds nothing; and one copied from each of ``traces`` (the request log's: monitoring/store.py) the
+        dataset has no example of yet: its input, and the output it got when it went well. Refused for a trace whose
+        input was cut when it was kept, before anything is added. A trace's feedback labels its example: its
+        correction is the reference, or, with a good score (GOOD_FEEDBACK), the output it got. How many were added."""
         db = self._db()
         self._dataset(dataset_id)
         with self._adding:
@@ -353,7 +362,16 @@ class EvalStore(DocumentStore):
                     "source_model_id": t["model_id"], "source_output": output,
                     "reference": _labelled(t.get("feedback"), output),
                 })
-            docs = [self._example_doc(dataset_id, e) for e in examples]
+            given = [e["id"] for e in examples if e.get("id")]
+            there = {r["id"] for r in self._rows(db, f"SELECT id FROM {EXAMPLE} WHERE id = ANY($ids)",
+                                                 {"ids": given})} if given else set()
+            docs = []
+            for e in examples:
+                if e.get("id"):
+                    if e["id"] in there:
+                        continue
+                    there.add(e["id"])
+                docs.append(self._example_doc(dataset_id, e))
             if docs:
                 self._commit(db, lambda: self._t.write_rows(db, WORKSPACE, "examples", docs))
             return len(docs)

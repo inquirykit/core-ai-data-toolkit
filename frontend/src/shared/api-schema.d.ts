@@ -7643,7 +7643,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "table.read" | "task" | "enrich" | "file" | "split" | "explode" | "gather" | "search" | "if" | "switch" | "set" | "merge" | "sql" | "script" | "custom" | "table.write" | "table.delete" | "notify";
+            type: "table.read" | "task" | "enrich" | "file" | "split" | "explode" | "gather" | "search" | "if" | "switch" | "set" | "merge" | "sql" | "script" | "custom" | "table.write" | "table.delete" | "notify" | "dataset.add";
             /**
              * Ui
              * @description The editor's: where the node is drawn

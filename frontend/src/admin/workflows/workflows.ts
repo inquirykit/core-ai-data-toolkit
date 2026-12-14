@@ -291,6 +291,8 @@ export function nodeSummary(type: NodeKind, settings: Settings): string {
       return text("query");
     case "notify":
       return [(settings.endpoints as string[] | undefined)?.join(", "), keys("fields")].filter(Boolean).join(" · ");
+    case "dataset.add":
+      return text("dataset");
     case "custom":
       return keys("params");
     case "script":

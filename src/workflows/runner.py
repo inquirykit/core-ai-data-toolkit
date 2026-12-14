@@ -20,7 +20,8 @@ After each page the run keeps how far it read, and its counts, on its task
 (``checkpoint``), so a run the service stopped under goes on from its last page
 (``on_interrupt="resume"``), unless a newer run of the workflow waits, which
 does the work instead (tasks/store.py). A page cut short is done again: it writes the same
-rows again (a Table write merges by id), asks the enrichers' cache again, and
+rows again (a Table write merges by id, a Dataset add skips the examples it
+added), asks the enrichers' cache again, and
 sends a Notify's messages again with their webhook-ids, which a receiver may
 drop as seen. A Notify's messages go once every node did the page, so a page
 that fails sends none; but before a write into or a delete from the table
@@ -95,15 +96,19 @@ class WorkflowRunner:
     run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich`` (``check_enrichers`` its
     ``check_names``), ``read_file`` the buckets'
     ``BucketFiles.read`` (a File node's), ``scripts`` runs Script nodes' code (off unless the
-    operator turned them on), ``custom`` keeps the custom nodes, each a Script node saved by name, and ``webhooks``
-    tells the endpoints of a Notify node's rows."""
+    operator turned them on), ``custom`` keeps the custom nodes, each a Script node saved by name, ``webhooks``
+    tells the endpoints of a Notify node's rows, and ``find_dataset`` and ``add_examples`` are the eval datasets'
+    ``EvalStore.dataset_named`` and ``add_examples`` (a Dataset add node's)."""
 
     def __init__(self, store: WorkflowStore, tables: GraphStore, manager: ModelManager, tasks: TaskRunner,
                  scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]],
                  check_enrichers: Callable[[list[str]], Awaitable[None]], debug: bool = False,
                  keep_days: float = 0, *, read_file: ReadFile, scripts: ScriptHost, custom: CustomNodeStore,
-                 webhooks: Webhooks):
+                 webhooks: Webhooks, find_dataset: Callable[[str], Awaitable[dict[str, Any]]],
+                 add_examples: Callable[[str, list[dict[str, Any]]], Awaitable[int]]):
         self.store = store
+        self.find_dataset = find_dataset
+        self.add_examples = add_examples
         # A Notify node's rows go out as workflow.row events, which the endpoints may name.
         self.webhooks = webhooks
         webhooks.declare(NOTIFY_EVENT)

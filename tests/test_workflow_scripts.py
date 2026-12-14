@@ -741,6 +741,8 @@ def test_a_custom_node_is_saved_listed_replaced_and_deleted(client, shout):
         page = client.get("/workflows/custom-nodes", params={"limit": 1, "cursor": after}).json()
         names, after = names + [n["name"] for n in page["nodes"]], page.get("next")
     assert {"shout", "whisper"} <= set(names) and len(names) == len(set(names))
+    # The list is of summaries: a node's code and params are its own GET's.
+    assert "code" not in first["nodes"][0] and "params" not in first["nodes"][0]
     assert client.delete("/workflows/custom-nodes/whisper").status_code == 204
     assert client.get("/workflows/custom-nodes/whisper").status_code == 404
     assert client.delete("/workflows/custom-nodes/whisper").status_code == 404
@@ -758,11 +760,13 @@ def test_custom_nodes_are_saved_only_while_scripts_are_on(client):
     ({"params": {"type": "string"}}, 422, "JSON Schema of an object"),
     ({"params": {"type": "object", "properties": {"_x": {}}}}, 422, "Bad parameter name"),
     ({"models": ["test/other"]}, 403, "ALLOWED_MODELS"),
-    ({"name": "other"}, 400, "names 'other'"),
+    ({"name": "other", "path": "shout"}, 400, "names 'other'"),
+    ({"name": "new"}, 422, "new"),  # the Custom nodes tab's #/custom-nodes/new
 ])
 def test_a_custom_node_that_cannot_run_is_refused_on_save(client, host, monkeypatch, changes, status, said):
     monkeypatch.setattr(Config, "ALLOWED_MODELS", ["test/labeller"])
-    r = client.put("/workflows/custom-nodes/shout", json={**SHOUT, **changes})
+    path = changes.pop("path", changes.get("name", "shout"))
+    r = client.put(f"/workflows/custom-nodes/{path}", json={**SHOUT, **changes})
     assert r.status_code == status and said in str(r.json()["detail"]), r.text
 
 
@@ -783,10 +787,11 @@ def test_a_workflow_runs_a_custom_node_as_the_script_it_stands_for(client, shout
     done = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
     assert done["status"] == "succeeded", done
     assert loud(client) == {"1": "GREAT?", "2": "BAD?", "3": "FINE THANKS?", "4": "SPAM OFFER?", "5": "OK?"}
-    # The run keeps the Script it ran, with the params the node was given (and the schema's defaults).
-    ran = done["spec"]["nodes"][1]
-    assert ran["type"] == "script" and ran["settings"]["code"] == SHOUT["code"], ran
-    assert ran["settings"]["params"] == {"mark": "?"} and ran["settings"]["fields"] == ["body"]
+    # The run keeps the spec as saved, so its runs compare with the workflow's, and beside it the Script each custom
+    # node ran as, with the params it was given (and the schema's defaults).
+    assert done["spec"]["nodes"][1]["type"] == "custom", done["spec"]
+    ran = done["resolved"]["S"]
+    assert ran["code"] == SHOUT["code"] and ran["params"] == {"mark": "?"} and ran["fields"] == ["body"], ran
     out = dry_run(client, with_custom(write=False)).json()
     assert out["nodes"]["S"]["samples"][0]["S"] == "GREAT!"
 
@@ -841,3 +846,44 @@ def test_a_custom_node_a_workflow_uses_is_not_deleted(client, shout, tickets):
     assert r.status_code == 409 and "Custom" in r.json()["detail"], r.text
     assert client.delete(f"/workflows/{workflow['id']}").status_code == 204
     assert client.delete("/workflows/custom-nodes/shout").status_code == 204
+
+
+def test_a_params_schema_with_defs_keeps_them_where_its_refs_point(client, shout):
+    params = {"type": "object", "properties": {"mark": {"$ref": "#/$defs/mark"}},
+              "$defs": {"mark": {"type": "string", "default": "!"}}}
+    assert save_node(client, params=params).status_code == 200
+    entry = {t["key"]: t for t in client.get("/workflows/nodes").json()["nodes"]}["custom:shout"]["settings"]
+    # Nested under params, #/$defs would point at the settings' own root: they go there.
+    assert entry["$defs"] == params["$defs"] and "$defs" not in entry["properties"]["params"]
+    assert entry["properties"]["params"]["properties"]["mark"] == {"$ref": "#/$defs/mark"}
+
+
+def test_a_node_whose_params_a_workflow_gives_no_longer_fit_is_not_saved(client, shout, tickets):
+    workflow = client.post("/workflows", json=with_custom(mark="?")).json()
+    narrower = {"type": "object", "properties": {"mark": {"type": "string", "enum": ["!"]}}}
+    r = save_node(client, params=narrower)
+    assert r.status_code == 409 and "'Custom'" in r.json()["detail"], r.text
+    # Its code, or a schema the workflow's params still fit, may change.
+    assert save_node(client, code="def run(rows, params):\n    return ['x' for r in rows]").status_code == 200
+    assert save_node(client, params={**narrower, "properties": {"mark": {"type": "string"}}}).status_code == 200
+    assert client.get(f"/workflows/{workflow['id']}").status_code == 200
+
+
+def test_a_runs_first_start_checks_the_custom_nodes_as_they_are_then(client, shout, tickets):
+    """A node edited after the run was asked for: its start checks the Scripts it resolves to, as a save does."""
+    more = [{"id": f"S{i}", "type": "custom", "settings": {"node": f"env{i}"}} for i in (2, 3)]
+    for i in (2, 3):
+        assert save_node(client, {**SHOUT, "name": f"env{i}"}).status_code == 200
+    body = with_custom(write=False)
+    body["nodes"] += more
+    body["edges"] += [{"source": "S", "target": "S2"}, {"source": "S2", "target": "S3"}]
+    workflow = client.post("/workflows", json=body).json()
+    for i in (2, 3):  # three environments, where two scripts run at once
+        assert save_node(client, {**SHOUT, "name": f"env{i}"}, env=f"env{i}").status_code == 200
+    tasks = client.app.state.tasks
+    run = client.portal.call(functools.partial(tasks.submit, "workflow", ref=workflow["id"], params={}))
+    done = finished(client, run["id"])
+    assert done["status"] == "failed" and "3 environments" in done["error"], done
+    client.delete(f"/workflows/{workflow['id']}")
+    for i in (2, 3):
+        client.delete(f"/workflows/custom-nodes/env{i}")

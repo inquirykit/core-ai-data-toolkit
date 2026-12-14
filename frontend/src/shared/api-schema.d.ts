@@ -3726,7 +3726,8 @@ export interface paths {
         };
         /**
          * List Custom Nodes
-         * @description A page of the custom nodes, by name: each its spec, with when it was made and changed.
+         * @description A page of the custom nodes, by name: each its spec but its code and params (GET /workflows/custom-nodes/{name}),
+         *     with when it was made and changed.
          */
         get: operations["list_custom_nodes_workflows_custom_nodes_get"];
         put?: never;
@@ -3753,14 +3754,16 @@ export interface paths {
          * Put Custom Node
          * @description Create or replace a custom node: a Script node saved by name, which workflows use as a node of type custom
          *     with the params its schema says. Checked as a Script node is: 400 for code that does not parse or defines no plain
-         *     def run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 422 for a params that
-         *     is not the JSON Schema of an object. A run under way keeps the code it started with; later runs take this.
+         *     def run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 409, naming them, for a
+         *     params schema that the params workflows give it no longer fit, 422 for a params that is not the JSON Schema of an
+         *     object or the name new. A run under way keeps the code it started with; later runs take this.
          */
         put: operations["put_custom_node_workflows_custom_nodes__name__put"];
         post?: never;
         /**
          * Delete Custom Node
-         * @description Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code.
+         * @description Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code. A
+         *     workflow saved with it while it is deleted is not held off: its next run or save answers 404, naming it.
          */
         delete: operations["delete_custom_node_workflows_custom_nodes__name__delete"];
         options?: never;
@@ -5192,67 +5195,35 @@ export interface components {
         };
         /**
          * CustomNodeInfo
-         * @description A custom node: its spec, as PUT takes it, with when it was made and last changed (Unix time).
+         * @description A custom node: its spec, as PUT takes it (CustomNode), with when it was made and last changed.
          */
         CustomNodeInfo: {
-            /**
-             * Code
-             * @description Python that defines run(rows), a plain def, or run(rows, params) to get the node's params too (only a parameter named params gets them): it gets the page's rows, a list of objects, and gives a list (or a polars DataFrame). It runs sandboxed: no network, no files but its process's folder, which the run's other Script nodes of its environment share; it imports what its environment holds. It may call ask(task, model, inputs) for one of the node's models
-             */
+            /** Code */
             code: string;
             /** Created */
             created: number;
-            /**
-             * Description
-             * @default
-             */
+            /** Description */
             description: string;
-            /**
-             * Env
-             * @description The job environment it runs in, whose packages it may import: requirements-<env>.txt, installed by the setup-env job
-             * @default scripts
-             */
+            /** Env */
             env: string;
-            /**
-             * Fields
-             * @description The fields of the row the code gets; none: every field not starting with _
-             */
+            /** Fields */
             fields: string[];
-            /**
-             * Label
-             * @description Its name in the palette; none: its name
-             * @default
-             */
+            /** Label */
             label: string;
             /**
              * Mode
-             * @description map: run gives one result per row, in order, put under the node's id, or {"_error": why} (that key alone) for a row it could not do; page: the rows it gives go on in place of those (a row keeps its place, for a Merge or an invoke, by keeping _row), and one with _error saying why goes to the error output. An _error null or empty is no error
-             * @default map
              * @enum {string}
              */
             mode: "map" | "page";
-            /**
-             * Models
-             * @description The models ask() may name; none: the code asks no model
-             */
+            /** Models */
             models: string[];
-            /**
-             * Name
-             * @description Lower case letters, digits and _: what workflows name it by
-             */
+            /** Name */
             name: string;
-            /**
-             * Params
-             * @description A JSON Schema of an object: the params a workflow's node of it is given, with their types, defaults, enums and bounds; run gets them
-             */
+            /** Params */
             params: {
                 [key: string]: unknown;
             };
-            /**
-             * Timeout S
-             * @description Seconds loading its code (and starting its process, for the node whose first page does) and each page may take, but for the time its asks wait for the models; past them its process is stopped and the run fails
-             * @default 60
-             */
+            /** Timeout S */
             timeout_s: number;
             /** Updated */
             updated: number;
@@ -5265,7 +5236,37 @@ export interface components {
             /** Next */
             next?: string | null;
             /** Nodes */
-            nodes: components["schemas"]["CustomNodeInfo"][];
+            nodes: components["schemas"]["CustomNodeSummary"][];
+        };
+        /**
+         * CustomNodeSummary
+         * @description A custom node in the list: its spec but its code and params, with when it was made and last changed (Unix
+         *     time).
+         */
+        CustomNodeSummary: {
+            /** Created */
+            created: number;
+            /** Description */
+            description: string;
+            /** Env */
+            env: string;
+            /** Fields */
+            fields: string[];
+            /** Label */
+            label: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "map" | "page";
+            /** Models */
+            models: string[];
+            /** Name */
+            name: string;
+            /** Timeout S */
+            timeout_s: number;
+            /** Updated */
+            updated: number;
         };
         /**
          * DashboardInfo
@@ -11710,6 +11711,12 @@ export interface components {
             pages: number;
             /** Priority */
             priority: string;
+            /** Resolved */
+            resolved?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            } | null;
             /** Rows */
             rows: number;
             /** Schedule Id */

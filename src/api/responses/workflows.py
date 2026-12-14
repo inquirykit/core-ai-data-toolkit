@@ -3,7 +3,8 @@
 
 from pydantic import ConfigDict
 
-from workflows import CustomNode, WorkflowSpec
+from workflows import WorkflowSpec
+from workflows.nodes import ScriptMode
 from .common import OPEN, Json, Out
 from .tasks import TaskStatus
 
@@ -52,17 +53,31 @@ class WorkflowNodeTypes(Out):
     nodes: list[WorkflowNodeType]
 
 
-class CustomNodeInfo(CustomNode):
-    """A custom node: its spec, as PUT takes it, with when it was made and last changed (Unix time)."""
-    model_config = ConfigDict(**OPEN, json_schema_serialization_defaults_required=True)
-
+class CustomNodeSummary(Out):
+    """A custom node in the list: its spec but its code and params, with when it was made and last changed (Unix
+    time)."""
+    name: str
+    label: str
+    description: str
+    mode: ScriptMode
+    fields: list[str]
+    env: str
+    timeout_s: float
+    models: list[str]
     created: float
     updated: float
 
 
+class CustomNodeInfo(CustomNodeSummary):
+    """A custom node: its spec, as PUT takes it (CustomNode), with when it was made and last changed."""
+    code: str
+    # The JSON Schema of the params a workflow's node of it is given
+    params: Json
+
+
 class CustomNodeList(Out):
     """A page of the custom nodes, by name; ``next`` is the next page's cursor, absent on the last."""
-    nodes: list[CustomNodeInfo]
+    nodes: list[CustomNodeSummary]
     next: str | None = None
 
 
@@ -108,6 +123,8 @@ class WorkflowRun(Out):
     nodes: dict[str, WorkflowNodeCount]
     # The spec it runs, as the workflow was saved when it started; none while it waits (one run's, not in a list)
     spec: WorkflowSpec | None = None
+    # The Script node's settings each custom node of the spec ran as, by its id: the code it started with
+    resolved: dict[str, Json] | None = None
 
 
 class WorkflowRuns(Out):

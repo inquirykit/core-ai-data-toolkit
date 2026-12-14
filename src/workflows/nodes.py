@@ -686,6 +686,10 @@ async def _sql(step: Step, items: list[Row]) -> Outputs:
 
 
 # Script --------------------------------------------------------------
+# How a Script's results go on: map, one per row; page, rows in place of the page's.
+ScriptMode = Literal["map", "page"]
+
+
 class ScriptNode(Settings):
     code: str = Field(..., min_length=1, max_length=100_000, json_schema_extra={"contentMediaType": "text/x-python"},
                       description="Python that defines run(rows), a plain def, or run(rows, params) to get the node's "
@@ -694,7 +698,7 @@ class ScriptNode(Settings):
                                   "network, no files but its process's folder, which the run's other Script nodes of "
                                   "its environment share; it imports what its environment holds. It may call "
                                   "ask(task, model, inputs) for one of the node's models")
-    mode: Literal["map", "page"] = Field("map", description="map: run gives one result per row, in order, put under "
+    mode: ScriptMode = Field("map", description="map: run gives one result per row, in order, put under "
                                                             "the node's id, or {\"_error\": why} (that key alone) for a "
                                                             "row it could not do; page: the rows it gives go on in place "
                                                             "of those (a row keeps its place, for a Merge or an invoke, "
@@ -985,20 +989,21 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
 def node_types(custom: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The palette: each node type with its settings' JSON Schema and, where they are fixed, its outputs and its
     result's fields, keyed by its type; then each of the ``custom`` nodes saved, keyed ``custom:<name>``, whose
-    settings name it and take the params its schema says."""
+    settings name it and take the params its schema says (its $defs at the settings' root, where its refs point)."""
     built_in = [{"key": t.type, "type": t.type, "label": t.label, "description": t.description, "source": t.source,
                  "result": t.result, "outputs": t.outputs(None) if t.fixed_outputs else None,
                  "gives": t.gives(None) if t.result and t.fixed_gives else None,
                  "settings": t.settings.model_json_schema()} for t in NODE_TYPES.values() if t.type != "custom"]
-    t = NODE_TYPES["custom"]
+    t, roots = NODE_TYPES["custom"], ("$defs", "definitions")
     return built_in + [{
         "key": f"custom:{node['name']}", "type": t.type, "label": node["label"] or node["name"],
         "description": node["description"], "source": False, "result": True, "outputs": t.outputs(None), "gives": None,
-        "settings": {"type": "object", "properties": {"node": {"const": node["name"], "default": node["name"]},
-                                                      "params": node["params"]},
-                     "required": ["node"], "additionalProperties": False},
+        "settings": {"type": "object", "required": ["node"], "additionalProperties": False, "properties": {
+            "node": {"const": node["name"], "default": node["name"]},
+            "params": {k: v for k, v in node["params"].items() if k not in roots}},
+            **{k: v for k, v in node["params"].items() if k in roots}},
     } for node in custom]
 
 
-__all__ = ["CUSTOM_NAME", "NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "ScriptNode", "Settings", "Step",
+__all__ = ["CUSTOM_NAME", "NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "ScriptMode", "ScriptNode", "Settings", "Step",
            "check_code", "chunks", "each", "fields_of", "node_types", "reads", "search", "truthy"]

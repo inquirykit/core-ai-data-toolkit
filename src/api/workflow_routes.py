@@ -14,7 +14,7 @@ from core.bodies import NoExtra
 from core.priorities import Priority
 from core.errors import Refused
 from workflows import CustomNode, WorkflowSpec
-from workflows.custom import MAX_PAGE as MAX_NODES
+from workflows.custom import MAX_PAGE as CUSTOM_PAGE
 from workflows.nodes import CUSTOM_NAME
 from workflows.runner import DRY_RUN_ROWS, INVOKE_ROWS
 from workflows.store import MAX_PAGE
@@ -72,9 +72,10 @@ async def list_node_types(workflows: deps.Workflows):
 
 
 @admin_router.get("/custom-nodes", **responses.answering(responses.CustomNodeList))
-async def list_custom_nodes(workflows: deps.Workflows, limit: int = Query(100, ge=1, le=MAX_NODES),
+async def list_custom_nodes(workflows: deps.Workflows, limit: int = Query(100, ge=1, le=CUSTOM_PAGE),
                             cursor: deps.Cursor = None):
-    """A page of the custom nodes, by name: each its spec, with when it was made and changed."""
+    """A page of the custom nodes, by name: each its spec but its code and params (GET /workflows/custom-nodes/{name}),
+    with when it was made and changed."""
     return responses.page("nodes", *await workflows.custom.list(limit, cursor))
 
 
@@ -88,8 +89,9 @@ async def get_custom_node(workflows: deps.Workflows, name: str = NodeName):
 async def put_custom_node(workflows: deps.Workflows, node: CustomNode, name: str = NodeName):
     """Create or replace a custom node: a Script node saved by name, which workflows use as a node of type custom
     with the params its schema says. Checked as a Script node is: 400 for code that does not parse or defines no plain
-    def run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 422 for a params that
-    is not the JSON Schema of an object. A run under way keeps the code it started with; later runs take this."""
+    def run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 409, naming them, for a
+    params schema that the params workflows give it no longer fit, 422 for a params that is not the JSON Schema of an
+    object or the name new. A run under way keeps the code it started with; later runs take this."""
     if node.name != name:
         raise Refused(f"The body names {node.name!r}, the path {name!r}")
     return await workflows.save_node(node)
@@ -97,7 +99,8 @@ async def put_custom_node(workflows: deps.Workflows, node: CustomNode, name: str
 
 @admin_router.delete("/custom-nodes/{name}", status_code=204, response_class=Response)
 async def delete_custom_node(workflows: deps.Workflows, name: str = NodeName):
-    """Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code."""
+    """Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code. A
+    workflow saved with it while it is deleted is not held off: its next run or save answers 404, naming it."""
     await workflows.delete_node(name)
 
 

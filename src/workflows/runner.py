@@ -58,7 +58,7 @@ from models.events import on_behalf
 from tasks.runner import ON_BUSY, QUEUED, Kind, TaskFailed, TaskRunner, retryable
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
-from .custom import CustomNode, CustomNodeStore
+from .custom import CustomNode, CustomNodeStore, fits, with_scripts
 from .nodes import NODE_TYPES, NodeFailed, Scope, Step, check_code, described, node_types
 from .scripts import ScriptHost
 from .spec import Graph, WorkflowSpec
@@ -114,14 +114,17 @@ class WorkflowRunner:
         scheduler.add(Schedulable(KIND, check=lambda name, params: (name, {}), submit=self._scheduled))
 
     # ------------------------------------------------------------- checks
-    async def check(self, spec: WorkflowSpec) -> Graph:
+    async def check(self, spec: WorkflowSpec, scripts: dict[str, dict[str, Any]] | None = None) -> Graph:
         """The spec as a graph, checked against the service too, by each node's type (nodes.py): a task is known and
         its model allowed (Forbidden otherwise, as for any request), the enrichers named are there, the workspaces
         are, a table written is one the admin may write; then what each expression reads of a node's result
         (``Graph.check_wiring``). Refused or NotFound, saying what. The table read need not be there yet (another
         workflow may make it, an invoke never reads it): a run and a dry run ask for it (``_source_there``). Its custom
-        nodes are checked as the Script nodes they stand for (``CustomNodeStore.resolve``), which the graph holds."""
-        graph = Graph(await self.custom.resolve(spec))
+        nodes are checked as the Script nodes they stand for, which the graph holds: ``scripts`` (a run's, kept), or
+        as they are saved now (``CustomNodeStore.scripts_of``)."""
+        if scripts is None:
+            scripts = await self.custom.scripts_of(spec)
+        graph = Graph(with_scripts(spec, scripts))
         for id, node in graph.nodes.items():
             await NODE_TYPES[node.type].check(Step(id, graph.settings[id], graph, self))
         graph.check_wiring()
@@ -190,17 +193,22 @@ class WorkflowRunner:
     async def save_node(self, node: CustomNode) -> dict[str, Any]:
         """Create or replace a custom node, checked as a Script node is when it is saved: Forbidden while scripts are
         off or for a model outside ALLOWED_MODELS, Refused for code that cannot run. Workflows that use it run it as
-        it is now from their next run on; its environment is checked when a workflow that uses it is."""
+        it is now from their next run on; its environment is checked when a workflow that uses it is. Conflict, naming
+        them, for a params schema that the params a workflow gives it no longer fit."""
         self.scripts.allowed()
         check_code(node.code, f"Custom node {node.name!r}")
         for model in node.models:
             self.manager.check_allowed(model)
+        unfit = sorted({name for name, given in await self.store.uses(node.name) if not fits(node.params, given)})
+        if unfit:
+            raise Conflict(f"The params the workflows {', '.join(map(repr, unfit))} give {node.name!r} do not fit this "
+                           "params schema: change them first, or keep the schema taking them")
         return await self.custom.save(node.model_dump(mode="json"))
 
     async def delete_node(self, name: str) -> None:
         """Delete a custom node; Conflict, naming them, while workflows use it."""
         await self.custom.get(name)
-        using = await self.store.using(name)
+        using = sorted({workflow for workflow, _ in await self.store.uses(name)})
         if using:
             raise Conflict(f"Custom node {name!r} is used by the workflows {', '.join(map(repr, using))}: take it out "
                            "of them first")
@@ -254,12 +262,14 @@ class WorkflowRunner:
             raise NotFound(f"Node {graph.source!r}: no table {read.table!r} in {read.workspace!r}")
 
     async def run(self, run_id: str) -> dict[str, Any]:
-        """A run: its task (status, when, error) with how far it got, and the spec it ran (none before it starts):
-        what a row it wrote (its ``_run``) was made by, with the revisions of each model a node asked in its counts."""
+        """A run: its task (status, when, error) with how far it got, and the spec it ran (none before it starts) with
+        the Script each custom node ran as: what a row it wrote (its ``_run``) was made by, with the revisions of each
+        model a node asked in its counts."""
         task = await self.tasks.lookup(run_id)
         if task is None or task["kind"] != KIND:
             raise NotFound(f"No run {run_id!r}")
-        return {**self._run_of(task), "spec": (task["state"] or {}).get("spec")}
+        state = task["state"] or {}
+        return {**self._run_of(task), "spec": state.get("spec"), "resolved": state.get("resolved")}
 
     async def runs(self, id: str, limit: int = 20, cursor: str | None = None
                    ) -> tuple[builtins.list[dict[str, Any]], str | None]:
@@ -292,22 +302,31 @@ class WorkflowRunner:
         state = task["state"]
         if state is None:  # not a run resumed: it starts, with the workflow as saved now (NotFound: deleted)
             saved = await self.store.get(workflow_id)
-            # Its custom nodes as their Scripts are now: the run keeps their code, so a resume runs what it started.
-            graph = Graph(await self.custom.resolve(_spec_of(saved)))
+            spec = _spec_of(saved)
+            # Its custom nodes as their Scripts are now, kept beside the spec, so a resume runs the code it started.
+            scripts = await self.custom.scripts_of(spec)
+            graph = Graph(with_scripts(spec, scripts))
             source = graph.settings[graph.source]
-            state = {"spec": graph.spec.model_dump(mode="json"), "cursor": saved["last_read"] if source.only_new else 0,
+            state = {"spec": spec.model_dump(mode="json"), "resolved": scripts,
+                     "cursor": saved["last_read"] if source.only_new else 0,
                      "rows": 0, "pages": 0, "edges": [], "nodes": {},
                      "upto": await self.tables.last_write(source.workspace, source.table),
                      "found": [saved["last_read"], saved["resets"] or 0]}
             await self.tasks.checkpoint(run_id, state)
-            # Not there: a failed run says so (keeping the spec it would have run), where none there would succeed on
-            # no rows.
+            # Checked again, as it is now (a custom node may have changed since the run was asked for); and the table
+            # read must be there: a failed run says so (keeping the spec it would have run), where none there would
+            # succeed on no rows.
+            try:
+                await self.check(spec, scripts)
+            except ServiceError as e:
+                why = f"The model is refused ({e})" if isinstance(e, Forbidden) else str(e)
+                raise TaskFailed(why, retry=retryable(e)) from e
             try:
                 await self._source_there(graph)
             except NotFound as e:
                 raise TaskFailed(str(e), retry=False) from e
         else:
-            graph = Graph(WorkflowSpec.model_validate(state["spec"]))
+            graph = Graph(with_scripts(WorkflowSpec.model_validate(state["spec"]), state.get("resolved") or {}))
             source = graph.settings[graph.source]
         # What its nodes keep from page to page (the Script nodes' processes), ended with the run however it ends.
         scope = Scope()

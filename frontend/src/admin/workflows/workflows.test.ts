@@ -347,4 +347,10 @@ describe("a run's provenance", () => {
     const nodes = { P: { rows_in: 3, rows_out: 3, failed: 0, error: null, revisions: { m2: ["def"] } } };
     expect(modelsRan(spec, { nodes })).toEqual([{ id: "P", model: "m1", revisions: [] }, { id: "P", model: "m2", revisions: ["def"] }]);
   });
+
+  it("names each model a custom node may ask, from the Script it ran as", () => {
+    const spec: WorkflowSpec = { ...SPEC, nodes: [{ id: "C", type: "custom", settings: { node: "tag" } }] };
+    const nodes = { C: { rows_in: 3, rows_out: 3, failed: 0, error: null, revisions: { m: ["abc"] } } };
+    expect(modelsRan(spec, { nodes, resolved: { C: { code: "", models: ["m"] } } })).toEqual([{ id: "C", model: "m", revisions: ["abc"] }]);
+  });
 });

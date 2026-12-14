@@ -9,12 +9,13 @@ as its state: the spec it runs (the workflow as saved when it started), the
 write number it has read up to, the one it stops at, and its counts.
 """
 
+import builtins
 import uuid
 from typing import Any
 from collections.abc import Sequence
 
 from core.errors import NotFound
-from db import on_pool
+from db import on_long_pool, on_pool
 from db.specs import SpecStore
 
 WORKFLOW = "tk_workflow"
@@ -70,11 +71,12 @@ class WorkflowStore(SpecStore):
                                   "coalesce(last_read, 0) = $last AND coalesce(resets, 0) = $resets",
                                   {"v": last_read, "n": id, "last": found[0], "resets": found[1]}))
 
-    @on_pool
-    def using(self, node: str) -> list[str]:
-        """The names of the workflows with a node of the custom node ``node``."""
-        return [w["name"] for w in self._all("")
-                if any(n["type"] == "custom" and n["settings"].get("node") == node for n in w["nodes"])]
+    @on_long_pool
+    def uses(self, node: str) -> builtins.list[tuple[str, dict[str, Any]]]:
+        """Each node of the custom node ``node`` in a workflow: the workflow's name and the params the node gives. Every
+        workflow is read."""
+        return [(w["name"], n["settings"].get("params") or {}) for w in self._all("") for n in w["nodes"]
+                if n["type"] == "custom" and n["settings"].get("node") == node]
 
     @on_pool
     def delete(self, id: str) -> None:

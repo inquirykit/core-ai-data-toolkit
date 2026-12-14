@@ -422,11 +422,12 @@ const ranKey = (spec: Pick<WorkflowSpec, "nodes" | "edges" | "page_size">): stri
 /** Whether a run's spec (as the workflow was saved when it started) does what the one saved now does. */
 export const sameAsSaved = (ran: WorkflowSpec, saved: WorkflowSpec): boolean => ranKey(ran) === ranKey(saved);
 
-/** Each model of the spec a run ran (a Task node's, those a Script node may ask): its node's id, the model, and the
- * Hub commits of the weights that answered so far. */
-export function modelsRan(spec: WorkflowSpec, run: Pick<WorkflowRun, "nodes">): { id: string; model: string; revisions: string[] }[] {
+/** Each model of the spec a run ran (a Task node's, those a Script node may ask, or a custom node, as the Script it
+ * ran as): its node's id, the model, and the Hub commits of the weights that answered so far. */
+export function modelsRan(spec: WorkflowSpec, run: Pick<WorkflowRun, "nodes" | "resolved">): { id: string; model: string; revisions: string[] }[] {
   return spec.nodes.flatMap((n) => {
-    const models = n.type === "task" ? [String(n.settings?.model ?? "")] : n.type === "script" ? ((n.settings?.models ?? []) as string[]) : [];
+    const script = n.type === "script" ? n.settings : n.type === "custom" ? run.resolved?.[n.id] : null;
+    const models = n.type === "task" ? [String(n.settings?.model ?? "")] : ((script?.models ?? []) as string[]);
     return models.map((model) => ({ id: n.id, model, revisions: run.nodes[n.id]?.revisions?.[model] ?? [] }));
   });
 }

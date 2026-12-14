@@ -3270,13 +3270,9 @@
         "type": "object"
       },
       "CustomNodeInfo": {
-        "description": "A custom node: its spec, as PUT takes it, with when it was made and last changed (Unix time).",
+        "description": "A custom node: its spec, as PUT takes it (CustomNode), with when it was made and last changed.",
         "properties": {
           "code": {
-            "contentMediaType": "text/x-python",
-            "description": "Python that defines run(rows), a plain def, or run(rows, params) to get the node's params too (only a parameter named params gets them): it gets the page's rows, a list of objects, and gives a list (or a polars DataFrame). It runs sandboxed: no network, no files but its process's folder, which the run's other Script nodes of its environment share; it imports what its environment holds. It may call ask(task, model, inputs) for one of the node's models",
-            "maxLength": 100000,
-            "minLength": 1,
             "title": "Code",
             "type": "string"
           },
@@ -3285,20 +3281,14 @@
             "type": "number"
           },
           "description": {
-            "default": "",
-            "maxLength": 2000,
             "title": "Description",
             "type": "string"
           },
           "env": {
-            "default": "scripts",
-            "description": "The job environment it runs in, whose packages it may import: requirements-<env>.txt, installed by the setup-env job",
-            "pattern": "^[a-z0-9-]{1,64}$",
             "title": "Env",
             "type": "string"
           },
           "fields": {
-            "description": "The fields of the row the code gets; none: every field not starting with _",
             "items": {
               "type": "string"
             },
@@ -3306,15 +3296,10 @@
             "type": "array"
           },
           "label": {
-            "default": "",
-            "description": "Its name in the palette; none: its name",
-            "maxLength": 200,
             "title": "Label",
             "type": "string"
           },
           "mode": {
-            "default": "map",
-            "description": "map: run gives one result per row, in order, put under the node's id, or {\"_error\": why} (that key alone) for a row it could not do; page: the rows it gives go on in place of those (a row keeps its place, for a Merge or an invoke, by keeping _row), and one with _error saying why goes to the error output. An _error null or empty is no error",
             "enum": [
               "map",
               "page"
@@ -3323,7 +3308,6 @@
             "type": "string"
           },
           "models": {
-            "description": "The models ask() may name; none: the code asks no model",
             "items": {
               "type": "string"
             },
@@ -3331,22 +3315,15 @@
             "type": "array"
           },
           "name": {
-            "description": "Lower case letters, digits and _: what workflows name it by",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$",
             "title": "Name",
             "type": "string"
           },
           "params": {
             "additionalProperties": true,
-            "description": "A JSON Schema of an object: the params a workflow's node of it is given, with their types, defaults, enums and bounds; run gets them",
             "title": "Params",
             "type": "object"
           },
           "timeout_s": {
-            "default": 60,
-            "description": "Seconds loading its code (and starting its process, for the node whose first page does) and each page may take, but for the time its asks wait for the models; past them its process is stopped and the run fails",
-            "exclusiveMinimum": 0.0,
-            "maximum": 3600.0,
             "title": "Timeout S",
             "type": "number"
           },
@@ -3356,18 +3333,18 @@
           }
         },
         "required": [
-          "code",
+          "name",
+          "label",
+          "description",
           "mode",
-          "params",
           "fields",
           "env",
           "timeout_s",
           "models",
-          "name",
-          "label",
-          "description",
           "created",
-          "updated"
+          "updated",
+          "code",
+          "params"
         ],
         "title": "CustomNodeInfo",
         "type": "object"
@@ -3388,7 +3365,7 @@
           },
           "nodes": {
             "items": {
-              "$ref": "#/components/schemas/CustomNodeInfo"
+              "$ref": "#/components/schemas/CustomNodeSummary"
             },
             "title": "Nodes",
             "type": "array"
@@ -3398,6 +3375,75 @@
           "nodes"
         ],
         "title": "CustomNodeList",
+        "type": "object"
+      },
+      "CustomNodeSummary": {
+        "description": "A custom node in the list: its spec but its code and params, with when it was made and last changed (Unix\ntime).",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "number"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "env": {
+            "title": "Env",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "map",
+              "page"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "timeout_s": {
+            "title": "Timeout S",
+            "type": "number"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "description",
+          "mode",
+          "fields",
+          "env",
+          "timeout_s",
+          "models",
+          "created",
+          "updated"
+        ],
+        "title": "CustomNodeSummary",
         "type": "object"
       },
       "DashboardInfo": {
@@ -19062,6 +19108,21 @@
           "priority": {
             "title": "Priority",
             "type": "string"
+          },
+          "resolved": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
           },
           "rows": {
             "title": "Rows",
@@ -35391,7 +35452,7 @@
     },
     "/workflows/custom-nodes": {
       "get": {
-        "description": "A page of the custom nodes, by name: each its spec, with when it was made and changed.",
+        "description": "A page of the custom nodes, by name: each its spec but its code and params (GET /workflows/custom-nodes/{name}),\nwith when it was made and changed.",
         "operationId": "list_custom_nodes_workflows_custom_nodes_get",
         "parameters": [
           {
@@ -35473,7 +35534,7 @@
     },
     "/workflows/custom-nodes/{name}": {
       "delete": {
-        "description": "Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code.",
+        "description": "Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code. A\nworkflow saved with it while it is deleted is not held off: its next run or save answers 404, naming it.",
         "operationId": "delete_custom_node_workflows_custom_nodes__name__delete",
         "parameters": [
           {
@@ -35586,7 +35647,7 @@
         ]
       },
       "put": {
-        "description": "Create or replace a custom node: a Script node saved by name, which workflows use as a node of type custom\nwith the params its schema says. Checked as a Script node is: 400 for code that does not parse or defines no plain\ndef run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 422 for a params that\nis not the JSON Schema of an object. A run under way keeps the code it started with; later runs take this.",
+        "description": "Create or replace a custom node: a Script node saved by name, which workflows use as a node of type custom\nwith the params its schema says. Checked as a Script node is: 400 for code that does not parse or defines no plain\ndef run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 409, naming them, for a\nparams schema that the params workflows give it no longer fit, 422 for a params that is not the JSON Schema of an\nobject or the name new. A run under way keeps the code it started with; later runs take this.",
         "operationId": "put_custom_node_workflows_custom_nodes__name__put",
         "parameters": [
           {

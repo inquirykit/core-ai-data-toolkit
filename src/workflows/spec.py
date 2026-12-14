@@ -76,7 +76,7 @@ class Graph:
             try:
                 self.settings[node.id] = NODE_TYPES[node.type].settings.model_validate(node.settings)
             except ValidationError as e:
-                raise Refused(f"Node {node.id!r}: {_first_error(e)}") from e
+                raise Refused(f"Node {node.id!r}: {first_error(e)}") from e
         self.into: dict[str, list[Edge]] = {id: [] for id in self.nodes}
         self.out_of: dict[str, list[Edge]] = {id: [] for id in self.nodes}
         for edge in spec.edges:
@@ -183,10 +183,10 @@ class Graph:
                 + [id for id in order if id in back and id not in first])
 
 
-def _first_error(e: ValidationError) -> str:
+def first_error(e: ValidationError) -> str:
     error = e.errors()[0]
     where = ".".join(str(part) for part in error["loc"])
     return f"{where}: {error['msg']}" if where else error["msg"]
 
 
-__all__ = ["Edge", "Graph", "Node", "Trigger", "WorkflowSpec"]
+__all__ = ["Edge", "Graph", "Node", "Trigger", "WorkflowSpec", "first_error"]

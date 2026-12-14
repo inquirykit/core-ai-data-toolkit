@@ -21,6 +21,8 @@ the service's. Lines in and out are JSON; a value JSON has no type for (a date) 
 import json
 import os
 import sys
+import threading
+import time
 import traceback
 
 SOURCE = "<script>"
@@ -65,8 +67,17 @@ def sandbox(workdir: str) -> None:
     nono.apply(caps)
 
 
+def ends_with(parent: int) -> None:
+    """Exit once the service that started this process is gone: it runs in a session of its own, so when the
+    service dies nothing else would end it, and a busy script would run on, uncounted."""
+    while os.getppid() == parent:
+        time.sleep(1)
+    os._exit(1)
+
+
 def main(argv: list[str]) -> int:
     workdir = argv[0]
+    threading.Thread(target=ends_with, args=(os.getppid(),), daemon=True).start()
     # The service's channel is the stdout this process started with; the code's prints go to stderr (its log file).
     channel = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)

@@ -6,7 +6,9 @@ import asyncio
 import os
 import resource
 import shutil
+import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import venv
@@ -18,7 +20,7 @@ from fastapi.testclient import TestClient
 from api import app as app_module
 from core import PROJECT_ROOT, SOURCE_ROOT, procs
 from tests.waits import until
-from workflows import ScriptHost
+from workflows import ScriptHost, scripts
 from workflows.script_harness import FILE_BYTES
 from core.errors import Unavailable
 
@@ -194,6 +196,34 @@ def test_a_process_is_left_for_nobody_when_a_page_is_cancelled(envs, work_dir):
         assert host.slots._value == 1 and not harness.workdir.exists()
 
     asyncio.run(go())
+
+
+def test_a_process_whose_service_died_ends_itself(envs, work_dir):
+    # A stand-in for the service starts a busy script in a session of its own, as Harness.start does, then dies.
+    python, harness = envs / "scripts" / "bin" / "python", Path(scripts.__file__).with_name("script_harness.py")
+    service = f"""
+import json, subprocess
+p = subprocess.Popen([{str(python)!r}, "-I", "-B", {str(harness)!r}, {str(work_dir)!r}], stdin=subprocess.PIPE,
+                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+p.stdin.write(json.dumps({{"code": "def run(rows):\\n    while True: pass"}}).encode() + b"\\n" + b'{{"rows": [{{}}]}}\\n')
+p.stdin.flush()
+assert json.loads(p.stdout.readline()) == {{"ready": True}}
+print(p.pid)
+"""
+    pid = int(subprocess.run([sys.executable, "-c", service], capture_output=True, check=True, timeout=30).stdout)
+
+    def alive():
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+
+    try:
+        until(lambda: not alive(), what="the orphaned process to end")
+    finally:
+        if alive():
+            os.kill(pid, signal.SIGKILL)
 
 
 def test_folders_left_by_a_service_that_died_go_at_startup():

@@ -858,6 +858,19 @@ def test_a_dataset_adds_examples_by_the_workflow_and_table_not_by_name(client, t
         client.delete(f"/workflows/{workflow['id']}")
 
 
+def test_a_row_without_the_tasks_input_or_too_large_goes_to_a_dataset_adds_error_output(client, tickets, dataset):
+    assert client.put("/db/wf/tickets/8", json={"id": "8", "note": "no body"}).status_code == 201
+    assert client.put("/db/wf/tickets/9", json={"id": "9", "body": "x" * 65 * 1024}).status_code == 201
+    body = spec([read(), add("D", task="text-classification"), write("F", "unfit", fields={"why": "_error.message"})],
+                [edge("A", "D"), edge("D", "F", "error")])
+    made = client.post("/workflows", json=body).json()
+    run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
+    assert run["status"] == "succeeded" and run["nodes"]["D"]["written"] == len(TICKETS), run
+    why = {r["id"]: r["why"] for r in client.get("/db/wf/unfit").json()["rows"]}
+    assert why.keys() == {"8", "9"} and "text" in why["8"] and "KiB" in why["9"], why
+    client.delete(f"/workflows/{made['id']}")
+
+
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):
     from models import hub
     commit = "0123456789abcdef0123456789abcdef01234567"

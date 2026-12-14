@@ -1308,6 +1308,9 @@ async def send_held(webhooks: Any, outbox: list[Held]) -> dict[str, int]:
 
 
 # Dataset add ---------------------------------------------------------
+# The most an example's input and suggestion may take, as JSON: a dataset holds texts to label, not files.
+EXAMPLE_BYTES = 64 * 1024
+
 class DatasetAdd(Settings):
     dataset: str = Field(..., min_length=1, description="The eval dataset the rows are added to, by its name")
     input: dict[str, str] = Field(..., min_length=1, description="The example's input, each of the task's inputs from "
@@ -1358,22 +1361,34 @@ async def _check_dataset(step: Step) -> None:
 
 async def _add(step: Step, items: list[Row]) -> Outputs:
     """Each row an example of the dataset, in one call for the page; the rows go on to out, one its expressions fail
-    on (or with no key) to error. An example's id is made from the workflow (its id, not its name), the table read,
+    on to error, and one with no key, a required input null, or more than EXAMPLE_BYTES of input and suggestion. An example's id is made from the workflow (its id, not its name), the table read,
     the node, the dataset and the row's key, and an example already there is not added again: so a page done again
     after a restart adds none twice, and neither does a later run that reads the row again. Only a run adds: a dry
     run and an invoke add nothing."""
     s = step.settings
     examples: list[dict[str, Any]] = []
+    # The inputs a row must have: the task's required ones, or with no task (or one without a contract) every one.
+    contract = contracts.get(s.task) if s.task else None
+    required = [name for name, f in contract.input.model_fields.items() if f.is_required()] if contract else list(s.input)
 
     def way(row: Row) -> str:
         key = search(s.key, row) if s.key else row["_row"]
+        example = {"key": key, "input": {name: search(path, row) for name, path in s.input.items()},
+                   "reference": search(s.reference, row) if s.reference else None,
+                   "source_output": search(s.suggestion, row) if s.suggestion else None, "task": s.task}
+        size = len(json.dumps([example["input"], example["source_output"]], default=str).encode())
+        missing = [name for name in required if example["input"].get(name) is None]
         if key is None or key == "":
-            row["_error"] = {"node": step.id, "message": f"{s.key} is empty on this row: it is what makes its example one"}
-            return "error"
-        examples.append({"key": key, "input": {name: search(path, row) for name, path in s.input.items()},
-                         "reference": search(s.reference, row) if s.reference else None,
-                         "source_output": search(s.suggestion, row) if s.suggestion else None, "task": s.task})
-        return "out"
+            why = f"{s.key or '_row'} is empty on this row: it is what makes its example one"
+        elif missing:
+            why = f"{', '.join(missing)} is null on this row: its example needs it"
+        elif size > EXAMPLE_BYTES:
+            why = f"its input and suggestion take {size // 1024} KiB, more than {EXAMPLE_BYTES // 1024} KiB"
+        else:
+            examples.append(example)
+            return "out"
+        row["_error"] = {"node": step.id, "message": why}
+        return "error"
 
     outputs = await asyncio.to_thread(_routed, step, items, way)
     if step.write and examples:

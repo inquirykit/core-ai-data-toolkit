@@ -2142,9 +2142,9 @@ a parser, a rule too long for a JMESPath. It is off until the operator sets
 `WORKFLOW_SCRIPTS=true` and restarts, and it imports what a job environment
 holds, `scripts` by default (polars), installed once by the setup-env job
 with `{"name": "scripts"}` (or `scripts/setup_job_env.sh scripts`). The code
-defines `run(rows)`, or `run(rows, params)` to get the node's `params` (a JSON
-object, `{}` by default) with each page, so one piece of code serves several
-nodes. In `map` mode, the default, it gets the fields the node names
+defines `run(rows)` with a plain `def`, or `run(rows, params)` to get the
+node's `params` (a JSON object, `{}` by default) with each page, so one piece
+of code serves several nodes; only a parameter named `params` gets them. In `map` mode, the default, it gets the fields the node names
 (`fields`; none: every field not starting with `_`) and gives one result per
 row, in order, which goes under the node's id as a Task's does. A node
 `L` with `"fields": ["body"]` and this code gives each row `L.words` and

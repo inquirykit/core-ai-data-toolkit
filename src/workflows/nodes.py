@@ -682,10 +682,11 @@ async def _sql(step: Step, items: list[Row]) -> Outputs:
 # Script --------------------------------------------------------------
 class ScriptNode(Settings):
     code: str = Field(..., min_length=1, max_length=100_000, json_schema_extra={"contentMediaType": "text/x-python"},
-                      description="Python that defines run(rows), or run(rows, params) to get the node's params too: "
-                                  "it gets the page's rows, a list of objects, and gives a list (or a polars "
-                                  "DataFrame). It runs sandboxed: no network, no files but a folder of its own; it "
-                                  "imports what its environment holds")
+                      description="Python that defines run(rows), a plain def, or run(rows, params) to get the node's "
+                                  "params too (only a parameter named params gets them): it gets the page's rows, a "
+                                  "list of objects, and gives a list (or a polars DataFrame). It runs sandboxed: no "
+                                  "network, no files but its process's folder, which the run's other Script nodes of "
+                                  "its environment share; it imports what its environment holds")
     mode: Literal["map", "page"] = Field("map", description="map: run gives one result per row, in order, put under "
                                                             "the node's id, or {\"_error\": why} (that key alone) for a "
                                                             "row it could not do; page: the rows it gives go on in place "
@@ -721,8 +722,11 @@ async def _check_script(step: Step) -> None:
         tree = ast.parse(s.code)
     except SyntaxError as e:
         raise Refused(f"Node {step.id!r}: line {e.lineno}: {e.msg}") from None
-    if not any(isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == "run" for n in tree.body):
+    runs = [n for n in tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == "run"]
+    if not runs:
         raise Refused(f"Node {step.id!r}: the code defines no run(rows)")
+    if isinstance(runs[-1], ast.AsyncFunctionDef):
+        raise Refused(f"Node {step.id!r}: run is an async def: it must be a plain def, called with each page")
     host.check(s.env)
 
 

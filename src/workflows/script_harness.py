@@ -14,7 +14,7 @@ programs: there a program it starts is held to the same files and no network. It
 Then each line in is a node's code, {"load": {"node": id, "code": ...}}, run in a namespace of its own and answered
 {"ready": true} or {"error": ...}; or a page for a node loaded, {"node": id, "rows": [...], "params": {...}}, answered
 {"rows": [what run gave]} or {"error": ...}. The code defines ``run(rows)``, or ``run(rows, params)`` to get the
-node's params as well; run may give a polars DataFrame, sent as its rows. The nodes of one run in one environment share
+node's params as well (a parameter named ``params`` gets them); run may give a polars DataFrame, sent as its rows. The nodes of one run in one environment share
 the process (scripts.py).
 
 What the code prints goes to stderr, a file in ``workdir`` the service reads when this process dies: stdout is
@@ -82,18 +82,17 @@ def ends_with(parent: int) -> None:
 
 
 def loaded(code: str) -> tuple[Callable[..., Any], bool] | None:
-    """The code's ``run`` (None if it defines none), and whether it takes the node's params too: by its arity, so
-    code written for run(rows) runs as it did."""
+    """The code's ``run`` (None if it defines none), and whether it takes the node's params too: only when it has a
+    parameter named ``params``, so code written for run(rows) runs as it did, whatever else it takes."""
     namespace: dict[str, Any] = {"__name__": "script"}
     exec(compile(code, SOURCE, "exec"), namespace)
     run = namespace.get("run")
     if not callable(run):
         return None
     try:
-        inspect.signature(run).bind(None, None)
-    except TypeError:
+        return run, "params" in inspect.signature(run).parameters
+    except (TypeError, ValueError):  # no signature (a builtin, run = dict): run(rows)
         return run, False
-    return run, True
 
 
 def main(argv: list[str]) -> int:
@@ -134,7 +133,7 @@ def main(argv: list[str]) -> int:
             continue
         run, takes_params = nodes[message["node"]]
         try:
-            rows = run(message["rows"], message["params"]) if takes_params else run(message["rows"])
+            rows = run(message["rows"], params=message["params"]) if takes_params else run(message["rows"])
             if hasattr(rows, "to_dicts"):  # a polars DataFrame
                 rows = rows.to_dicts()
             send(rows=rows)

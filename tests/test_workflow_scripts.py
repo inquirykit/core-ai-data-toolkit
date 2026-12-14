@@ -128,9 +128,35 @@ def test_script_nodes_of_one_environment_share_its_process_each_with_its_own_nam
     assert not host.live and host.slots._value == 2
 
 
-def test_run_gets_the_nodes_params_when_it_takes_them(client, host, tickets):
-    out = dry_run(client, spec("def run(rows, params):\n    return [params['n'] for r in rows]", params={"n": 3}))
-    assert out.json()["nodes"]["S"]["samples"][0]["S"] == 3
+@pytest.mark.parametrize("code, given", [
+    ("def run(rows, params):\n    return [params['n'] for r in rows]", 3),
+    ("def run(rows, params=None):\n    return [params['n'] for r in rows]", 3),
+    # Only a parameter named params gets them: code written for run(rows) runs as it did.
+    ("def run(rows):\n    return [1 for r in rows]", 1),
+    ("def run(rows, scale=2):\n    return [scale for r in rows]", 2),
+    ("def run(*args):\n    return [len(args) for r in args[0]]", 1),
+])
+def test_run_gets_the_nodes_params_when_it_names_them(client, host, tickets, code, given):
+    out = dry_run(client, spec(code, params={"n": 3}))
+    assert out.status_code == 200 and out.json()["nodes"]["S"]["samples"][0]["S"] == given, out.text
+
+
+def test_a_run_with_no_signature_is_called_with_the_rows(client, host, tickets):
+    out = dry_run(client, spec("def run(rows):\n    pass\nrun = dict", mode="page", fields=["body"]))
+    assert out.status_code == 400 and "something other than a list" in out.json()["detail"], out.text
+
+
+def test_an_async_run_is_refused_before_it_is_saved(client, host, tickets):
+    r = client.post("/workflows", json=spec("async def run(rows):\n    return rows"))
+    assert r.status_code == 400 and "plain def" in r.json()["detail"], r.text
+
+
+def test_a_second_nodes_code_that_fails_to_load_ends_the_run(client, host, tickets):
+    more = [{"id": "S2", "type": "script", "settings": {"code": "def run(rows):\n    return rows\n1 / 0"}}]
+    r = dry_run(client, spec("def run(rows):\n    return [1 for r in rows]", more=more,
+                             edges=[{"source": "S", "output": "out", "target": "S2"}]))
+    assert r.status_code == 400 and "Node 'S2': line 3: ZeroDivisionError" in r.json()["detail"], r.text
+    assert not host.live and host.slots._value == 2
 
 
 def test_a_row_error_goes_to_the_error_output_saying_why(client, host, tickets):

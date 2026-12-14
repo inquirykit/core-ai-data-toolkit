@@ -58,7 +58,10 @@ def sandbox(workdir: str) -> None:
         caps.platform_rule("(deny mach-lookup)")
         caps.platform_rule("(deny process-fork)")
         caps.platform_rule("(deny process-exec*)")  # nono's profile allows exec, which runs a program without a fork
-    resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
+    # Never above a hard limit the service was started with (ulimit -f), which no process may raise.
+    hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+    cap = FILE_BYTES if hard == resource.RLIM_INFINITY else min(FILE_BYTES, hard)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (cap, cap))
     nono.apply(caps)
 
 

@@ -4,6 +4,7 @@ nothing; the last runs the real sandbox where the scripts environment is set up 
 
 import asyncio
 import os
+import resource
 import shutil
 import socket
 import sys
@@ -212,7 +213,9 @@ def test_no_file_the_code_writes_grows_past_the_cap(envs, work_dir):
         finally:
             await harness.close()
 
-    assert asyncio.run(go()) == [{"cap": [FILE_BYTES, FILE_BYTES]}]
+    hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]  # under ulimit -f, the cap is that
+    cap = FILE_BYTES if hard == resource.RLIM_INFINITY else min(FILE_BYTES, hard)
+    assert asyncio.run(go()) == [{"cap": [cap, cap]}]
 
 
 # ------------------------------------------------------------- the real sandbox

@@ -689,9 +689,11 @@ class ScriptNode(Settings):
                                   "DataFrame). It runs sandboxed: no network, no files but a folder of its own; it "
                                   "imports what its environment holds")
     mode: Literal["map", "page"] = Field("map", description="map: run gives one result per row, in order, put under "
-                                                            "the node's id; page: the rows it gives go on in place of "
-                                                            "those (a row keeps its place, for a Merge or an invoke, by "
-                                                            "keeping _row)")
+                                                            "the node's id, or {\"_error\": why} (that key alone) for a "
+                                                            "row it could not do; page: the rows it gives go on in place "
+                                                            "of those (a row keeps its place, for a Merge or an invoke, "
+                                                            "by keeping _row), and one with _error saying why goes to "
+                                                            "the error output")
     params: dict[str, Any] = Field(default_factory=dict, description="A JSON object run gets as params with each page")
     fields: list[str] = Field(default_factory=list, description="The fields of the row the code gets; none: every "
                                                                 "field not starting with _")
@@ -735,15 +737,25 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
             given = f"{len(out)} results" if isinstance(out, list) else type(out).__name__
             raise NodeFailed(step.id, f"run gave {given} for {len(items)} rows: in map mode it gives one result per "
                                       "row, in order")
-        for row, result in zip(items, out):
-            row[step.id] = result
-        return {"out": items}
-    if not isinstance(out, list) or not all(isinstance(row, dict) for row in out):
-        raise NodeFailed(step.id, "run gave something other than a list of rows (objects): in page mode its rows go on")
-    for i, row in enumerate(out):
-        if row.get("_row") is None:  # a row it made: one of its own
-            row["_row"] = f"{step.id}#{i}"
-    return {"out": out}
+        errors = [isinstance(result, dict) and result.keys() == {"_error"} for result in out]
+        for row, result, error in zip(items, out, errors):
+            if error:
+                row["_error"] = result["_error"]
+            else:
+                row[step.id] = result
+        rows = items
+    else:
+        if not isinstance(out, list) or not all(isinstance(row, dict) for row in out):
+            raise NodeFailed(step.id, "run gave something other than a list of rows (objects): in page mode its rows "
+                                      "go on")
+        errors = ["_error" in row for row in out]
+        for i, row in enumerate(out):
+            if row.get("_row") is None:  # a row it made: one of its own
+                row["_row"] = f"{step.id}#{i}"
+        rows = out
+    for row in (row for row, error in zip(rows, errors) if error):
+        row["_error"] = {"node": step.id, "message": str(row["_error"])[:ERROR_CHARS]}
+    return {"out": [r for r, e in zip(rows, errors) if not e], "error": [r for r, e in zip(rows, errors) if e]}
 
 
 # Table write ---------------------------------------------------------
@@ -864,8 +876,10 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="sql", label="SQL", settings=SqlNode, run=_sql, check=_check_sql,
              description="A SELECT over the rows and the workspace's tables: filter, join, reshape, count"),
     NodeType(type="script", label="Script", settings=ScriptNode, run=_script, check=_check_script, result=True,
+             outputs=lambda s: ["out", "error"],
              description="Python on each page of rows, sandboxed: a result per row under the node's id, or rows in "
-                         "place of the page's. The Script nodes of a run that share an environment share its process"),
+                         "place of the page's; a row it could not do goes to its error output. The Script nodes of a "
+                         "run that share an environment share its process"),
     NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_check_write,
              outputs=lambda s: ["error"], expressions=lambda s: [s.id, *s.fields.values()],
              description="Write the rows to a table; a row it cannot (no id, a value the table refuses) goes to its "

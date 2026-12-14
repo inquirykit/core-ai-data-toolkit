@@ -1,5 +1,5 @@
 """Script nodes (workflows/scripts.py): off unless turned on, one process per run and environment, map and page modes,
-params, timeouts, and never a line of code run without the sandbox. Most tests run the harness in a fake
+params, row errors, timeouts, and never a line of code run without the sandbox. Most tests run the harness in a fake
 environment whose nono_py applies nothing; the last runs the real sandbox where the scripts environment is set up
 (scripts/setup_job_env.sh scripts)."""
 
@@ -130,6 +130,29 @@ def test_script_nodes_of_one_environment_share_its_process_each_with_its_own_nam
 def test_run_gets_the_nodes_params_when_it_takes_them(client, host, tickets):
     out = dry_run(client, spec("def run(rows, params):\n    return [params['n'] for r in rows]", params={"n": 3}))
     assert out.json()["nodes"]["S"]["samples"][0]["S"] == 3
+
+
+def test_a_row_error_goes_to_the_error_output_saying_why(client, host, tickets):
+    code = "def run(rows):\n    return [{'_error': 'spam'} if 'spam' in r['body'] else len(r['body']) for r in rows]"
+    out = dry_run(client, spec(code, more=[{"id": "E", "type": "set", "settings": {"fields": {"seen": "`1`"}}}],
+                               edges=[{"source": "S", "output": "error", "target": "E"}])).json()
+    assert out["nodes"]["S"]["failed"] == 1 and out["nodes"]["S"]["error"] == "spam"
+    assert out["nodes"]["E"]["samples"][0]["_error"] == {"node": "S", "message": "spam"}
+    # A result with more than _error is a result.
+    out = dry_run(client, spec("def run(rows):\n    return [{'_error': 'x', 'n': 1} for r in rows]")).json()
+    assert out["nodes"]["S"]["failed"] == 0
+    code = "def run(rows):\n    return [{**r, '_error': 'spam'} if 'spam' in r['body'] else r for r in rows]"
+    out = dry_run(client, spec(code, mode="page")).json()
+    assert out["nodes"]["S"]["failed"] == 1 and out["nodes"]["S"]["rows_out"] == 4
+
+
+def test_a_row_error_with_no_edge_from_error_fails_the_run(client, host, tickets):
+    code = "def run(rows):\n    return [{'_error': 'spam'} if 'spam' in r['body'] else 1 for r in rows]"
+    workflow = client.post("/workflows", json=spec(code)).json()
+    run = client.post(f"/workflows/{workflow['id']}/run", json={}).json()
+    done = until(lambda: (r := client.get(f"/workflows/runs/{run['id']}").json())["status"]
+                 in ("succeeded", "failed") and r, what="the run")
+    assert done["status"] == "failed" and "Node 'S': spam" in done["error"], done
 
 
 def test_script_nodes_are_off_unless_the_operator_turns_them_on(client, tickets):

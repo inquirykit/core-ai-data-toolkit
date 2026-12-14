@@ -734,6 +734,8 @@ def two_ways(edges):
     ([edge("A", "S"), edge("A", "T"), edge("S", "M"), edge("T", "M"), edge("M", "B"), edge("S", "B")], "B"),  # past M
     # One output's rows taken two ways, though IFs after send each copy one of theirs.
     ([edge("A", "I"), edge("A", "J"), edge("I", "B", "true"), edge("J", "B", "false")], "B"),
+    # A write of named fields would write each way's, null where it set none, over the other's.
+    ([edge("A", "S"), edge("A", "T"), edge("S", "K"), edge("T", "K")], "K"),
 ])
 def test_a_node_a_row_reaches_by_two_ways_is_refused_saying_to_merge_them_first(client, tickets, edges, node):
     r = client.post("/workflows", json=two_ways(edges))

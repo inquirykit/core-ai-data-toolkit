@@ -2062,9 +2062,9 @@ bucket's files for whoever invokes it, by the ids they send.
 
 A Split node cuts a text (`text`, the field that holds it, or one within one:
 `F.text`) into chunks of at most `size` characters (1,000 unless said), each a
-row of its own: the row's fields but that text, its row's key in `_parent`, and under the node's id the chunk's `id`
-(the row's key, `#` and its place: `d1#0`, its `_row` too), `index`, `of` (how many chunks the text gave), `start`
-(where in the text it starts) and `text`. A chunk
+row of its own: the row's fields but that text, and under the node's id the chunk's `id` (the row's key, the node's
+id and its place: `d1#S#0`, its `_row` too), `parent` (the row's key), `index`, `of` (how many chunks the text gave),
+`start` (where in the text it starts) and `text`. A chunk
 ends in its second half, at the last paragraph's end there, else a sentence's,
 else a space (`boundary`: `paragraph`, `sentence` or `word`), and the next
 repeats the `overlap`'s words before it (100 characters unless said, less than
@@ -2072,27 +2072,32 @@ half the size). A text that is empty, not a text, or gives more than
 `max_chunks` (1,000 unless said) goes to the `error` output; a page whose
 texts give more than 10,000 chunks fails the node, so a workflow of long
 documents takes a small `page_size`. Since a chunk is a row of its own, a Merge
-does not put a text's chunks back together, and an invoke answers them after
-the rows it was given. A Table write of the chunks takes its id from them
-(`S.id`): written by their row's id, all but the first of a row go the write's
+does not put a text's chunks back together (a Gather does, below), and an invoke answers them after
+the rows it was given, each tied to its row by `S.parent`. A Table write of the chunks takes its id from them
+(`S.id`): written by their row's id, or any other id chunks share, all but the first go the write's
 `error` way, since each would be written over the one before. Written by
 `S.id`, a text split again writes its chunks in place; one that got shorter
 keeps its old last chunks.
 
 An Explode node makes each item of a list (`list`, the field that holds it, or
 one within one) a row of its own, as a Split does a text's chunks: the row's
-fields but that list, its key in `_parent`, its own `_row` (the row's key, `#`
-and its place), and under the node's id the `item`, its `index` and `of` (how
-many the list held). A list that is empty, not a list, or longer than
-`max_items` (1,000 unless said) goes to the `error` output, as does a row an
-Explode or a Split already made: one level at a time. A Gather node puts them
-back: for each row the items of the Explode it names (`explode`) were made of,
-one row, its first item's fields but the Explode's result, and under the
-node's id `items`, what its `fields` (JMESPaths) say of each item, in the
-list's order, `got` (how many came) and `of`. An item a node failed takes that
-node's `error` way, so `got` is less than `of`; a row none of whose items came
-gives none. The items of a row all go through one page, so a Gather sees them
-together. So each line of an invoice is classified, and the invoice written
+fields but that list (so each item carries its row's other fields: explode a
+row whose other fields are small), and under the node's id the item's `id`
+(the row's key, the node's id and its place: `i1#E#0`, its `_row` too),
+`parent` (the row's key), the `item`, its `index` and `of` (how many the list
+held). A list that is empty, not a list, or longer than `max_items` (1,000
+unless said) goes to the `error` output. A Gather node puts them back: for
+each row the items of the Explode (or Split) it names (`explode`) were made
+of, by their `parent`, one row, its first item's fields but the Explode's
+result (and an error), and under the node's id `items`, what its `fields`
+(JMESPaths) say of each item, in the list's order, `got` (how many came) and
+`of`. An item a node failed takes that node's `error` way, so `got` is less
+than `of` unless that way leads to the Gather too; a row none of whose items
+came gives none, and a row that is no item of the Explode goes to the Gather's
+`error` way. The items of a row all go through one page, so a Gather sees them
+together, after a SQL node too as long as it keeps the Explode's column. An
+item may be exploded (or split) again, and gathered back a level at a time.
+So each line of an invoice is classified, and the invoice written
 with its lines' labels:
 
 ```bash
@@ -2112,11 +2117,10 @@ POST /workflows {"name": "Label invoice lines",
             {"source": "C", "output": "error", "target": "F"}]}
 ```
 
-Items keep their row's `id`, so a Table write of them by it would write each
-over the one before: it sends all but the first of a row its `error` way, and
-writes them by their own key (`_row`, as `F` here) when told. A Set does not set
-`_parent`, an invoke's answer leaves it out as it does `_row`, and a `page`
-mode Script gets it with `_row`.
+Items keep their row's `id`, so a Table write of them by it (or by any id
+they share) would write each over the one before: it sends all but the first
+its `error` way, and writes them by their own (`E.id`, or `_row` as `F` here,
+which takes the explode's failed rows too) when told.
 
 A Search node finds, for each row, the `k` rows (5 unless said) of a table
 with a vector field nearest the row's `text` (a JMESPath), as the table's
@@ -2204,7 +2208,7 @@ def run(rows):
 
 `run` may give a list or, as here, a polars DataFrame. In `page` mode the
 rows it gives go on in place of the page's, as a SQL node's do (a row keeps its
-place by keeping `_row`, and an item its row's by keeping `_parent`). A row the code could not do goes to the node's
+place by keeping `_row`). A row the code could not do goes to the node's
 `error` output, as a Task's does, with `_error` saying why: in `map` mode its
 result is `{"_error": "why"}`, that key alone; in `page` mode it is a row
 carrying `_error`. An `_error` that is null or empty is no error (a

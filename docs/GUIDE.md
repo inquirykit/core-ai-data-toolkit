@@ -2232,6 +2232,36 @@ DNS through (the node answers 503 there). On Linux the sandbox depends on the
 kernel's Landlock (its network rules from 6.7, signals from 6.12), and has not
 been tested there yet.
 
+A *custom node* is a Script node saved by name, so it is written once and
+placed in many workflows: the Custom nodes tab of Workflows, or `PUT
+/workflows/custom-nodes/{name}`. It is a Script node's settings with a name,
+a label and a description for the palette, and `params`, the JSON Schema of
+what a workflow's node of it is given, which the editor draws as its form.
+Saving it is checked as a Script node is (scripts on, the code's `run`, the
+models in `ALLOWED_MODELS`). This one tags tickets with labels a workflow
+picks:
+
+```sh
+curl -X PUT localhost:8000/workflows/custom-nodes/tag -H "X-API-Key: $ADMIN_API_KEY" \
+  -H 'content-type: application/json' -d '{
+  "name": "tag", "label": "Tag", "description": "Each ticket under one of the labels given",
+  "fields": ["body"], "models": ["facebook/bart-large-mnli"],
+  "params": {"type": "object", "required": ["labels"],
+             "properties": {"labels": {"type": "array", "items": {"type": "string"}, "minItems": 2}}},
+  "code": "def run(rows, params):\n    answers = ask(\"zero-shot-classification\", \"facebook/bart-large-mnli\", [{\"text\": r[\"body\"], \"labels\": params[\"labels\"]} for r in rows])\n    return [a.get(\"label\") or {\"_error\": a[\"error\"]} for a in answers]"
+}'
+```
+
+A workflow's node of it is `{"id": "T", "type": "custom", "settings": {"node":
+"tag", "params": {"labels": ["billing", "bug", "other"]}}}`; its params are
+checked against the schema, with its defaults filled in, when the workflow is
+saved. When a workflow is saved or a run starts, each custom node becomes the
+Script node it stands for, with the code saved then, so the Script node's
+checks cover it and a run keeps that code, which its spec shows (`GET
+/workflows/runs/{id}`): a run that resumes goes on with the code it started
+with, and an edit of the custom node changes later runs only. A custom node
+that a workflow uses cannot be deleted (409, naming the workflows).
+
 A run reads its table a page at a time, oldest write first, up to the newest
 write when it started, and takes each page through the graph in memory. A
 Task node sends each row as its own request, as many at once as the model

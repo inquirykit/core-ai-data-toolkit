@@ -29,7 +29,8 @@ finished pages read, so the next one does not do them again. Runs of a
 workflow never overlap (``one_per_ref``).
 
 A row a node could not do (a Task's, an Enrich's, a Script's, one an IF's, a
-Switch's or a Set's JMESPath fails on, one a Table write's table refuses) goes
+Switch's or a Set's JMESPath fails on, one a Table write's table refuses, one
+a Table write or a Table delete finds no id on) goes
 to the node's ``error`` output, with ``_error`` saying why; with
 no edge from there, the run fails at its last page. A refusal for want of room for the model or a model that did not load
 (Unavailable), or a model no longer allowed (Forbidden), is no row's fault: the

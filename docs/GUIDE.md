@@ -2257,10 +2257,11 @@ A workflow's node of it is `{"id": "T", "type": "custom", "settings": {"node":
 checked against the schema, with its defaults filled in, when the workflow is
 saved. When a workflow is saved or a run starts, each custom node becomes the
 Script node it stands for, with the code saved then, so the Script node's
-checks cover it and a run keeps that code, which its spec shows (`GET
-/workflows/runs/{id}`): a run that resumes goes on with the code it started
-with, and an edit of the custom node changes later runs only. A custom node
-that a workflow uses cannot be deleted (409, naming the workflows).
+checks cover it and a run keeps that code, beside its spec, in `resolved`
+(`GET /workflows/runs/{id}`): a run that resumes goes on with the code it
+started with, and an edit of the custom node changes later runs only. An edit
+whose params schema no longer takes the params a workflow gives it is refused,
+and so is deleting a custom node a workflow uses (409, naming the workflows).
 
 A run reads its table a page at a time, oldest write first, up to the newest
 write when it started, and takes each page through the graph in memory. A

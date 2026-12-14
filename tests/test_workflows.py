@@ -820,10 +820,15 @@ def test_a_page_done_again_after_a_busy_model_adds_its_examples_once(client, tic
 
     monkeypatch.setattr(Classifier, "predict", busy_once)
     monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 1)
+    runner, looked = client.app.state.workflows, []
+    find = runner.find_dataset
+    monkeypatch.setattr(runner, "find_dataset", lambda name: looked.append(name) or find(name))
     body = spec([read(), add("D"), CLASSIFY], [edge("A", "D"), edge("D", "B")], page_size=2)
     made = client.post("/workflows", json=body).json()
     run = finished(client, client.post(f"/workflows/{made['id']}/run", json={}).json()["id"])
     assert run["status"] == "succeeded" and len(calls) > len(TICKETS), run  # a page asked again
+    # Looked up on save and at the run's checks (three), then for its pages once an attempt (two), not once a page.
+    assert len(looked) == 5, looked
     assert sorted(e["input"]["text"] for e in examples(client, dataset)) == sorted(t["body"] for t in TICKETS)
     client.delete(f"/workflows/{made['id']}")
 

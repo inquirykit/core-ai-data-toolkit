@@ -342,7 +342,9 @@ class EvalStore(DocumentStore):
         input was cut when it was kept, before anything is added. A trace's feedback labels its example: its
         correction is the reference, or, with a good score (GOOD_FEEDBACK), the output it got. How many were added."""
         db = self._db()
-        self._dataset(dataset_id)
+        # Only whether it is there: an add of a page at a time (a workflow's) need not count its examples each time.
+        if not self._rows(db, f"SELECT id FROM {DATASET} WHERE id = $d", {"d": dataset_id}):
+            raise NotFound(f"No dataset {dataset_id!r}")
         with self._adding:
             copied = {r["source_trace_id"] for r in self._rows(
                 db, f"SELECT source_trace_id FROM {EXAMPLE} WHERE dataset_id = $d AND source_trace_id = ANY($ids)",

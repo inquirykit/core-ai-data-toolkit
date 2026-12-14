@@ -167,8 +167,9 @@ class Settings(NoExtra):
 @dataclass
 class Scope:
     """What nodes keep from one page to the next of a run, a dry run or an invoke (the Script nodes' processes, by
-    environment), ended with it: the runner closes it however the run ends. ``workflow``: the id of the workflow a
-    run is of (a Notify's message ids, a Dataset add's examples are its own)."""
+    environment; a Dataset add's dataset), ended with it: the runner closes what it holds that closes, however the run
+    ends. ``workflow``: the id of the workflow a run is of (a Notify's message ids, a Dataset add's examples are its
+    own)."""
 
     kept: dict[str, Any] = field(default_factory=dict)
     workflow: str | None = None
@@ -182,7 +183,8 @@ class Scope:
     async def close(self) -> None:
         kept, self.kept = list(self.kept.values()), {}
         # Shielded: a cancel while the run ends (its task stopped) leaves no process unclosed.
-        await asyncio.shield(asyncio.gather(*(thing.close() for thing in kept), return_exceptions=True))
+        await asyncio.shield(asyncio.gather(*(thing.close() for thing in kept if hasattr(thing, "close")),
+                                            return_exceptions=True))
 
 
 @dataclass
@@ -1399,7 +1401,8 @@ async def _add(step: Step, items: list[Row]) -> Outputs:
     outputs = await asyncio.to_thread(_routed, step, items, way)
     if step.write and examples:
         try:
-            dataset = (await step.runner.find_dataset(s.dataset))["id"]
+            # Looked up once a run: a dataset deleted meanwhile fails the add.
+            dataset = (await step.scope.keep(f"dataset:{step.id}", lambda: step.runner.find_dataset(s.dataset)))["id"]
             source = step.graph.settings[step.graph.source]
             for example in examples:
                 key = json.dumps([step.scope.workflow, source.workspace, source.table, step.id, dataset,

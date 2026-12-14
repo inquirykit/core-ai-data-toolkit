@@ -825,6 +825,21 @@ def test_a_page_done_again_after_a_busy_model_adds_its_examples_once(client, tic
     client.delete(f"/workflows/{made['id']}")
 
 
+def test_a_dataset_add_after_rows_a_node_made_needs_a_key(client, tickets, dataset):
+    """A SQL node's rows (a page-mode Script's too) that keep no _row have only their place in the page as one, the
+    same on every page: a Dataset add after one is refused without a key, and adds every row with one."""
+    sql = lambda query: {"id": "Q", "type": "sql", "settings": {"workspace": "wf", "query": query}}
+    refused = client.post("/workflows", json=spec([read(), sql("SELECT body FROM rows"), add("D")],
+                                                  [edge("A", "Q"), edge("Q", "D")]))
+    assert refused.status_code == 400 and "'Q'" in refused.json()["detail"] and "key" in refused.json()["detail"]
+    made = client.post("/workflows", json=spec([read(), sql("SELECT _row, body FROM rows"), add("D", key="_row")],
+                                               [edge("A", "Q"), edge("Q", "D")], page_size=2))
+    assert made.status_code == 201, made.text
+    assert finished(client, client.post(f"/workflows/{made.json()['id']}/run", json={}).json()["id"])["status"] == "succeeded"
+    assert len(examples(client, dataset)) == len(TICKETS)
+    client.delete(f"/workflows/{made.json()['id']}")
+
+
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):
     from models import hub
     commit = "0123456789abcdef0123456789abcdef01234567"

@@ -1320,10 +1320,11 @@ class DatasetAdd(Settings):
                                                "Label tab suggests it, the least confident first")
     task: str | None = Field(None, min_length=1, description="The example's task, as GET /tasks lists it (a "
                                                              "token-classification one is labeled by marking its text)")
-    key: str = Field("_row", min_length=1, max_length=2000,
-                     description="The row's key, from a JMESPath: a key added once is not added again (by a page "
-                                 "done again, a later run). _row: the row's id in the table read, an item's own; a row "
-                                 "a SQL or Script node made has only its place in the page, so give it one of its own")
+    key: str | None = Field(None, min_length=1, max_length=2000,
+                            description="The row's key, from a JMESPath: a key added once is not added again (by a "
+                                        "page done again, a later run). None: _row, the row's id in the table read, "
+                                        "an item's own; needed after a SQL or a page-mode Script node, whose rows "
+                                        "that keep no _row have only their place in the page")
 
 
 async def _check_dataset(step: Step) -> None:
@@ -1334,6 +1335,13 @@ async def _check_dataset(step: Step) -> None:
         await step.runner.find_dataset(s.dataset)
     except NotFound as e:
         raise NotFound(f"Node {step.id!r}: {e}") from None
+    graph = step.graph
+    makers = [id for id in graph.before(step.id) if graph.nodes[id].type == "sql"
+              or (graph.nodes[id].type == "script" and graph.settings[id].mode == "page")]
+    if s.key is None and makers:
+        raise Refused(f"Node {step.id!r}: {makers[0]!r} is on a way to it and may make rows, whose _row is only their "
+                      f"place in the page, the same on every page: give key, a JMESPath on what makes a row one "
+                      f"(_row, when its rows keep it)")
     if s.task is None:
         return
     if s.task not in set(await asyncio.to_thread(registry.known_tasks)) | set(contracts.defined()):
@@ -1357,7 +1365,7 @@ async def _add(step: Step, items: list[Row]) -> Outputs:
     examples: list[dict[str, Any]] = []
 
     def way(row: Row) -> str:
-        key = search(s.key, row)
+        key = search(s.key, row) if s.key else row["_row"]
         if key is None or key == "":
             row["_error"] = {"node": step.id, "message": f"{s.key} is empty on this row: it is what makes its example one"}
             return "error"
@@ -1453,7 +1461,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
                          f"{NOTIFY_ROWS} a run"),
     NodeType(type="dataset.add", label="Dataset add", settings=DatasetAdd, run=_add, check=_check_dataset,
              outputs=lambda s: ["out", "error"],
-             expressions=lambda s: [*s.input.values(), *(e for e in (s.reference, s.suggestion) if e), s.key],
+             expressions=lambda s: [*s.input.values(), *(e for e in (s.reference, s.suggestion, s.key) if e)],
              description="Add each row to an eval dataset as an example (its input, maybe its reference and a "
                          "model's answer to suggest), to label and train on; on a run only, once a row; the rows go on"),
 )}

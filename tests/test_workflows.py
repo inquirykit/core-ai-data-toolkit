@@ -13,13 +13,14 @@ from access import ClientKeys, Grants
 from api import app as app_module
 from workflows import nodes as workflow_nodes, runner as workflow_runner
 from core.config import Config
-from core.errors import Unavailable
+from core.errors import Refused, Unavailable
 from core.priorities import HIGH, LOW
 from models import servers
 from models.servers.entries import parse_entry
 from tests.fakes import FakeModel, registered
 from tests.waits import until
 from workflows.nodes import chunks
+from workflows.spec import Graph, WorkflowSpec
 
 TICKETS = [
     {"id": "1", "body": "great service", "domain": "a.example"},
@@ -845,6 +846,41 @@ def test_a_file_node_reads_a_few_files_at_once(client, media, monkeypatch):
     monkeypatch.setattr(client.app.state.workflows, "read_file", counted)
     r = client.post("/workflows/dry-run", json={"spec": spec([media_read(), read_file("base64")], [edge("A", "F")])})
     assert r.json()["nodes"]["F"]["rows_out"] == 3 and most[0] == 2
+
+
+FILE = {"id": "F", "type": "file", "settings": {"workspace": "wf", "bucket": "media"}}
+ON_CONTENT = {**CLASSIFY, "settings": {**CLASSIFY["settings"], "inputs": {"text": "F.content"}}}
+
+
+def split(text):
+    return {"id": "S", "type": "split", "settings": {"text": text}}
+
+
+@pytest.mark.parametrize("nodes, edges, refused", [
+    # Any way from the File node's out output keeps its content: a task's error output, a Merge, a Split of another
+    # field, a Split's error output (the row it could not cut, whole).
+    ([read(), FILE, ON_CONTENT, write("K", "t")], [edge("A", "F"), edge("F", "B"), edge("B", "K", "error")], True),
+    ([read(), FILE, {"id": "M", "type": "merge", "settings": {}}, write("K", "t")],
+     [edge("A", "F"), edge("A", "M"), edge("F", "M"), edge("M", "K")], True),
+    ([read(), FILE, split("body"), write("K", "t")], [edge("A", "F"), edge("F", "S"), edge("S", "K")], True),
+    ([read(), FILE, split("F.content"), write("K", "t")], [edge("A", "F"), edge("F", "S"), edge("S", "K", "error")],
+     True),
+    # A Split of the content leaves it out of its chunks; the error output's rows hold none; a way beside the File
+    # node's does not take its rows.
+    ([read(), FILE, split("F.content"), write("K", "t")], [edge("A", "F"), edge("F", "S"), edge("S", "K")], False),
+    ([read(), FILE, write("K", "t")], [edge("A", "F"), edge("F", "K", "error")], False),
+    ([read(), FILE, write("W", "t", fields={"name": "F.name"}), write("K", "t")],
+     [edge("A", "F"), edge("F", "W"), edge("A", "K")], False),
+])
+def test_a_write_of_every_field_is_refused_where_a_files_content_reaches_it(nodes, edges, refused):
+    def graph():
+        return Graph(WorkflowSpec.model_validate(spec(nodes, edges)))
+
+    if refused:
+        with pytest.raises(Refused, match="Node 'K' writes every field of its rows, and 'F' puts"):
+            graph()
+    else:
+        graph()
 
 
 def test_a_file_it_cannot_read_takes_the_error_way(client, media):

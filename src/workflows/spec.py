@@ -113,8 +113,8 @@ class Graph:
         if unreached:
             raise Refused(f"Nothing leads to {', '.join(repr(id) for id in unreached)}")
         for id, node in self.nodes.items():
-            if node.type == "table.write" and not self.settings[id].fields:
-                self._check_no_file(id)
+            if node.type == "file":
+                self._check_file_content(id)
         for node in spec.nodes:
             for expression in NODE_TYPES[node.type].expressions(self.settings[node.id]):
                 try:
@@ -155,15 +155,26 @@ class Graph:
                 waiting.extend(e.source for e in self.into[source])
         return seen
 
-    def _check_no_file(self, write: str) -> None:
-        """Refused for a File node whose rows reach ``write``, a Table write of every field, by any way from its out
-        output: the write would put the file's content (up to 25 MiB of base64) in the table. Its error output's rows
-        hold none. A node between them is no cut: a SQL's SELECT *, a Gather's first item, keep it."""
-        way = self.before(write) | {write}
-        for id in sorted(way):
-            if self.nodes[id].type == "file" and any(e.output == "out" and e.target in way for e in self.out_of[id]):
-                raise Refused(f"Node {write!r} writes every field of its rows, and {id!r} puts a file's content on "
-                              f"them: give {write!r} the fields to write")
+    def _check_file_content(self, file: str) -> None:
+        """Refused for a Table write of every field that the rows of ``file``, a File node, reach with its content: a
+        file of up to 25 MiB, a third more as base64, written into the table. They hold it on every way from its out
+        output (its error output's rows hold none) but a Split's out output that cuts it (``text`` is
+        ``<file>.content``), whose chunks leave it out. Any other node between keeps it, or may: a SQL's SELECT *, a
+        Gather's first item, a Set or a Script that copies it."""
+        cut = f"{file}.content"
+        waiting = [e.target for e in self.out_of[file] if e.output == "out"]
+        seen: set = set()
+        while waiting:
+            id = waiting.pop()
+            if id in seen:
+                continue
+            seen.add(id)
+            node = self.nodes[id]
+            if node.type == "table.write" and not self.settings[id].fields:
+                raise Refused(f"Node {id!r} writes every field of its rows, and {file!r} puts a file's content on "
+                              f"them: give {id!r} the fields to write")
+            cuts = node.type == "split" and self.settings[id].text == cut
+            waiting.extend(e.target for e in self.out_of[id] if not (cuts and e.output == "out"))
 
     def outputs(self, id: str) -> list[str]:
         node = self.nodes[id]

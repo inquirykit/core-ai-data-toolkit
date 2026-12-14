@@ -268,6 +268,7 @@ def run(rows):
         "a program it starts reads a file outside":
             attempt(lambda: subprocess.run(["/bin/cat", {str(secret)!r}], check=True, capture_output=True)),
         "start a program": attempt(lambda: subprocess.run(["/usr/bin/true"], check=True)),
+        "become a program": attempt(lambda: os.execv("/usr/bin/true", ["true"])),  # if allowed, the page never answers
         "read the clipboard": attempt(lambda: subprocess.run(["/usr/bin/pbpaste"], check=True, capture_output=True)),
         "reach the clipboard's service": attempt(clipboard_service),
         "write its own folder": attempt(lambda: open("mine", "w").write("x")),
@@ -294,7 +295,7 @@ def run(rows):
     environment = found.pop("environment")
     assert found.pop("write its own folder") == found.pop("polars, threads and parquet") == "allowed"
     if sys.platform != "darwin":  # Landlock has no rule for programs or the clipboard (script_harness.py)
-        for name in ("start a program", "read the clipboard", "reach the clipboard's service"):
+        for name in ("start a program", "become a program", "read the clipboard", "reach the clipboard's service"):
             found.pop(name)
     assert [name for name, outcome in found.items() if outcome == "allowed"] == []
     assert not (tmp_path / "written").exists()

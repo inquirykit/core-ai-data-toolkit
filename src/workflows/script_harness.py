@@ -7,7 +7,7 @@ It is run by path, in a job environment's Python (JOB_ENVS_DIR/<env>, requiremen
 the service: only the standard library, nono_py and what the code imports. The first line in on stdin is
 {"code": ...}. It then applies the sandbox to itself (nono: Landlock on Linux, Seatbelt on macOS): it may read its
 environment's Python and packages and read and write ``workdir``, nothing else; no network. On macOS it may also start
-no program (no fork, no subprocess) and reach no mach service, the clipboard's among them. Linux has no mach services
+no program (no fork, no exec) and reach no mach service, the clipboard's among them. Linux has no mach services
 and Landlock no rule for programs: there a program it starts is held to the same files and no network.
 Only then does it run the code, which defines ``run(rows)``, and write {"ready": true}, or {"error": ...} with
 "sandbox": false when the sandbox could not be applied (no nono_py, a system without it), so the code never ran.
@@ -57,6 +57,7 @@ def sandbox(workdir: str) -> None:
     if sys.platform == "darwin":  # Seatbelt rules; nono ignores them on Linux
         caps.platform_rule("(deny mach-lookup)")
         caps.platform_rule("(deny process-fork)")
+        caps.platform_rule("(deny process-exec*)")  # nono's profile allows exec, which runs a program without a fork
     resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
     nono.apply(caps)
 

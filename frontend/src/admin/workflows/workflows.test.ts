@@ -307,8 +307,14 @@ describe("a run's provenance", () => {
   });
 
   it("names each Task node's model and the commits that answered", () => {
-    const nodes = { B: { rows_in: 3, rows_out: 3, failed: 0, error: null, revisions: ["abc"] } };
+    const nodes = { B: { rows_in: 3, rows_out: 3, failed: 0, error: null, revisions: { m: ["abc"] } } };
     expect(modelsRan(SPEC, { nodes })).toEqual([{ id: "B", model: "m", revisions: ["abc"] }]);
     expect(modelsRan(SPEC, { nodes: {} })).toEqual([{ id: "B", model: "m", revisions: [] }]);
+  });
+
+  it("names each model a Script node may ask, with its own commits", () => {
+    const spec: WorkflowSpec = { ...SPEC, nodes: [{ id: "P", type: "script", settings: { code: "", models: ["m1", "m2"] } }] };
+    const nodes = { P: { rows_in: 3, rows_out: 3, failed: 0, error: null, revisions: { m2: ["def"] } } };
+    expect(modelsRan(spec, { nodes })).toEqual([{ id: "P", model: "m1", revisions: [] }, { id: "P", model: "m2", revisions: ["def"] }]);
   });
 });

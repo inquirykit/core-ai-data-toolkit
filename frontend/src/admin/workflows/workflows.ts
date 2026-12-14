@@ -384,9 +384,11 @@ const ranKey = (spec: Pick<WorkflowSpec, "nodes" | "edges" | "page_size">): stri
 /** Whether a run's spec (as the workflow was saved when it started) does what the one saved now does. */
 export const sameAsSaved = (ran: WorkflowSpec, saved: WorkflowSpec): boolean => ranKey(ran) === ranKey(saved);
 
-/** Each Task node of the spec a run ran: its id, its model, and the Hub commits of the weights that answered so far. */
+/** Each model of the spec a run ran (a Task node's, those a Script node may ask): its node's id, the model, and the
+ * Hub commits of the weights that answered so far. */
 export function modelsRan(spec: WorkflowSpec, run: Pick<WorkflowRun, "nodes">): { id: string; model: string; revisions: string[] }[] {
-  return spec.nodes
-    .filter((n) => n.type === "task")
-    .map((n) => ({ id: n.id, model: String(n.settings?.model ?? ""), revisions: run.nodes[n.id]?.revisions ?? [] }));
+  return spec.nodes.flatMap((n) => {
+    const models = n.type === "task" ? [String(n.settings?.model ?? "")] : n.type === "script" ? ((n.settings?.models ?? []) as string[]) : [];
+    return models.map((model) => ({ id: n.id, model, revisions: run.nodes[n.id]?.revisions?.[model] ?? [] }));
+  });
 }

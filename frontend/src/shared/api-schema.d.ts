@@ -11449,7 +11449,9 @@ export interface components {
             /** Failed */
             failed: number;
             /** Revisions */
-            revisions?: string[] | null;
+            revisions?: {
+                [key: string]: string[];
+            } | null;
             /** Rows In */
             rows_in: number;
             /** Rows Out */

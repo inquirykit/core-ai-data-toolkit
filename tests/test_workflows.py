@@ -459,10 +459,10 @@ def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(
     assert client.get("/db/wf/unstamped/1").json() == {"id": "1", "label": "POSITIVE"}
     # The run a row names says what made it: the spec as it ran, and the commit of the model's weights.
     assert run["spec"]["nodes"][1]["settings"]["model"] == "test/classifier"
-    assert run["nodes"]["B"]["revisions"] == [commit]
+    assert run["nodes"]["B"]["revisions"] == {"test/classifier": [commit]}
     # A dry run writes nothing, so stamps nothing; it says the revisions too.
     out = client.post("/workflows/dry-run", json={"spec": body}).json()
-    assert out["nodes"]["B"]["revisions"] == [commit] and "_run" not in out["nodes"]["B"]["samples"][0]
+    assert out["nodes"]["B"]["revisions"] == {"test/classifier": [commit]} and "_run" not in out["nodes"]["B"]["samples"][0]
     client.delete("/models/clear")
 
 

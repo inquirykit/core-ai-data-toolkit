@@ -68,8 +68,9 @@ class WorkflowNodeCount(Out):
     written: int | None = None
     # A dry run's: a few rows as they left the node
     samples: list[Json] | None = None
-    # A Task's: the Hub commits of the weights that answered (usually one; none when not from the Hub cache)
-    revisions: list[str] | None = None
+    # A Task's or a Script's: by model, the Hub commits of the weights that answered (usually one; none when not
+    # from the Hub cache)
+    revisions: dict[str, list[str]] | None = None
 
 
 class WorkflowRun(Out):

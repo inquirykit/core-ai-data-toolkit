@@ -311,7 +311,7 @@ def test_ask_answers_each_input_with_its_result_or_its_error_and_keeps_the_model
     assert out.status_code == 200, out.text
     S = out.json()["nodes"]["S"]
     assert [row["S"] for row in S["samples"]][:3] == ["POSITIVE", "RuntimeError: cannot read this one", "POSITIVE"]
-    assert S["revisions"] == [commit]
+    assert S["revisions"] == {"test/labeller": [commit]}
     client.delete("/models/clear")
 
 

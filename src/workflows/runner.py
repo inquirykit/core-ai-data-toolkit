@@ -228,7 +228,7 @@ class WorkflowRunner:
 
     async def run(self, run_id: str) -> dict[str, Any]:
         """A run: its task (status, when, error) with how far it got, and the spec it ran (none before it starts):
-        what a row it wrote (its ``_run``) was made by, with each Task node's revisions in its counts."""
+        what a row it wrote (its ``_run``) was made by, with the revisions of each model a node asked in its counts."""
         task = await self.tasks.lookup(run_id)
         if task is None or task["kind"] != KIND:
             raise NotFound(f"No run {run_id!r}")
@@ -383,7 +383,7 @@ class WorkflowRunner:
             failed = outputs.get("error", [])
             stats = {"rows_in": len(items), "rows_out": sum(len(v) for k, v in outputs.items() if k != "error"),
                      "failed": len(failed), "error": failed[0]["_error"]["message"] if failed else None}
-            stats.update(step.stats)  # a Table write's rows written, a Task's model revisions
+            stats.update(step.stats)  # a Table write's rows written, the revisions of the models it asked
             if failed and write and not any(e.output == "error" for e in graph.out_of[id]):
                 raise NodeFailed(id, stats["error"])
             if ended is not None:
@@ -437,7 +437,7 @@ def _add_counts(state: dict[str, Any], page: dict[str, Any]) -> None:
         for key in ("rows_in", "rows_out", "failed", "written"):
             if key in stats:
                 total[key] = total.get(key, 0) + stats[key]
-        if "revisions" in stats:
-            seen = total.setdefault("revisions", [])
-            seen.extend(r for r in stats["revisions"] if r not in seen)
+        for model, revisions in stats.get("revisions", {}).items():
+            seen = total.setdefault("revisions", {}).setdefault(model, [])
+            seen.extend(r for r in revisions if r not in seen)
         total["error"] = stats["error"] or total["error"]

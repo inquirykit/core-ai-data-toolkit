@@ -2284,14 +2284,15 @@ before the low-priority ones of runs, as someone waits for them.
 Each row a run writes says which run wrote it, in `_run` (a Table write's
 `stamp: false` leaves it out, as one into a strict table that does not
 declare `_run` must). `GET /workflows/runs/{run}` has what made it:
-the spec as it ran, and in each Task node's counts the `revisions`, the Hub
-commits of the weights that answered (usually one). So a label in a table
+the spec as it ran, and in the counts of each Task node (and Script node that
+asks) the `revisions`, by model, the Hub commits of the weights that answered
+(usually one). So a label in a table
 can be traced to the model, and the version of it, that gave it:
 
 ```bash
 GET /db/support/tagged/1        # {"id": "1", "label": "SPAM", "_run": "86527dd6dc504a75"}
 GET /workflows/runs/86527dd6dc504a75
-# {"spec": {...}, "nodes": {"B": {"rows_in": 100, ..., "revisions": ["989aa79..."]}}, ...}
+# {"spec": {...}, "nodes": {"B": {"rows_in": 100, ..., "revisions": {"org/spam-classifier": ["989aa79..."]}}}, ...}
 ```
 
 The dashboard's **Workflows** section (`/admin#/workflows`) draws a workflow

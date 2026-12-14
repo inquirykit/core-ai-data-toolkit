@@ -156,8 +156,8 @@ class Scope:
 class Step:
     """A node at work: its id and checked settings, the graph it is in, the runner whose services it uses (``manager``,
     ``enrich``, ``check_enrichers``, ``read_file``, ``tables``, ``store``), whether the run writes (a dry run does not), the run's id, whether its rows go
-    back to a client (an invoke), and its counts, which ``run`` may add to (a Table write's ``written``, a Task's
-    ``revisions``)."""
+    back to a client (an invoke), and its counts, which ``run`` may add to (a Table write's ``written``, a Task's or a
+    Script's ``revisions`` of each model)."""
 
     id: str
     settings: Any
@@ -293,7 +293,6 @@ async def _task(step: Step, items: list[Row]) -> Outputs:
     s = step.settings
     # One gate for the page's rows: one at a time until the model is loaded, then as wide as it takes.
     width = step.runner.manager.width(s.model, s.task)
-    step.stats.setdefault("revisions", [])
 
     async def one(row: Row) -> Any:
         request = {**s.params, **{name: search(path, row) for name, path in s.inputs.items()}}
@@ -304,10 +303,10 @@ async def _task(step: Step, items: list[Row]) -> Outputs:
 
 async def _inferred(step: Step, model: str, task: str, request: Any, width: Any) -> Any:
     """``model``'s result for ``request`` as JSON, asked through ``width``; the Hub commit of the weights that gave it
-    goes on the node's ``revisions``: which model did the rows, for good (usually one)."""
+    goes on the node's ``revisions`` of ``model``: which model did the rows, for good (usually one commit)."""
     async with width:
         answer = await step.runner.manager.run_inference(model, task, request)
-    revisions: list[str] = step.stats.setdefault("revisions", [])
+    revisions: list[str] = step.stats.setdefault("revisions", {}).setdefault(model, [])
     if answer.get("revision") and answer["revision"] not in revisions:
         revisions.append(answer["revision"])
     return _plain(answer["result"])

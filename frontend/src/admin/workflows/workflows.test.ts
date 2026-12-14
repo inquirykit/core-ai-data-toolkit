@@ -28,6 +28,7 @@ import {
   runsPoll,
   specOf,
   sameAsSaved,
+  specKey,
   modelsRan,
   taskInputs,
   toFlow,
@@ -335,6 +336,16 @@ describe("a run's provenance", () => {
     const retuned = { ...SPEC, nodes: SPEC.nodes.map((n) => (n.id === "B" ? { ...n, settings: { ...n.settings, model: "m2" } } : n)) };
     expect(sameAsSaved(SPEC, retuned)).toBe(false);
     expect(sameAsSaved(SPEC, { ...SPEC, edges: SPEC.edges?.slice(1) })).toBe(false);
+  });
+
+  it("counts a null in a node's settings as a value: a filter of no label is no filter left out", () => {
+    const filtered = (filters: Record<string, unknown>) => ({
+      ...SPEC,
+      nodes: SPEC.nodes.map((n) => (n.type === "table.read" ? { ...n, settings: { ...n.settings, filters } } : n)),
+    });
+    expect(sameAsSaved(filtered({ label: null }), filtered({}))).toBe(false);
+    expect(specKey(filtered({ label: null }))).not.toBe(specKey(filtered({})));
+    expect(specKey(filtered({ label: null }))).toBe(specKey(filtered({ label: null })));
   });
 
   it("names each Task node's model and the commits that answered", () => {

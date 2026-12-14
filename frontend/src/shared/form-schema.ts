@@ -138,13 +138,16 @@ export function formValue<T extends Record<string, unknown>>(schema: RJSFSchema,
   return Object.fromEntries(names.filter((n) => n in value && value[n] !== null).map((n) => [n, field(n)])) as Partial<T>;
 }
 
-/** A value as text that is the same for the same content: unset, null and empty strings left out, keys in order. */
-export function valueKey(value: unknown): string {
+/**
+ * A value as text that is the same for the same content: unset, null and empty strings left out, keys in order. With
+ * ``nulls``, a null is kept: a value of its own where one is meant (a workflow's filter of no label, ``label: null``).
+ */
+export function valueKey(value: unknown, nulls = false): string {
   const plain = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(plain);
     if (!isPlain(v)) return v;
     const entries = Object.entries(v)
-      .filter(([, x]) => x !== undefined && x !== null && x !== "")
+      .filter(([, x]) => x !== undefined && (nulls || x !== null) && x !== "")
       .sort(([a], [b]) => a.localeCompare(b));
     return Object.fromEntries(entries.map(([k, x]) => [k, plain(x)]));
   };

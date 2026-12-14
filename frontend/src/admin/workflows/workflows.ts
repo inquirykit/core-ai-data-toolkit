@@ -419,9 +419,13 @@ export function nodeBadge(count: WorkflowNodeCount): string {
 export const runsPoll = (runs: Pick<WorkflowRun, "status">[] | undefined): number => (runs?.some(isActive) ? POLL_ACTIVE_MS : 0);
 
 // ----------------------------------------------------------- provenance
+/** A spec, or a part of one, as text that is the same for the same content; a null in it counts, since in a node's
+ * settings it may be a value (a Table read's filter ``label: null``). */
+export const specKey = (spec: unknown): string => valueKey(spec, true);
+
 /** What a spec does to rows: its nodes (not where the editor draws them), edges and page size, not its name or trigger. */
 const ranKey = (spec: Pick<WorkflowSpec, "nodes" | "edges" | "page_size">): string =>
-  valueKey({ nodes: spec.nodes.map(({ ui: _, ...node }) => node), edges: spec.edges, page_size: spec.page_size });
+  specKey({ nodes: spec.nodes.map(({ ui: _, ...node }) => node), edges: spec.edges, page_size: spec.page_size });
 
 /** Whether a run's spec (as the workflow was saved when it started) does what the one saved now does. */
 export const sameAsSaved = (ran: WorkflowSpec, saved: WorkflowSpec): boolean => ranKey(ran) === ranKey(saved);

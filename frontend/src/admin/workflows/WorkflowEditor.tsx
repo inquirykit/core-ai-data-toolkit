@@ -12,7 +12,6 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { CadenceFields, ConfirmButton, Field, SubmitButton } from "../../shared/components";
-import { valueKey } from "../../shared/form-schema";
 import { plural } from "../../shared/format";
 import { poll } from "../../shared/query";
 import { cadenceBody } from "../../shared/tasks";
@@ -25,6 +24,7 @@ import {
   NEW_SPEC,
   readsOnlyNew,
   runsPoll,
+  specKey,
   specOf,
   toFlow,
   WORKFLOW,
@@ -56,8 +56,8 @@ export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; sa
   const [edges, setEdges] = useState<StepEdge[]>(start.edges);
   const spec = specOf(fields, nodes, edges);
   // The spec as it was saved (or first drawn): anything else is a change not saved yet.
-  const [baseline, setBaseline] = useState(() => valueKey(specOf(start.fields, start.nodes, start.edges)));
-  const dirty = valueKey(spec) !== baseline;
+  const [baseline, setBaseline] = useState(() => specKey(specOf(start.fields, start.nodes, start.edges)));
+  const dirty = specKey(spec) !== baseline;
   const [limit, setLimit] = useState("20");
   const [shown, setShown] = useState<Shown>(null);
 
@@ -82,7 +82,7 @@ export function WorkflowEditor({ types, saved }: { types: WorkflowNodeType[]; sa
         const made = await client.post("/workflows", { body: spec });
         location.hash = workflowHash({ view: "edit", id: made.id });
       }
-      setBaseline(valueKey(spec));
+      setBaseline(specKey(spec));
     },
     { success: "Saved", failed: "Not saved", invalidates: [WORKFLOWS, WORKFLOW] },
   );

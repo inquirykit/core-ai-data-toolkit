@@ -2170,6 +2170,31 @@ result is `{"_error": "why"}`, that key alone; in `page` mode it is a row
 carrying `_error`. An `_error` that is null or empty is no error (a
 DataFrame's column of them). With nothing on that output the run fails.
 
+The code may ask a model with `ask(task, model, inputs)`, for one of the
+models the node names in `models` (none by default) that `ALLOWED_MODELS`
+allows: the service sends each input as a request, as many at once as the
+model takes, and gives back a list with each input's result, or
+`{"error": "why"}` for one that failed. Ask once for the page's inputs, not
+once a row, so they share batches. A node `R` with `"models":
+["facebook/bart-large-mnli"]` sends a model only the rows its rule cannot
+settle:
+
+```python
+def run(rows):
+    hard = [r for r in rows if "refund" not in r["body"]]
+    answers = iter(ask("zero-shot-classification", "facebook/bart-large-mnli",
+                       [{"text": r["body"], "labels": ["billing", "bug", "other"]} for r in hard]))
+    return ["billing" if "refund" in r["body"] else next(answers).get("label", "other") for r in rows]
+```
+
+A page's asks send at most four inputs a row, each ask up to 16 MB; an ask
+past those, or of a model not in `models`, raises a `RuntimeError` in the code,
+which it may catch. The time the models take is not the page's `timeout_s`.
+A model with no room, or one that does not load, ends the page and the run is
+tried again later, as for a Task node; a model taken out of `ALLOWED_MODELS`
+fails the run. An invoke's asks are the workflow's: its models, not the
+calling key's. `ask` is for `run`'s own thread: one it starts may not call it.
+
 One process runs the code of every Script node of an environment for a whole
 run, a dry run or an invoke: it starts at the first page any of them gets, in
 about half a second with polars, and ends with the run, so what the code keeps

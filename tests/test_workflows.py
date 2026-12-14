@@ -798,6 +798,9 @@ def test_a_dataset_add_node_adds_the_rows_as_examples_to_label_on_a_run_only_and
     added = examples(client, dataset)
     assert sorted(e["input"]["text"] for e in added) == ["bad", "fine thanks", "great service", "spam offer"]
     assert {(e["task"], e["reference"]) for e in added} == {("text-classification", None)}
+    # What it was told to take, and none of the run's own fields (_row, _seq).
+    assert {tuple(e["input"]) for e in added} == {("text",)} and not any("_seq" in (e["source_output"] or {})
+                                                                         for e in added)
     assert sorted(e["source_model_id"] or "" for e in added) == ["", "test/classifier", "test/classifier",
                                                                  "test/classifier"]
     # The model's answer is each one's suggestion, the least sure first; the row it could not do has none.

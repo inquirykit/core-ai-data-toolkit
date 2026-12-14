@@ -1334,8 +1334,8 @@ class DatasetAdd(Settings):
 
 
 async def _check_dataset(step: Step) -> None:
-    """Refused for a dataset that is not there, a task the service does not know, or inputs the task does not take
-    or lacks."""
+    """Refused for a dataset that is not there, a suggestion that is no Task node before it, no key after rows a node
+    made (``check_row_key``), a task the service does not know, or inputs the task does not take or lacks."""
     s = step.settings
     try:
         await step.runner.find_dataset(s.dataset)
@@ -1345,12 +1345,7 @@ async def _check_dataset(step: Step) -> None:
     if s.suggestion is not None and (s.suggestion not in graph.before(step.id)
                                      or graph.nodes[s.suggestion].type != "task"):
         raise Refused(f"Node {step.id!r}: {s.suggestion!r} is no Task node on a way to it, whose answers it suggests")
-    makers = [id for id in graph.before(step.id) if graph.nodes[id].type == "sql"
-              or (graph.nodes[id].type == "script" and graph.settings[id].mode == "page")]
-    if s.key is None and makers:
-        raise Refused(f"Node {step.id!r}: {makers[0]!r} is on a way to it and may make rows, whose _row is only their "
-                      f"place in the page, the same on every page: give key, a JMESPath on what makes a row one "
-                      f"(_row, when its rows keep it)")
+    check_row_key(step, s.key)
     if s.task is None:
         return
     if s.task not in set(await asyncio.to_thread(registry.known_tasks)) | set(contracts.defined()):

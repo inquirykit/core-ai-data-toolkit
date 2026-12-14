@@ -471,7 +471,8 @@ SPAM = {"id": "I", "type": "if", "settings": {"condition": "contains(body, 'spam
 
 def test_a_move_writes_the_rows_and_deletes_from_the_table_read_only_those_written(client, tickets):
     """A Table write's out gives the rows it wrote, not those the table refused; a Table delete after it takes them
-    out of the table read. A delete gives no row a new write number, so reading only new rows is not refused."""
+    out of the table read. A delete gives no row of the table read a new write number (none refers to the trash),
+    so reading only new rows is not refused."""
     assert client.put("/db/wf/tickets/6", json={"body": "spam offer", "domain": "f.example"}).status_code == 201
     assert client.put("/db/wf/trash/_schema", json={"fields": [{"name": "body", "type": "string", "unique": True}]}
                       ).status_code == 200
@@ -509,8 +510,34 @@ def test_a_delete_from_the_table_read_goes_last_and_may_get_a_row_two_ways():
     body = spec([read(), delete("D", "tickets"), write("O", "other")], [edge("A", "D"), edge("A", "O")])
     assert Graph(WorkflowSpec.model_validate(body)).order == ["A", "O", "D"]
     # It deletes a row once by its id, however many ways it came.
-    body = spec([read(), *marks, delete("D", "trash")], [edge("A", "S"), edge("A", "T"), edge("S", "D"), edge("T", "D")])
-    assert Graph(WorkflowSpec.model_validate(body)).order[-1] == "D"
+    body = spec([read(), *marks, delete("D", "tickets"), write("O", "other")],
+                [edge("A", "S"), edge("A", "T"), edge("S", "D"), edge("T", "D"), edge("A", "O")])
+    assert Graph(WorkflowSpec.model_validate(body)).order == ["A", "S", "T", "O", "D"]
+
+
+@pytest.mark.parametrize("node", [write("M", "tickets"), delete("M", "tickets")])
+def test_no_node_follows_the_out_of_a_write_or_a_delete_into_the_table_read(node):
+    """Rows written there are past what the run reads, rows deleted gone: a page cut short after a node that follows
+    one (a busy model) would be done again without them."""
+    body = spec([read(), node, CLASSIFY], [edge("A", "M"), edge("M", "B")])
+    with pytest.raises(Refused, match="Node 'M' .* tickets, the table read: .* do that work before 'M'"):
+        Graph(WorkflowSpec.model_validate(body))
+    # Its error way takes the rows it did not write or delete, which the page done again reads again.
+    Graph(WorkflowSpec.model_validate(spec([read(), node, CLASSIFY], [edge("A", "M"), edge("M", "B", "error")])))
+
+
+@pytest.mark.parametrize("on_delete, does", [("unset", "changes"), ("cascade", "deletes")])
+def test_a_delete_reaching_the_table_read_by_its_refs_is_refused(client, tickets, on_delete, does):
+    """Comments refer to tickets: a delete of tickets unsets their ref, which gives them a new write number, or
+    deletes them, while the run reads them."""
+    ref = {"name": "ticket", "type": "ref", "to": "tickets", "on_delete": on_delete}
+    assert client.put("/db/wf/comments/_schema", json={"fields": [ref]}).status_code == 200
+    body = spec([read(table="comments"), delete("D", "tickets", id="ticket")], [edge("A", "D")])
+    r = client.post("/workflows", json=body)
+    assert r.status_code == 400 and f"Node 'D': a delete from tickets {does} rows of comments" in r.json()["detail"], r.text
+    # Deleting from the table read itself, ordered last, is no loss: the comments are not read.
+    r = client.post("/workflows", json=spec([read(), delete("D", "tickets")], [edge("A", "D")]))
+    assert r.status_code == 201, r.text
 
 
 def test_a_run_stamps_the_rows_it_writes_and_keeps_its_spec_and_model_revisions(client, tickets, monkeypatch):

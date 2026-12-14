@@ -12,8 +12,8 @@ the canvas) is the editor's: nothing here reads it.
 outputs, one source, no cycle, every node reached from the source, no node
 getting a row twice (by two ways from one output, not put back together by a
 Merge), every JMESPath compiled and calling only functions JMESPath has, no run
-reading back its own writes, no file's content written by a Table write of every
-field; a trigger is a Cadence, checked as the spec is read.
+reading back its own writes, no node after a write into or a delete from the
+table read, no file's content written by a Table write of every field; a trigger is a Cadence, checked as the spec is read.
 What needs the service (a task's model, the workspaces) each node type checks
 itself, when the runner asks (runner.py).
 """
@@ -110,6 +110,14 @@ class Graph:
                                   "run would read back the rows the last one wrote and do them again. Write to "
                                   "another table, or read every row (not only_new) with a filter that leaves out "
                                   "the rows done, such as label: null")
+        for id, node in self.nodes.items():
+            into = self.settings[id]
+            if (node.type in ("table.write", "table.delete") and any(e.output == "out" for e in self.out_of[id])
+                    and (into.workspace, into.table) == (read.workspace, read.table)):
+                verb, to = ("writes", "to") if node.type == "table.write" else ("deletes", "from")
+                raise Refused(f"Node {id!r} {verb} {to} {read.table}, the table read: a page cut short after it (a "
+                              f"busy model) is done again without the rows it {verb} there, past what the run reads "
+                              f"or gone, so no node follows its out output: do that work before {id!r}")
         self.order = self._ordered()
         unreached = [id for id in self.nodes if id != self.source and not self.into[id]]
         if unreached:
@@ -222,9 +230,9 @@ class Graph:
         and the Table deletes from it last; Refused for a cycle. A row written to the table read gets a new write
         number, past what the run reads, and a row deleted is gone, so a page cut short after it (a busy model, a
         failed node, a restart) would not read that row again: written or deleted last, a page cut short has not
-        done it yet, and is done again whole. Only the nodes after them go after them (but for a write or a delete
-        among those). A delete gives no row a new write number, so it never makes a run read back a row, as a write
-        into a table read for its new rows only would."""
+        done it yet, and is done again whole. Only the nodes after their error outputs, which take the rows they did
+        not write or delete, go after them (but for a write or a delete among those): no edge leaves their out
+        outputs (refused above)."""
         waiting = {id: len({e.source for e in edges}) for id, edges in self.into.items()}
         ready = [id for id, n in waiting.items() if n == 0]
         order: list[str] = []

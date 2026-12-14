@@ -1164,6 +1164,24 @@ async def _delete(step: Step, items: list[Row]) -> Outputs:
     return {"out": [row for row, i in zip(items, ids) if i], "error": [row for row, i in zip(items, ids) if not i]}
 
 
+async def _check_delete(step: Step) -> None:
+    """Refused for a delete the table store would refuse whole, or one that reaches the table read by the refs of the
+    workspace: rows of it that refer to a row deleted are unset (a new write number, so read again or passed) or
+    deleted in turn (gone from a page cut short). A delete from the table read itself goes last in its page (spec.py),
+    so only an unset of its own rows is refused there."""
+    s, read = step.settings, step.graph.settings[step.graph.source]
+    await _check_table(step)
+    if s.workspace != read.workspace:
+        return
+    deleted, changed = await step.runner.tables.reached_by_delete(s.workspace, s.table)
+    how = "unset" if read.table in changed else "cascade" if read.table in deleted - {s.table} else None
+    if how is not None:
+        does = "changes" if how == "unset" else "deletes"
+        raise Refused(f"Node {step.id!r}: a delete from {s.table} {does} rows of {read.table}, the table read, by a "
+                      f"ref that is on_delete {how}, while the run reads them: delete from it in a workflow that "
+                      f"reads another table")
+
+
 NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
     NodeType(type="table.read", label="Table read", settings=TableRead, run=_read, check=_check_read, source=True,
              description="The rows of a table, a page at a time"),
@@ -1227,7 +1245,7 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              outputs=lambda s: ["out", "error"], expressions=lambda s: [s.id, *s.fields.values()],
              description="Write the rows to a table; the rows written go on, a row it cannot (no id, a value the "
                          "table refuses) to its error output"),
-    NodeType(type="table.delete", label="Table delete", settings=TableDelete, run=_delete, check=_check_table,
+    NodeType(type="table.delete", label="Table delete", settings=TableDelete, run=_delete, check=_check_delete,
              outputs=lambda s: ["out", "error"], expressions=lambda s: [s.id],
              description="Delete from a table the row of each row's id; the rows go on, a row with no id to its error "
                          "output. After a Table write's out, it moves the rows written out of the table read"),

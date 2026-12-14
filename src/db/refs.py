@@ -121,6 +121,23 @@ class Refs(Workspaces):
         return [(name, f) for name, schema in self._tables(workspace).items() for f in schema.fields.values()
                 if f.type == REF and f.to == table]
 
+    @on_pool
+    def reached_by_delete(self, workspace: str, table: str) -> tuple[set[str], set[str]]:
+        """The tables whose rows a delete from ``table`` may delete in turn (its referrers' cascades, and theirs), and
+        those whose rows it may change (an unset, which gives a row a new write number): for a check made before it
+        (a workflow's Table delete, as it is saved)."""
+        deleted: set[str] = set()
+        changed: set[str] = set()
+        waiting = [table]
+        while waiting:
+            for name, f in self._referrers(workspace, waiting.pop()):
+                if f.on_delete == "unset":
+                    changed.add(name)
+                elif f.on_delete == "cascade" and name not in deleted:
+                    deleted.add(name)
+                    waiting.append(name)
+        return deleted, changed
+
     def _check_ref_targets(self, workspace: str, table: str, schema: TableSchema) -> None:
         """TableError unless each ref field of the schema names another table of the workspace that is neither a
         bucket, whose rows are files, nor a kept table, whose keeper deletes rows without asking."""

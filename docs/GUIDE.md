@@ -2402,7 +2402,13 @@ requests are low priority: a client's request for the same model goes first.
 After each page the run stores how far it read, so a run the service stopped
 under goes on from there. A page cut short is done again whole: a Table write into the table
 read, or a Table delete from it, goes last in its page, so a row marked there
-as done, or gone from there, was done. A row
+as done, or gone from there, was done. Only the nodes after its `error`
+output, which takes the rows it did not write or delete, may follow it: a
+node after its `out` is refused, as the page done again would not have the
+rows written (past what the run reads) or deleted, so do that work before it.
+A Table delete whose rows the table read refers to, by a ref that is
+`on_delete: unset` (the rows unset take a new write number) or `cascade` (of
+another table than the one read), is refused too. A row
 written while a run reads, an edit too, is left for the next
 run. With `only_new`, each run reads only the rows written since the last one,
 which counts as far as the pages it finished even when it failed or was

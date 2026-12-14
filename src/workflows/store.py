@@ -71,5 +71,11 @@ class WorkflowStore(SpecStore):
                                   {"v": last_read, "n": id, "last": found[0], "resets": found[1]}))
 
     @on_pool
+    def using(self, node: str) -> list[str]:
+        """The names of the workflows with a node of the custom node ``node``."""
+        return [w["name"] for w in self._all("")
+                if any(n["type"] == "custom" and n["settings"].get("node") == node for n in w["nodes"])]
+
+    @on_pool
     def delete(self, id: str) -> None:
         self._remove("", id)

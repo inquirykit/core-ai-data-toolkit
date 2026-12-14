@@ -3183,6 +3183,223 @@
         "title": "CustomInferenceResponse",
         "type": "object"
       },
+      "CustomNode": {
+        "additionalProperties": false,
+        "description": "A custom node, as it is saved: a Script node's settings, with its name, the label and description the palette\nshows, and the JSON Schema of the params a workflow's node of it is given.",
+        "properties": {
+          "code": {
+            "contentMediaType": "text/x-python",
+            "description": "Python that defines run(rows), a plain def, or run(rows, params) to get the node's params too (only a parameter named params gets them): it gets the page's rows, a list of objects, and gives a list (or a polars DataFrame). It runs sandboxed: no network, no files but its process's folder, which the run's other Script nodes of its environment share; it imports what its environment holds. It may call ask(task, model, inputs) for one of the node's models",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Description",
+            "type": "string"
+          },
+          "env": {
+            "default": "scripts",
+            "description": "The job environment it runs in, whose packages it may import: requirements-<env>.txt, installed by the setup-env job",
+            "pattern": "^[a-z0-9-]{1,64}$",
+            "title": "Env",
+            "type": "string"
+          },
+          "fields": {
+            "description": "The fields of the row the code gets; none: every field not starting with _",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "label": {
+            "default": "",
+            "description": "Its name in the palette; none: its name",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "default": "map",
+            "description": "map: run gives one result per row, in order, put under the node's id, or {\"_error\": why} (that key alone) for a row it could not do; page: the rows it gives go on in place of those (a row keeps its place, for a Merge or an invoke, by keeping _row), and one with _error saying why goes to the error output. An _error null or empty is no error",
+            "enum": [
+              "map",
+              "page"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "models": {
+            "description": "The models ask() may name; none: the code asks no model",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "description": "Lower case letters, digits and _: what workflows name it by",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "A JSON Schema of an object: the params a workflow's node of it is given, with their types, defaults, enums and bounds; run gets them",
+            "title": "Params",
+            "type": "object"
+          },
+          "timeout_s": {
+            "default": 60,
+            "description": "Seconds loading its code (and starting its process, for the node whose first page does) and each page may take, but for the time its asks wait for the models; past them its process is stopped and the run fails",
+            "exclusiveMinimum": 0.0,
+            "maximum": 3600.0,
+            "title": "Timeout S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "CustomNode",
+        "type": "object"
+      },
+      "CustomNodeInfo": {
+        "description": "A custom node: its spec, as PUT takes it, with when it was made and last changed (Unix time).",
+        "properties": {
+          "code": {
+            "contentMediaType": "text/x-python",
+            "description": "Python that defines run(rows), a plain def, or run(rows, params) to get the node's params too (only a parameter named params gets them): it gets the page's rows, a list of objects, and gives a list (or a polars DataFrame). It runs sandboxed: no network, no files but its process's folder, which the run's other Script nodes of its environment share; it imports what its environment holds. It may call ask(task, model, inputs) for one of the node's models",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "number"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Description",
+            "type": "string"
+          },
+          "env": {
+            "default": "scripts",
+            "description": "The job environment it runs in, whose packages it may import: requirements-<env>.txt, installed by the setup-env job",
+            "pattern": "^[a-z0-9-]{1,64}$",
+            "title": "Env",
+            "type": "string"
+          },
+          "fields": {
+            "description": "The fields of the row the code gets; none: every field not starting with _",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "label": {
+            "default": "",
+            "description": "Its name in the palette; none: its name",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "default": "map",
+            "description": "map: run gives one result per row, in order, put under the node's id, or {\"_error\": why} (that key alone) for a row it could not do; page: the rows it gives go on in place of those (a row keeps its place, for a Merge or an invoke, by keeping _row), and one with _error saying why goes to the error output. An _error null or empty is no error",
+            "enum": [
+              "map",
+              "page"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "models": {
+            "description": "The models ask() may name; none: the code asks no model",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "description": "Lower case letters, digits and _: what workflows name it by",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "A JSON Schema of an object: the params a workflow's node of it is given, with their types, defaults, enums and bounds; run gets them",
+            "title": "Params",
+            "type": "object"
+          },
+          "timeout_s": {
+            "default": 60,
+            "description": "Seconds loading its code (and starting its process, for the node whose first page does) and each page may take, but for the time its asks wait for the models; past them its process is stopped and the run fails",
+            "exclusiveMinimum": 0.0,
+            "maximum": 3600.0,
+            "title": "Timeout S",
+            "type": "number"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "mode",
+          "params",
+          "fields",
+          "env",
+          "timeout_s",
+          "models",
+          "name",
+          "label",
+          "description",
+          "created",
+          "updated"
+        ],
+        "title": "CustomNodeInfo",
+        "type": "object"
+      },
+      "CustomNodeList": {
+        "description": "A page of the custom nodes, by name; ``next`` is the next page's cursor, absent on the last.",
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/CustomNodeInfo"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes"
+        ],
+        "title": "CustomNodeList",
+        "type": "object"
+      },
       "DashboardInfo": {
         "description": "A dashboard: its spec, as PUT takes it, with when it was made and last changed (Unix time).",
         "properties": {
@@ -8911,6 +9128,7 @@
               "merge",
               "sql",
               "script",
+              "custom",
               "table.write"
             ],
             "title": "Type",
@@ -18700,7 +18918,7 @@
         "type": "object"
       },
       "WorkflowNodeType": {
-        "description": "A node type of the editor's palette.",
+        "description": "A node type of the editor's palette, or a custom node.",
         "properties": {
           "description": {
             "title": "Description",
@@ -18719,6 +18937,10 @@
               }
             ],
             "title": "Gives"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
           },
           "label": {
             "title": "Label",
@@ -18757,6 +18979,7 @@
           }
         },
         "required": [
+          "key",
           "type",
           "label",
           "description",
@@ -35166,6 +35389,273 @@
         ]
       }
     },
+    "/workflows/custom-nodes": {
+      "get": {
+        "description": "A page of the custom nodes, by name: each its spec, with when it was made and changed.",
+        "operationId": "list_custom_nodes_workflows_custom_nodes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The previous page's next",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's next",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomNodeList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Custom Nodes",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/workflows/custom-nodes/{name}": {
+      "delete": {
+        "description": "Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code.",
+        "operationId": "delete_custom_node_workflows_custom_nodes__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Custom Node",
+        "tags": [
+          "workflows"
+        ]
+      },
+      "get": {
+        "description": "The custom node's spec, with when it was made and changed.",
+        "operationId": "get_custom_node_workflows_custom_nodes__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomNodeInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Get Custom Node",
+        "tags": [
+          "workflows"
+        ]
+      },
+      "put": {
+        "description": "Create or replace a custom node: a Script node saved by name, which workflows use as a node of type custom\nwith the params its schema says. Checked as a Script node is: 400 for code that does not parse or defines no plain\ndef run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 422 for a params that\nis not the JSON Schema of an object. A run under way keeps the code it started with; later runs take this.",
+        "operationId": "put_custom_node_workflows_custom_nodes__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomNodeInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Put Custom Node",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/workflows/dry-run": {
       "post": {
         "description": "Take the source's first ``limit`` rows through a spec, saved or not, writing nothing: the rows along each edge,\neach node's rows in, out and failed (with its first error) and a few rows as they left it. Checked as a save is\n(400, 403, 404).",
@@ -35228,7 +35718,7 @@
     },
     "/workflows/nodes": {
       "get": {
-        "description": "The node types a workflow is made of, each with the JSON Schema of its settings and its outputs.",
+        "description": "The node types a workflow is made of, each with the JSON Schema of its settings and its outputs, then each custom\nnode, a node of type custom whose settings name it and take the params its schema says.",
         "operationId": "list_node_types_workflows_nodes_get",
         "responses": {
           "200": {

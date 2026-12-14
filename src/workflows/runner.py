@@ -58,7 +58,8 @@ from models.events import on_behalf
 from tasks.runner import ON_BUSY, QUEUED, Kind, TaskFailed, TaskRunner, retryable
 from tasks.schedule import ScheduleSpec, Schedulable, Scheduler
 
-from .nodes import NODE_TYPES, NodeFailed, Scope, Step, described
+from .custom import CustomNode, CustomNodeStore
+from .nodes import NODE_TYPES, NodeFailed, Scope, Step, check_code, described, node_types
 from .scripts import ScriptHost
 from .spec import Graph, WorkflowSpec
 from .store import WorkflowStore
@@ -84,14 +85,15 @@ class WorkflowRunner:
     written to ``tables`` (the TableStore, as an admin writes through /db: never a table the service keeps), models
     run through ``manager``, ``enrich`` is the enrichers' ``EnrichService.enrich`` (``check_enrichers`` its
     ``check_names``), ``read_file`` the buckets'
-    ``BucketFiles.read`` (a File node's), and ``scripts`` runs Script nodes' code (off unless the
-    operator turned them on)."""
+    ``BucketFiles.read`` (a File node's), ``scripts`` runs Script nodes' code (off unless the
+    operator turned them on), and ``custom`` keeps the custom nodes, each a Script node saved by name."""
 
     def __init__(self, store: WorkflowStore, tables: GraphStore, manager: ModelManager, tasks: TaskRunner,
                  scheduler: Scheduler, enrich: Callable[..., Awaitable[dict[str, Any]]],
                  check_enrichers: Callable[[list[str]], Awaitable[None]], debug: bool = False,
-                 keep_days: float = 0, *, read_file: ReadFile, scripts: ScriptHost):
+                 keep_days: float = 0, *, read_file: ReadFile, scripts: ScriptHost, custom: CustomNodeStore):
         self.store = store
+        self.custom = custom
         self.read_file = read_file
         self.scripts = scripts
         # DEBUG: an invoke's rows say the text of an error nobody expected, as the service's answers do.
@@ -117,8 +119,9 @@ class WorkflowRunner:
         its model allowed (Forbidden otherwise, as for any request), the enrichers named are there, the workspaces
         are, a table written is one the admin may write; then what each expression reads of a node's result
         (``Graph.check_wiring``). Refused or NotFound, saying what. The table read need not be there yet (another
-        workflow may make it, an invoke never reads it): a run and a dry run ask for it (``_source_there``)."""
-        graph = Graph(spec)
+        workflow may make it, an invoke never reads it): a run and a dry run ask for it (``_source_there``). Its custom
+        nodes are checked as the Script nodes they stand for (``CustomNodeStore.resolve``), which the graph holds."""
+        graph = Graph(await self.custom.resolve(spec))
         for id, node in graph.nodes.items():
             await NODE_TYPES[node.type].check(Step(id, graph.settings[id], graph, self))
         graph.check_wiring()
@@ -178,6 +181,30 @@ class WorkflowRunner:
         except NotFound:
             # The workflow was deleted meanwhile: its schedule goes too, rather than run for nothing.
             await self.scheduler.keep(KIND, id, None)
+
+    # -------------------------------------------------------- custom nodes
+    async def palette(self) -> builtins.list[dict[str, Any]]:
+        """The node types, then each custom node (nodes.node_types)."""
+        return node_types(await self.custom.all())
+
+    async def save_node(self, node: CustomNode) -> dict[str, Any]:
+        """Create or replace a custom node, checked as a Script node is when it is saved: Forbidden while scripts are
+        off or for a model outside ALLOWED_MODELS, Refused for code that cannot run. Workflows that use it run it as
+        it is now from their next run on; its environment is checked when a workflow that uses it is."""
+        self.scripts.allowed()
+        check_code(node.code, f"Custom node {node.name!r}")
+        for model in node.models:
+            self.manager.check_allowed(model)
+        return await self.custom.save(node.model_dump(mode="json"))
+
+    async def delete_node(self, name: str) -> None:
+        """Delete a custom node; Conflict, naming them, while workflows use it."""
+        await self.custom.get(name)
+        using = await self.store.using(name)
+        if using:
+            raise Conflict(f"Custom node {name!r} is used by the workflows {', '.join(map(repr, using))}: take it out "
+                           "of them first")
+        await self.custom.delete(name)
 
     # ---------------------------------------------------------------- runs
     async def start(self, id: str, priority: str = "low", schedule_id: str | None = None,
@@ -265,7 +292,8 @@ class WorkflowRunner:
         state = task["state"]
         if state is None:  # not a run resumed: it starts, with the workflow as saved now (NotFound: deleted)
             saved = await self.store.get(workflow_id)
-            graph = Graph(_spec_of(saved))
+            # Its custom nodes as their Scripts are now: the run keeps their code, so a resume runs what it started.
+            graph = Graph(await self.custom.resolve(_spec_of(saved)))
             source = graph.settings[graph.source]
             state = {"spec": graph.spec.model_dump(mode="json"), "cursor": saved["last_read"] if source.only_new else 0,
                      "rows": 0, "pages": 0, "edges": [], "nodes": {},

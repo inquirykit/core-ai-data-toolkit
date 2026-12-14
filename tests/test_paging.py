@@ -14,6 +14,7 @@ SMALL = {
     "/admin/datasets", "/admin/datasets/{dataset_id}",
     "/admin/backups",  # the newest BACKUP_KEEP archives
     "/admin/alerts",  # an admin's handful of rules, and the measures the code declares
+    "/workflows/custom-nodes/{name}",  # one custom node: its models and fields, a handful each
     # A workspace's or a table's schema, a dashboard's items, a file's columns and first rows.
     "/db/{workspace}", "/db/{workspace}/_edges", "/db/{workspace}/{table}/_schema", "/db/{workspace}/_dashboards/{name}",
     "/jobs/data/{path}/summary", "/playground/conversations/{conversation_id}",

@@ -25,7 +25,7 @@ from core import PROJECT_ROOT, SOURCE_ROOT, procs
 from core.config import Config
 from tests.fakes import FakeModel, registered
 from tests.waits import until, until_async
-from workflows import ScriptHost, nodes as workflow_nodes, runner as workflow_runner, scripts
+from workflows import CustomNode, ScriptHost, nodes as workflow_nodes, runner as workflow_runner, scripts
 from workflows.nodes import Scope
 from workflows.script_harness import FILE_BYTES
 from core.errors import Unavailable
@@ -691,3 +691,153 @@ def run(rows):
     assert [name for name, outcome in found.items() if outcome == "allowed"] == []
     assert not (tmp_path / "written").exists()
     assert "API_KEY" not in environment and not any(name.startswith("HF_") for name in environment)
+
+
+# ---------------------------------------------------------------------------------------------------- custom nodes
+SHOUT = {"name": "shout", "label": "Shout", "description": "The body in capitals, then a mark",
+         "code": "def run(rows, params):\n    return [r['body'].upper() + params['mark'] for r in rows]",
+         "params": {"type": "object", "properties": {"mark": {"type": "string", "default": "!", "maxLength": 3}}},
+         "fields": ["body"]}
+LOUD = {"id": "W", "type": "table.write", "settings": {"workspace": "sc", "table": "loud", "fields": {"loud": "S"}}}
+
+
+def save_node(client, node=SHOUT, **changes):
+    return client.put(f"/workflows/custom-nodes/{node['name']}", json={**node, **changes})
+
+
+def with_custom(name="shout", write=True, **params):
+    """A workflow of the tickets through a node of the custom node ``name``, given ``params``, into sc/loud."""
+    nodes = [{"id": "A", "type": "table.read", "settings": {"workspace": "sc", "table": "tickets"}},
+             {"id": "S", "type": "custom", "settings": {"node": name, "params": params}}, *([LOUD] if write else [])]
+    edges = [{"source": "A", "output": "out", "target": "S"}, *([{"source": "S", "target": "W"}] if write else [])]
+    return {"name": "Custom", "page_size": 2, "nodes": nodes, "edges": edges}
+
+
+def loud(client):
+    return {r["id"]: r["loud"] for r in client.get("/db/sc/loud").json()["rows"]}
+
+
+@pytest.fixture
+def shout(client, host):
+    """SHOUT saved; the workflows that use a custom node, and it, deleted after."""
+    assert save_node(client).status_code == 200
+    yield SHOUT["name"]
+    for workflow in client.get("/workflows", params={"limit": 200}).json()["workflows"]:
+        if any(node["type"] == "custom" for node in workflow["nodes"]):
+            client.delete(f"/workflows/{workflow['id']}")
+    for name in (SHOUT["name"], "whisper", "label_it"):
+        client.delete(f"/workflows/custom-nodes/{name}")
+
+
+def test_a_custom_node_is_saved_listed_replaced_and_deleted(client, shout):
+    got = client.get("/workflows/custom-nodes/shout").json()
+    assert got["code"] == SHOUT["code"] and got["params"] == SHOUT["params"] and got["mode"] == "map", got
+    assert save_node(client, {**SHOUT, "name": "whisper", "label": "Whisper"}).status_code == 200
+    assert save_node(client, label="Louder").json()["label"] == "Louder"
+    first = client.get("/workflows/custom-nodes", params={"limit": 1}).json()
+    assert len(first["nodes"]) == 1 and first["next"], first
+    names, after = [n["name"] for n in first["nodes"]], first["next"]
+    while after:
+        page = client.get("/workflows/custom-nodes", params={"limit": 1, "cursor": after}).json()
+        names, after = names + [n["name"] for n in page["nodes"]], page.get("next")
+    assert {"shout", "whisper"} <= set(names) and len(names) == len(set(names))
+    assert client.delete("/workflows/custom-nodes/whisper").status_code == 204
+    assert client.get("/workflows/custom-nodes/whisper").status_code == 404
+    assert client.delete("/workflows/custom-nodes/whisper").status_code == 404
+
+
+def test_custom_nodes_are_saved_only_while_scripts_are_on(client):
+    r = save_node(client)
+    assert r.status_code == 403 and "WORKFLOW_SCRIPTS" in r.json()["detail"], r.text
+
+
+@pytest.mark.parametrize("changes, status, said", [
+    ({"code": "def run(rows):\n  return ["}, 400, "line 2"),
+    ({"code": "async def run(rows):\n  return rows"}, 400, "plain def"),
+    ({"code": "def go(rows):\n  return rows"}, 400, "defines no run(rows)"),
+    ({"params": {"type": "string"}}, 422, "JSON Schema of an object"),
+    ({"params": {"type": "object", "properties": {"_x": {}}}}, 422, "Bad parameter name"),
+    ({"models": ["test/other"]}, 403, "ALLOWED_MODELS"),
+    ({"name": "other"}, 400, "names 'other'"),
+])
+def test_a_custom_node_that_cannot_run_is_refused_on_save(client, host, monkeypatch, changes, status, said):
+    monkeypatch.setattr(Config, "ALLOWED_MODELS", ["test/labeller"])
+    r = client.put("/workflows/custom-nodes/shout", json={**SHOUT, **changes})
+    assert r.status_code == status and said in str(r.json()["detail"]), r.text
+
+
+def test_a_custom_node_is_in_the_palette_with_a_form_of_its_params(client, shout):
+    entries = {t["key"]: t for t in client.get("/workflows/nodes").json()["nodes"]}
+    assert entries["script"]["type"] == "script" and "custom" not in entries
+    mine = entries["custom:shout"]
+    assert (mine["type"], mine["label"], mine["description"]) == ("custom", "Shout", SHOUT["description"])
+    assert mine["outputs"] == ["out", "error"] and mine["result"] and not mine["source"]
+    assert mine["settings"]["properties"]["node"]["const"] == "shout"
+    assert mine["settings"]["properties"]["params"] == SHOUT["params"]
+
+
+def test_a_workflow_runs_a_custom_node_as_the_script_it_stands_for(client, shout, tickets):
+    workflow = client.post("/workflows", json=with_custom(mark="?")).json()
+    # Saved as it was sent: the editor draws the custom node.
+    assert client.get(f"/workflows/{workflow['id']}").json()["nodes"][1]["type"] == "custom"
+    done = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    assert done["status"] == "succeeded", done
+    assert loud(client) == {"1": "GREAT?", "2": "BAD?", "3": "FINE THANKS?", "4": "SPAM OFFER?", "5": "OK?"}
+    # The run keeps the Script it ran, with the params the node was given (and the schema's defaults).
+    ran = done["spec"]["nodes"][1]
+    assert ran["type"] == "script" and ran["settings"]["code"] == SHOUT["code"], ran
+    assert ran["settings"]["params"] == {"mark": "?"} and ran["settings"]["fields"] == ["body"]
+    out = dry_run(client, with_custom(write=False)).json()
+    assert out["nodes"]["S"]["samples"][0]["S"] == "GREAT!"
+
+
+@pytest.mark.parametrize("body, status, said", [
+    (with_custom(mark="!!!!"), 400, "Node 'S': Parameter 'mark'"),
+    (with_custom(loudness=3), 400, "Unknown parameter 'loudness'"),
+    (with_custom(name="nobody"), 404, "no custom node 'nobody'"),
+])
+def test_a_workflow_is_refused_a_custom_node_it_cannot_run(client, shout, tickets, body, status, said):
+    r = client.post("/workflows", json=body)
+    assert r.status_code == status and said in r.json()["detail"], r.text
+
+
+def test_the_script_checks_cover_a_custom_node(client, shout, tickets):
+    assert save_node(client, env="missing").status_code == 200
+    r = client.post("/workflows", json=with_custom())
+    assert r.status_code == 503 and "setup-env" in r.json()["detail"], r.text
+
+
+def test_a_run_keeps_the_code_it_started_with_and_an_edit_changes_later_runs(client, shout, tickets, labeller,
+                                                                              monkeypatch):
+    node = {"name": "label_it", "models": ["test/labeller"], "fields": ["body"],
+            "code": ("def run(rows):\n    out = ask('text-classification', 'test/labeller', "
+                     "[{'text': r['body']} for r in rows])\n    return [a.get('label') or 'none' for a in out]")}
+    assert save_node(client, node).status_code == 200
+    calls = []
+
+    async def busy_once(self, request):
+        """The third row's model is busy: the run is tried again from its last page, the node edited meanwhile."""
+        calls.append(request.text)
+        if len(calls) == 3:
+            v2 = CustomNode(**{**node, "code": "def run(rows):\n    return ['v2' for r in rows]"})
+            await client.app.state.workflows.save_node(v2)
+            raise Unavailable("No room for the model within MODEL_WAIT_TIMEOUT")
+        return {"label": "POSITIVE", "confidence": 0.9, "scores": {"POSITIVE": 0.9}}
+
+    monkeypatch.setattr(Labeller, "predict", busy_once)
+    monkeypatch.setitem(workflow_runner.ON_BUSY, "retry_delay_s", 1)
+    workflow = client.post("/workflows", json=with_custom("label_it")).json()
+    done = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    # The second page of two asked again (and none of v2's code, which asks nothing), the third with v1's code too.
+    assert done["status"] == "succeeded" and len(calls) == 7, done
+    assert set(loud(client).values()) == {"POSITIVE"}
+    again = finished(client, client.post(f"/workflows/{workflow['id']}/run", json={}).json()["id"])
+    assert again["status"] == "succeeded" and set(loud(client).values()) == {"v2"}, again
+
+
+def test_a_custom_node_a_workflow_uses_is_not_deleted(client, shout, tickets):
+    workflow = client.post("/workflows", json=with_custom()).json()
+    r = client.delete("/workflows/custom-nodes/shout")
+    assert r.status_code == 409 and "Custom" in r.json()["detail"], r.text
+    assert client.delete(f"/workflows/{workflow['id']}").status_code == 204
+    assert client.delete("/workflows/custom-nodes/shout").status_code == 204

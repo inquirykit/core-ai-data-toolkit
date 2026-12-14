@@ -3717,6 +3717,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workflows/custom-nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Custom Nodes
+         * @description A page of the custom nodes, by name: each its spec, with when it was made and changed.
+         */
+        get: operations["list_custom_nodes_workflows_custom_nodes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/custom-nodes/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Custom Node
+         * @description The custom node's spec, with when it was made and changed.
+         */
+        get: operations["get_custom_node_workflows_custom_nodes__name__get"];
+        /**
+         * Put Custom Node
+         * @description Create or replace a custom node: a Script node saved by name, which workflows use as a node of type custom
+         *     with the params its schema says. Checked as a Script node is: 400 for code that does not parse or defines no plain
+         *     def run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 422 for a params that
+         *     is not the JSON Schema of an object. A run under way keeps the code it started with; later runs take this.
+         */
+        put: operations["put_custom_node_workflows_custom_nodes__name__put"];
+        post?: never;
+        /**
+         * Delete Custom Node
+         * @description Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code.
+         */
+        delete: operations["delete_custom_node_workflows_custom_nodes__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflows/dry-run": {
         parameters: {
             query?: never;
@@ -3748,7 +3799,8 @@ export interface paths {
         };
         /**
          * List Node Types
-         * @description The node types a workflow is made of, each with the JSON Schema of its settings and its outputs.
+         * @description The node types a workflow is made of, each with the JSON Schema of its settings and its outputs, then each custom
+         *     node, a node of type custom whose settings name it and take the params its schema says.
          */
         get: operations["list_node_types_workflows_nodes_get"];
         put?: never;
@@ -5073,6 +5125,147 @@ export interface components {
              * @description This request's trace (GET /admin/traces/{id}), when tracing is on
              */
             trace_id?: string | null;
+        };
+        /**
+         * CustomNode
+         * @description A custom node, as it is saved: a Script node's settings, with its name, the label and description the palette
+         *     shows, and the JSON Schema of the params a workflow's node of it is given.
+         */
+        CustomNode: {
+            /**
+             * Code
+             * @description Python that defines run(rows), a plain def, or run(rows, params) to get the node's params too (only a parameter named params gets them): it gets the page's rows, a list of objects, and gives a list (or a polars DataFrame). It runs sandboxed: no network, no files but its process's folder, which the run's other Script nodes of its environment share; it imports what its environment holds. It may call ask(task, model, inputs) for one of the node's models
+             */
+            code: string;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /**
+             * Env
+             * @description The job environment it runs in, whose packages it may import: requirements-<env>.txt, installed by the setup-env job
+             * @default scripts
+             */
+            env?: string;
+            /**
+             * Fields
+             * @description The fields of the row the code gets; none: every field not starting with _
+             */
+            fields?: string[];
+            /**
+             * Label
+             * @description Its name in the palette; none: its name
+             * @default
+             */
+            label?: string;
+            /**
+             * Mode
+             * @description map: run gives one result per row, in order, put under the node's id, or {"_error": why} (that key alone) for a row it could not do; page: the rows it gives go on in place of those (a row keeps its place, for a Merge or an invoke, by keeping _row), and one with _error saying why goes to the error output. An _error null or empty is no error
+             * @default map
+             * @enum {string}
+             */
+            mode?: "map" | "page";
+            /**
+             * Models
+             * @description The models ask() may name; none: the code asks no model
+             */
+            models?: string[];
+            /**
+             * Name
+             * @description Lower case letters, digits and _: what workflows name it by
+             */
+            name: string;
+            /**
+             * Params
+             * @description A JSON Schema of an object: the params a workflow's node of it is given, with their types, defaults, enums and bounds; run gets them
+             */
+            params?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Timeout S
+             * @description Seconds loading its code (and starting its process, for the node whose first page does) and each page may take, but for the time its asks wait for the models; past them its process is stopped and the run fails
+             * @default 60
+             */
+            timeout_s?: number;
+        };
+        /**
+         * CustomNodeInfo
+         * @description A custom node: its spec, as PUT takes it, with when it was made and last changed (Unix time).
+         */
+        CustomNodeInfo: {
+            /**
+             * Code
+             * @description Python that defines run(rows), a plain def, or run(rows, params) to get the node's params too (only a parameter named params gets them): it gets the page's rows, a list of objects, and gives a list (or a polars DataFrame). It runs sandboxed: no network, no files but its process's folder, which the run's other Script nodes of its environment share; it imports what its environment holds. It may call ask(task, model, inputs) for one of the node's models
+             */
+            code: string;
+            /** Created */
+            created: number;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Env
+             * @description The job environment it runs in, whose packages it may import: requirements-<env>.txt, installed by the setup-env job
+             * @default scripts
+             */
+            env: string;
+            /**
+             * Fields
+             * @description The fields of the row the code gets; none: every field not starting with _
+             */
+            fields: string[];
+            /**
+             * Label
+             * @description Its name in the palette; none: its name
+             * @default
+             */
+            label: string;
+            /**
+             * Mode
+             * @description map: run gives one result per row, in order, put under the node's id, or {"_error": why} (that key alone) for a row it could not do; page: the rows it gives go on in place of those (a row keeps its place, for a Merge or an invoke, by keeping _row), and one with _error saying why goes to the error output. An _error null or empty is no error
+             * @default map
+             * @enum {string}
+             */
+            mode: "map" | "page";
+            /**
+             * Models
+             * @description The models ask() may name; none: the code asks no model
+             */
+            models: string[];
+            /**
+             * Name
+             * @description Lower case letters, digits and _: what workflows name it by
+             */
+            name: string;
+            /**
+             * Params
+             * @description A JSON Schema of an object: the params a workflow's node of it is given, with their types, defaults, enums and bounds; run gets them
+             */
+            params: {
+                [key: string]: unknown;
+            };
+            /**
+             * Timeout S
+             * @description Seconds loading its code (and starting its process, for the node whose first page does) and each page may take, but for the time its asks wait for the models; past them its process is stopped and the run fails
+             * @default 60
+             */
+            timeout_s: number;
+            /** Updated */
+            updated: number;
+        };
+        /**
+         * CustomNodeList
+         * @description A page of the custom nodes, by name; ``next`` is the next page's cursor, absent on the last.
+         */
+        CustomNodeList: {
+            /** Next */
+            next?: string | null;
+            /** Nodes */
+            nodes: components["schemas"]["CustomNodeInfo"][];
         };
         /**
          * DashboardInfo
@@ -7449,7 +7642,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "table.read" | "task" | "enrich" | "file" | "split" | "search" | "if" | "switch" | "set" | "merge" | "sql" | "script" | "table.write";
+            type: "table.read" | "task" | "enrich" | "file" | "split" | "search" | "if" | "switch" | "set" | "merge" | "sql" | "script" | "custom" | "table.write";
             /**
              * Ui
              * @description The editor's: where the node is drawn
@@ -11465,13 +11658,15 @@ export interface components {
         };
         /**
          * WorkflowNodeType
-         * @description A node type of the editor's palette.
+         * @description A node type of the editor's palette, or a custom node.
          */
         WorkflowNodeType: {
             /** Description */
             description: string;
             /** Gives */
             gives: string[] | null;
+            /** Key */
+            key: string;
             /** Label */
             label: string;
             /** Outputs */
@@ -20812,6 +21007,170 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkflowInfo"];
                 };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    list_custom_nodes_workflows_custom_nodes_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description The previous page's next */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomNodeList"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    get_custom_node_workflows_custom_nodes__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomNodeInfo"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    put_custom_node_workflows_custom_nodes__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomNode"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomNodeInfo"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    delete_custom_node_workflows_custom_nodes__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The body or a parameter does not fit */
             422: {

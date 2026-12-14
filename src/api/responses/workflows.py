@@ -3,7 +3,7 @@
 
 from pydantic import ConfigDict
 
-from workflows import WorkflowSpec
+from workflows import CustomNode, WorkflowSpec
 from .common import OPEN, Json, Out
 from .tasks import TaskStatus
 
@@ -29,7 +29,9 @@ class WorkflowList(Out):
 
 
 class WorkflowNodeType(Out):
-    """A node type of the editor's palette."""
+    """A node type of the editor's palette, or a custom node."""
+    # What the palette keys it by: its type, or custom:<name> for a custom node
+    key: str
     type: str
     label: str
     description: str
@@ -48,6 +50,20 @@ class WorkflowNodeType(Out):
 
 class WorkflowNodeTypes(Out):
     nodes: list[WorkflowNodeType]
+
+
+class CustomNodeInfo(CustomNode):
+    """A custom node: its spec, as PUT takes it, with when it was made and last changed (Unix time)."""
+    model_config = ConfigDict(**OPEN, json_schema_serialization_defaults_required=True)
+
+    created: float
+    updated: float
+
+
+class CustomNodeList(Out):
+    """A page of the custom nodes, by name; ``next`` is the next page's cursor, absent on the last."""
+    nodes: list[CustomNodeInfo]
+    next: str | None = None
 
 
 class WorkflowEdgeCount(Out):

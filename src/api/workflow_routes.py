@@ -12,9 +12,11 @@ from pydantic import Field
 
 from core.bodies import NoExtra
 from core.priorities import Priority
-from workflows import WorkflowSpec
+from core.errors import Refused
+from workflows import CustomNode, WorkflowSpec
+from workflows.custom import MAX_PAGE as MAX_NODES
+from workflows.nodes import CUSTOM_NAME
 from workflows.runner import DRY_RUN_ROWS, INVOKE_ROWS
-from workflows.nodes import node_types
 from workflows.store import MAX_PAGE
 from . import audit, deps
 from . import responses
@@ -25,6 +27,7 @@ admin_router = APIRouter(prefix="/workflows", tags=["workflows"], dependencies=d
 
 WorkflowId = Path(..., pattern=r"^[0-9a-f]{8,32}$")
 RunId = Path(..., pattern=r"^[0-9a-f]{8,32}$")
+NodeName = Path(..., pattern=CUSTOM_NAME)
 
 
 class DryRun(NoExtra):
@@ -62,9 +65,40 @@ async def create_workflow(workflows: deps.Workflows, spec: WorkflowSpec):
 
 
 @admin_router.get("/nodes", **responses.answering(responses.WorkflowNodeTypes))
-async def list_node_types():
-    """The node types a workflow is made of, each with the JSON Schema of its settings and its outputs."""
-    return {"nodes": node_types()}
+async def list_node_types(workflows: deps.Workflows):
+    """The node types a workflow is made of, each with the JSON Schema of its settings and its outputs, then each custom
+    node, a node of type custom whose settings name it and take the params its schema says."""
+    return {"nodes": await workflows.palette()}
+
+
+@admin_router.get("/custom-nodes", **responses.answering(responses.CustomNodeList))
+async def list_custom_nodes(workflows: deps.Workflows, limit: int = Query(100, ge=1, le=MAX_NODES),
+                            cursor: deps.Cursor = None):
+    """A page of the custom nodes, by name: each its spec, with when it was made and changed."""
+    return responses.page("nodes", *await workflows.custom.list(limit, cursor))
+
+
+@admin_router.get("/custom-nodes/{name}", **responses.answering(responses.CustomNodeInfo))
+async def get_custom_node(workflows: deps.Workflows, name: str = NodeName):
+    """The custom node's spec, with when it was made and changed."""
+    return await workflows.custom.get(name)
+
+
+@admin_router.put("/custom-nodes/{name}", **responses.answering(responses.CustomNodeInfo))
+async def put_custom_node(workflows: deps.Workflows, node: CustomNode, name: str = NodeName):
+    """Create or replace a custom node: a Script node saved by name, which workflows use as a node of type custom
+    with the params its schema says. Checked as a Script node is: 400 for code that does not parse or defines no plain
+    def run, 403 while scripts are off (WORKFLOW_SCRIPTS) or for a model outside ALLOWED_MODELS, 422 for a params that
+    is not the JSON Schema of an object. A run under way keeps the code it started with; later runs take this."""
+    if node.name != name:
+        raise Refused(f"The body names {node.name!r}, the path {name!r}")
+    return await workflows.save_node(node)
+
+
+@admin_router.delete("/custom-nodes/{name}", status_code=204, response_class=Response)
+async def delete_custom_node(workflows: deps.Workflows, name: str = NodeName):
+    """Delete a custom node; 409, naming them, while workflows use it. Runs that started with it keep its code."""
+    await workflows.delete_node(name)
 
 
 @admin_router.post("/dry-run", **responses.answering(responses.WorkflowDryRun))

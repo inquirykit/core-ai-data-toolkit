@@ -26,7 +26,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 import jmespath
 from pydantic import Field, field_validator, model_validator
@@ -746,6 +746,19 @@ def _said(result: dict[str, Any]) -> bool:
     return result.get("_error") not in (None, "")
 
 
+def check_code(code: str, whose: str) -> None:
+    """Refused, saying ``whose`` code it is, for a Script's code that does not parse or defines no plain def run."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as e:
+        raise Refused(f"{whose}: line {e.lineno}: {e.msg}") from None
+    runs = [n for n in tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == "run"]
+    if not runs:
+        raise Refused(f"{whose}: the code defines no run(rows)")
+    if isinstance(runs[-1], ast.AsyncFunctionDef):
+        raise Refused(f"{whose}: run is an async def: it must be a plain def, called with each page")
+
+
 async def _check_script(step: Step) -> None:
     s, host = step.settings, step.runner.scripts
     host.allowed()
@@ -754,15 +767,7 @@ async def _check_script(step: Step) -> None:
     if envs > host.processes:
         raise Refused(f"The workflow's Script nodes run in {envs} environments, but {host.processes} scripts run at "
                       "once (SCRIPT_PROCESSES), and each environment holds one for the whole run")
-    try:
-        tree = ast.parse(s.code)
-    except SyntaxError as e:
-        raise Refused(f"Node {step.id!r}: line {e.lineno}: {e.msg}") from None
-    runs = [n for n in tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == "run"]
-    if not runs:
-        raise Refused(f"Node {step.id!r}: the code defines no run(rows)")
-    if isinstance(runs[-1], ast.AsyncFunctionDef):
-        raise Refused(f"Node {step.id!r}: run is an async def: it must be a plain def, called with each page")
+    check_code(s.code, f"Node {step.id!r}")
     for model in s.models:
         step.runner.manager.check_allowed(model)
     host.check(s.env)
@@ -828,6 +833,21 @@ async def _script(step: Step, items: list[Row]) -> Outputs:
     for row in (row for row, error in zip(rows, errors) if error):
         row["_error"] = {"node": step.id, "message": str(row["_error"])[:ERROR_CHARS]}
     return {"out": [r for r, e in zip(rows, errors) if not e], "error": [r for r, e in zip(rows, errors) if e]}
+
+
+# Custom --------------------------------------------------------------
+# A custom node's name (workflows/custom.py): lower case letters, digits and _.
+CUSTOM_NAME = r"^[a-z][a-z0-9_]{0,63}$"
+
+
+class CustomNodeSettings(Settings):
+    node: str = Field(..., pattern=CUSTOM_NAME, description="The custom node's name")
+    params: dict[str, Any] = Field(default_factory=dict, description="As the custom node's params schema says")
+
+
+async def _unresolved(step: Step, items: list[Row]) -> Outputs:
+    # The runner makes each custom node the Script it stands for before it builds the graph (workflows/custom.py).
+    raise NodeFailed(step.id, "a custom node runs as the Script node it stands for")
 
 
 # Table write ---------------------------------------------------------
@@ -952,6 +972,9 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
              description="Python on each page of rows, sandboxed: a result per row under the node's id, or rows in "
                          "place of the page's; a row it could not do goes to its error output. The Script nodes of a "
                          "run that share an environment share its process"),
+    NodeType(type="custom", label="Custom", settings=CustomNodeSettings, run=_unresolved, result=True,
+             outputs=lambda s: ["out", "error"],
+             description="A custom node saved from /admin: the Script node it stands for, given its params"),
     NodeType(type="table.write", label="Table write", settings=TableWrite, run=_write, check=_check_write,
              outputs=lambda s: ["error"], expressions=lambda s: [s.id, *s.fields.values()],
              description="Write the rows to a table; a row it cannot (no id, a value the table refuses) goes to its "
@@ -959,14 +982,23 @@ NODE_TYPES: dict[str, NodeType] = {t.type: t for t in (
 )}
 
 
-def node_types() -> list[dict[str, Any]]:
+def node_types(custom: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The palette: each node type with its settings' JSON Schema and, where they are fixed, its outputs and its
-    result's fields."""
-    return [{"type": t.type, "label": t.label, "description": t.description, "source": t.source, "result": t.result,
-             "outputs": t.outputs(None) if t.fixed_outputs else None,
-             "gives": t.gives(None) if t.result and t.fixed_gives else None, "settings": t.settings.model_json_schema()}
-            for t in NODE_TYPES.values()]
+    result's fields, keyed by its type; then each of the ``custom`` nodes saved, keyed ``custom:<name>``, whose
+    settings name it and take the params its schema says."""
+    built_in = [{"key": t.type, "type": t.type, "label": t.label, "description": t.description, "source": t.source,
+                 "result": t.result, "outputs": t.outputs(None) if t.fixed_outputs else None,
+                 "gives": t.gives(None) if t.result and t.fixed_gives else None,
+                 "settings": t.settings.model_json_schema()} for t in NODE_TYPES.values() if t.type != "custom"]
+    t = NODE_TYPES["custom"]
+    return built_in + [{
+        "key": f"custom:{node['name']}", "type": t.type, "label": node["label"] or node["name"],
+        "description": node["description"], "source": False, "result": True, "outputs": t.outputs(None), "gives": None,
+        "settings": {"type": "object", "properties": {"node": {"const": node["name"], "default": node["name"]},
+                                                      "params": node["params"]},
+                     "required": ["node"], "additionalProperties": False},
+    } for node in custom]
 
 
-__all__ = ["NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "Settings", "Step", "chunks", "each", "fields_of",
-           "node_types", "reads", "search", "truthy"]
+__all__ = ["CUSTOM_NAME", "NODE_TYPES", "NodeFailed", "NodeType", "RowFailed", "Scope", "ScriptNode", "Settings", "Step",
+           "check_code", "chunks", "each", "fields_of", "node_types", "reads", "search", "truthy"]

@@ -368,8 +368,8 @@ class Config:
     # by route and hour, how they went and their time), in the database.
     KEY_USAGE_RETENTION_DAYS = setting(float, 90.0, minimum=1, admin="restart")
 
-    # Workflows' Script nodes (workflows/scripts.py): Python an admin writes, run on each page of rows in a process
-    # of its own, sandboxed (no network, no files but its own folder), in a job environment's Python. Off
+    # Workflows' Script nodes (workflows/scripts.py), and custom nodes (Script nodes saved by name, workflows/custom.py):
+    # Python an admin writes, run on each page of rows in a process of its own, sandboxed (no network, no files but its own folder), in a job environment's Python. Off
     # unless turned on here: it lets the admin key run code on this host, inside that sandbox. SCRIPT_PROCESSES caps the
     # scripts' processes at once (on macOS the only bound on their memory).
     WORKFLOW_SCRIPTS = setting(flag, False)

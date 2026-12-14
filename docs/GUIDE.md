@@ -2082,18 +2082,17 @@ Evals below) as an example: its `input` (each of the task's inputs a JMESPath
 on the row), maybe its `reference`, and as its suggestion what a Task node
 before it answered (`suggestion`: the node's id; its model is the one the
 example came from), which the dataset's Label tab offers, the least confident
-first. So
-the tickets the classifier was unsure of are labeled by hand, and the model
-trained on them. An example's id is made from the workflow, the table read,
-the node, the dataset and the row's `key` (`_row`, the row's id in the table read, unless
-said; after a SQL or a page-mode Script node, whose rows that keep no `_row`
-have only their place in the page, it must be said), and one already there is not added again: a page done again after a
-restart, or a later run reading the row again, adds none twice, and a label
-given meanwhile stays. A row without an input the task needs, or with more
-than 64 KiB of input and suggestion, goes to its `error` output. A dry run and
-an invoke add nothing. The tickets the
-classifier was unsure of, and those it could not do, to a dataset named
-`unsure tickets`:
+first. So the tickets the classifier was unsure of are labeled by hand, and
+the model trained on them. An example's id is made from the workflow, the
+table read, the node, the dataset and the row's `key` (`_row`, the row's id in
+the table read, unless said; after a SQL or a page-mode Script node, whose
+rows that keep no `_row` have only their place in the page, it must be said),
+and one already there is not added again: a page done again after a restart,
+or a later run reading the row again, adds none twice, and a label given
+meanwhile stays. A row without an input the task needs, or with more than 64
+KiB of input and suggestion, goes to its `error` output. A dry run and an
+invoke add nothing. The tickets the classifier was unsure of, and those it
+could not do, to a dataset named `unsure tickets`:
 
 ```bash
 # the Tag tickets workflow above, plus an IF on its out, and a Dataset add on the IF's true and B's error:

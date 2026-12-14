@@ -5,3 +5,5 @@
 # scripts/setup_job_env.sh scripts
 nono-py==0.16.0
 polars==2.2.0
+# zoneinfo's time zones: the sandbox cannot read the system's.
+tzdata==2026.6

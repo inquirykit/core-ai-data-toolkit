@@ -164,7 +164,12 @@ export function Shell(props: {
     <div className="relative isolate flex min-h-svh flex-col text-foreground md:flex-row">
       <Sky />
 
-      <aside className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-glass-edge bg-glass p-2 backdrop-blur-xl backdrop-saturate-150 md:sticky md:top-2 md:m-2 md:mr-0 md:h-[calc(100svh-1rem)] md:w-60 md:flex-col md:items-stretch md:gap-1 md:overflow-x-visible md:rounded-2xl md:border-0 md:p-3 md:shadow-[inset_0_0_0_1px_var(--glass-edge),0_10px_30px_-12px_var(--glass-shadow)]">
+      {/* Fixed, not sticky, on a wide screen, and a scroll root to motion (layoutScroll): it measures the pill against
+          the window then, not the page. Measured against the page, a section shorter than the one left, whose scroll
+          the browser cuts back, started the pill as far from its entry as the scroll changed. */}
+      <motion.aside
+        layoutScroll
+        className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-glass-edge bg-glass p-2 backdrop-blur-xl backdrop-saturate-150 md:fixed md:inset-y-2 md:left-2 md:w-[var(--menu-width,15rem)] md:flex-col md:items-stretch md:gap-1 md:overflow-x-visible md:rounded-2xl md:border-0 md:p-3 md:shadow-[inset_0_0_0_1px_var(--glass-edge),0_10px_30px_-12px_var(--glass-shadow)]">
         {/* On a narrow screen the brand starts the strip and Sign out ends it, past Settings, away from the menu's
             first entries. */}
         <div className="flex items-center gap-1 max-md:contents md:mb-3">
@@ -210,9 +215,10 @@ export function Shell(props: {
             {BOTTOM.map(link)}
           </nav>
         </div>
-      </aside>
+      </motion.aside>
 
-      <div className="flex min-w-0 flex-1 flex-col md:p-2">
+      {/* Clear of the fixed menu: its width (--menu-width, which a style may set) and the gap on its left. */}
+      <div className="flex min-w-0 flex-1 flex-col md:ml-[calc(var(--menu-width,15rem)+0.5rem)] md:p-2">
         <div className="relative flex min-h-0 flex-1 flex-col bg-background md:h-[calc(100svh-1rem)] md:overflow-y-auto md:rounded-xl md:border md:shadow-[0_1px_2px_oklch(0_0_0/0.04),0_16px_40px_-16px_var(--glass-shadow)]">
           <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-background/80 px-4 py-2.5 backdrop-blur-md backdrop-saturate-150 lg:px-6">
             <motion.div

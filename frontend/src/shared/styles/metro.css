@@ -230,8 +230,9 @@
    padding, then half its 24px tile), which the line, the walks and the numbered badges are drawn on. Stations sit a
    little closer than modern's entries, so the map, the board and the depot fit a laptop's screen. */
 @media (min-width: 48rem) {
-  :root[data-style="metro"] aside {
-    width: 17.5rem;
+  /* The menu's width (Shell.tsx), which the page beside it keeps clear of. */
+  :root[data-style="metro"] {
+    --menu-width: 17.5rem;
   }
   /* In the menu only: the setup page's header has the brand too, and no map. */
   :root[data-style="metro"] aside .brand-name::after {

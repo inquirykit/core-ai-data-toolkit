@@ -209,8 +209,11 @@
 /* The menu as a listing, where it is a column (on a narrow screen it is a strip across the top, and keeps its icons).
    A little wider than modern's, since monospace is. */
 @media (min-width: 48rem) {
+  /* The menu's width (Shell.tsx), which the page beside it keeps clear of. */
+  :root[data-style="terminal"] {
+    --menu-width: 16.5rem;
+  }
   :root[data-style="terminal"] aside {
-    width: 16.5rem;
     box-shadow: inset 0 0 0 1px var(--border);
   }
   :root[data-style="terminal"] .menu-groups::before {

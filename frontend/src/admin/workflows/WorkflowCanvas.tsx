@@ -23,19 +23,24 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "../../shared/flow.css";
-import { Cpu, Database, FileCode, FileText, Merge, PenLine, Puzzle, Route, ScanSearch, Send, Sheet, Split, TableProperties, TagPlus, Trash2, Workflow, type LucideIcon } from "lucide-react";
+import { Cpu, Database, FileCode, FileText, Group, Merge, PenLine, Puzzle, Route, ScanSearch, Scissors, Search, Send, Sheet, Split, TableProperties, TagPlus, Trash2, Ungroup, Workflow, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { TaskInfo } from "../../shared/task-io/schema";
 import type { WorkflowNodeType } from "./workflows";
 import { NodePanel } from "./NodePanel";
-import { COLUMN, edgeLabel, entryKey, flowEdge, freePlace, linkProblem, newSettings, nextNodeId, nodeBadge, nodeSummary, outputsOf, type Counts, type StepEdge, type StepNode } from "./workflows";
+import { COLUMN, edgeLabel, entryKey, flowEdge, freePlace, linkProblem, newSettings, nextNodeId, nodeBadge, nodeSummary, outputsOf, type Counts, type NodeKind, type StepEdge, type StepNode } from "./workflows";
 
-const ICONS: Record<string, LucideIcon> = {
+// By node type, so tsc fails on a type the API gains without an icon here.
+const ICONS: Record<NodeKind, LucideIcon> = {
   "table.read": Sheet,
   task: Cpu,
   file: FileText,
+  split: Scissors,
+  explode: Ungroup,
+  gather: Group,
+  search: Search,
   enrich: ScanSearch,
   if: Split,
   switch: Route,
@@ -49,7 +54,7 @@ const ICONS: Record<string, LucideIcon> = {
   notify: Send,
   "dataset.add": TagPlus,
 };
-const iconOf = (type: string) => ICONS[type] ?? Workflow;
+const iconOf = (type: string) => ICONS[type as NodeKind] ?? Workflow;
 
 /** What every node on the canvas reads: the palette's entries by key (entryKey), and the counts shown. */
 const CanvasContext = createContext<{ types: Record<string, WorkflowNodeType>; counts: Counts | null }>({ types: {}, counts: null });

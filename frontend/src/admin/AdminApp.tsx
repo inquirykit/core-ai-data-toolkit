@@ -9,23 +9,16 @@ import { navItem, sectionFromHash } from "../shared/nav";
 import { errorText, poll } from "../shared/query";
 import { ADMIN_KEY_STORAGE, useSession } from "../shared/session";
 import { LoginForm, PageMain, Shell, SignInFrame } from "../shared/Shell";
-import type { Catalog, StatsWindow } from "../shared/types";
+import type { StatsWindow } from "../shared/types";
 import { useMenuStatus } from "./MenuStatus";
-import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
+import { catalogInfo, MODEL_IDS_LIST, NO_CATALOG } from "./catalog";
 import { DetailSkeleton } from "./layout";
 import { SECTIONS } from "./sections";
 
 const REFRESH_MS = 5000;
 const WINDOW_LABELS: Record<StatsWindow, string> = { "1h": "1 hour", "24h": "24 hours", "7d": "7 days" };
 const WINDOWS = Object.entries(WINDOW_LABELS) as [StatsWindow, string][];
-const NO_CATALOG: CatalogInfo = { tasks: [], taskOf: {} };
 const wholeHash = (hash: string) => hash;
-
-function catalogInfo(catalog: Catalog): CatalogInfo {
-  const taskOf: Record<string, string> = {};
-  for (const [task, ids] of Object.entries(catalog)) for (const id of ids) taskOf[id] ??= task;
-  return { tasks: Object.keys(catalog).sort(), taskOf };
-}
 
 export function AdminApp() {
   const session = useSession(ADMIN_KEY_STORAGE);
@@ -126,7 +119,7 @@ export function AdminApp() {
       </Shell>
 
       <datalist id={MODEL_IDS_LIST}>
-        {Object.keys((catalog.data ?? NO_CATALOG).taskOf)
+        {Object.keys((catalog.data ?? NO_CATALOG).tasksOf)
           .sort()
           .map((id) => (
             <option key={id} value={id} />

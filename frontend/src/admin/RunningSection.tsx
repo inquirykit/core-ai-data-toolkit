@@ -17,7 +17,7 @@ import { DataGrid, type GridColumn } from "../shared/grid";
 import { LOADING_CHANGES } from "../shared/model-browser/catalog";
 import { errorText, poll } from "../shared/query";
 import type { LoadedModel, ModelStats, Schedule, Stats, Status, Task } from "../shared/types";
-import { MODEL_IDS_LIST, type CatalogInfo } from "./catalog";
+import { taskForId, type CatalogInfo } from "./catalog";
 import { LoadedCard } from "./layout";
 import { isActive, pollInterval, POLL_IDLE_MS } from "../shared/tasks";
 import { key } from "../shared/api";
@@ -290,6 +290,9 @@ const failedOf = (s?: ModelStats): number => (s?.errors ?? 0) + (s?.client_error
 const LOADED: Status = { label: "Loaded", color: "var(--good)" };
 const NOT_LOADED: Status = { label: "Not loaded", color: "var(--axis)" };
 
+/** The Load form's own <datalist>: the IDs of its task, not every listed ID. */
+const TASK_MODEL_IDS = "running-model-ids";
+
 function ModelsCard(props: { stats: Stats; catalog: CatalogInfo }) {
   const client = useApi();
   const { catalog } = props;
@@ -405,7 +408,7 @@ function ModelsCard(props: { stats: Stats; catalog: CatalogInfo }) {
       className: "pr-4 text-right",
       render: (r) => {
         // Offer a load only for models known to work: listed, or answered at least once.
-        const loadable = (r.stats?.requests ?? 0) > failedOf(r.stats) || catalog.taskOf[r.model_id] === r.task;
+        const loadable = (r.stats?.requests ?? 0) > failedOf(r.stats) || !!catalog.tasksOf[r.model_id]?.includes(r.task);
         if (r.loaded) {
           const pinned = r.loaded.pinned;
           return (
@@ -460,21 +463,26 @@ function ModelsCard(props: { stats: Stats; catalog: CatalogInfo }) {
       </CardHeader>
       <CardContent className="grid gap-5">
         <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
+          <TaskSelect tasks={catalog.tasks} label={taskLabel} value={task} onChange={setTask} />
           <Field label="Model ID" className="min-w-56 flex-1">
+            {/* Suggests the IDs listed for the task chosen; any other ID can still be typed. */}
             <Input
-              list={MODEL_IDS_LIST}
+              list={TASK_MODEL_IDS}
               placeholder="Qwen/Qwen2.5-0.5B-Instruct, org/model, vega-4b…"
               required
               autoComplete="off"
               value={modelId}
               onChange={(e) => {
                 setModelId(e.target.value);
-                const known = catalog.taskOf[e.target.value.trim()];
-                if (known) setTask(known);
+                setTask(taskForId(catalog, e.target.value, task));
               }}
             />
+            <datalist id={TASK_MODEL_IDS}>
+              {(catalog.idsOf[task] ?? []).map((id) => (
+                <option key={id} value={id} />
+              ))}
+            </datalist>
           </Field>
-          <TaskSelect tasks={catalog.tasks} label={taskLabel} value={task} onChange={setTask} />
           <SelectField label="Dtype" className="w-32" value={dtype} onChange={setDtype} options={DTYPES.map((d) => ({ value: d, label: d }))} />
           <SubmitButton busy={busy === "form"}>Load</SubmitButton>
         </form>

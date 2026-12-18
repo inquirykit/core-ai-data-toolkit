@@ -1,5 +1,5 @@
 // The Data section's sidebar: one workspace at a time. Its name at the top opens the switcher, which finds a
-// workspace or a table by name, lists the pinned tables and the service's own workspaces, and makes a workspace.
+// workspace or a table by name and lists the pinned tables and the service's own workspaces; the + beside it makes one.
 // Under it, the open workspace's pages (Overview, Query, Diagram), then its tables, relationships and views.
 import { useState, type ReactNode } from "react";
 import { ChevronRight, ChevronsUpDown, Database, Files, LayoutDashboard, LayoutGrid, Pin, Plus, Radar, RotateCw, Search, Shapes, Spline, SquareTerminal, Table2, X } from "lucide-react";
@@ -39,30 +39,28 @@ export function DataSidebar(props: {
   reload(): Promise<unknown>;
 }) {
   const open = props.all?.find((w) => w.name === props.loc.workspace) ?? props.current;
-  // The dialog is the sidebar's, not the picker's: the switcher's popover closes when it opens.
   const [making, setMaking] = useState(false);
   const picker = (onPick?: () => void) => (
-    <WorkspacePicker all={props.all ?? []} more={props.more} loc={props.loc} pins={props.pins} onPick={onPick} onNew={() => setMaking(true)} />
+    <WorkspacePicker all={props.all ?? []} more={props.more} loc={props.loc} pins={props.pins} onPick={onPick} />
   );
   return (
     <>
       <NewWorkspaceDialog open={making} onOpenChange={setMaking} />
       <ListCard
         title={
-          open ? (
-            // The refresh shares the switcher's row, centred on its two lines; the card's own sits at the top.
-            <div className="flex min-w-0 items-center gap-1">
-              <WorkspaceSwitcher workspace={open} picker={picker} />
-              <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Refresh" onClick={props.reload}>
-                <RotateCw aria-hidden="true" />
-              </Button>
-            </div>
-          ) : (
-            "Workspaces"
-          )
+          // New workspace and Refresh share the title's row, centred on the switcher's two lines; the card's own
+          // actions would sit at its top.
+          <div className="flex min-w-0 items-center gap-1">
+            {open ? <WorkspaceSwitcher workspace={open} picker={picker} /> : <span className="min-w-0 flex-1 truncate">Workspaces</span>}
+            <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label="New workspace" title="New workspace" onClick={() => setMaking(true)}>
+              <Plus aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Refresh" onClick={props.reload}>
+              <RotateCw aria-hidden="true" />
+            </Button>
+          </div>
         }
         label={open ? `${open.name}: its pages and contents` : "Workspaces"}
-        onRefresh={open ? undefined : props.reload}
         loaded={Boolean(props.all)}
         error={props.error}
       >
@@ -97,10 +95,9 @@ function WorkspaceSwitcher({ workspace, picker }: { workspace: WorkspaceEntry; p
 
 /**
  * Every workspace, found by a search of their names and their tables' (searchTree), the pinned tables first, the
- * service's own folded away after them (read-only here); the + of Workspaces makes one (``onNew``). ``onPick`` runs once a link
- * is followed or the + clicked.
+ * service's own folded away after them (read-only here). ``onPick`` runs once a link in it is followed.
  */
-function WorkspacePicker(props: { all: WorkspaceEntry[]; more: boolean; loc: DataLocation; pins: Pins; onPick?(): void; onNew(): void }) {
+function WorkspacePicker(props: { all: WorkspaceEntry[]; more: boolean; loc: DataLocation; pins: Pins; onPick?(): void }) {
   const [search, setSearch] = useState("");
   // Whether the service's own are unfolded, once the admin has said; until then, while one of them is open.
   const [ownOpen, setOwnOpen] = useState<boolean | null>(null);
@@ -132,30 +129,12 @@ function WorkspacePicker(props: { all: WorkspaceEntry[]; more: boolean; loc: Dat
           ))}
         </Group>
       )}
-      <Group
-        label="Workspaces"
-        action={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-6"
-            aria-label="New workspace"
-            title="New workspace"
-            onClick={() => {
-              props.onPick?.();
-              props.onNew();
-            }}
-          >
-            <Plus aria-hidden="true" />
-          </Button>
-        }
-      >
+      <div role="group" aria-label="Workspaces" className="grid min-w-0 gap-0.5">
         {tree.map(entry)}
         {searching && !tree.length && !ownTree.length && <NoRows>No workspace or table matches “{search.trim()}”</NoRows>}
         {!searching && !tree.length && <NoRows>No workspaces yet</NoRows>}
         {props.more && <NoRows>The first page of workspaces, by name: search for the rest</NoRows>}
-      </Group>
+      </div>
       {(searching ? ownTree.length > 0 : own.length > 0) && (
         <Collapsible open={showOwn} onOpenChange={setOwnOpen} className="border-t pt-1">
           <CollapsibleTrigger

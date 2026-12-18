@@ -11303,7 +11303,7 @@ export interface components {
         };
         /**
          * VisionLanguageBatchInferenceRequest
-         * @description Answer a prompt or a chat about images (and, for models that take it, audio)
+         * @description Answer a prompt or a chat about images (and, for models that take it, audio), or read the text in them (OCR)
          */
         VisionLanguageBatchInferenceRequest: {
             /**
@@ -11359,7 +11359,7 @@ export interface components {
         };
         /**
          * VisionLanguageInferenceRequest
-         * @description Answer a prompt or a chat about images (and, for models that take it, audio)
+         * @description Answer a prompt or a chat about images (and, for models that take it, audio), or read the text in them (OCR)
          */
         VisionLanguageInferenceRequest: {
             input: components["schemas"]["VisionLanguageInput"];

@@ -556,9 +556,9 @@ define_task(
     "vision-language",
     VisionLanguageInput,
     GeneratedText,
-    "Answer a prompt or a chat about images (and, for models that take it, audio)",
+    "Answer a prompt or a chat about images (and, for models that take it, audio), or read the text in them (OCR)",
     category="vision",
-    label="Vision-language",
+    label="Vision-language / OCR",
 )
 
 

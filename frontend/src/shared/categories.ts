@@ -18,7 +18,7 @@ export interface Category {
 
 const TABS: Record<CategoryKey, Omit<Category, "key">> = {
   chat: { label: "Chat", blurb: "Chat with models and compare their replies side by side", icon: MessagesSquare },
-  vision: { label: "Vision", blurb: "Ask about an image", icon: Image },
+  vision: { label: "Vision", blurb: "Ask about an image, or read the text in it (OCR)", icon: Image },
   text: { label: "Text", blurb: "Classify text, answer questions from a passage, embed and rerank text", icon: Type },
   audio: { label: "Audio", blurb: "Transcribe speech", icon: AudioLines },
   decision: { label: "Decision", blurb: "Weigh options against questions", icon: Scale },

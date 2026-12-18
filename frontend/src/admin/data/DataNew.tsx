@@ -1,4 +1,5 @@
-// What the + of the sidebar's headings open: a dialog that makes a table (empty, or a sample's schema and rows) or
+// The dialog that makes a workspace, which the workspace picker's New workspace opens; what the + of the sidebar's
+// headings open: a dialog that makes a table (empty, or a sample's schema and rows) or
 // a bucket of files, or one that makes a relationship; for Views, a menu of a new view or dashboard.
 import { useState, type FormEvent } from "react";
 import { LayoutDashboard, Plus } from "lucide-react";
@@ -9,8 +10,65 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { Notice, Segmented, SubmitButton } from "../../shared/components";
+import { WORKSPACES } from "../../shared/keys";
 import { dataHash, NAME_INPUT, NEW_ENTRY, WORKSPACE_CHANGED } from "./data";
 import { SAMPLES, sampleTransaction, type SampleKey } from "./samples";
+
+/** Makes a workspace, with its name and a label, and opens it. */
+export function NewWorkspaceDialog(props: { open: boolean; onOpenChange(open: boolean): void }) {
+  const client = useApi();
+  const [name, setName] = useState("");
+  const [label, setLabel] = useState("");
+  const create = useAction(
+    async (event: FormEvent) => {
+      event.preventDefault();
+      return await client.post("/db", { body: { name: name.trim(), label: label.trim() || undefined } });
+    },
+    { notice: true, invalidates: [WORKSPACES] },
+  );
+  // The section opens a workspace the list names, so the new one opens once the list has loaded again.
+  const submit = async (event: FormEvent) => {
+    const made = await create.run(event);
+    if (!made) return;
+    setName("");
+    setLabel("");
+    props.onOpenChange(false);
+    location.hash = dataHash({ workspace: made.name });
+  };
+  return (
+    <Dialog
+      open={props.open}
+      onOpenChange={(next) => {
+        if (next) create.clear();
+        props.onOpenChange(next);
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>New workspace</DialogTitle>
+          <DialogDescription>A place for tables, their relationships and views. Clients write to it at /db/&lt;workspace&gt;/&lt;table&gt;.</DialogDescription>
+        </DialogHeader>
+        <form className="grid gap-3" onSubmit={submit}>
+          <Input aria-label="Name of the new workspace" placeholder="crm" {...NAME_INPUT} required autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input
+            aria-label="Label of the new workspace"
+            placeholder="Label (optional): what it holds, in words"
+            maxLength={200}
+            autoComplete="off"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+          <Notice notice={create.notice} />
+          <DialogFooter>
+            <SubmitButton busy={create.busy} icon={<Plus aria-hidden="true" />}>
+              Create workspace
+            </SubmitButton>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /** What a dialog makes: a table (a graph table, as the API makes them), a bucket, or a relationship (an empty edge type). */
 type Making = "table" | "bucket" | "edge";

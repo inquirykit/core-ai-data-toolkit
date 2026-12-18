@@ -1,20 +1,15 @@
 // The Data section's sidebar: one workspace at a time. Its name at the top opens the switcher, which finds a
 // workspace or a table by name, lists the pinned tables and the service's own workspaces, and makes a workspace.
 // Under it, the open workspace's pages (Overview, Query, Diagram), then its tables, relationships and views.
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronRight, ChevronsUpDown, Database, Files, LayoutDashboard, LayoutGrid, Pin, Plus, Radar, Search, Shapes, Spline, SquareTerminal, Table2, X } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useAction } from "../../shared/action";
-import { useApi } from "../../shared/api";
-import { Notice, SubmitButton } from "../../shared/components";
 import { fmtBytes, fmtInt, plural } from "../../shared/format";
-import { WORKSPACES } from "../../shared/keys";
 import {
   dataHash,
   isOwn,
-  NAME_INPUT,
   pageOf,
   pinnedTables,
   searchTree,
@@ -24,7 +19,7 @@ import {
   type Workspace,
   type WorkspaceEntry,
 } from "./data";
-import { NewDialog, NewViewMenu } from "./DataNew";
+import { NewDialog, NewViewMenu, NewWorkspaceDialog } from "./DataNew";
 import { type Pins } from "./DataPins";
 import { useWorkspaceViews } from "./views/DataViews";
 import { ViewIcon } from "./views/ViewDisplay";
@@ -43,17 +38,24 @@ export function DataSidebar(props: {
   reload(): Promise<unknown>;
 }) {
   const open = props.all?.find((w) => w.name === props.loc.workspace) ?? props.current;
-  const picker = (onPick?: () => void) => <WorkspacePicker all={props.all ?? []} more={props.more} loc={props.loc} pins={props.pins} onPick={onPick} />;
+  // The dialog is the sidebar's, not the picker's: the switcher's popover closes when it opens.
+  const [making, setMaking] = useState(false);
+  const picker = (onPick?: () => void) => (
+    <WorkspacePicker all={props.all ?? []} more={props.more} loc={props.loc} pins={props.pins} onPick={onPick} onNew={() => setMaking(true)} />
+  );
   return (
-    <ListCard
-      title={open ? <WorkspaceSwitcher workspace={open} picker={picker} /> : "Workspaces"}
-      label={open ? `${open.name}: its pages and contents` : "Workspaces"}
-      onRefresh={props.reload}
-      loaded={Boolean(props.all)}
-      error={props.error}
-    >
-      {open ? <WorkspaceContents workspace={open} details={props.current ?? undefined} loc={props.loc} /> : picker()}
-    </ListCard>
+    <>
+      <NewWorkspaceDialog open={making} onOpenChange={setMaking} />
+      <ListCard
+        title={open ? <WorkspaceSwitcher workspace={open} picker={picker} /> : "Workspaces"}
+        label={open ? `${open.name}: its pages and contents` : "Workspaces"}
+        onRefresh={props.reload}
+        loaded={Boolean(props.all)}
+        error={props.error}
+      >
+        {open ? <WorkspaceContents workspace={open} details={props.current ?? undefined} loc={props.loc} /> : picker()}
+      </ListCard>
+    </>
   );
 }
 
@@ -82,10 +84,10 @@ function WorkspaceSwitcher({ workspace, picker }: { workspace: WorkspaceEntry; p
 
 /**
  * Every workspace, found by a search of their names and their tables' (searchTree), the pinned tables first, the
- * service's own folded away after them (read-only here), and a form that makes one. ``onPick`` runs once a link is
- * followed or a workspace made.
+ * service's own folded away after them (read-only here), and New workspace (``onNew``). ``onPick`` runs once a link
+ * is followed or New workspace clicked.
  */
-function WorkspacePicker(props: { all: WorkspaceEntry[]; more: boolean; loc: DataLocation; pins: Pins; onPick?(): void }) {
+function WorkspacePicker(props: { all: WorkspaceEntry[]; more: boolean; loc: DataLocation; pins: Pins; onPick?(): void; onNew(): void }) {
   const [search, setSearch] = useState("");
   // Whether the service's own are unfolded, once the admin has said; until then, while one of them is open.
   const [ownOpen, setOwnOpen] = useState<boolean | null>(null);
@@ -136,7 +138,19 @@ function WorkspacePicker(props: { all: WorkspaceEntry[]; more: boolean; loc: Dat
           <CollapsibleContent className="grid gap-0.5">{ownTree.map(entry)}</CollapsibleContent>
         </Collapsible>
       )}
-      <NewWorkspace onMade={props.onPick} />
+      <div className="border-t pt-1">
+        <button
+          type="button"
+          className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          onClick={() => {
+            props.onPick?.();
+            props.onNew();
+          }}
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+          New workspace
+        </button>
+      </div>
     </div>
   );
 }
@@ -171,51 +185,6 @@ function PickerEntry({ entry, loc, searching }: { entry: TreeEntry; loc: DataLoc
         </div>
       )}
     </div>
-  );
-}
-
-/** The form at the foot of the picker that makes a workspace, and opens it. */
-function NewWorkspace({ onMade }: { onMade?(): void }) {
-  const client = useApi();
-  const [name, setName] = useState("");
-  const [label, setLabel] = useState("");
-  const create = useAction(
-    async (event: FormEvent) => {
-      event.preventDefault();
-      const made = await client.post("/db", { body: { name: name.trim(), label: label.trim() || undefined } });
-      setName("");
-      setLabel("");
-      return made;
-    },
-    { notice: true, invalidates: [WORKSPACES] },
-  );
-  // The section opens a workspace the list names, so the new one opens once the list has loaded again.
-  const submit = async (event: FormEvent) => {
-    const made = await create.run(event);
-    if (!made) return;
-    location.hash = dataHash({ workspace: made.name });
-    onMade?.();
-  };
-  return (
-    <form className="grid gap-2 border-t px-2 pt-2" onSubmit={submit}>
-      <div className="flex gap-2">
-        <Input aria-label="New workspace" placeholder="New workspace" {...NAME_INPUT} required autoComplete="off" className="h-8" value={name} onChange={(e) => setName(e.target.value)} />
-        <SubmitButton size="sm" busy={create.busy} icon={<Plus aria-hidden="true" />}>
-          Create
-        </SubmitButton>
-      </div>
-      <Input
-        aria-label="Label of the new workspace"
-        placeholder="Label (optional)"
-        title="What it holds, in words: shown beside its name"
-        maxLength={200}
-        autoComplete="off"
-        className="h-8"
-        value={label}
-        onChange={(e) => setLabel(e.target.value)}
-      />
-      <Notice notice={create.notice} />
-    </form>
   );
 }
 

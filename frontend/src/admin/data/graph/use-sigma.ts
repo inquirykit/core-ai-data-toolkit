@@ -1,12 +1,13 @@
 // The graph view's drawing (GraphView.tsx): the sigma.js instance over the
 // store's graphology graph, its reducers (what each node and edge is shown
 // as, from the latest ``Drawing``) and its events, and the ForceAtlas2 layout
-// that places the nodes. Sigma is pinned (package.json): v4 changed the API.
+// that places the nodes. Sigma is pinned (package.json): each major version
+// has changed its API.
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import FA2Layout from "graphology-layout-forceatlas2/worker";
-import Sigma from "sigma";
-import { EdgeArrowProgram, EdgeLineProgram, type EdgeProgramType } from "sigma/rendering";
+import Sigma, { DEFAULT_STYLES } from "sigma";
+import { extremityArrow } from "sigma/rendering";
 import type { EdgeDisplayData, NodeDisplayData } from "sigma/types";
 import { CANVAS, labelOf, nodeSize, type GraphNode, type SizeBy, type View } from "./graph";
 import type { DrawnGraph, EdgeAttrs, NodeAttrs } from "./graph-store";
@@ -37,7 +38,6 @@ export type GraphSigma = Sigma<NodeAttrs, EdgeAttrs>;
  */
 export function useSigma(container: RefObject<HTMLDivElement | null>, graph: DrawnGraph, drawing: Drawing, actions: SigmaActions): RefObject<GraphSigma | null> {
   const sigmaRef = useRef<GraphSigma | null>(null);
-  const hoverRef = useRef<string | null>(null);
   // Set during React's render, so the next refresh (sigma's own or the effect's below) sees the newest.
   const latest = useRef({ drawing, actions });
   latest.current = { drawing, actions };
@@ -46,117 +46,114 @@ export function useSigma(container: RefObject<HTMLDivElement | null>, graph: Dra
     const el = container.current;
     if (!el) return;
     const sigma = new Sigma<NodeAttrs, EdgeAttrs>(graph, el, {
-      allowInvalidContainer: true,
-      defaultEdgeType: "arrow",
-      // The programs are written for any attributes; they never read ours.
-      edgeProgramClasses: {
-        arrow: EdgeArrowProgram as unknown as EdgeProgramType<NodeAttrs, EdgeAttrs>,
-        line: EdgeLineProgram as unknown as EdgeProgramType<NodeAttrs, EdgeAttrs>,
+      primitives: {
+        // Dimmed nodes are drawn under the others: a layer of their own, as a zIndex changing on hover made the
+        // node under the pointer flicker.
+        depthLayers: ["edges", "topEdges", "dimNodes", "nodes", "topNodes"],
+        nodes: { label: { font: { family: "'Inter Variable', system-ui, sans-serif", weight: "500", size: 12 } } },
+        // Every relationship has a direction: an arrow at its head.
+        edges: { extremities: [extremityArrow()], defaultHead: "arrow" },
       },
-      renderEdgeLabels: false,
-      labelFont: "'Inter Variable', system-ui, sans-serif",
-      labelSize: 12,
-      labelWeight: "500",
-      labelRenderedSizeThreshold: 5,
-      edgeLabelFont: "'JetBrains Mono Variable', ui-monospace, monospace",
-      edgeLabelSize: 10,
-      zIndex: true,
-      minCameraRatio: 0.02,
-      maxCameraRatio: 10,
-      nodeReducer: (node, data): Partial<NodeDisplayData> => {
+      settings: {
+        allowInvalidContainer: true,
+        renderEdgeLabels: false,
+        // Sizes in pixels whatever the graph's extent, as nodeSize gives them.
+        itemSizesReference: "screen",
+        // The frame fits the labels too, so none at the edges is cut off.
+        autoRescaleContent: "labels",
+        // Below the smallest node (a row with no relationships, nodeSize), so every row can be labelled.
+        labelRenderedSizeThreshold: 3,
+        enableNodeDrag: true,
+        // A right click is the browser's.
+        enableCameraMouseRotation: false,
+        minCameraRatio: 0.02,
+        maxCameraRatio: 10,
+      },
+      // A hovered node's neighbors and relationships are highlighted (sigma's state, set below). Sigma reruns every
+      // item's reducer when the graph's state changes only if a style reads that state: these do, so hovering a
+      // node dims the rest.
+      styles: {
+        nodes: [DEFAULT_STYLES.nodes, { when: (_attrs, state, graphState) => away(state, graphState), then: { labelVisibility: "hidden" } }],
+        edges: [DEFAULT_STYLES.edges, { when: (_attrs, state, graphState) => away(state, graphState), then: { labelVisibility: "hidden" } }],
+      },
+      // A reducer's depth is its label's too (a style's is so by itself), or a label is drawn under the box behind it.
+      nodeReducer: (node, _data, attrs, hover, graphState): Partial<NodeDisplayData> => {
         const d = latest.current.drawing;
         const canvas = d.dark ? CANVAS.dark : CANVAS.light;
         const state = d.view.nodes.get(node) ?? "hidden";
-        if (state === "hidden") return { ...data, hidden: true };
+        if (state === "hidden") return { visibility: "hidden" };
         const row = d.nodes.get(node);
-        const hovered = hoverRef.current;
+        const label = row ? labelOf(row, d.labelField) : node;
         const res: Partial<NodeDisplayData> = {
-          ...data,
-          color: d.colorOf(data.table),
-          label: row ? labelOf(row, d.labelField) : node,
+          color: d.colorOf(attrs.table),
+          label,
+          labelColor: canvas.label,
+          backdropColor: canvas.backdrop,
           size: nodeSize(d.view.degree.get(node) ?? 0, d.sizeBy),
-          zIndex: 1,
+          depth: "nodes",
+          labelDepth: "nodes",
+          cursor: "pointer",
         };
-        const away = hovered !== null && hovered !== node && !graph.areNeighbors(hovered, node);
-        if (state === "dimmed" || away) {
+        if (state === "dimmed" || away(hover, graphState)) {
           res.color = canvas.dimNode;
-          res.label = "";
-          res.zIndex = 0;
+          res.label = null;
+          res.depth = res.labelDepth = "dimNodes";
         }
-        if (node === d.selected || node === hovered) {
+        if (node === d.selected || hover.isHovered) {
           res.highlighted = true;
-          res.forceLabel = true;
-          res.zIndex = 2;
-          res.color = d.colorOf(data.table);
-          res.label = row ? labelOf(row, d.labelField) : node;
-        } else if (hovered !== null && !away) {
-          res.forceLabel = true;
+          res.labelVisibility = "visible";
+          res.backdropVisibility = "visible";
+          res.depth = res.labelDepth = "topNodes";
+          res.color = d.colorOf(attrs.table);
+          res.label = label;
+        } else if (hover.isHighlighted) {
+          res.labelVisibility = "visible";
         }
         return res;
       },
-      edgeReducer: (edge, data): Partial<EdgeDisplayData> => {
+      edgeReducer: (edge, _data, attrs, hover, graphState): Partial<EdgeDisplayData> => {
         const d = latest.current.drawing;
         const canvas = d.dark ? CANVAS.dark : CANVAS.light;
         const state = d.view.edges.get(edge) ?? "hidden";
-        if (state === "hidden") return { ...data, hidden: true };
+        if (state === "hidden") return { visibility: "hidden" };
         const [from, to] = graph.extremities(edge);
-        const hovered = hoverRef.current;
-        const focus = hovered ?? d.selected;
-        const touches = focus !== null && (from === focus || to === focus);
-        const res: Partial<EdgeDisplayData> = { ...data, label: data.kind, color: canvas.edge, size: 1, zIndex: 0 };
-        if (state === "dimmed" || (hovered !== null && !touches)) {
+        // Those of the hovered node, or else of the selected one.
+        const touches = graphState.hasHovered ? hover.isHighlighted : d.selected !== null && (from === d.selected || to === d.selected);
+        const res: Partial<EdgeDisplayData> = { label: attrs.kind, labelColor: canvas.edgeLabel, color: canvas.edge, labelSize: 10, size: 1, depth: "edges", labelDepth: "edges" };
+        if (state === "dimmed" || away(hover, graphState)) {
           res.color = canvas.dimEdge;
-          res.label = "";
+          res.label = null;
         }
         if (touches) {
           res.color = d.colorOf(graph.getNodeAttribute(from, "table"));
           res.size = 2;
-          res.zIndex = 1;
-          res.forceLabel = d.edgeLabels;
+          res.depth = res.labelDepth = "topEdges";
+          if (d.edgeLabels) res.labelVisibility = "visible";
         }
         return res;
       },
     });
     sigmaRef.current = sigma;
 
+    const highlight = (node: string, isHighlighted: boolean) => {
+      sigma.setNodesState(graph.neighbors(node), { isHighlighted });
+      sigma.setEdgesState(graph.edges(node), { isHighlighted });
+    };
     sigma.on("clickNode", ({ node }) => latest.current.actions.select(node));
     sigma.on("doubleClickNode", ({ node, event }) => {
       event.preventSigmaDefault();
       latest.current.actions.expand(node);
     });
     sigma.on("clickStage", () => latest.current.actions.select(null));
-    sigma.on("enterNode", ({ node }) => {
-      hoverRef.current = node;
-      el.style.cursor = "pointer";
-      sigma.scheduleRefresh();
-    });
-    sigma.on("leaveNode", () => {
-      hoverRef.current = null;
-      el.style.cursor = "";
-      sigma.scheduleRefresh();
-    });
-    // Dragging a node moves it; the camera stays put meanwhile.
-    let dragged: string | null = null;
-    sigma.on("downNode", ({ node }) => {
-      dragged = node;
+    sigma.on("enterNode", ({ node }) => highlight(node, true));
+    sigma.on("leaveNode", ({ node }) => highlight(node, false));
+    // Dragging a node (sigma's own) moves it; the frame stays put meanwhile, and after, until a new graph or a fit.
+    sigma.on("nodeDragStart", () => {
       if (!sigma.getCustomBBox()) sigma.setCustomBBox(sigma.getBBox());
     });
-    sigma.on("moveBody", ({ event }) => {
-      if (!dragged) return;
-      const at = sigma.viewportToGraph(event);
-      graph.setNodeAttribute(dragged, "x", at.x);
-      graph.setNodeAttribute(dragged, "y", at.y);
-      event.preventSigmaDefault();
-      event.original.preventDefault();
-      event.original.stopPropagation();
-    });
-    const release = () => {
-      dragged = null;
-    };
-    sigma.on("upNode", release);
-    sigma.on("upStage", release);
 
-    const observer = new ResizeObserver(() => sigma.scheduleRefresh());
+    // A render fits the canvas to the container first; nothing needs indexing again.
+    const observer = new ResizeObserver(() => sigma.scheduleRender());
     observer.observe(el);
     return () => {
       observer.disconnect();
@@ -165,24 +162,23 @@ export function useSigma(container: RefObject<HTMLDivElement | null>, graph: Dra
     };
   }, [container, graph]);
 
-  // The theme's colors, and whether edge labels are drawn, are settings; everything else is in the reducers.
-  const { dark, edgeLabels } = drawing;
+  // Whether edge labels are drawn is a setting; everything else is in the reducers.
+  const { edgeLabels } = drawing;
   useEffect(() => {
-    const canvas = dark ? CANVAS.dark : CANVAS.light;
-    sigmaRef.current?.setSettings({
-      labelColor: { color: canvas.label },
-      edgeLabelColor: { color: canvas.edgeLabel },
-      defaultEdgeColor: canvas.edge,
-      renderEdgeLabels: edgeLabels,
-    });
-  }, [dark, edgeLabels]);
+    sigmaRef.current?.setSetting("renderEdgeLabels", edgeLabels);
+  }, [edgeLabels]);
   // Whenever what the reducers read has changed.
-  const { view, colorOf, labelField, sizeBy, selected } = drawing;
+  const { view, colorOf, labelField, sizeBy, selected, dark } = drawing;
   useEffect(() => {
     sigmaRef.current?.refresh();
   }, [view, colorOf, labelField, sizeBy, selected, edgeLabels, dark]);
 
   return sigmaRef;
+}
+
+/** Whether an item is away from the hovered node: something is hovered, and it is neither that nor highlighted. */
+function away(state: { isHovered: boolean; isHighlighted: boolean }, graphState: { hasHovered: boolean }): boolean {
+  return graphState.hasHovered && !state.isHovered && !state.isHighlighted;
 }
 
 /** How long the layout runs on its own after a load, by the graph's size. */

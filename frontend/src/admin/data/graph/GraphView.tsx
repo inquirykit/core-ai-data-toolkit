@@ -173,7 +173,7 @@ export default function GraphView({ workspace, startNode, data }: {
       const at = sigma?.getNodeDisplayData(key);
       if (!sigma || !at) return;
       const camera = sigma.getCamera();
-      camera.animate({ x: at.x, y: at.y, ratio: ratio ?? Math.min(camera.ratio, 0.4) }, { duration: 350 });
+      void camera.animate({ x: at.x, y: at.y, ratio: ratio ?? Math.min(camera.ratio, 0.4) }, { duration: 350 });
     },
     [sigmaRef],
   );
@@ -202,7 +202,9 @@ export default function GraphView({ workspace, startNode, data }: {
       setTypes((t) => withAll(t, loaded.edges.map((e) => e.type)));
     }
     setInfo({ outside: loaded.outside, more: loaded.more });
-    sigmaRef.current?.getCamera().animatedReset({ duration: 0 });
+    // A node dragged in the last graph held the frame still (use-sigma.ts): this one is fitted afresh.
+    sigmaRef.current?.setCustomBBox(null);
+    void sigmaRef.current?.getCamera().reset({ duration: 0 });
     startLayout(layoutMs(store.graph.order));
   }, [loaded, data, dropLayout, startLayout, rebuild, sigmaRef, store]);
 
@@ -384,10 +386,10 @@ export default function GraphView({ workspace, startNode, data }: {
             {layout.on ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
             Layout
           </Button>
-          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="Zoom in" onClick={() => sigmaRef.current?.getCamera().animatedZoom({ duration: 200 })}>
+          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="Zoom in" onClick={() => sigmaRef.current?.getCamera().zoomIn({ duration: 200 })}>
             <ZoomIn />
           </Button>
-          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="Zoom out" onClick={() => sigmaRef.current?.getCamera().animatedUnzoom({ duration: 200 })}>
+          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="Zoom out" onClick={() => sigmaRef.current?.getCamera().zoomOut({ duration: 200 })}>
             <ZoomOut />
           </Button>
           <Button
@@ -399,7 +401,7 @@ export default function GraphView({ workspace, startNode, data }: {
             title="Fit the whole graph"
             onClick={() => {
               sigmaRef.current?.setCustomBBox(null);
-              sigmaRef.current?.getCamera().animatedReset({ duration: 300 });
+              void sigmaRef.current?.getCamera().reset({ duration: 300 });
             }}
           >
             <Maximize />

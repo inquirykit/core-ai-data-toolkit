@@ -105,8 +105,8 @@ export function tableColor(index: number, dark: boolean): string {
 
 /** What the canvas draws in the theme's colors (WebGL takes hex, not the theme's CSS variables). */
 export const CANVAS = {
-  light: { label: "#18181b", edgeLabel: "#52525b", edge: "#c4c4cd", dimNode: "#e4e4ea", dimEdge: "#eeeef2" },
-  dark: { label: "#fafafa", edgeLabel: "#a1a1aa", edge: "#4b4b55", dimNode: "#2e2e36", dimEdge: "#27272d" },
+  light: { label: "#18181b", edgeLabel: "#52525b", edge: "#c4c4cd", backdrop: "#ffffff", dimNode: "#e4e4ea", dimEdge: "#eeeef2" },
+  dark: { label: "#fafafa", edgeLabel: "#a1a1aa", edge: "#4b4b55", backdrop: "#27272a", dimNode: "#2e2e36", dimEdge: "#27272d" },
 };
 
 // ----------------------------------------------------------------- rules

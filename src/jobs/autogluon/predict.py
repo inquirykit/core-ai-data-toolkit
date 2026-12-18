@@ -68,7 +68,7 @@ class PredictFile(Job):
             out.to_csv(ctx.path(PREDICTIONS_FILE), index=False)
             return PredictResult(file=PREDICTIONS_FILE, rows=len(out))
 
-        if task == "timeseries-forecast":
+        if task == "time-series-forecasting":
             from autogluon.timeseries import TimeSeriesPredictor
 
             predictor = TimeSeriesPredictor.load(path, require_version_match=False)

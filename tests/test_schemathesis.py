@@ -87,7 +87,7 @@ class ContractFake(FakeModel):
             return {"answers": {name: answer for name in request.questions}, "n_tokens": 1}
         if self.task == "tabular-prediction":
             return {"predictions": [None] * len(request.rows)}
-        if self.task == "timeseries-forecast":
+        if self.task == "time-series-forecasting":
             return {"forecast": []}
         return sample_result(self.task, request)
 

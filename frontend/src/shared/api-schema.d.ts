@@ -10394,6 +10394,110 @@ export interface components {
             value: number;
         };
         /**
+         * TimeSeriesForecastingBatchInferenceRequest
+         * @description Forecast series with a predictor trained by the autogluon-timeseries job
+         */
+        TimeSeriesForecastingBatchInferenceRequest: {
+            /**
+             * Inputs
+             * @description Run together; results come back in this order
+             */
+            inputs: components["schemas"]["ForecastInput"][];
+            /** Model Id */
+            model_id: string;
+            /**
+             * Task
+             * @constant
+             */
+            task: "time-series-forecasting";
+        };
+        /** TimeSeriesForecastingBatchInferenceResponse */
+        TimeSeriesForecastingBatchInferenceResponse: {
+            /**
+             * Backend
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
+             */
+            backend?: string | null;
+            /**
+             * Cold Start
+             * @description True when this request had to load the model first
+             * @default false
+             */
+            cold_start?: boolean;
+            /** Model Used */
+            model_used: string;
+            /** Processing Time */
+            processing_time: number;
+            /**
+             * Results
+             * @description One result per input, in the same order
+             */
+            results: components["schemas"]["ForecastOutput"][];
+            /**
+             * Revision
+             * @description The Hub commit of the weights that answered; null when they are not from the Hub cache
+             */
+            revision?: string | null;
+            /**
+             * Task
+             * @constant
+             */
+            task: "time-series-forecasting";
+            /**
+             * Trace Ids
+             * @description Each input's trace (GET /admin/traces/{id}), in order, when tracing is on
+             */
+            trace_ids?: string[];
+        };
+        /**
+         * TimeSeriesForecastingInferenceRequest
+         * @description Forecast series with a predictor trained by the autogluon-timeseries job
+         */
+        TimeSeriesForecastingInferenceRequest: {
+            input: components["schemas"]["ForecastInput"];
+            /** Model Id */
+            model_id: string;
+            /**
+             * Task
+             * @constant
+             */
+            task: "time-series-forecasting";
+        };
+        /** TimeSeriesForecastingInferenceResponse */
+        TimeSeriesForecastingInferenceResponse: {
+            /**
+             * Backend
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
+             */
+            backend?: string | null;
+            /**
+             * Cold Start
+             * @description True when this request had to load the model first
+             * @default false
+             */
+            cold_start?: boolean;
+            /** Model Used */
+            model_used: string;
+            /** Processing Time */
+            processing_time: number;
+            result: components["schemas"]["ForecastOutput"];
+            /**
+             * Revision
+             * @description The Hub commit of the weights that answered; null when they are not from the Hub cache
+             */
+            revision?: string | null;
+            /**
+             * Task
+             * @constant
+             */
+            task: "time-series-forecasting";
+            /**
+             * Trace Id
+             * @description This request's trace (GET /admin/traces/{id}), when tracing is on
+             */
+            trace_id?: string | null;
+        };
+        /**
          * Timeline
          * @description GET /admin/timeline: request metrics over a range.
          */
@@ -10424,110 +10528,6 @@ export interface components {
             p95_ms: number | null;
             /** Start */
             start: number;
-        };
-        /**
-         * TimeseriesForecastBatchInferenceRequest
-         * @description Forecast series with a predictor trained by the autogluon-timeseries job
-         */
-        TimeseriesForecastBatchInferenceRequest: {
-            /**
-             * Inputs
-             * @description Run together; results come back in this order
-             */
-            inputs: components["schemas"]["ForecastInput"][];
-            /** Model Id */
-            model_id: string;
-            /**
-             * Task
-             * @constant
-             */
-            task: "timeseries-forecast";
-        };
-        /** TimeseriesForecastBatchInferenceResponse */
-        TimeseriesForecastBatchInferenceResponse: {
-            /**
-             * Backend
-             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
-             */
-            backend?: string | null;
-            /**
-             * Cold Start
-             * @description True when this request had to load the model first
-             * @default false
-             */
-            cold_start?: boolean;
-            /** Model Used */
-            model_used: string;
-            /** Processing Time */
-            processing_time: number;
-            /**
-             * Results
-             * @description One result per input, in the same order
-             */
-            results: components["schemas"]["ForecastOutput"][];
-            /**
-             * Revision
-             * @description The Hub commit of the weights that answered; null when they are not from the Hub cache
-             */
-            revision?: string | null;
-            /**
-             * Task
-             * @constant
-             */
-            task: "timeseries-forecast";
-            /**
-             * Trace Ids
-             * @description Each input's trace (GET /admin/traces/{id}), in order, when tracing is on
-             */
-            trace_ids?: string[];
-        };
-        /**
-         * TimeseriesForecastInferenceRequest
-         * @description Forecast series with a predictor trained by the autogluon-timeseries job
-         */
-        TimeseriesForecastInferenceRequest: {
-            input: components["schemas"]["ForecastInput"];
-            /** Model Id */
-            model_id: string;
-            /**
-             * Task
-             * @constant
-             */
-            task: "timeseries-forecast";
-        };
-        /** TimeseriesForecastInferenceResponse */
-        TimeseriesForecastInferenceResponse: {
-            /**
-             * Backend
-             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
-             */
-            backend?: string | null;
-            /**
-             * Cold Start
-             * @description True when this request had to load the model first
-             * @default false
-             */
-            cold_start?: boolean;
-            /** Model Used */
-            model_used: string;
-            /** Processing Time */
-            processing_time: number;
-            result: components["schemas"]["ForecastOutput"];
-            /**
-             * Revision
-             * @description The Hub commit of the weights that answered; null when they are not from the Hub cache
-             */
-            revision?: string | null;
-            /**
-             * Task
-             * @constant
-             */
-            task: "timeseries-forecast";
-            /**
-             * Trace Id
-             * @description This request's trace (GET /admin/traces/{id}), when tracing is on
-             */
-            trace_id?: string | null;
         };
         /**
          * TimestampRetry
@@ -18225,7 +18225,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TextGenerationInferenceRequest"] | components["schemas"]["TextClassificationInferenceRequest"] | components["schemas"]["ZeroShotClassificationInferenceRequest"] | components["schemas"]["QuestionAnsweringInferenceRequest"] | components["schemas"]["TokenClassificationInferenceRequest"] | components["schemas"]["VisionLanguageInferenceRequest"] | components["schemas"]["EmbeddingInferenceRequest"] | components["schemas"]["RerankInferenceRequest"] | components["schemas"]["SpeechToTextInferenceRequest"] | components["schemas"]["DecisionInferenceRequest"] | components["schemas"]["TabularPredictionInferenceRequest"] | components["schemas"]["TimeseriesForecastInferenceRequest"] | components["schemas"]["CustomInferenceRequest"] | components["schemas"]["UntypedInferenceRequest"];
+                "application/json": components["schemas"]["TextGenerationInferenceRequest"] | components["schemas"]["TextClassificationInferenceRequest"] | components["schemas"]["ZeroShotClassificationInferenceRequest"] | components["schemas"]["QuestionAnsweringInferenceRequest"] | components["schemas"]["TokenClassificationInferenceRequest"] | components["schemas"]["VisionLanguageInferenceRequest"] | components["schemas"]["EmbeddingInferenceRequest"] | components["schemas"]["RerankInferenceRequest"] | components["schemas"]["SpeechToTextInferenceRequest"] | components["schemas"]["DecisionInferenceRequest"] | components["schemas"]["TabularPredictionInferenceRequest"] | components["schemas"]["TimeSeriesForecastingInferenceRequest"] | components["schemas"]["CustomInferenceRequest"] | components["schemas"]["UntypedInferenceRequest"];
             };
         };
         responses: {
@@ -18235,7 +18235,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TextGenerationInferenceResponse"] | components["schemas"]["TextClassificationInferenceResponse"] | components["schemas"]["ZeroShotClassificationInferenceResponse"] | components["schemas"]["QuestionAnsweringInferenceResponse"] | components["schemas"]["TokenClassificationInferenceResponse"] | components["schemas"]["VisionLanguageInferenceResponse"] | components["schemas"]["EmbeddingInferenceResponse"] | components["schemas"]["RerankInferenceResponse"] | components["schemas"]["SpeechToTextInferenceResponse"] | components["schemas"]["DecisionInferenceResponse"] | components["schemas"]["TabularPredictionInferenceResponse"] | components["schemas"]["TimeseriesForecastInferenceResponse"] | components["schemas"]["CustomInferenceResponse"] | components["schemas"]["UntypedInferenceResponse"];
+                    "application/json": components["schemas"]["TextGenerationInferenceResponse"] | components["schemas"]["TextClassificationInferenceResponse"] | components["schemas"]["ZeroShotClassificationInferenceResponse"] | components["schemas"]["QuestionAnsweringInferenceResponse"] | components["schemas"]["TokenClassificationInferenceResponse"] | components["schemas"]["VisionLanguageInferenceResponse"] | components["schemas"]["EmbeddingInferenceResponse"] | components["schemas"]["RerankInferenceResponse"] | components["schemas"]["SpeechToTextInferenceResponse"] | components["schemas"]["DecisionInferenceResponse"] | components["schemas"]["TabularPredictionInferenceResponse"] | components["schemas"]["TimeSeriesForecastingInferenceResponse"] | components["schemas"]["CustomInferenceResponse"] | components["schemas"]["UntypedInferenceResponse"];
                 };
             };
             /** @description The body or a parameter does not fit */
@@ -18267,7 +18267,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TextGenerationBatchInferenceRequest"] | components["schemas"]["TextClassificationBatchInferenceRequest"] | components["schemas"]["ZeroShotClassificationBatchInferenceRequest"] | components["schemas"]["QuestionAnsweringBatchInferenceRequest"] | components["schemas"]["TokenClassificationBatchInferenceRequest"] | components["schemas"]["VisionLanguageBatchInferenceRequest"] | components["schemas"]["EmbeddingBatchInferenceRequest"] | components["schemas"]["RerankBatchInferenceRequest"] | components["schemas"]["SpeechToTextBatchInferenceRequest"] | components["schemas"]["DecisionBatchInferenceRequest"] | components["schemas"]["TabularPredictionBatchInferenceRequest"] | components["schemas"]["TimeseriesForecastBatchInferenceRequest"] | components["schemas"]["CustomBatchInferenceRequest"] | components["schemas"]["UntypedBatchInferenceRequest"];
+                "application/json": components["schemas"]["TextGenerationBatchInferenceRequest"] | components["schemas"]["TextClassificationBatchInferenceRequest"] | components["schemas"]["ZeroShotClassificationBatchInferenceRequest"] | components["schemas"]["QuestionAnsweringBatchInferenceRequest"] | components["schemas"]["TokenClassificationBatchInferenceRequest"] | components["schemas"]["VisionLanguageBatchInferenceRequest"] | components["schemas"]["EmbeddingBatchInferenceRequest"] | components["schemas"]["RerankBatchInferenceRequest"] | components["schemas"]["SpeechToTextBatchInferenceRequest"] | components["schemas"]["DecisionBatchInferenceRequest"] | components["schemas"]["TabularPredictionBatchInferenceRequest"] | components["schemas"]["TimeSeriesForecastingBatchInferenceRequest"] | components["schemas"]["CustomBatchInferenceRequest"] | components["schemas"]["UntypedBatchInferenceRequest"];
             };
         };
         responses: {
@@ -18277,7 +18277,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TextGenerationBatchInferenceResponse"] | components["schemas"]["TextClassificationBatchInferenceResponse"] | components["schemas"]["ZeroShotClassificationBatchInferenceResponse"] | components["schemas"]["QuestionAnsweringBatchInferenceResponse"] | components["schemas"]["TokenClassificationBatchInferenceResponse"] | components["schemas"]["VisionLanguageBatchInferenceResponse"] | components["schemas"]["EmbeddingBatchInferenceResponse"] | components["schemas"]["RerankBatchInferenceResponse"] | components["schemas"]["SpeechToTextBatchInferenceResponse"] | components["schemas"]["DecisionBatchInferenceResponse"] | components["schemas"]["TabularPredictionBatchInferenceResponse"] | components["schemas"]["TimeseriesForecastBatchInferenceResponse"] | components["schemas"]["CustomBatchInferenceResponse"] | components["schemas"]["UntypedBatchInferenceResponse"];
+                    "application/json": components["schemas"]["TextGenerationBatchInferenceResponse"] | components["schemas"]["TextClassificationBatchInferenceResponse"] | components["schemas"]["ZeroShotClassificationBatchInferenceResponse"] | components["schemas"]["QuestionAnsweringBatchInferenceResponse"] | components["schemas"]["TokenClassificationBatchInferenceResponse"] | components["schemas"]["VisionLanguageBatchInferenceResponse"] | components["schemas"]["EmbeddingBatchInferenceResponse"] | components["schemas"]["RerankBatchInferenceResponse"] | components["schemas"]["SpeechToTextBatchInferenceResponse"] | components["schemas"]["DecisionBatchInferenceResponse"] | components["schemas"]["TabularPredictionBatchInferenceResponse"] | components["schemas"]["TimeSeriesForecastingBatchInferenceResponse"] | components["schemas"]["CustomBatchInferenceResponse"] | components["schemas"]["UntypedBatchInferenceResponse"];
                 };
             };
             /** @description The body or a parameter does not fit */

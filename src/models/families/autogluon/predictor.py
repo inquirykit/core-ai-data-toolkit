@@ -74,7 +74,7 @@ class ForecastOutput(TaskOutput):
 define_task("tabular-prediction", TabularPredictionInput, PredictionOutput,
             "Predict a column of a table with a predictor trained by the autogluon-tabular job",
             category="tabular", label="Tabular prediction")
-define_task("timeseries-forecast", ForecastInput, ForecastOutput,
+define_task("time-series-forecasting", ForecastInput, ForecastOutput,
             "Forecast series with a predictor trained by the autogluon-timeseries job",
             category="tabular", label="Time-series forecast")
 
@@ -85,7 +85,7 @@ def _size(path: Path) -> int:
 
 
 @register(task="tabular-prediction", match=f"{MODEL_ID_PREFIX}*")
-@register(task="timeseries-forecast", match=f"{MODEL_ID_PREFIX}*")
+@register(task="time-series-forecasting", match=f"{MODEL_ID_PREFIX}*")
 class AutoGluonPredictor(BaseModel):
     """A trained AutoGluon predictor, answered by a process in the autogluon environment."""
 

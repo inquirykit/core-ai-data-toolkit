@@ -98,7 +98,7 @@ Cancelling a running job sends SIGTERM to its whole process group (then SIGKILL 
 | Job | Does | Key params | Then serve it as task |
 |---|---|---|---|
 | `autogluon-tabular` | trains a `TabularPredictor` | `train_file`, `label`, `name`, `presets`, `time_limit`, `test_file` or `test_share`, `ignored_columns`, `hyperparameters` | `tabular-prediction` |
-| `autogluon-timeseries` | trains a `TimeSeriesPredictor` (incl. Chronos) | `train_file` (long format), `prediction_length`, `target`, `timestamp_column`, `id_column` (unset: one series), `name`, `known_covariates`, `presets` | `timeseries-forecast` |
+| `autogluon-timeseries` | trains a `TimeSeriesPredictor` (incl. Chronos) | `train_file` (long format), `prediction_length`, `target`, `timestamp_column`, `id_column` (unset: one series), `name`, `known_covariates`, `presets` | `time-series-forecasting` |
 | `autogluon-predict` | predicts a file with a trained predictor | `predictor` (the training job's ID), `data_file`, `known_covariates_file` | (writes `predictions.csv` or `forecast.csv`) |
 
 Tables can be CSV (its delimiter guessed), TSV, JSON Lines, JSON or Parquet, read as core/datafiles.py says. Each training job writes the predictor to `predictor/`, `leaderboard.csv` and `report.json`, and its result has the `model_id` to serve it with, `autogluon:<job id>`, and whether its metric is an error (`lower_is_better`: AutoGluon reports RMSE, log loss or WQL negated, so every score is higher-is-better). The result stays small, since it is kept on the job's row and posted to the webhooks; `report.json` holds what the pages draw:

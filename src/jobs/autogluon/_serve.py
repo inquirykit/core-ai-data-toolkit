@@ -63,7 +63,7 @@ def load(workdir: Path) -> Callable[[dict[str, Any]], dict[str, Any]]:
         from autogluon.tabular import TabularPredictor
 
         return tabular(TabularPredictor.load(path, require_py_version_match=False))
-    if task == "timeseries-forecast":
+    if task == "time-series-forecasting":
         from autogluon.timeseries import TimeSeriesPredictor
 
         return timeseries(TimeSeriesPredictor.load(path, require_version_match=False), params)

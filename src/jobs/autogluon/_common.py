@@ -27,7 +27,7 @@ from jobs import JobContext, JobResult
 # models/families/autogluon/predictor.py, which has its own copy of these, as neither side imports the other:
 # tests/test_trained_models.py ties them.
 MODEL_ID_PREFIX = "autogluon:"
-TABULAR_TASK, TIMESERIES_TASK = "tabular-prediction", "timeseries-forecast"
+TABULAR_TASK, TIMESERIES_TASK = "tabular-prediction", "time-series-forecasting"
 PREDICTOR_DIR = "predictor"
 REPORT_FILE = "report.json"
 FORECAST_FILE = "forecast.csv"

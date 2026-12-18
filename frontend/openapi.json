@@ -15732,6 +15732,208 @@
         "title": "Threshold",
         "type": "object"
       },
+      "TimeSeriesForecastingBatchInferenceRequest": {
+        "additionalProperties": false,
+        "description": "Forecast series with a predictor trained by the autogluon-timeseries job",
+        "properties": {
+          "inputs": {
+            "description": "Run together; results come back in this order",
+            "items": {
+              "$ref": "#/components/schemas/ForecastInput"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "task": {
+            "const": "time-series-forecasting",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "task",
+          "inputs"
+        ],
+        "title": "TimeSeriesForecastingBatchInferenceRequest",
+        "type": "object"
+      },
+      "TimeSeriesForecastingBatchInferenceResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
+            "title": "Backend"
+          },
+          "cold_start": {
+            "default": false,
+            "description": "True when this request had to load the model first",
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "processing_time": {
+            "title": "Processing Time",
+            "type": "number"
+          },
+          "results": {
+            "description": "One result per input, in the same order",
+            "items": {
+              "$ref": "#/components/schemas/ForecastOutput"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
+            "title": "Revision"
+          },
+          "task": {
+            "const": "time-series-forecasting",
+            "title": "Task",
+            "type": "string"
+          },
+          "trace_ids": {
+            "description": "Each input's trace (GET /admin/traces/{id}), in order, when tracing is on",
+            "items": {
+              "type": "string"
+            },
+            "title": "Trace Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task",
+          "model_used",
+          "processing_time",
+          "results"
+        ],
+        "title": "TimeSeriesForecastingBatchInferenceResponse",
+        "type": "object"
+      },
+      "TimeSeriesForecastingInferenceRequest": {
+        "additionalProperties": false,
+        "description": "Forecast series with a predictor trained by the autogluon-timeseries job",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/ForecastInput"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "task": {
+            "const": "time-series-forecasting",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "task",
+          "input"
+        ],
+        "title": "TimeSeriesForecastingInferenceRequest",
+        "type": "object"
+      },
+      "TimeSeriesForecastingInferenceResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
+            "title": "Backend"
+          },
+          "cold_start": {
+            "default": false,
+            "description": "True when this request had to load the model first",
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "processing_time": {
+            "title": "Processing Time",
+            "type": "number"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ForecastOutput"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
+            "title": "Revision"
+          },
+          "task": {
+            "const": "time-series-forecasting",
+            "title": "Task",
+            "type": "string"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This request's trace (GET /admin/traces/{id}), when tracing is on",
+            "title": "Trace Id"
+          }
+        },
+        "required": [
+          "task",
+          "model_used",
+          "processing_time",
+          "result"
+        ],
+        "title": "TimeSeriesForecastingInferenceResponse",
+        "type": "object"
+      },
       "Timeline": {
         "description": "GET /admin/timeline: request metrics over a range.",
         "properties": {
@@ -15826,208 +16028,6 @@
           "p95_ms"
         ],
         "title": "TimelinePoint",
-        "type": "object"
-      },
-      "TimeseriesForecastBatchInferenceRequest": {
-        "additionalProperties": false,
-        "description": "Forecast series with a predictor trained by the autogluon-timeseries job",
-        "properties": {
-          "inputs": {
-            "description": "Run together; results come back in this order",
-            "items": {
-              "$ref": "#/components/schemas/ForecastInput"
-            },
-            "maxItems": 256,
-            "minItems": 1,
-            "title": "Inputs",
-            "type": "array"
-          },
-          "model_id": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Model Id",
-            "type": "string"
-          },
-          "task": {
-            "const": "timeseries-forecast",
-            "title": "Task",
-            "type": "string"
-          }
-        },
-        "required": [
-          "model_id",
-          "task",
-          "inputs"
-        ],
-        "title": "TimeseriesForecastBatchInferenceRequest",
-        "type": "object"
-      },
-      "TimeseriesForecastBatchInferenceResponse": {
-        "properties": {
-          "backend": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
-            "title": "Backend"
-          },
-          "cold_start": {
-            "default": false,
-            "description": "True when this request had to load the model first",
-            "title": "Cold Start",
-            "type": "boolean"
-          },
-          "model_used": {
-            "title": "Model Used",
-            "type": "string"
-          },
-          "processing_time": {
-            "title": "Processing Time",
-            "type": "number"
-          },
-          "results": {
-            "description": "One result per input, in the same order",
-            "items": {
-              "$ref": "#/components/schemas/ForecastOutput"
-            },
-            "title": "Results",
-            "type": "array"
-          },
-          "revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
-            "title": "Revision"
-          },
-          "task": {
-            "const": "timeseries-forecast",
-            "title": "Task",
-            "type": "string"
-          },
-          "trace_ids": {
-            "description": "Each input's trace (GET /admin/traces/{id}), in order, when tracing is on",
-            "items": {
-              "type": "string"
-            },
-            "title": "Trace Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "task",
-          "model_used",
-          "processing_time",
-          "results"
-        ],
-        "title": "TimeseriesForecastBatchInferenceResponse",
-        "type": "object"
-      },
-      "TimeseriesForecastInferenceRequest": {
-        "additionalProperties": false,
-        "description": "Forecast series with a predictor trained by the autogluon-timeseries job",
-        "properties": {
-          "input": {
-            "$ref": "#/components/schemas/ForecastInput"
-          },
-          "model_id": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Model Id",
-            "type": "string"
-          },
-          "task": {
-            "const": "timeseries-forecast",
-            "title": "Task",
-            "type": "string"
-          }
-        },
-        "required": [
-          "model_id",
-          "task",
-          "input"
-        ],
-        "title": "TimeseriesForecastInferenceRequest",
-        "type": "object"
-      },
-      "TimeseriesForecastInferenceResponse": {
-        "properties": {
-          "backend": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
-            "title": "Backend"
-          },
-          "cold_start": {
-            "default": false,
-            "description": "True when this request had to load the model first",
-            "title": "Cold Start",
-            "type": "boolean"
-          },
-          "model_used": {
-            "title": "Model Used",
-            "type": "string"
-          },
-          "processing_time": {
-            "title": "Processing Time",
-            "type": "number"
-          },
-          "result": {
-            "$ref": "#/components/schemas/ForecastOutput"
-          },
-          "revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
-            "title": "Revision"
-          },
-          "task": {
-            "const": "timeseries-forecast",
-            "title": "Task",
-            "type": "string"
-          },
-          "trace_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "This request's trace (GET /admin/traces/{id}), when tracing is on",
-            "title": "Trace Id"
-          }
-        },
-        "required": [
-          "task",
-          "model_used",
-          "processing_time",
-          "result"
-        ],
-        "title": "TimeseriesForecastInferenceResponse",
         "type": "object"
       },
       "TimestampRetry": {
@@ -17054,7 +17054,7 @@
                 "tabular-prediction",
                 "text-classification",
                 "text-generation",
-                "timeseries-forecast",
+                "time-series-forecasting",
                 "token-classification",
                 "vision-language",
                 "zero-shot-classification"
@@ -17132,7 +17132,7 @@
                 "tabular-prediction",
                 "text-classification",
                 "text-generation",
-                "timeseries-forecast",
+                "time-series-forecasting",
                 "token-classification",
                 "vision-language",
                 "zero-shot-classification"
@@ -17185,7 +17185,7 @@
                 "tabular-prediction",
                 "text-classification",
                 "text-generation",
-                "timeseries-forecast",
+                "time-series-forecasting",
                 "token-classification",
                 "vision-language",
                 "zero-shot-classification"
@@ -17260,7 +17260,7 @@
                 "tabular-prediction",
                 "text-classification",
                 "text-generation",
-                "timeseries-forecast",
+                "time-series-forecasting",
                 "token-classification",
                 "vision-language",
                 "zero-shot-classification"
@@ -31080,7 +31080,7 @@
                     "$ref": "#/components/schemas/TabularPredictionInferenceRequest"
                   },
                   {
-                    "$ref": "#/components/schemas/TimeseriesForecastInferenceRequest"
+                    "$ref": "#/components/schemas/TimeSeriesForecastingInferenceRequest"
                   },
                   {
                     "$ref": "#/components/schemas/CustomInferenceRequest"
@@ -31135,7 +31135,7 @@
                       "$ref": "#/components/schemas/TabularPredictionInferenceResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/TimeseriesForecastInferenceResponse"
+                      "$ref": "#/components/schemas/TimeSeriesForecastingInferenceResponse"
                     },
                     {
                       "$ref": "#/components/schemas/CustomInferenceResponse"
@@ -31225,7 +31225,7 @@
                     "$ref": "#/components/schemas/TabularPredictionBatchInferenceRequest"
                   },
                   {
-                    "$ref": "#/components/schemas/TimeseriesForecastBatchInferenceRequest"
+                    "$ref": "#/components/schemas/TimeSeriesForecastingBatchInferenceRequest"
                   },
                   {
                     "$ref": "#/components/schemas/CustomBatchInferenceRequest"
@@ -31280,7 +31280,7 @@
                       "$ref": "#/components/schemas/TabularPredictionBatchInferenceResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/TimeseriesForecastBatchInferenceResponse"
+                      "$ref": "#/components/schemas/TimeSeriesForecastingBatchInferenceResponse"
                     },
                     {
                       "$ref": "#/components/schemas/CustomBatchInferenceResponse"

@@ -17,7 +17,7 @@ history with their forecast, for the pages' chart; a predictor with known
 covariates cannot forecast without their future values, so it skips that.
 
 The predictor is served afterwards as model ID "autogluon:<job id>" for the
-timeseries-forecast task.
+time-series-forecasting task.
 """
 
 import time

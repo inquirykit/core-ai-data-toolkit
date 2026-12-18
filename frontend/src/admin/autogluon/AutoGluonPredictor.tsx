@@ -403,7 +403,7 @@ function ElsewhereCard({ predictor, report }: { predictor: Predictor; report: Re
       [ts]: h.t.replace("T00:00:00", ""),
       [target]: h.y,
     }));
-    return curlFor(location.origin, modelId, "timeseries-forecast", { rows });
+    return curlFor(location.origin, modelId, "time-series-forecasting", { rows });
   }, [predictor, report, modelId, p]);
   return (
     <Card className="gap-4">

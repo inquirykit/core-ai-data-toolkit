@@ -76,7 +76,7 @@ ai_toolkit/
 | `decision` | vegaml (`vega-0.8b`, `vega-4b`), Strands Decider (`StrandsAgents/strands-decider-*`) | `state` or `image`, `questions` → `answers`, `n_tokens` | `/v1/decisions`, `/inference` |
 | `custom` | `custom:*` echo example | `text` → `text` | `/inference` |
 | `tabular-prediction` | `autogluon:<job id>` from the `autogluon-tabular` job | `rows` (+ `probabilities`) → `predictions`, `probabilities` | `/inference` |
-| `timeseries-forecast` | `autogluon:<job id>` from the `autogluon-timeseries` job | `rows` (history), `known_covariates` → `forecast` | `/inference` |
+| `time-series-forecasting` | `autogluon:<job id>` from the `autogluon-timeseries` job | `rows` (history), `known_covariates` → `forecast` | `/inference` |
 
 A task exists as soon as a model file registers for it.
 

@@ -529,7 +529,7 @@ def test_a_trained_predictor_is_served_through_inference(client, predictor):
 
 def test_predictor_ids_and_tasks_are_checked(client, predictor):
     model_id = predictor()
-    assert infer(client, model_id, "timeseries-forecast", rows=[{"item_id": "a"}]).status_code == 400
+    assert infer(client, model_id, "time-series-forecasting", rows=[{"item_id": "a"}]).status_code == 400
     unknown = infer(client, "autogluon:00000000ffff", "tabular-prediction", rows=[{"x": 1}])
     assert unknown.status_code == 400 and "no trained predictor" in unknown.text  # told, with DEBUG off too
     assert infer(client, model_id, "tabular-prediction", rows=[]).status_code == 422
@@ -655,24 +655,24 @@ def test_a_job_whose_model_an_entry_serves_is_not_deleted(client):
 
 def test_trained_models_are_listed_under_their_task_with_their_name(client, predictor, trained, monkeypatch, request):
     tabular = predictor(name="Churn")
-    forecaster = predictor("timeseries-forecast", id_column="item_id", timestamp_column="timestamp")
+    forecaster = predictor("time-series-forecasting", id_column="item_id", timestamp_column="timestamp")
     # A job that failed or is still running has no result.json: nothing to serve, nothing listed.
     unfinished = Path(Config.JOBS_DIR) / ("ef" * 8)
     (unfinished / "predictor").mkdir(parents=True, exist_ok=True)
     request.addfinalizer(lambda: shutil.rmtree(unfinished))
 
     listed = client.get("/models/list").json()
-    assert tabular in listed["tabular-prediction"] and forecaster in listed["timeseries-forecast"]
-    assert tabular not in listed["timeseries-forecast"] and trained in listed["text-classification"]
+    assert tabular in listed["tabular-prediction"] and forecaster in listed["time-series-forecasting"]
+    assert tabular not in listed["time-series-forecasting"] and trained in listed["text-classification"]
     assert "autogluon:" + "ef" * 8 not in str(listed)
     catalog = {t["task"]: t for t in client.get("/models/catalog").json()["tasks"]}
     card = next(m for m in catalog["tabular-prediction"]["models"] if m["id"] == tabular)
     assert card["description"] == "Churn" and card["served_by"] == "AutoGluonPredictor"
-    unnamed = next(m for m in catalog["timeseries-forecast"]["models"] if m["id"] == forecaster)
+    unnamed = next(m for m in catalog["time-series-forecasting"]["models"] if m["id"] == forecaster)
     assert unnamed["description"] == "Trained on churn.csv"
     # Each serves its one task, which a bare ID in PRELOAD_MODELS loads under.
     assert registry.claimed_tasks(tabular) == ["tabular-prediction"]
-    assert registry.claimed_tasks(forecaster) == ["timeseries-forecast"]
+    assert registry.claimed_tasks(forecaster) == ["time-series-forecasting"]
 
     # The operator chose them: they stay listed under an allow-list that does not name them.
     monkeypatch.setattr(Config, "ALLOWED_MODELS", ["gpt2"])
@@ -683,14 +683,15 @@ def test_trained_models_are_listed_under_their_task_with_their_name(client, pred
 
 
 def test_forecasts_follow_their_contract(client, predictor):
-    model_id = predictor("timeseries-forecast", id_column="item_id", timestamp_column="timestamp")
-    response = infer(client, model_id, "timeseries-forecast", rows=[{"item_id": "a", "timestamp": "2026-01-01", "target": 1}])
+    model_id = predictor("time-series-forecasting", id_column="item_id", timestamp_column="timestamp")
+    response = infer(client, model_id, "time-series-forecasting",
+                     rows=[{"item_id": "a", "timestamp": "2026-01-01", "target": 1}])
     assert response.status_code == 200, response.text
     assert response.json()["result"] == {"forecast": [{"item_id": "a", "timestamp": "2026-01-02", "mean": 1.0}]}
 
     # Trained on one series (no ID column): its history is rows of time and value alone.
-    one = predictor("timeseries-forecast", timestamp_column="timestamp")
-    response = infer(client, one, "timeseries-forecast", rows=[{"timestamp": "2026-01-01", "target": 1}])
+    one = predictor("time-series-forecasting", timestamp_column="timestamp")
+    response = infer(client, one, "time-series-forecasting", rows=[{"timestamp": "2026-01-01", "target": 1}])
     assert response.status_code == 200, response.text
     assert response.json()["result"] == {"forecast": [{"timestamp": "2026-01-02", "mean": 1.0}]}
 

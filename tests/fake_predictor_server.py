@@ -29,7 +29,7 @@ def main(argv):
         if any("crash" in row for row in rows):
             os._exit(3)
         time.sleep(max((row.get("sleep", 0) for row in rows), default=0))
-        if task == "timeseries-forecast":
+        if task == "time-series-forecasting":
             # Keyed as the training file was: by its ID column, or by time alone for one series.
             key = {id_column: rows[0][id_column]} if id_column else {}
             emit(result={"forecast": [{**key, "timestamp": "2026-01-02", "mean": 1.0}]})

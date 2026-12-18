@@ -1,8 +1,9 @@
 // What the menu (shared/Shell.tsx) shows live on /admin: the loaded models
 // beside Running, the traffic beside Activity & logs, the active jobs beside
-// Jobs, and the server's uptime and model memory at the bottom. From the
-// stats AdminApp polls, and the jobs queued or running on the queue.
-import type { ReactNode } from "react";
+// Jobs, the alerts firing or unreadable beside Alerts, and the server's uptime
+// and model memory at the bottom. From the stats AdminApp polls, the jobs
+// queued or running on the queue, and the alert rules.
+import type { CSSProperties, ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import type { ApiClient } from "../shared/api";
@@ -12,14 +13,30 @@ import type { MenuBadges } from "../shared/Shell";
 import type { Stats, Task } from "../shared/types";
 import { requestsPerBucket, sparkline } from "./menu-status";
 import { poll } from "../shared/query";
-import { pollInterval } from "../shared/tasks";
+import { POLL_IDLE_MS, pollInterval } from "../shared/tasks";
+import type { AlertRule } from "./alerts/alerts";
+
+/** The alerts firing, else those whose measure the last check could not read, in red or amber; who hears is said. */
+function AlertCount({ rules, heard }: { rules: AlertRule[]; heard: boolean }) {
+  const firing = rules.filter((r) => r.state === "firing").length;
+  const blind = rules.filter((r) => r.enabled && r.error).length;
+  if (!firing && !blind) return null;
+  const said = [firing && `${plural(firing, "alert", "alerts")} firing`, blind && `${plural(blind, "alert", "alerts")} cannot be read`];
+  if (firing && !heard) said.push("nobody hears them: no webhook names alert.fired");
+  const title = said.filter(Boolean).join(" · ");
+  return firing ? <Count n={firing} title={title} hue="var(--critical)" /> : <Count n={blind} title={title} hue="var(--warning)" />;
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** A small count beside a menu item, in the item's hue. */
-function Count({ n, title }: { n: number; title: string }) {
+/** A small count beside a menu item, in the item's hue or ``hue``. */
+function Count({ n, title, hue }: { n: number; title: string; hue?: string }) {
   return (
-    <span title={title} className="nav-count grid h-[18px] min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums">
+    <span
+      title={title}
+      style={hue ? ({ "--hue": hue } as CSSProperties) : undefined}
+      className="nav-count grid h-[18px] min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums"
+    >
       {n}
     </span>
   );
@@ -92,6 +109,8 @@ export function useMenuStatus(client: ApiClient, stats: Stats | null, statsError
     ...poll((d?: { tasks: Task[] }) => pollInterval(d?.tasks ?? null)),
     enabled: live,
   }).data;
+  // The Alerts section's own query, so a save there shows here at once.
+  const alerts = client.useQuery("get", "/admin/alerts", undefined, { ...poll(POLL_IDLE_MS), enabled: live }).data;
   if (!live || !stats) return { badges: {}, status: null };
   const loaded = stats.cache.cache_size;
   return {
@@ -104,6 +123,7 @@ export function useMenuStatus(client: ApiClient, stats: Stats | null, statsError
           <Count n={active} title={`${plural(active, "job", "jobs")} queued or running`} />
         </>
       ),
+      alerts: alerts && <AlertCount rules={alerts.rules} heard={alerts.heard} />,
     },
     status: <Health stats={stats} error={statsError} />,
   };

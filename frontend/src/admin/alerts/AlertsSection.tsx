@@ -51,13 +51,16 @@ export function AlertsSection() {
 
   return (
     <MasterDetail list={<RulesCard rules={data?.rules ?? null} measures={data?.measures ?? []} loc={loc} error={errorText(query.error)} reload={query.refetch} />}>
-      {data && !data.heard && data.rules.length > 0 && (
-        <p role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-          Nobody hears these alerts: no <code>WEBHOOK_URLS</code> are set and no webhook endpoint names <code>alert.fired</code>. A rule that fires
-          only shows here. Add an endpoint in Jobs, under Webhooks.
-        </p>
-      )}
-      {view}
+      {/* One child: the right column. */}
+      <div className="min-w-0">
+        {data && !data.heard && data.rules.length > 0 && (
+          <p role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+            Nobody hears these alerts: no <code>WEBHOOK_URLS</code> are set and no webhook endpoint names <code>alert.fired</code>. A rule that fires
+            only shows here. Add an endpoint in Jobs, under Webhooks.
+          </p>
+        )}
+        {view}
+      </div>
     </MasterDetail>
   );
 }

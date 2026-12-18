@@ -33,7 +33,7 @@ from typing import Any, Literal, get_args
 from collections.abc import Iterable
 
 from core.errors import NotFound
-from db import Database, QueuedStore, Where, on_pool
+from db import Database, QueuedStore, Where, on_long_pool, on_pool
 from db.tables import split_words, words_held
 from models.capture import GOOD_FEEDBACK, as_map, compact, input_text, output_text, storable, text_of
 from models.events import RequestStatus
@@ -373,7 +373,8 @@ class MonitoringStore(QueuedStore):
         return super()._prune() + traces + feedback + self._delete_older(HOUR, "hour", now - kept_days * 86400)
 
     # --------------------------------------------------------------- reading
-    @on_pool
+    # A long window over a busy request log can take a second (60M rows, 7 days): not on the short calls' pool.
+    @on_long_pool
     def window(self, since: float, until: float, model_id: str | None = None,
                task: str | None = None) -> dict[str, Any]:
         """The requests between ``since`` and ``until``, of one model and task when given: how many, how many failed

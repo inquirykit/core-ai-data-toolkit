@@ -10,11 +10,13 @@
 // files (DataBucket.tsx) instead, with no row editor, schema or search.
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, LoaderCircle, Network, Plus, RotateCw, Search, SquareTerminal, X } from "lucide-react";
+import { Download, Ellipsis, LoaderCircle, Network, Pin, Plus, RotateCw, Search, SquareTerminal, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { useAction } from "../../../shared/action";
 import { useApi, queryString } from "../../../shared/api";
 import { downloadResponse } from "../../../shared/browser";
@@ -27,7 +29,7 @@ import { EXPORTS, type ExportFormat } from "./imports";
 import { ImportButton, TableImports } from "./TableImport";
 import { BucketFiles } from "../buckets/DataBucket";
 import { NearestRows, NearestSearch } from "./DataNearest";
-import { PinToggle, type Pins } from "../DataPins";
+import { type Pins } from "../DataPins";
 import { FilterChips, FilterForm } from "../DataFilters";
 import { useRefCells } from "../DataRefs";
 import { RowEditor } from "../DataRowEditor";
@@ -116,34 +118,12 @@ export function TableBrowser(props: {
           {bucket && <BucketBadge />}
           {info && !graph && !keeper && !bucket && <NoRelationships />}
         </CardDescription>
-        <CardAction className="flex flex-wrap justify-end gap-2">
-          {/* Pinned, it is listed first in the sidebar; a table nothing is written to yet is not listed. */}
-          {info && <PinToggle pins={props.pins} workspace={workspace} table={table} text />}
-          {graph ? (
-            <a
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={dataHash({ workspace, graph: true, startTable: table })}
-              title="Open the Graph query with this table's rows and their relationships"
-            >
-              <Network className="text-query-graph" aria-hidden="true" />
-              Graph query
-            </a>
-          ) : (
-            <a
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={dataHash({ workspace, query: true, startTable: table })}
-              title="Open the SQL query with this table's rows"
-            >
-              <SquareTerminal className="text-query-sql" aria-hidden="true" />
-              SQL query
-            </a>
-          )}
-          <Button type="button" variant="outline" size="sm" onClick={refresh}>
-            <RotateCw aria-hidden="true" />
-            Refresh
-          </Button>
+        <CardAction className="flex gap-2">
+          {/* A table nothing is written to yet is not listed, so it cannot be pinned. */}
+          <TableMenu workspace={workspace} table={table} graph={graph} pins={info ? props.pins : undefined} refresh={refresh} />
           {info && !readOnly && (
             <ConfirmButton
+              iconOnly
               label="Drop table"
               title={`Drop ${workspace}/${table}?`}
               body={
@@ -393,5 +373,41 @@ function SearchForm(props: { fields: string[]; search: string; onSearch(search: 
         </Button>
       )}
     </form>
+  );
+}
+
+/**
+ * The table's ⋯ menu: pin it (in this browser: the workspace switcher lists it), open it in the Query page (Graph for
+ * a graph table, with its relationships), and load it again.
+ */
+function TableMenu(props: { workspace: string; table: string; graph: boolean; pins?: Pins; refresh(): void }) {
+  const { workspace, table, pins } = props;
+  const pinned = pins?.has(workspace, table) ?? false;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="icon-sm" aria-label="More" title="More">
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {pins && (
+          <DropdownMenuItem onSelect={() => pins.toggle(workspace, table)} title="Pinned tables are listed first in the workspace switcher, in this browser">
+            <Pin className={cn(pinned && "fill-current")} aria-hidden="true" />
+            {pinned ? "Unpin" : "Pin"}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem asChild>
+          <a href={dataHash(props.graph ? { workspace, graph: true, startTable: table } : { workspace, query: true, startTable: table })}>
+            {props.graph ? <Network aria-hidden="true" /> : <SquareTerminal aria-hidden="true" />}
+            Open in query
+          </a>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={props.refresh}>
+          <RotateCw aria-hidden="true" />
+          Refresh
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

@@ -1777,17 +1777,20 @@ curl localhost:8000/db/crm/_query -H 'Content-Type: application/json' -d '{
 
 **In the dashboard.** The Data section uses everyday words, as Access and
 Notion do: tables, and **relationships** for edge types (their edges are
-relationships too, as in Neo4j). The list on the left shows each
-workspace with its label, and under the open one its **SQL query**, then its
-contents in groups: **Tables**, **Graph**, which holds the **Graph
-query** and the relationships, **Vectors**, the tables with a vector
-field, **Buckets**, the tables of files, and **Views**, its views and
-dashboards ([below](#views-and-dashboards-saved-reads-a-client-runs)). The service's own data comes last, folded
-away under **The service's own**, browsable but read-only. A kept table is
-browsable but read-only too, marked with a lock and what keeps it. A workspace's
-page shows its label, which the pencil beside it changes, lists its
-**Tables** (and **Vectors** and **Buckets**) and its **Relationships**, and its
-**New** form makes a table, a relationship or a bucket; a plain table, which
+relationships too, as in Neo4j). The list on the left shows one workspace
+at a time. Its name at the top opens the switcher, which finds a workspace
+or a table by name (`app/peo` looks for tables like `peo` in workspaces like
+`app`), lists the pinned tables first, folds the service's own data away
+under **The service's own** (browsable but read-only), and makes a
+workspace. Under it come the workspace's pages, **Overview**, **Query** and
+**Diagram**, then its **Tables** (an icon tells a table with a vector field
+and a bucket of files apart), **Relationships** and **Views**
+([below](#views-and-dashboards-saved-reads-a-client-runs)), each with a
+**+** that makes one: a table, empty or from a sample, or a bucket; a
+relationship; a view or a dashboard. A kept table is browsable but
+read-only too, marked on the Overview with a lock and what keeps it. The
+Overview shows the workspace's label, which the pencil beside it changes,
+and lists its tables, relationships and views; a plain table, which
 relationships cannot join, is marked so. A bucket's page lists its files
 (name, size, type, when, the start of its hash, when it was copied to the
 remote) and uploads, downloads and deletes them; several files can be picked
@@ -1805,25 +1808,25 @@ rows, words for its full-text fields, a **Hybrid** switch when it has them,
 and a rerank model; the rows found are listed with their distance, and the
 score of a hybrid or reranked search. A table's page
 has its rows filtered by field = value and sorted as the list route does
-(any other condition is the **SQL query**'s, a button away); a graph table's
+(any other condition is the **Query** page's: **Open in query** in the table's ⋯ menu); a graph table's
 row opens with its relationships listed, each linked to its type and to the row at the other
 end. A relationship's page lists its edges (from, to and their properties)
 filtered by a condition on its columns (`from_id = 'ann'`,
 `props->>'since' >= '2020'`), and names the tables it joins
 (`people → companies`). The graph itself is drawn in one place, the
-**Graph query**; the table, relationship and row pages each open it at
+**Query** page in its **Graph** mode; the table, relationship and row pages each open it at
 what they show.
 
 **Querying graph data.** The quick reads above cover most needs: a row's
 edges, its neighbors with the edge each is reached by, and a breadth-first
 traversal that reports how far each row is. For anything else, `_query`
 takes a query over plain and graph tables alike; the dashboard's Data
-section has two query pages per workspace, **SQL query** over every table
-and **Graph query**, whose relationships (rows of `_edges`) are drawn, each
-with example queries, the workspace's names a click away, and the result as
+section has a **Query** page per workspace in two modes, **SQL** over every table
+and **Graph**, whose relationships (rows of `_edges`) are drawn, each
+with its own draft, example queries, the workspace's names a click away, and the result as
 a grid to export as JSON or CSV.
 
-**Seeing the graph.** The Data section's **Graph query** draws the
+**Seeing the graph.** The Data section's **Query** page, in its **Graph** mode, draws the
 relationships a query returns (rows of `_edges`, or any with `from_table`,
 `from_id`, `to_table` and `to_id`), and before a query runs, a
 sample of the graph tables' rows and the edges among them, with sigma.js,
@@ -1961,8 +1964,8 @@ view's or a dashboard's spec (`GET /db/{ws}/_views/{name}`) and every write
 need the admin key; only running a view takes the client key.
 
 **In the dashboard.** The Data section lists a workspace's dashboards and
-views in its **Views** group, and its page has **New view** and **New
-dashboard**. A view's page has its parameters as a form at the top (their
+views under **Views** in the list on the left, whose **+** makes a new view or a new
+dashboard. A view's page has its parameters as a form at the top (their
 values go in the address, so a link opens the same view with the same
 values), its answer drawn, when it ran and whether it came from the cache,
 and, behind **Edit**, its editor: the SQL in the query editor, or a rows or

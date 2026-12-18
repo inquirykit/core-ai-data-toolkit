@@ -4,7 +4,8 @@
 // relationships can join, unless it was made plain: those are marked, and so
 // are kept tables, which a part of the service keeps (read-only here).
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Files, LayoutDashboard, Lock, Pencil, Spline } from "lucide-react";
+import { ChevronRight, Files, LayoutDashboard, Lock, Pencil, Spline } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -85,15 +86,22 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
           </Group>
         )}
         <ViewsList workspace={workspace.name} />
-        <div className="grid gap-2">
-          <p className="text-sm text-muted-foreground">
-            {workspace.tables.length ? "Clients write rows like this (a missing table is made on the first write):" : "No tables yet. Create one with the + beside Tables (a sample comes with rows to try), or let a client's first write make it:"}
-          </p>
-          <CodeBlock>{example}</CodeBlock>
-          <div>
-            <CopyButton value={example} />
-          </div>
-        </div>
+        {/* Folded away once the workspace has tables: it is what an empty one needs first. */}
+        <Collapsible defaultOpen={!workspace.tables.length} className="grid gap-2">
+          <CollapsibleTrigger className="group flex w-fit items-center gap-1.5 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            <ChevronRight className="size-3.5 transition-transform duration-200 group-data-[state=open]:rotate-90" aria-hidden="true" />
+            Use from a client
+          </CollapsibleTrigger>
+          <CollapsibleContent className="grid gap-2">
+            <p className="text-sm text-muted-foreground">
+              {workspace.tables.length ? "Clients write rows like this (a missing table is made on the first write):" : "No tables yet. Create one with the + beside Tables (a sample comes with rows to try), or let a client's first write make it:"}
+            </p>
+            <CodeBlock>{example}</CodeBlock>
+            <div>
+              <CopyButton value={example} />
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       </CardContent>
     </Card>
   );

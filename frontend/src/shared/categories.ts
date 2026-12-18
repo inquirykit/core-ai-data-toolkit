@@ -52,7 +52,7 @@ export function variantsAfterTheirTasks<T extends { task: string; group: string 
   return ordered;
 }
 
-/** A task's name as a heading: a variant's after the task it varies ("Classification · Your labels"). */
+/** A task's name as a heading: a variant's after the task it varies ("Classification · Zero-shot"). */
 export function taskTitle(t: { task: string; label: string; group: string; group_label: string }): string {
   return t.group === t.task ? t.label : `${t.group_label} · ${t.label}`;
 }

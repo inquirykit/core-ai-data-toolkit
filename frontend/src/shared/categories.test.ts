@@ -33,8 +33,8 @@ describe("variants", () => {
   });
 
   it("are titled after the task they vary", () => {
-    const named = { task: "zero-shot-classification", label: "Your labels", group: "text-classification", group_label: "Classification" };
-    expect(taskTitle(named)).toBe("Classification · Your labels");
+    const named = { task: "zero-shot-classification", label: "Zero-shot", group: "text-classification", group_label: "Classification" };
+    expect(taskTitle(named)).toBe("Classification · Zero-shot");
     expect(taskTitle({ ...named, task: "text-classification", label: "Classification" })).toBe("Classification");
   });
 });

@@ -378,7 +378,7 @@ define_task(
     ZeroShotClassificationInput,
     TextClassificationOutput,
     "Label a text with labels named in the request, with a probability for each (no training)",
-    label="Your labels",
+    label="Zero-shot",
     variant_of="text-classification",
 )
 

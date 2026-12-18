@@ -29,7 +29,7 @@ const task = (name: string, category: CategoryKey, models: CatalogModel[] = [], 
   ...extra,
 });
 // A variant of text-classification: its models choose among labels named in the request.
-const variant = { group: "text-classification", group_label: "Classification", label: "Your labels" };
+const variant = { group: "text-classification", group_label: "Classification", label: "Zero-shot" };
 const category = (key: CategoryKey) => CATEGORIES.find((c) => c.key === key)!;
 
 // In the catalog's order: the order the server defined the tasks.
@@ -121,10 +121,10 @@ describe("a group's models", () => {
 
   it("lists every task's models, loaded first, the variant's with its badge, a model under two tasks twice", () => {
     expect(choicesOf(classification)).toEqual([
-      { id: "org/nli", task: "zero-shot-classification", status: "loaded", badge: "Your labels" },
+      { id: "org/nli", task: "zero-shot-classification", status: "loaded", badge: "Zero-shot" },
       { id: "org/nli", task: "text-classification", status: "unloaded", badge: undefined },
       { id: "org/sentiment", task: "text-classification", status: "unloaded", badge: undefined },
-      { id: "org/zs", task: "zero-shot-classification", status: "unloaded", badge: "Your labels" },
+      { id: "org/zs", task: "zero-shot-classification", status: "unloaded", badge: "Zero-shot" },
     ]);
   });
 
@@ -133,7 +133,7 @@ describe("a group's models", () => {
     expect(entryFor(classification, { id: "other/nli", task: "zero-shot-classification" })).toEqual({
       id: "other/nli",
       task: "zero-shot-classification",
-      badge: "Your labels",
+      badge: "Zero-shot",
     });
   });
 

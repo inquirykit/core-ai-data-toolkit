@@ -154,7 +154,7 @@ def test_a_task_is_filed_under_its_category_and_label():
 
 def test_a_variant_goes_where_its_task_goes():
     assert contracts.place("zero-shot-classification") == {
-        "category": "text", "label": "Your labels", "group": "text-classification", "group_label": "Classification",
+        "category": "text", "label": "Zero-shot", "group": "text-classification", "group_label": "Classification",
     }
     assert contracts.place("text-classification")["group"] == "text-classification"
     assert contracts.describe("zero-shot-classification")["variant_of"] == "text-classification"

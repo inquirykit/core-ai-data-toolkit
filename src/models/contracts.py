@@ -44,7 +44,7 @@ Text = Field(..., min_length=1, max_length=Config.MAX_INPUT_CHARS)
 
 # Where the playground and the model browser file a task: one tab each (frontend/src/shared/categories.ts draws
 # them). Chat also borrows the tasks whose models chat, wherever they live.
-Category = Literal["chat", "text", "vision", "audio", "decision", "prediction", "other"]
+Category = Literal["chat", "text", "vision", "audio", "decision", "tabular", "other"]
 CATEGORIES: tuple[str, ...] = get_args(Category)
 # The tasks the Chat tab talks to through /v1/chat/completions: no other task may make chat its tab.
 CHAT_TASKS = ("text-generation", "vision-language")

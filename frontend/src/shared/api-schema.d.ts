@@ -4550,7 +4550,7 @@ export interface components {
              * @description The tab the playground and the model browser file it under
              * @enum {string}
              */
-            category: "chat" | "text" | "vision" | "audio" | "decision" | "prediction" | "other";
+            category: "chat" | "text" | "vision" | "audio" | "decision" | "tabular" | "other";
             /**
              * Description
              * @description What the task does, from its contract
@@ -10010,7 +10010,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "chat" | "text" | "vision" | "audio" | "decision" | "prediction" | "other";
+            category: "chat" | "text" | "vision" | "audio" | "decision" | "tabular" | "other";
             /** Description */
             description: string;
             /** Group */

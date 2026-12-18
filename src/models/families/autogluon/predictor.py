@@ -73,10 +73,10 @@ class ForecastOutput(TaskOutput):
 
 define_task("tabular-prediction", TabularPredictionInput, PredictionOutput,
             "Predict a column of a table with a predictor trained by the autogluon-tabular job",
-            category="prediction", label="Tabular prediction")
+            category="tabular", label="Tabular prediction")
 define_task("timeseries-forecast", ForecastInput, ForecastOutput,
             "Forecast series with a predictor trained by the autogluon-timeseries job",
-            category="prediction", label="Time-series forecast")
+            category="tabular", label="Time-series forecast")
 
 
 # ------------------------------------------------------------------- model

@@ -1536,7 +1536,7 @@
               "vision",
               "audio",
               "decision",
-              "prediction",
+              "tabular",
               "other"
             ],
             "title": "Category",
@@ -14915,7 +14915,7 @@
               "vision",
               "audio",
               "decision",
-              "prediction",
+              "tabular",
               "other"
             ],
             "title": "Category",

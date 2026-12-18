@@ -22,8 +22,8 @@ const TABS: Record<CategoryKey, Omit<Category, "key">> = {
   text: { label: "Text", blurb: "Classify text, answer questions from a passage, embed and rerank text", icon: Type },
   audio: { label: "Audio", blurb: "Transcribe speech", icon: AudioLines },
   decision: { label: "Decision", blurb: "Weigh options against questions", icon: Scale },
-  prediction: {
-    label: "Prediction",
+  tabular: {
+    label: "Tabular",
     blurb: "Tabular and time-series predictors",
     icon: TrendingUp,
     source: { text: "Train a predictor in the ML section: it is served here as autogluon:<job id>.", href: "#/autogluon" },

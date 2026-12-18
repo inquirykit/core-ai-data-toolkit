@@ -40,7 +40,7 @@ const catalog = [
   task("vision-language", "vision", [model("org/vlm", { status: "loaded" })]),
   task("embedding", "text"),
   task("rerank", "text"),
-  task("tabular-prediction", "prediction"),
+  task("tabular-prediction", "tabular"),
   task("my-task", "other"),
 ];
 
@@ -64,7 +64,7 @@ describe("tasksIn", () => {
 describe("shownCategories", () => {
   it("shows the tabs with tasks", () => {
     const shown = shownCategories(catalog);
-    expect(shown.map((c) => c.key)).toEqual(["chat", "vision", "text", "prediction", "other"]);
+    expect(shown.map((c) => c.key)).toEqual(["chat", "vision", "text", "tabular", "other"]);
     expect(shownCategories([])).toEqual([]);
   });
 });
@@ -77,7 +77,7 @@ describe("categoryOf", () => {
   });
 
   it("opens nothing for a task the catalog lacks", () => {
-    expect(categoryOf("tabular-prediction", catalog)).toBe("prediction");
+    expect(categoryOf("tabular-prediction", catalog)).toBe("tabular");
     expect(categoryOf("gone", catalog)).toBeNull();
   });
 });

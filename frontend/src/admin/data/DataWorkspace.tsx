@@ -1,8 +1,7 @@
-// A workspace's Overview in the Data section: its label, which can be changed; its
-// tables, its relationships (with the tables each joins); its views and dashboards; and how a client writes a row. "Relationship" is the
-// dashboard's word for the API's edge type. A table is a graph table, which
-// relationships can join, unless it was made plain: those are marked, and so
-// are kept tables, which a part of the service keeps (read-only here).
+// A workspace's Overview in the Data section: its label, which can be changed; its tables, its buckets, its
+// relationships (with the tables each joins); its views and dashboards; and how a client writes a row. "Relationship"
+// is the dashboard's word for the API's edge type. A table is a graph table, which relationships can join, unless it
+// was made plain: those are marked, and so are kept tables, which a part of the service keeps (read-only here).
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ChevronRight, Files, LayoutDashboard, Lock, Pencil, Spline } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -57,7 +56,8 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
           <LabelEditor workspace={workspace} />
         </CardTitle>
         <CardDescription>
-          {workspace.tables.length} tables · {fmtInt(rows)} rows
+          {plural(workspace.tables.length - buckets, "table")}
+          {buckets > 0 && ` · ${plural(buckets, "bucket")}`} · {fmtInt(rows)} rows
           {workspace.edges.length > 0 && ` · ${plural(edges, "relationship")}`} · {fmtBytes(workspace.size_bytes)} on disk
           {buckets > 0 && ", besides the buckets' files"}
           {workspace.name === DEFAULT_WORKSPACE && " · always there"}
@@ -78,8 +78,13 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
       <CardContent className="grid gap-5">
         {own && <Notice notice={{ text: `Read-only here: kept by the service (${workspace.managed}).` }} />}
         <Group title="Tables">
-          <TableList workspace={workspace.name} tables={workspace.tables} markPlain={!own} pins={pins} />
+          <TableList workspace={workspace.name} tables={workspace.tables.filter((t) => !t.bucket)} markPlain={!own} pins={pins} />
         </Group>
+        {buckets > 0 && (
+          <Group title="Buckets">
+            <TableList workspace={workspace.name} tables={workspace.tables.filter((t) => t.bucket)} markPlain={false} pins={pins} buckets />
+          </Group>
+        )}
         {workspace.edges.length > 0 && (
           <Group title="Relationships">
             <EdgeTypes workspace={workspace} />
@@ -182,13 +187,13 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 /**
  * The tables: each opens its page, and can be pinned. A kept one names what keeps it; with ``markPlain``, a plain
- * one says relationships cannot join it.
+ * one says relationships cannot join it. With ``buckets``, the columns name a bucket and its files.
  */
-function TableList({ workspace, tables, markPlain, pins }: { workspace: string; tables: TableInfo[]; markPlain: boolean; pins: Pins }) {
+function TableList({ workspace, tables, markPlain, pins, buckets }: { workspace: string; tables: TableInfo[]; markPlain: boolean; pins: Pins; buckets?: boolean }) {
   const columns: GridColumn<TableInfo>[] = [
     {
       key: "table",
-      label: "Table",
+      label: buckets ? "Bucket" : "Table",
       headClassName: "pl-4",
       className: "pl-4",
       render: (t) => (
@@ -211,7 +216,7 @@ function TableList({ workspace, tables, markPlain, pins }: { workspace: string; 
         return t.fields.length ? `${plural(t.fields.length, "field")}${t.strict ? ", strict" : ""}${vector ? `, vector of ${vector.dimensions}` : ""}` : "none";
       },
     },
-    { key: "rows", label: "Rows", align: "right", headTitle: "Rows, or a bucket's files", render: (t) => fmtInt(t.count) },
+    { key: "rows", label: buckets ? "Files" : "Rows", align: "right", render: (t) => fmtInt(t.count) },
     {
       key: "size",
       label: "Size",

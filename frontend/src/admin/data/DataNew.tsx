@@ -1,6 +1,6 @@
-// The dialog that makes a workspace, which the workspace picker's New workspace opens; what the + of the sidebar's
-// headings open: a dialog that makes a table (empty, or a sample's schema and rows) or
-// a bucket of files, or one that makes a relationship; for Views, a menu of a new view or dashboard.
+// What the + buttons of the Data sidebar open: a dialog that makes a workspace (beside Refresh); one that makes a
+// table (empty, or a sample's schema and rows), a bucket of files or a relationship (beside their headings); and for
+// Views, a menu of a new view or dashboard.
 import { useState, type FormEvent } from "react";
 import { LayoutDashboard, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -93,28 +93,24 @@ const MAKING: Record<Making, { label: string; placeholder: string; button: strin
     hint: "A kind of link between rows, such as works_at from people to companies. Each link can carry details of its own (a role, a date).",
   },
 };
-const TABLE_KINDS: [Making, string][] = [
-  ["table", "Table"],
-  ["bucket", "Bucket"],
-];
 
 /** What a new table starts with: no rows, or a sample's schema and rows (samples.ts). */
 type Start = "empty" | SampleKey;
 const START_OPTIONS = [["empty", "Empty"], ...Object.entries(SAMPLES).map(([key, s]) => [key, s.label])] as [Start, string][];
 
 /**
- * The + of Tables (a table or a bucket, a table maybe from a sample) or of Relationships (``edge``). It opens what it
+ * The + of Tables (a table, maybe from a sample), of Buckets or of Relationships: ``making`` says which. It opens what it
  * made: an empty table at its schema, a sample's at its rows.
  */
-export function NewDialog(props: { workspace: string; edge?: boolean; graphTables: number }) {
+export function NewDialog(props: { workspace: string; making: Making; graphTables: number }) {
   const client = useApi();
   const [open, setOpen] = useState(false);
-  const [making, setMaking] = useState<Making>(props.edge ? "edge" : "table");
+  const making = props.making;
   const [name, setName] = useState("");
   const [start, setStart] = useState<Start>("empty");
   const text = MAKING[making];
   const sample = making === "table" && start !== "empty" ? SAMPLES[start] : undefined;
-  const title = props.edge ? "New relationship" : "New table";
+  const title = `New ${text.label.toLowerCase()}`;
 
   const choose = (next: Start) => {
     // An empty name, or the one the last sample suggested, takes the new sample's.
@@ -179,7 +175,6 @@ export function NewDialog(props: { workspace: string; edge?: boolean; graphTable
           </DialogDescription>
         </DialogHeader>
         <form className="grid gap-3" onSubmit={submit}>
-          {!props.edge && <Segmented<Making> label="What to create" size="sm" options={TABLE_KINDS} value={making} onChange={setMaking} />}
           <Input
             aria-label={`Name of the new ${text.label.toLowerCase()}`}
             placeholder={sample?.table ?? text.placeholder}

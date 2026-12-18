@@ -1780,17 +1780,18 @@ Notion do: tables, and **relationships** for edge types (their edges are
 relationships too, as in Neo4j). The list on the left shows one workspace
 at a time. Its name at the top opens the switcher, which finds a workspace
 or a table by name (`app/peo` looks for tables like `peo` in workspaces like
-`app`), lists the pinned tables first, folds the service's own data away
-under **The service's own** (browsable but read-only), and makes a
-workspace. Under it come the workspace's pages, **Overview**, **Query** and
-**Diagram**, then its **Tables** (an icon tells a table with a vector field
-and a bucket of files apart), **Relationships** and **Views**
+`app`), lists the pinned tables first and folds the service's own data
+away under **The service's own** (browsable but read-only); the **+**
+beside it makes a workspace. Under it come the workspace's pages,
+**Overview**, **Query** and **Diagram**, then its **Tables** (an icon marks
+one with a vector field), **Buckets**, its tables of files,
+**Relationships** and **Views**
 ([below](#views-and-dashboards-saved-reads-a-client-runs)), each with a
-**+** that makes one: a table, empty or from a sample, or a bucket; a
+**+** that makes one: a table, empty or from a sample; a bucket; a
 relationship; a view or a dashboard. A kept table is browsable but
 read-only too, marked on the Overview with a lock and what keeps it. The
 Overview shows the workspace's label, which the pencil beside it changes,
-and lists its tables, relationships and views; a plain table, which
+and lists its tables, buckets, relationships and views; a plain table, which
 relationships cannot join, is marked so. A bucket's page lists its files
 (name, size, type, when, the start of its hash, when it was copied to the
 remote) and uploads, downloads and deletes them; several files can be picked

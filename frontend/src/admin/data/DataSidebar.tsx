@@ -1,6 +1,6 @@
 // The Data section's sidebar: one workspace at a time. Its name at the top opens the switcher, which finds a
 // workspace or a table by name and lists the pinned tables and the service's own workspaces; the + beside it makes one.
-// Under it, the open workspace's pages (Overview, Query, Diagram), then its tables, relationships and views.
+// Under it, the open workspace's pages (Overview, Query, Diagram), then its tables, buckets, relationships and views.
 import { useState, type ReactNode } from "react";
 import { ChevronRight, ChevronsUpDown, Database, Files, LayoutDashboard, LayoutGrid, Pin, Plus, Radar, RotateCw, Search, Shapes, Spline, SquareTerminal, Table2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -218,7 +218,7 @@ function TreeSearch({ value, onChange }: { value: string; onChange(value: string
 }
 
 /**
- * The open workspace: its pages (Overview, Query, Diagram), then its tables, relationships
+ * The open workspace: its pages (Overview, Query, Diagram), then its tables, buckets, relationships
  * and views. ``details``, the workspace read whole, gives the counts.
  */
 function WorkspaceContents({ workspace, details, loc }: { workspace: WorkspaceEntry; details?: Workspace; loc: DataLocation }) {
@@ -228,6 +228,13 @@ function WorkspaceContents({ workspace, details, loc }: { workspace: WorkspaceEn
   // The service's own are read-only here: nothing to make in them.
   const own = isOwn(workspace);
   const graphTables = workspace.tables.filter((t) => t.graph).length;
+  // Buckets hold files, not rows: listed under a heading of their own.
+  const rows = workspace.tables.filter((t) => !t.bucket);
+  const buckets = workspace.tables.filter((t) => t.bucket);
+  const sizes = (name: string) => {
+    const info = details?.tables.find((i) => i.name === name);
+    return { count: info?.count, size: info?.size_bytes };
+  };
   return (
     <>
       <div className="grid min-w-0 gap-0.5 border-b pb-1">
@@ -249,15 +256,21 @@ function WorkspaceContents({ workspace, details, loc }: { workspace: WorkspaceEn
           title={tables ? "Draw the workspace's tables, their table refs and its relationships" : "Create a table first: the diagram draws the workspace's tables"}
         />
       </div>
-      <Group label="Tables" action={!own && <NewDialog workspace={ws} graphTables={graphTables} />}>
-        {workspace.tables.map((t) => {
-          const info = details?.tables.find((i) => i.name === t.name);
-          return <TableRow key={t.name} workspace={ws} table={t} active={page === "table" && t.name === loc.table} count={info?.count} size={info?.size_bytes} />;
-        })}
-        {!tables && <NoRows>No tables yet</NoRows>}
+      <Group label="Tables" action={!own && <NewDialog workspace={ws} making="table" graphTables={graphTables} />}>
+        {rows.map((t) => (
+          <TableRow key={t.name} workspace={ws} table={t} active={page === "table" && t.name === loc.table} {...sizes(t.name)} />
+        ))}
+        {!rows.length && <NoRows>No tables yet</NoRows>}
       </Group>
+      {(buckets.length > 0 || !own) && (
+        <Group label="Buckets" action={!own && <NewDialog workspace={ws} making="bucket" graphTables={graphTables} />}>
+          {buckets.map((t) => (
+            <TableRow key={t.name} workspace={ws} table={t} active={page === "table" && t.name === loc.table} {...sizes(t.name)} />
+          ))}
+        </Group>
+      )}
       {(workspace.edges.length > 0 || !own) && (
-        <Group label="Relationships" action={!own && <NewDialog workspace={ws} edge graphTables={graphTables} />}>
+        <Group label="Relationships" action={!own && <NewDialog workspace={ws} making="edge" graphTables={graphTables} />}>
           {workspace.edges.map((e) => {
             const info = details?.edges.find((i) => i.name === e.name);
             return <EdgeRow key={e.name} workspace={ws} edge={e.name} active={page === "edge" && e.name === loc.edge} count={info?.count} size={info?.size_bytes} />;

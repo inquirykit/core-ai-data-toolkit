@@ -21,7 +21,11 @@ const TABS: Record<CategoryKey, Omit<Category, "key">> = {
   vision: { label: "Vision", blurb: "Ask about an image, or read the text in it (OCR)", icon: Image },
   text: { label: "Text", blurb: "Classify text, answer questions from a passage, embed and rerank text", icon: Type },
   audio: { label: "Audio", blurb: "Transcribe speech", icon: AudioLines },
-  decision: { label: "Decision", blurb: "Weigh options against questions", icon: Scale },
+  decision: {
+    label: "Decision",
+    blurb: "Answer yes/no, choice and score questions about a text, data or an image, with probabilities",
+    icon: Scale,
+  },
   tabular: {
     label: "Tabular",
     blurb: "Tabular and time-series predictors",

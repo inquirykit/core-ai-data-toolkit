@@ -1,12 +1,12 @@
 // A workspace of the Data section, when no table of it is chosen: its label, which
 // can be changed; one form that makes a table (empty, or a sample's schema and rows),
-// a relationship or a bucket of files; its tables, in their groups, and relationships (with the
+// a relationship or a bucket of files; its tables, its relationships (with the
 // tables each joins); its views and dashboards; and how a client writes a row. "Relationship" is the
 // dashboard's word for the API's edge type. A table is a graph table, which
 // relationships can join, unless it was made plain: those are marked, and so
 // are kept tables, which a part of the service keeps (read-only here).
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Files, LayoutDashboard, Lock, Network, Pencil, Plus, Shapes, Spline, SquareTerminal } from "lucide-react";
+import { Files, LayoutDashboard, Lock, Pencil, Plus, Spline } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +17,7 @@ import { useApi } from "../../shared/api";
 import { CodeBlock, ConfirmButton, CopyButton, Notice, Segmented, SubmitButton } from "../../shared/components";
 import { fmtAgo, fmtBytes, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import { DEFAULT_WORKSPACE, dataHash, groupsOf, isOwn, NAME_INPUT, NEW_ENTRY, queryTitle, vectorField, WORKSPACE_CHANGED, type TableInfo, type Workspace } from "./data";
+import { DEFAULT_WORKSPACE, dataHash, isOwn, NAME_INPUT, NEW_ENTRY, vectorField, WORKSPACE_CHANGED, type TableInfo, type Workspace } from "./data";
 import { joinLabel } from "./graph/edges";
 import { useEdgeTypes } from "./graph/DataEdgeType";
 import { PinToggle, type Pins } from "./DataPins";
@@ -37,9 +37,6 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
   const kept = workspace.tables.filter((t) => t.kept).length;
   // A bucket's size is its rows': its files' bytes are kept apart, in DATA_DIR/files.
   const buckets = workspace.tables.filter((t) => t.bucket).length;
-  const groups = groupsOf(workspace);
-  // As in the sidebar: a workspace with only tables lists them without a heading.
-  const headed = groups.length > 1 || groups[0]?.key !== "tables";
   const example = `curl -X PUT ${location.origin}/db/${workspace.name}/todos/1 \\
   -H 'X-API-Key: <API_KEY>' -H 'Content-Type: application/json' \\
   -d '{"title": "Hello", "tags": ["first"]}'`;
@@ -70,31 +67,6 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
           {kept > 0 && ` · ${plural(kept, "table")} kept by the service`}
         </CardDescription>
         <CardAction className="flex flex-wrap justify-end gap-2">
-          <QueryButton
-            href={dataHash({ workspace: workspace.name, diagram: true })}
-            disabled={!workspace.tables.length}
-            title={
-              workspace.tables.length
-                ? "Draw the workspace's tables, their table refs and its relationships"
-                : "Create a table first: the diagram draws the workspace's tables"
-            }
-            icon={<Shapes aria-hidden="true" />}
-            label="Diagram"
-          />
-          <QueryButton
-            href={dataHash({ workspace: workspace.name, query: true })}
-            disabled={!workspace.tables.length}
-            title={queryTitle("sql", workspace.tables.length > 0)}
-            icon={<SquareTerminal className="text-query-sql" aria-hidden="true" />}
-            label="SQL query"
-          />
-          <QueryButton
-            href={dataHash({ workspace: workspace.name, graph: true })}
-            disabled={!graphTables}
-            title={queryTitle("graph", graphTables > 0)}
-            icon={<Network className="text-query-graph" aria-hidden="true" />}
-            label="Graph query"
-          />
           {!own && !kept && workspace.name !== DEFAULT_WORKSPACE && (
             <ConfirmButton
               label="Delete workspace"
@@ -112,16 +84,13 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
         ) : (
           <NewForm workspace={workspace.name} graphTables={graphTables} />
         )}
-        {groups.map((group) =>
-          group.key === "graph" ? (
-            <Group key={group.key} title="Relationships">
-              <EdgeTypes workspace={workspace} />
-            </Group>
-          ) : (
-            <Group key={group.key} title={headed ? group.label : undefined}>
-              <TableList workspace={workspace.name} tables={group.tables} markPlain={!own} pins={pins} />
-            </Group>
-          ),
+        <Group title="Tables">
+          <TableList workspace={workspace.name} tables={workspace.tables} markPlain={!own} pins={pins} />
+        </Group>
+        {workspace.edges.length > 0 && (
+          <Group title="Relationships">
+            <EdgeTypes workspace={workspace} />
+          </Group>
         )}
         <Group title="Views">
           <ViewsList workspace={workspace.name} />
@@ -203,11 +172,11 @@ function LabelEditor({ workspace }: { workspace: Workspace }) {
   );
 }
 
-/** A part of the workspace's page under its heading: a group of its tables or its relationships; no heading when it has only tables. */
-function Group({ title, children }: { title?: string; children: ReactNode }) {
+/** A part of the workspace's page under its heading: its tables, relationships or views. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="grid gap-2" aria-label={title}>
-      {title && <h3 className="text-sm font-medium">{title}</h3>}
+      <h3 className="text-sm font-medium">{title}</h3>
       {children}
     </section>
   );
@@ -336,27 +305,6 @@ function ViewsList({ workspace }: { workspace: string }) {
       )}
       {more && <p className="text-xs text-muted-foreground">The first 500 of each.</p>}
     </div>
-  );
-}
-
-/** A link to a query page, or a disabled button when the workspace has no table it can read (its title says so). */
-function QueryButton(props: { href: string; disabled: boolean; title: string; icon: ReactNode; label: string }) {
-  if (props.disabled) {
-    return (
-      // A disabled button takes no pointer events: the span around it shows the title.
-      <span title={props.title}>
-        <Button type="button" variant="outline" size="sm" disabled>
-          {props.icon}
-          {props.label}
-        </Button>
-      </span>
-    );
-  }
-  return (
-    <a className={buttonVariants({ variant: "outline", size: "sm" })} href={props.href} title={props.title}>
-      {props.icon}
-      {props.label}
-    </a>
   );
 }
 

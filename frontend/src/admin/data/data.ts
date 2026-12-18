@@ -308,7 +308,7 @@ export const tableKey = (workspace: string, table: string, ...more: unknown[]) =
 export const WORKSPACE_CHANGED = [WORKSPACES, key("/db/{workspace}")] as const;
 
 // ------------------------------------------------------------------ sidebar
-/** A workspace with the tables and edge types the sidebar lists under it. */
+/** A workspace with the tables and edge types a search of the picker found in it. */
 export interface TreeEntry {
   workspace: WorkspaceEntry;
   tables: TableEntry[];
@@ -329,7 +329,7 @@ export const keeperOf = (workspace: Pick<WorkspaceEntry, "managed">, table?: Pic
   workspace.managed ?? table?.kept ?? null;
 
 /**
- * What the sidebar shows for a search, ignoring case: a workspace whose name or label matches with every table
+ * What the workspace picker shows for a search, ignoring case: a workspace whose name or label matches with every table
  * and edge type, otherwise only its tables and edge types whose names match, and none of it when nothing does.
  * "app/peo" (or "app.peo") matches the workspace and the table apart. An empty search shows everything.
  */
@@ -353,40 +353,6 @@ export function searchTree(workspaces: WorkspaceEntry[], search: string): TreeEn
     const entry = matching(workspace, q);
     return entry.tables.length || entry.edges.length ? [entry] : [];
   });
-}
-
-/** The groups the sidebar lists a workspace's contents in, in this order. */
-export type GroupKey = "tables" | "graph" | "vectors" | "buckets";
-const GROUP_LABELS: Record<GroupKey, string> = { tables: "Tables", graph: "Graph", vectors: "Vectors", buckets: "Buckets" };
-
-/** A group of a workspace's contents: its tables, or for Graph its relationships (edge types). */
-export interface ContentGroup<T extends TableEntry = TableEntry, E extends EdgeTypeEntry = EdgeTypeEntry> {
-  key: GroupKey;
-  label: string;
-  tables: T[];
-  edges: E[];
-}
-
-/**
- * The group a table is listed in: a bucket (a table of files, ``bucket``) in Buckets, one with a ``vector``
- * field in Vectors, any other in Tables, graph tables too (Graph lists the relationships that join them).
- */
-export function groupOfTable(table: Pick<TableEntry, "bucket" | "vector">): Exclude<GroupKey, "graph"> {
-  if (table.bucket) return "buckets";
-  if (table.vector) return "vectors";
-  return "tables";
-}
-
-/**
- * A workspace's contents, or the part of them a search shows (searchTree's), in their groups: Tables, Graph
- * (the relationships), Vectors and Buckets, each only when it has entries. With ``graphQuery`` the Graph group
- * also holds the Graph query entry, so it shows without relationships.
- */
-export function groupsOf<T extends TableEntry, E extends EdgeTypeEntry>(of: { tables: T[]; edges: E[] }, graphQuery = false): ContentGroup<T, E>[] {
-  const tablesOf = (key: GroupKey) => of.tables.filter((t) => groupOfTable(t) === key);
-  return (Object.keys(GROUP_LABELS) as GroupKey[])
-    .map((key) => ({ key, label: GROUP_LABELS[key], tables: key === "graph" ? [] : tablesOf(key), edges: key === "graph" ? of.edges : [] }))
-    .filter((g) => g.tables.length > 0 || g.edges.length > 0 || (g.key === "graph" && graphQuery));
 }
 
 /** How a pinned table is kept: "app/people". */

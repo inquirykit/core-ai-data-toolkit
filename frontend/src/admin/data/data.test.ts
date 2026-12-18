@@ -12,8 +12,6 @@ import {
   filterKey,
   filterLabel,
   filterQuery,
-  groupOfTable,
-  groupsOf,
   inferField,
   isOwn,
   keeperOf,
@@ -27,8 +25,6 @@ import {
   preview,
   searchTree,
   type DataLocation,
-  type FieldType,
-  type TableInfo,
   type WorkspaceEntry,
   PAGE_SAMPLES,
   pageOf,
@@ -121,7 +117,7 @@ describe("the data location in the hash", () => {
   });
 });
 
-describe("the sidebar", () => {
+describe("the workspace picker", () => {
   const ws = (name: string, tables: string[], edges: string[] = [], label: string | null = null): WorkspaceEntry => ({
     name,
     label,
@@ -180,43 +176,6 @@ describe("the sidebar", () => {
     expect(pinned("")).toEqual(["crm/deals", "app/people"]);
     expect(pinned("peo")).toEqual(["app/people"]);
     expect(pinned("crm")).toEqual(["crm/deals"]);
-  });
-});
-
-describe("a workspace's groups", () => {
-  const table = (name: string, extra: Record<string, unknown> = {}) =>
-    ({ name, count: 0, size_bytes: 0, strict: false, graph: true, bucket: false, fields: [], vector: null, kept: null, ...extra }) as TableInfo;
-  const field = (name: string, type: string) =>
-    ({ name, type: type as FieldType, list: false, required: false, indexed: false, unique: false, fulltext: false });
-  const knows = { name: "knows", count: 1, size_bytes: 0 };
-  const shown = (groups: ReturnType<typeof groupsOf>) => groups.map((g) => [g.label, ...g.tables.map((t) => t.name), ...g.edges.map((e) => e.name)]);
-
-  it("lists tables, graph tables or plain, in Tables and the relationships in Graph", () => {
-    expect(shown(groupsOf({ tables: [table("people"), table("notes", { graph: false })], edges: [knows] }))).toEqual([
-      ["Tables", "people", "notes"],
-      ["Graph", "knows"],
-    ]);
-    expect(shown(groupsOf({ tables: [], edges: [knows] }))).toEqual([["Graph", "knows"]]);
-  });
-
-  it("shows a group only when it has entries, Graph also for its Graph query", () => {
-    expect(groupsOf({ tables: [], edges: [] })).toEqual([]);
-    expect(shown(groupsOf({ tables: [table("people")], edges: [] }))).toEqual([["Tables", "people"]]);
-    expect(shown(groupsOf({ tables: [], edges: [] }, true))).toEqual([["Graph"]]);
-    expect(shown(groupsOf({ tables: [table("people")], edges: [] }, true))).toEqual([["Tables", "people"], ["Graph"]]);
-  });
-
-  it("lists a table with a vector field in Vectors and a bucket in Buckets", () => {
-    const docs = table("docs", { fields: [field("text", "string"), field("embedding", "vector")], vector: "embedding" });
-    const files = table("files", { bucket: true, fields: [field("name", "string")] });
-    const notes = table("notes", { bucket: false, fields: [field("text", "string")] });
-    expect([docs, files, notes].map(groupOfTable)).toEqual(["vectors", "buckets", "tables"]);
-    expect(shown(groupsOf({ tables: [files, docs, notes], edges: [knows] }))).toEqual([
-      ["Tables", "notes"],
-      ["Graph", "knows"],
-      ["Vectors", "docs"],
-      ["Buckets", "files"],
-    ]);
   });
 });
 

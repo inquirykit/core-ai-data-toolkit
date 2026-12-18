@@ -214,7 +214,7 @@ export const SAMPLE: Station[] = [
   sample("decision", "vega-0.8b", true, 1),
   sample("tabular-prediction", "autogluon:churn", true, 2, { own: true }),
   sample("time-series-forecasting", "autogluon:daily-sales", true, 1, { own: true }),
-  sample("custom", "custom:echo", true, 1),
+  sample("echo", "custom:echo", true, 1),
 ];
 
 /** Requests per second, on average, before the bursts */
@@ -245,7 +245,7 @@ const TIMING: Record<string, { base: number; per: number; batch: number; load: n
   decision: { base: 1800, per: 300, batch: 4, load: 3400 },
   "tabular-prediction": { base: 700, per: 40, batch: 16, load: 3000 },
   "time-series-forecasting": { base: 1400, per: 150, batch: 8, load: 3200 },
-  custom: { base: 500, per: 20, batch: 16, load: 1500 },
+  echo: { base: 500, per: 20, batch: 16, load: 1500 },
 };
 const DEFAULT_TIMING = { base: 1300, per: 110, batch: 8, load: 2800 };
 export const timing = (task: string) => TIMING[task] ?? DEFAULT_TIMING;

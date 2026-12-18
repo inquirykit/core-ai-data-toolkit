@@ -74,7 +74,7 @@ ai_toolkit/
 | `speech-to-text` | Moonshine tiny and base, Parakeet TDT v3, Qwen3-ASR | `audio` (+ `language`, `prompt`, `timestamps`) → `text`, `language`, `duration`, `segments` | `/v1/audio/transcriptions`, `/inference` |
 | `vision-language` | Qwen3.5, LFM2.5-VL, MiniCPM-V 4.6, SmolVLM2, Qwen3-VL, Apple FastVLM | `text`, `image` (+ generation fields) → `text` | `/inference` |
 | `decision` | vegaml (`vega-0.8b`, `vega-4b`), Strands Decider (`StrandsAgents/strands-decider-*`) | `state` or `image`, `questions` → `answers`, `n_tokens` | `/v1/decisions`, `/inference` |
-| `custom` | `custom:*` echo example | `text` → `text` | `/inference` |
+| `echo` | `custom:*` echo example | `text` → `text` | `/inference` |
 | `tabular-prediction` | `autogluon:<job id>` from the `autogluon-tabular` job | `rows` (+ `probabilities`) → `predictions`, `probabilities` | `/inference` |
 | `time-series-forecasting` | `autogluon:<job id>` from the `autogluon-timeseries` job | `rows` (history), `known_covariates` → `forecast` | `/inference` |
 

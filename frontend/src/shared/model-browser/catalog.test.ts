@@ -144,9 +144,9 @@ describe("defaultTask", () => {
   });
 
   it("prefers text-generation, then the first task with models", () => {
-    expect(defaultTask([t("custom", 0), t("text-generation", 1)])).toBe("text-generation");
-    expect(defaultTask([t("custom", 0), t("embedding", 2)])).toBe("embedding");
-    expect(defaultTask([t("custom", 0)])).toBe("custom");
+    expect(defaultTask([t("echo", 0), t("text-generation", 1)])).toBe("text-generation");
+    expect(defaultTask([t("echo", 0), t("embedding", 2)])).toBe("embedding");
+    expect(defaultTask([t("echo", 0)])).toBe("echo");
     expect(defaultTask([])).toBe("");
   });
 });

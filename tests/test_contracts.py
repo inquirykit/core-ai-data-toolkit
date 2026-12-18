@@ -117,16 +117,16 @@ def test_every_registered_task_has_a_contract():
 
 def test_a_model_file_can_define_its_task():
     registry.discover()
-    assert contracts.get("custom").input.__name__ == "EchoInput"
-    with registered(Shouter, task="custom", ids=["echo-1"]):
-        assert registry.resolve("echo-1", "custom") is Shouter
+    assert contracts.get("echo").input.__name__ == "EchoInput"
+    with registered(Shouter, task="echo", ids=["echo-1"]):
+        assert registry.resolve("echo-1", "echo") is Shouter
 
 
 def test_every_task_this_repo_defines_has_a_tab():
-    # "custom" is the example of a task of your own, so it stays in Other; tests define tasks of their own.
+    # "echo" is the example of a task of your own, so it stays in Other; tests define tasks of their own.
     registry.discover()
     ours = [name for name, c in contracts.defined().items() if c.input.__module__.startswith("models.")]
-    assert [name for name in ours if contracts.place(name)["category"] == "other"] == ["custom"]
+    assert [name for name in ours if contracts.place(name)["category"] == "other"] == ["echo"]
     assert contracts.verify() == []
 
 

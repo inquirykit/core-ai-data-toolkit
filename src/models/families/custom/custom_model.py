@@ -2,7 +2,7 @@
 The smallest possible model: no weights, just Python. Copy it to start a new
 one; see models/README.md.
 
-It also defines its own task, "custom": the models a task's requests are
+It also defines its own task, "echo": the models a task's requests are
 checked against, and what every model for the task must return.
 """
 
@@ -21,12 +21,12 @@ class EchoOutput(TaskOutput):
 
 
 # No category: a task of your own lands in the playground's Other tab unless it names one.
-define_task("custom", EchoInput, EchoOutput, "Echo the input, prefixed with the model ID", label="Echo")
+define_task("echo", EchoInput, EchoOutput, "Echo the input, prefixed with the model ID", label="Echo (example)")
 
 
-@register(task="custom", match="custom:*")
+@register(task="echo", match="custom:*")
 class CustomModel(BaseModel):
-    """Echoes its input. Serves any "custom:<name>" ID for the "custom" task."""
+    """Echoes its input. Serves any "custom:<name>" ID for the "echo" task."""
 
     on_device = False
 

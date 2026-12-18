@@ -29,7 +29,7 @@ from tests.fakes import registered
     ("StrandsAgents/strands-decider-2B-qwen3.5-v1-2610", "decision", StrandsDecisionModel),
     ("StrandsAgents/strands-decider-E2B-gemma4-v2-2611", "decision", StrandsDecisionModel),
     ("amazon/strands-decider-E4B-gemma4-v1-2610", "decision", StrandsDecisionModel),
-    ("custom:thing", "custom", CustomModel),
+    ("custom:thing", "echo", CustomModel),
     # Nobody claims these IDs, so the generic Hugging Face model serves them.
     ("Qwen/Qwen2-0.5B-Instruct", "text-generation", TransformersModel),
     ("org/classifier", "text-classification", TransformersModel),
@@ -122,7 +122,7 @@ def test_restored_puts_back_what_a_test_registered_swapped_or_dropped():
         registry.swap(TransformersModel, Mine)
         registry.unregister(CustomModel)
         assert registry.resolve("org/classifier", "text-classification") is Mine
-        assert "custom" not in registry.known_tasks()
+        assert "echo" not in registry.known_tasks()
     assert registry.describe() == before
     assert CustomModel.tasks == custom_tasks
     assert registry.resolve("org/classifier", "text-classification") is TransformersModel

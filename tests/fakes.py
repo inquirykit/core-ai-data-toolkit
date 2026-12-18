@@ -8,7 +8,7 @@ from models import BaseModel, registry
 
 def sample_result(task: str, request: Any) -> Any:
     """A result that fits ``task``'s contract; for a task without one, the request echoed."""
-    if task in ("text-generation", "vision-language", "custom"):
+    if task in ("text-generation", "vision-language", "echo"):
         return {"text": f"echo: {request.text}"}
     if task == "text-classification":
         return {"label": "POSITIVE", "confidence": 0.9, "scores": {"NEGATIVE": 0.1, "POSITIVE": 0.9}}

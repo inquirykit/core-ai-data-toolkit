@@ -2981,208 +2981,6 @@
         "title": "CreateWorkspace",
         "type": "object"
       },
-      "CustomBatchInferenceRequest": {
-        "additionalProperties": false,
-        "description": "Echo the input, prefixed with the model ID",
-        "properties": {
-          "inputs": {
-            "description": "Run together; results come back in this order",
-            "items": {
-              "$ref": "#/components/schemas/EchoInput"
-            },
-            "maxItems": 256,
-            "minItems": 1,
-            "title": "Inputs",
-            "type": "array"
-          },
-          "model_id": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Model Id",
-            "type": "string"
-          },
-          "task": {
-            "const": "custom",
-            "title": "Task",
-            "type": "string"
-          }
-        },
-        "required": [
-          "model_id",
-          "task",
-          "inputs"
-        ],
-        "title": "CustomBatchInferenceRequest",
-        "type": "object"
-      },
-      "CustomBatchInferenceResponse": {
-        "properties": {
-          "backend": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
-            "title": "Backend"
-          },
-          "cold_start": {
-            "default": false,
-            "description": "True when this request had to load the model first",
-            "title": "Cold Start",
-            "type": "boolean"
-          },
-          "model_used": {
-            "title": "Model Used",
-            "type": "string"
-          },
-          "processing_time": {
-            "title": "Processing Time",
-            "type": "number"
-          },
-          "results": {
-            "description": "One result per input, in the same order",
-            "items": {
-              "$ref": "#/components/schemas/EchoOutput"
-            },
-            "title": "Results",
-            "type": "array"
-          },
-          "revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
-            "title": "Revision"
-          },
-          "task": {
-            "const": "custom",
-            "title": "Task",
-            "type": "string"
-          },
-          "trace_ids": {
-            "description": "Each input's trace (GET /admin/traces/{id}), in order, when tracing is on",
-            "items": {
-              "type": "string"
-            },
-            "title": "Trace Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "task",
-          "model_used",
-          "processing_time",
-          "results"
-        ],
-        "title": "CustomBatchInferenceResponse",
-        "type": "object"
-      },
-      "CustomInferenceRequest": {
-        "additionalProperties": false,
-        "description": "Echo the input, prefixed with the model ID",
-        "properties": {
-          "input": {
-            "$ref": "#/components/schemas/EchoInput"
-          },
-          "model_id": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Model Id",
-            "type": "string"
-          },
-          "task": {
-            "const": "custom",
-            "title": "Task",
-            "type": "string"
-          }
-        },
-        "required": [
-          "model_id",
-          "task",
-          "input"
-        ],
-        "title": "CustomInferenceRequest",
-        "type": "object"
-      },
-      "CustomInferenceResponse": {
-        "properties": {
-          "backend": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
-            "title": "Backend"
-          },
-          "cold_start": {
-            "default": false,
-            "description": "True when this request had to load the model first",
-            "title": "Cold Start",
-            "type": "boolean"
-          },
-          "model_used": {
-            "title": "Model Used",
-            "type": "string"
-          },
-          "processing_time": {
-            "title": "Processing Time",
-            "type": "number"
-          },
-          "result": {
-            "$ref": "#/components/schemas/EchoOutput"
-          },
-          "revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
-            "title": "Revision"
-          },
-          "task": {
-            "const": "custom",
-            "title": "Task",
-            "type": "string"
-          },
-          "trace_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "This request's trace (GET /admin/traces/{id}), when tracing is on",
-            "title": "Trace Id"
-          }
-        },
-        "required": [
-          "task",
-          "model_used",
-          "processing_time",
-          "result"
-        ],
-        "title": "CustomInferenceResponse",
-        "type": "object"
-      },
       "CustomNode": {
         "additionalProperties": false,
         "description": "A custom node, as it is saved: a Script node's settings, with its name, the label and description the palette\nshows, and the JSON Schema of the params a workflow's node of it is given.",
@@ -4287,6 +4085,208 @@
           "spec"
         ],
         "title": "DryRun",
+        "type": "object"
+      },
+      "EchoBatchInferenceRequest": {
+        "additionalProperties": false,
+        "description": "Echo the input, prefixed with the model ID",
+        "properties": {
+          "inputs": {
+            "description": "Run together; results come back in this order",
+            "items": {
+              "$ref": "#/components/schemas/EchoInput"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "task": {
+            "const": "echo",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "task",
+          "inputs"
+        ],
+        "title": "EchoBatchInferenceRequest",
+        "type": "object"
+      },
+      "EchoBatchInferenceResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
+            "title": "Backend"
+          },
+          "cold_start": {
+            "default": false,
+            "description": "True when this request had to load the model first",
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "processing_time": {
+            "title": "Processing Time",
+            "type": "number"
+          },
+          "results": {
+            "description": "One result per input, in the same order",
+            "items": {
+              "$ref": "#/components/schemas/EchoOutput"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
+            "title": "Revision"
+          },
+          "task": {
+            "const": "echo",
+            "title": "Task",
+            "type": "string"
+          },
+          "trace_ids": {
+            "description": "Each input's trace (GET /admin/traces/{id}), in order, when tracing is on",
+            "items": {
+              "type": "string"
+            },
+            "title": "Trace Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task",
+          "model_used",
+          "processing_time",
+          "results"
+        ],
+        "title": "EchoBatchInferenceResponse",
+        "type": "object"
+      },
+      "EchoInferenceRequest": {
+        "additionalProperties": false,
+        "description": "Echo the input, prefixed with the model ID",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/EchoInput"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "task": {
+            "const": "echo",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "task",
+          "input"
+        ],
+        "title": "EchoInferenceRequest",
+        "type": "object"
+      },
+      "EchoInferenceResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
+            "title": "Backend"
+          },
+          "cold_start": {
+            "default": false,
+            "description": "True when this request had to load the model first",
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "processing_time": {
+            "title": "Processing Time",
+            "type": "number"
+          },
+          "result": {
+            "$ref": "#/components/schemas/EchoOutput"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
+            "title": "Revision"
+          },
+          "task": {
+            "const": "echo",
+            "title": "Task",
+            "type": "string"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This request's trace (GET /admin/traces/{id}), when tracing is on",
+            "title": "Trace Id"
+          }
+        },
+        "required": [
+          "task",
+          "model_used",
+          "processing_time",
+          "result"
+        ],
+        "title": "EchoInferenceResponse",
         "type": "object"
       },
       "EchoInput": {
@@ -17045,8 +17045,8 @@
             "minLength": 1,
             "not": {
               "enum": [
-                "custom",
                 "decision",
+                "echo",
                 "embedding",
                 "question-answering",
                 "rerank",
@@ -17123,8 +17123,8 @@
             "minLength": 1,
             "not": {
               "enum": [
-                "custom",
                 "decision",
+                "echo",
                 "embedding",
                 "question-answering",
                 "rerank",
@@ -17176,8 +17176,8 @@
             "minLength": 1,
             "not": {
               "enum": [
-                "custom",
                 "decision",
+                "echo",
                 "embedding",
                 "question-answering",
                 "rerank",
@@ -17251,8 +17251,8 @@
             "minLength": 1,
             "not": {
               "enum": [
-                "custom",
                 "decision",
+                "echo",
                 "embedding",
                 "question-answering",
                 "rerank",
@@ -31083,7 +31083,7 @@
                     "$ref": "#/components/schemas/TimeSeriesForecastingInferenceRequest"
                   },
                   {
-                    "$ref": "#/components/schemas/CustomInferenceRequest"
+                    "$ref": "#/components/schemas/EchoInferenceRequest"
                   },
                   {
                     "$ref": "#/components/schemas/UntypedInferenceRequest"
@@ -31138,7 +31138,7 @@
                       "$ref": "#/components/schemas/TimeSeriesForecastingInferenceResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/CustomInferenceResponse"
+                      "$ref": "#/components/schemas/EchoInferenceResponse"
                     },
                     {
                       "$ref": "#/components/schemas/UntypedInferenceResponse"
@@ -31228,7 +31228,7 @@
                     "$ref": "#/components/schemas/TimeSeriesForecastingBatchInferenceRequest"
                   },
                   {
-                    "$ref": "#/components/schemas/CustomBatchInferenceRequest"
+                    "$ref": "#/components/schemas/EchoBatchInferenceRequest"
                   },
                   {
                     "$ref": "#/components/schemas/UntypedBatchInferenceRequest"
@@ -31283,7 +31283,7 @@
                       "$ref": "#/components/schemas/TimeSeriesForecastingBatchInferenceResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/CustomBatchInferenceResponse"
+                      "$ref": "#/components/schemas/EchoBatchInferenceResponse"
                     },
                     {
                       "$ref": "#/components/schemas/UntypedBatchInferenceResponse"

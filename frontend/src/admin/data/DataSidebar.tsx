@@ -1,8 +1,8 @@
 // The Data section's sidebar: one workspace at a time. Its name at the top opens the switcher, which finds a
 // workspace or a table by name, lists the pinned tables and the service's own workspaces, and makes a workspace.
-// Under it, the open workspace's pages (Overview, the queries, the diagram), then its tables, relationships and views.
+// Under it, the open workspace's pages (Overview, Query, Diagram), then its tables, relationships and views.
 import { useState, type FormEvent, type ReactNode } from "react";
-import { ChevronRight, ChevronsUpDown, Database, Files, LayoutDashboard, LayoutGrid, Network, Pin, Plus, Radar, Search, Shapes, Spline, SquareTerminal, Table2, X } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Database, Files, LayoutDashboard, LayoutGrid, Pin, Plus, Radar, Search, Shapes, Spline, SquareTerminal, Table2, X } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -17,7 +17,6 @@ import {
   NAME_INPUT,
   pageOf,
   pinnedTables,
-  queryTitle,
   searchTree,
   type DataLocation,
   type TableEntry,
@@ -25,6 +24,7 @@ import {
   type Workspace,
   type WorkspaceEntry,
 } from "./data";
+import { NewDialog, NewViewMenu } from "./DataNew";
 import { type Pins } from "./DataPins";
 import { useWorkspaceViews } from "./views/DataViews";
 import { ViewIcon } from "./views/ViewDisplay";
@@ -252,13 +252,15 @@ function TreeSearch({ value, onChange }: { value: string; onChange(value: string
 }
 
 /**
- * The open workspace: its pages (Overview, the SQL and Graph queries, the diagram), then its tables, relationships
+ * The open workspace: its pages (Overview, Query, Diagram), then its tables, relationships
  * and views. ``details``, the workspace read whole, gives the counts.
  */
 function WorkspaceContents({ workspace, details, loc }: { workspace: WorkspaceEntry; details?: Workspace; loc: DataLocation }) {
   const ws = workspace.name;
   const page = pageOf(loc);
   const tables = workspace.tables.length;
+  // The service's own are read-only here: nothing to make in them.
+  const own = isOwn(workspace);
   const graphTables = workspace.tables.filter((t) => t.graph).length;
   return (
     <>
@@ -266,19 +268,11 @@ function WorkspaceContents({ workspace, details, loc }: { workspace: WorkspaceEn
         <PageRow href={dataHash({ workspace: ws })} active={page === "workspace"} icon={<LayoutGrid aria-hidden="true" />} label="Overview" title="The workspace: its tables, relationships and views" />
         <PageRow
           href={dataHash({ workspace: ws, query: true })}
-          active={page === "query"}
+          active={page === "query" || page === "graph"}
           disabled={!tables}
           icon={<SquareTerminal aria-hidden="true" />}
-          label="SQL query"
-          title={queryTitle("sql", tables > 0)}
-        />
-        <PageRow
-          href={dataHash({ workspace: ws, graph: true })}
-          active={page === "graph"}
-          disabled={!graphTables}
-          icon={<Network aria-hidden="true" />}
-          label="Graph query"
-          title={queryTitle("graph", graphTables > 0)}
+          label="Query"
+          title={tables ? "Read-only SQL over the workspace's tables, or over its relationships, drawn" : "Create a table first: a query reads the workspace's tables"}
         />
         <PageRow
           href={dataHash({ workspace: ws, diagram: true })}
@@ -289,32 +283,32 @@ function WorkspaceContents({ workspace, details, loc }: { workspace: WorkspaceEn
           title={tables ? "Draw the workspace's tables, their table refs and its relationships" : "Create a table first: the diagram draws the workspace's tables"}
         />
       </div>
-      <Group label="Tables">
+      <Group label="Tables" action={!own && <NewDialog workspace={ws} graphTables={graphTables} />}>
         {workspace.tables.map((t) => {
           const info = details?.tables.find((i) => i.name === t.name);
           return <TableRow key={t.name} workspace={ws} table={t} active={page === "table" && t.name === loc.table} count={info?.count} size={info?.size_bytes} />;
         })}
         {!tables && <NoRows>No tables yet</NoRows>}
       </Group>
-      {workspace.edges.length > 0 && (
-        <Group label="Relationships">
+      {(workspace.edges.length > 0 || !own) && (
+        <Group label="Relationships" action={!own && <NewDialog workspace={ws} edge graphTables={graphTables} />}>
           {workspace.edges.map((e) => {
             const info = details?.edges.find((i) => i.name === e.name);
             return <EdgeRow key={e.name} workspace={ws} edge={e.name} active={page === "edge" && e.name === loc.edge} count={info?.count} size={info?.size_bytes} />;
           })}
         </Group>
       )}
-      <ViewsGroup workspace={ws} loc={loc} />
+      <ViewsGroup workspace={ws} loc={loc} own={own} />
     </>
   );
 }
 
-/** The workspace's dashboards, then its views; none while it has neither (the Overview makes them). */
-function ViewsGroup({ workspace, loc }: { workspace: string; loc: DataLocation }) {
+/** The workspace's dashboards, then its views; in one of the service's own, none while it has neither. */
+function ViewsGroup({ workspace, loc, own }: { workspace: string; loc: DataLocation; own: boolean }) {
   const { views, dashboards, more } = useWorkspaceViews(workspace);
-  if (!views?.length && !dashboards?.length) return null;
+  if (own && !views?.length && !dashboards?.length) return null;
   return (
-    <Group label="Views">
+    <Group label="Views" action={!own && <NewViewMenu workspace={workspace} />}>
       {(dashboards ?? []).map((d) => (
         <Row
           key={`d/${d.name}`}
@@ -397,13 +391,14 @@ function Row(props: { href: string; active: boolean; icon: ReactNode; label: Rea
   );
 }
 
-/** Rows under a small heading. */
-function Group({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
+/** Rows under a small heading, with an ``action`` (a +) at its end. */
+function Group({ label, icon, action, children }: { label: string; icon?: ReactNode; action?: ReactNode; children?: ReactNode }) {
   return (
     <div role="group" aria-label={label} className="grid min-w-0 gap-0.5">
-      <div className="flex items-center gap-1.5 px-2 pt-1 pb-0.5 text-xs font-medium text-muted-foreground" aria-hidden="true">
+      <div className="flex h-7 items-center gap-1.5 pr-1 pl-2 text-xs font-medium text-muted-foreground">
         {icon}
-        {label}
+        <span aria-hidden="true">{label}</span>
+        {action && <span className="ml-auto">{action}</span>}
       </div>
       {children}
     </div>

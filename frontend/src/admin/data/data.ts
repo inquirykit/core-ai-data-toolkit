@@ -75,16 +75,6 @@ export const NAME_INPUT = { pattern: NAME_PATTERN, maxLength: MAX_NAME, title: "
 /** The table's vector field, if it has one (one at most). */
 export const vectorField = (fields: FieldInfo[]): FieldInfo | undefined => fields.find((f) => f.type === "vector");
 
-/** What the SQL and Graph query links say, by whether the workspace has the tables they read. */
-export const QUERY_TITLES = {
-  sql: ["Run a read-only SQL query over the workspace's tables", "Create a table first: SQL reads the workspace's tables"],
-  graph: [
-    "Run a read-only SQL query over the relationships, and draw the ones it returns",
-    "Create a table first: Graph query reads tables that relationships can join",
-  ],
-} as const;
-export const queryTitle = (page: keyof typeof QUERY_TITLES, ready: boolean): string => QUERY_TITLES[page][ready ? 0 : 1];
-
 /** A table as GET /db lists it: its name, its kind, what keeps it. */
 export type TableEntry = Schemas["TableEntry"];
 /** A table as GET /db/{workspace} describes it: its entry with its row count, size and schema. */

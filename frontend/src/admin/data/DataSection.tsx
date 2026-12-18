@@ -59,19 +59,19 @@ export function DataSection() {
       w.edges.some((e) => e.name === loc.edge) ? (
         <EdgeTypeBrowser key={`${w.name}/_edges/${loc.edge}`} workspace={w} type={loc.edge!} />
       ) : (
-        <EmptyCard icon={Spline} title={`No relationship named ${loc.edge} in ${w.name}`} body="It may have been dropped. Create one on the workspace's page (New, Relationship)." />
+        <EmptyCard icon={Spline} title={`No relationship named ${loc.edge} in ${w.name}`} body="It may have been dropped. Create one with the + beside Relationships." />
       ),
     query: (w) =>
       w.tables.length ? (
         <QueryPanel key={`${w.name}/sql`} workspace={w} kind="sql" startTable={loc.startTable} startEdge={loc.startEdge} />
       ) : (
-        <EmptyCard icon={SquareTerminal} title={`No tables in ${w.name} yet`} body="SQL query reads the workspace's tables. Create one on the Overview, or let a client's first write make it." />
+        <EmptyCard icon={SquareTerminal} title={`No tables in ${w.name} yet`} body="A query reads the workspace's tables. Create one with the + beside Tables, or let a client's first write make it." />
       ),
     graph: (w) =>
       w.tables.some((t) => t.graph) ? (
         <QueryPanel key={`${w.name}/graph`} workspace={w} kind="graph" startTable={loc.startTable} startEdge={loc.startEdge} startNode={loc.startNode} />
       ) : (
-        <EmptyCard icon={Network} title={`No tables for relationships in ${w.name}`} body="Graph query reads tables that relationships can join. Create one on the workspace's page (New, Table), then link its rows with relationships." />
+        <EmptyCard icon={Network} title={`No tables for relationships in ${w.name}`} body="A graph query reads tables that relationships can join. Create one with the + beside Tables, then link its rows with relationships." />
       ),
     diagram: (w) =>
       w.tables.length ? (
@@ -79,7 +79,7 @@ export function DataSection() {
           <WorkspaceDiagram key={`${w.name}/diagram`} workspace={w} />
         </Suspense>
       ) : (
-        <EmptyCard icon={Shapes} title={`No tables in ${w.name} yet`} body="The diagram draws the workspace's tables and what joins them. Create one on the Overview, or let a client's first write make it." />
+        <EmptyCard icon={Shapes} title={`No tables in ${w.name} yet`} body="The diagram draws the workspace's tables and what joins them. Create one with the + beside Tables, or let a client's first write make it." />
       ),
     view: (w) => <ViewPage key={`${w.name}/_views/${loc.viewName}`} workspace={w} name={loc.viewName!} values={loc.values ?? {}} />,
     dashboard: (w) => <DashboardPage key={`${w.name}/_dashboards/${loc.dashboard}`} workspace={w} name={loc.dashboard!} values={loc.values ?? {}} />,

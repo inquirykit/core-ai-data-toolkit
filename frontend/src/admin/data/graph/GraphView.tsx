@@ -417,7 +417,7 @@ export default function GraphView({ workspace, startNode, data }: {
               <p className="max-w-sm">
                 {graphTables.length
                   ? "No rows in the tables yet. Write rows, then link them with relationships (PUT /db/{workspace}/_edges)."
-                  : "No tables that relationships can join. Create one on the workspace's page (New, Table), then link its rows with relationships."}
+                  : "No tables that relationships can join. Create one with the + beside Tables, then link its rows with relationships."}
               </p>
             </div>
           )}

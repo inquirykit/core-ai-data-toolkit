@@ -1,5 +1,5 @@
-// The Data section's two query pages, both DuckDB SQL: SQL query
-// (#/data/<ws>/_query) over every table, and Graph query (#/data/<ws>/_graph),
+// The Data section's Query page, DuckDB SQL, in two modes a toggle switches between: SQL
+// (#/data/<ws>/_query) over every table, and Graph (#/data/<ws>/_graph),
 // whose result, when its rows are edges as the workspace's _edges table holds
 // them, is drawn (GraphView.tsx) as well as listed: the one place a graph is
 // drawn. Each keeps its draft and recent queries in the browser, offers
@@ -8,7 +8,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, Spline, Table2, Waypoints, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAction } from "../../../shared/action";
@@ -18,7 +18,7 @@ import { CodeEditor, type CodeEditorHandle } from "../../../shared/code-editor";
 import { Field, Notice, Segmented, SelectField } from "../../../shared/components";
 import { fmtMs, plural } from "../../../shared/format";
 import { readLocal, writeLocal } from "../../../shared/storage";
-import type { Workspace, QueryRow } from "../data";
+import { dataHash, type Workspace, type QueryRow } from "../data";
 import {
   edgeTypeQuery,
   parseParams,
@@ -51,6 +51,12 @@ interface QueryMemory extends Partial<QueryDraft> {
 
 const HISTORY = 12;
 const queryKey = (kind: QueryPage, workspace: string) => `ai-toolkit.data.${kind}.${workspace}`;
+
+/** The toggle between the two, shown while the workspace has a table relationships can join. */
+const QUERY_KINDS: [QueryPage, string][] = [
+  ["sql", "SQL"],
+  ["graph", "Graph"],
+];
 
 /** What tells the two pages apart. */
 const PAGES = {
@@ -158,7 +164,18 @@ export function QueryPanel({ workspace, kind, startTable, startEdge, startNode }
   return (
     <Card className="min-w-0 gap-4">
       <CardHeader>
-        <PageTitle workspace={workspace.name}>{page.title}</PageTitle>
+        <PageTitle workspace={workspace.name}>Query</PageTitle>
+        {graphTables.length > 0 && (
+          <CardAction>
+            <Segmented<QueryPage>
+              label="Query"
+              size="sm"
+              options={QUERY_KINDS}
+              value={kind}
+              onChange={(k) => (location.hash = dataHash({ workspace: workspace.name, [k === "sql" ? "query" : "graph"]: true }))}
+            />
+          </CardAction>
+        )}
         <CardDescription>
           {kind === "graph" ? (
             <>

@@ -1,37 +1,33 @@
-// A workspace of the Data section, when no table of it is chosen: its label, which
-// can be changed; one form that makes a table (empty, or a sample's schema and rows),
-// a relationship or a bucket of files; its tables, its relationships (with the
-// tables each joins); its views and dashboards; and how a client writes a row. "Relationship" is the
+// A workspace's Overview in the Data section: its label, which can be changed; its
+// tables, its relationships (with the tables each joins); its views and dashboards; and how a client writes a row. "Relationship" is the
 // dashboard's word for the API's edge type. A table is a graph table, which
 // relationships can join, unless it was made plain: those are marked, and so
 // are kept tables, which a part of the service keeps (read-only here).
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Files, LayoutDashboard, Lock, Pencil, Plus, Spline } from "lucide-react";
+import { Files, LayoutDashboard, Lock, Pencil, Spline } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
-import { CodeBlock, ConfirmButton, CopyButton, Notice, Segmented, SubmitButton } from "../../shared/components";
+import { CodeBlock, ConfirmButton, CopyButton, Notice, SubmitButton } from "../../shared/components";
 import { fmtAgo, fmtBytes, fmtInt, plural } from "../../shared/format";
 import { DataGrid, type GridColumn } from "../../shared/grid";
-import { DEFAULT_WORKSPACE, dataHash, isOwn, NAME_INPUT, NEW_ENTRY, vectorField, WORKSPACE_CHANGED, type TableInfo, type Workspace } from "./data";
+import { DEFAULT_WORKSPACE, dataHash, isOwn, vectorField, WORKSPACE_CHANGED, type TableInfo, type Workspace } from "./data";
 import { joinLabel } from "./graph/edges";
 import { useEdgeTypes } from "./graph/DataEdgeType";
 import { PinToggle, type Pins } from "./DataPins";
 import { useWorkspaceViews } from "./views/DataViews";
 import { ViewIcon } from "./views/ViewDisplay";
 import { describeView, type DashboardInfo, type ViewInfo } from "./views/views";
-import { SAMPLES, sampleTransaction, type SampleKey } from "./samples";
 import { WORKSPACES } from "../../shared/keys";
 
 export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins: Pins }) {
   const client = useApi();
   const rows = workspace.tables.reduce((sum, t) => sum + t.count, 0);
   const edges = workspace.edges.reduce((sum, e) => sum + e.count, 0);
-  const graphTables = workspace.tables.filter((t) => t.graph).length;
   const own = isOwn(workspace);
   // Tables a part of the service keeps here: while it holds one, the workspace cannot be deleted.
   const kept = workspace.tables.filter((t) => t.kept).length;
@@ -79,11 +75,7 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
         </CardAction>
       </CardHeader>
       <CardContent className="grid gap-5">
-        {own ? (
-          <Notice notice={{ text: `Read-only here: kept by the service (${workspace.managed}).` }} />
-        ) : (
-          <NewForm workspace={workspace.name} graphTables={graphTables} />
-        )}
+        {own && <Notice notice={{ text: `Read-only here: kept by the service (${workspace.managed}).` }} />}
         <Group title="Tables">
           <TableList workspace={workspace.name} tables={workspace.tables} markPlain={!own} pins={pins} />
         </Group>
@@ -92,12 +84,10 @@ export function WorkspaceCard({ workspace, pins }: { workspace: Workspace; pins:
             <EdgeTypes workspace={workspace} />
           </Group>
         )}
-        <Group title="Views">
-          <ViewsList workspace={workspace.name} />
-        </Group>
+        <ViewsList workspace={workspace.name} />
         <div className="grid gap-2">
           <p className="text-sm text-muted-foreground">
-            {workspace.tables.length ? "Clients write rows like this (a missing table is made on the first write):" : "No tables yet. Create one above (a sample comes with rows to try), or let a client's first write make it:"}
+            {workspace.tables.length ? "Clients write rows like this (a missing table is made on the first write):" : "No tables yet. Create one with the + beside Tables (a sample comes with rows to try), or let a client's first write make it:"}
           </p>
           <CodeBlock>{example}</CodeBlock>
           <div>
@@ -243,8 +233,8 @@ function TableList({ workspace, tables, markPlain, pins }: { workspace: string; 
 type ViewEntry = { kind: "view"; view: ViewInfo } | { kind: "dashboard"; dashboard: DashboardInfo };
 
 /**
- * The workspace's dashboards and views (saved reads with params and a display, which a client key runs): each opens
- * its page; New view and New dashboard open an editor.
+ * The workspace's dashboards and views (saved reads with params and a display, which a client key runs), each opening
+ * its page; none while it has neither (the + beside Views in the sidebar makes them).
  */
 function ViewsList({ workspace }: { workspace: string }) {
   const { views, dashboards, more, error } = useWorkspaceViews(workspace);
@@ -277,19 +267,9 @@ function ViewsList({ workspace }: { workspace: string }) {
     },
     { key: "updated", label: "Changed", align: "right", headClassName: "pr-4", className: "pr-4 text-muted-foreground", render: (e) => fmtAgo(e.kind === "view" ? e.view.updated : e.dashboard.updated) },
   ];
+  if (!entries.length && !error) return null;
   return (
-    <div className="grid gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <a className={buttonVariants({ variant: "outline", size: "sm" })} href={dataHash({ workspace, viewName: NEW_ENTRY })}>
-          <Plus aria-hidden="true" />
-          New view
-        </a>
-        <a className={buttonVariants({ variant: "outline", size: "sm" })} href={dataHash({ workspace, dashboard: NEW_ENTRY })}>
-          <LayoutDashboard aria-hidden="true" />
-          New dashboard
-        </a>
-        <span className="text-xs text-muted-foreground">Saved reads over the workspace, with params and a display: the admin writes them, a client key runs them.</span>
-      </div>
+    <Group title="Views">
       {error && <p className="text-sm text-critical-text">{error}</p>}
       {entries.length > 0 && (
         <div className="overflow-hidden rounded-lg border">
@@ -304,7 +284,7 @@ function ViewsList({ workspace }: { workspace: string }) {
         </div>
       )}
       {more && <p className="text-xs text-muted-foreground">The first 500 of each.</p>}
-    </div>
+    </Group>
   );
 }
 
@@ -372,123 +352,6 @@ function EdgeTypes({ workspace }: { workspace: Workspace }) {
   return (
     <div className="overflow-hidden rounded-lg border">
       <DataGrid columns={columns} rows={workspace.edges} rowKey={(e) => e.name} headerClassName="bg-muted/50" empty="No relationships" />
-    </div>
-  );
-}
-
-/** What the form makes: a table (a graph table, as the API makes them), a relationship (an empty edge type) or a bucket. */
-type Making = "table" | "edge" | "bucket";
-
-const MAKING: Record<Making, { label: string; placeholder: string; button: string; hint: string }> = {
-  table: {
-    label: "Table",
-    placeholder: "products",
-    button: "Create table",
-    hint: "Rows of data, each with an id, such as people or orders. Relationships can link its rows to others.",
-  },
-  edge: {
-    label: "Relationship",
-    placeholder: "works_at",
-    button: "Create relationship",
-    hint: "A kind of link between rows, such as works_at from people to companies. Each link can carry details of its own (a role, a date).",
-  },
-  bucket: {
-    label: "Bucket",
-    placeholder: "scans",
-    button: "Create bucket",
-    hint: "A table of files: upload them on its page, or a client posts each to /db/<workspace>/<bucket>/_files. Each file is a row (its name, size, SHA-256, type and time), its bytes on disk.",
-  },
-};
-const MAKING_OPTIONS = Object.entries(MAKING).map(([value, m]) => [value, m.label]) as [Making, string][];
-
-/** What a new table starts with: no rows, or a sample's schema and rows (samples.ts). */
-type Start = "empty" | SampleKey;
-const START_OPTIONS = [["empty", "Empty"], ...Object.entries(SAMPLES).map(([key, s]) => [key, s.label])] as [Start, string][];
-
-/**
- * One form for a table, a relationship or a bucket: what to make, its name, and a line saying what it is; a table can
- * start from a sample.
- * It opens what it made: an empty table at its schema, a sample's at its rows.
- */
-function NewForm(props: { workspace: string; graphTables: number }) {
-  const client = useApi();
-  const [making, setMaking] = useState<Making>("table");
-  const [name, setName] = useState("");
-  const [start, setStart] = useState<Start>("empty");
-  const text = MAKING[making];
-  const sample = making === "table" && start !== "empty" ? SAMPLES[start] : undefined;
-
-  const choose = (next: Start) => {
-    // An empty name, or the one the last sample suggested, takes the new sample's.
-    if (!name.trim() || (start !== "empty" && name === SAMPLES[start].table)) setName(next === "empty" ? "" : SAMPLES[next].table);
-    setStart(next);
-  };
-
-  const create = useAction(
-    async (event: FormEvent) => {
-      event.preventDefault();
-      const path = { workspace: props.workspace };
-      if (making === "edge") {
-        const made = await client.post("/db/{workspace}/_edges", { params: { path }, body: { name: name.trim() } });
-        setName("");
-        return dataHash({ workspace: props.workspace, edge: made.name });
-      }
-      if (making === "bucket") {
-        const made = await client.post("/db/{workspace}", { params: { path }, body: { name: name.trim(), bucket: true } });
-        setName("");
-        return dataHash({ workspace: props.workspace, table: made.name });
-      }
-      const made = await client.post("/db/{workspace}", { params: { path }, body: { name: name.trim(), fields: sample?.fields } });
-      if (sample) {
-        try {
-          await client.post("/db/{workspace}/_transaction", { params: { path }, body: sampleTransaction(sample, made.name) });
-        } catch (error) {
-          // The rows and relationships go in together or not at all; then the table goes too.
-          await client.delete("/db/{workspace}/{table}", { params: { path: { ...path, table: made.name } } }).catch(() => undefined);
-          throw error;
-        }
-      }
-      setName("");
-      setStart("empty");
-      return dataHash({ workspace: props.workspace, table: made.name, view: sample ? undefined : "schema" });
-    },
-    { notice: true, invalidates: WORKSPACE_CHANGED },
-  );
-  // What it made is shown from the workspace as read, so it opens once the workspace has loaded again.
-  const submit = async (event: FormEvent) => {
-    const page = await create.run(event);
-    if (page) location.hash = page;
-  };
-  return (
-    <div className="grid gap-2">
-      <div className="text-sm font-medium">New</div>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
-        <Segmented<Making> label="What to create" options={MAKING_OPTIONS} value={making} onChange={setMaking} />
-        <Input
-          aria-label={`Name of the new ${text.label.toLowerCase()}`}
-          placeholder={sample?.table ?? text.placeholder}
-          {...NAME_INPUT}
-          required
-          autoComplete="off"
-          className="w-56"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <SubmitButton busy={create.busy} icon={<Plus aria-hidden="true" />}>
-          {text.button}
-        </SubmitButton>
-      </form>
-      {making === "table" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Start with</span>
-          <Segmented<Start> label="What the table starts with" size="sm" options={START_OPTIONS} value={start} onChange={choose} />
-        </div>
-      )}
-      <p className="text-xs text-muted-foreground">
-        {sample ? sample.hint : text.hint}
-        {making === "edge" && !props.graphTables && " There is no table here yet for it to join: create one first."}
-      </p>
-      <Notice notice={create.notice} />
     </div>
   );
 }

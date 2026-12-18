@@ -5,6 +5,7 @@ FastAPI application with CORS support
 import asyncio
 import contextlib
 import functools
+import importlib
 import logging
 import secrets
 import time
@@ -17,10 +18,6 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import iter_route_contexts
 from starlette.routing import compile_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-from . import (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, setup_routes,
-               key_routes, playground_routes, table_routes, view_routes, file_routes, remote_routes, job_routes,
-               eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes, queue_routes,
-               backup_routes, trace_routes, alert_routes, settings_routes)
 from . import audit
 from .settings import check_secret_name
 from . import pages
@@ -66,6 +63,15 @@ logger = logging.getLogger(__name__)
 log_buffer = LogBuffer().install(None, "uvicorn", "uvicorn.access")
 # The service's version, as the API schema and each evidence record state it.
 APP_VERSION = "0.7alpha5"
+
+
+# The routers, each an api/<name>.py, included in this order: a path two routers could match goes to the first.
+# The views' routes come before the files' and /db's, which would take _views for a table's name; the file routes
+# before /db's, which would take a bucket's _remote for a row's id.
+ROUTERS = ("public_routes", "inference_routes", "openai_routes", "decision_routes", "admin_routes", "settings_routes",
+           "setup_routes", "key_routes", "playground_routes", "view_routes", "file_routes", "remote_routes",
+           "table_routes", "job_routes", "eval_routes", "enrich_routes", "model_server_routes", "metrics_routes",
+           "evidence_routes", "workflow_routes", "queue_routes", "backup_routes", "trace_routes", "alert_routes")
 
 
 def _answer(request: Request, message: str, status: int, headers: dict[str, str] | None = None) -> JSONResponse:
@@ -576,13 +582,8 @@ def create_app() -> FastAPI:
                                                                  "or an internal error (500): {detail}"},
                 # Declared, since FastAPI leaves its own out once there is a default.
                 422: {"model": ValidationProblem, "description": "The body or a parameter does not fit"}}
-    # In this order: a path two routers could match goes to the first.
-    # The views' routes come before the files' and /db's, which would take _views for a table's name; the file routes
-    # before /db's, which would take a bucket's _remote for a row's id.
-    for module in (public_routes, inference_routes, openai_routes, decision_routes, admin_routes, settings_routes,
-                   setup_routes, key_routes, playground_routes, view_routes, file_routes, remote_routes, table_routes, job_routes,
-                   eval_routes, enrich_routes, model_server_routes, metrics_routes, evidence_routes, workflow_routes,
-                   queue_routes, backup_routes, trace_routes, alert_routes):
+    for name in ROUTERS:
+        module = importlib.import_module(f".{name}", __package__)
         # A module with routes of both levels has a router for each (api/deps.py): the admin's first, as its paths
         # (/db/{workspace}/_query) would otherwise go to the client's (/db/{workspace}/{table}).
         for r in (getattr(module, "admin_router", None), module.router):

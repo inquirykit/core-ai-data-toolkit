@@ -42,6 +42,13 @@ def test_every_router_has_its_row_in_the_api_table():
     assert [name for name in routers if f"`{name}`" not in table] == [], "add the router to STRUCTURE.md's API table"
 
 
+def test_every_router_is_included():
+    from api.app import ROUTERS
+
+    routers = sorted(p.name for p in (ROOT / "src" / "api").glob("*_routes.py"))
+    assert sorted(f"{name}.py" for name in ROUTERS) == routers, "name the router in api/app.py's ROUTERS"
+
+
 def test_every_task_has_its_row_in_the_tasks_table():
     """STRUCTURE.md's Tasks table names every task the model files register (fell three behind before this test)."""
     from models import registry

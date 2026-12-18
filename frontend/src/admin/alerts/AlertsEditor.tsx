@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useAction } from "../../shared/action";
 import { useApi } from "../../shared/api";
 import { ConfirmButton, Facts, Notice, StatusDot, SubmitButton } from "../../shared/components";
-import { fmtAgo, fmtClock } from "../../shared/format";
+import { fmtAgo, fmtClock, fmtDuration } from "../../shared/format";
 import type { UiSchema } from "../../shared/schema-form";
 import type { AlertBody, AlertMeasure, AlertRule } from "./alerts";
 import { SpecFooter, useSpecEditor } from "../spec-editor";
@@ -14,14 +14,17 @@ import { ALERTS, alertHash, fmtCheck, fmtCondition, fmtFilters, fmtValue, NEW_RU
 
 type Edited = Partial<AlertBody>;
 
+/** The words for a rule's no_data and unreadable, in the schema's order: ok, keep, firing. */
+const OTHERWISE = ["Count as ok", "Keep the state", "Fire"];
+
 /** How the editor lays out and words a rule's fields beyond its schema; the filters its measure does not take hidden. */
 function alertUi(opts: { isNew: boolean; measure: AlertMeasure | undefined; measures: AlertMeasure[]; kinds: string[] }): UiSchema {
   const takes = (f: string) => (opts.measure?.takes.includes(f) ? {} : { "ui:widget": "hidden" });
   return {
     "ui:layout": [
       { title: "About", rows: [["name", "enabled"], ["description"]] },
-      { title: "What it watches", hint: opts.measure?.description, rows: [["measure"], ["model_id", "task", "kind"], ["window_s"]] },
-      { title: "When it fires", rows: [["op", "threshold", "every_s"]] },
+      { title: "What it watches", hint: opts.measure?.description, rows: [["measure"], ["model_id", "task", "kind"], ["window_s", "min_requests"]] },
+      { title: "When it fires", rows: [["op", "threshold"], ["every_s", "for_s"], ["no_data", "unreadable"]] },
     ],
     name: {
       "ui:placeholder": "backup-age",
@@ -41,6 +44,10 @@ function alertUi(opts: { isNew: boolean; measure: AlertMeasure | undefined; meas
     op: { "ui:title": "Fires when the value is" },
     threshold: { "ui:description": opts.measure ? `In ${opts.measure.unit}` : undefined },
     every_s: { "ui:title": "Check every (seconds)" },
+    min_requests: { ...takes("min_requests"), "ui:title": "At least (requests)", "ui:placeholder": "1" },
+    for_s: { "ui:title": "For (seconds)" },
+    no_data: { "ui:title": "With nothing to judge", "ui:enumNames": OTHERWISE },
+    unreadable: { "ui:title": "When it cannot be read", "ui:enumNames": OTHERWISE },
   };
 }
 
@@ -112,13 +119,14 @@ export function AlertEditor(props: { loaded: AlertRule | null; measures: AlertMe
 /** A saved rule's state as its last check left it. */
 function StateLine({ rule, measures }: { rule: AlertRule; measures: AlertMeasure[] }) {
   const measure = measures.find((m) => m.name === rule.measure);
-  const tone = stateTone(rule.state);
+  const tone = stateTone(rule);
   const filters = fmtFilters(rule);
   return (
     <span className="grid gap-2">
       <span className="flex flex-wrap items-center gap-2">
         <StatusDot color={tone.color} live={rule.state === "firing"} />
         {tone.label}
+        {rule.state === "pending" && <span>· fires once it has held {fmtDuration(rule.for_s)}</span>}
         {rule.since != null && <span title={fmtClock(rule.since, true)}>since {fmtAgo(rule.since)}</span>}
         {!rule.enabled && <span>· off</span>}
       </span>

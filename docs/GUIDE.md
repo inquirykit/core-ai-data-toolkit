@@ -378,14 +378,21 @@ PUT  /queue/webhooks/endpoints/slack  {"name": "slack", "url": "https://hooks.sl
 Alerts are rules over the service's own figures, checked every minute or so
 (the **Alerts** section, `/admin#/alerts`). A rule that starts to hold sends
 `alert.fired`, and `alert.resolved` when it stops or when it is disabled or
-deleted while firing; its state is kept, so a restart fires nothing again:
+deleted while firing; its state is kept, so a restart fires nothing again.
+With `for_s` it is `pending` until it has held that long, so a value about
+the threshold does not flap. `no_data` and `unreadable` say what a check
+with no value does: count as ok (no data's default), keep the state (an
+unreadable measure's), or fire. Both events name the `incident`, so a
+receiver matches a `resolved` to its `fired` even when it arrives first:
 
 ```bash
 # No backup has succeeded for a day (or ever)
 PUT  /admin/alerts/backup-age  {"name": "backup-age", "measure": "hours_since_ok", "kind": "backup", "op": ">", "threshold": 25}
 # More than 5 % of one model's requests failed over the last 10 minutes
+# for 5 minutes, judged on 20 requests or more; traffic stopping keeps it firing
 PUT  /admin/alerts/ner-errors  {"name": "ner-errors", "measure": "error_rate", "model_id": "dslim/distilbert-NER",
-                                "op": ">", "threshold": 5, "window_s": 600}
+                                "op": ">", "threshold": 5, "window_s": 600, "for_s": 300,
+                                "min_requests": 20, "no_data": "keep"}
 # What it reads now, changing nothing
 POST /admin/alerts/check       {"name": "x", "measure": "disk_free_gb", "op": "<", "threshold": 10}
 # -> {"value": 182.4, "holds": false, "error": null}

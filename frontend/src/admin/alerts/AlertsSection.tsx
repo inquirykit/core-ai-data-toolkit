@@ -88,7 +88,7 @@ function RulesCard(props: { rules: AlertRule[] | null; measures: AlertMeasure[];
 }
 
 function RuleRow({ rule, measure, active }: { rule: AlertRule; measure: AlertMeasure | undefined; active: boolean }) {
-  const tone = stateTone(rule.state);
+  const tone = stateTone(rule);
   return (
     <NavRow href={alertHash({ view: "edit", name: rule.name })} active={active} tall>
       <span className="flex min-w-0 items-center gap-2">

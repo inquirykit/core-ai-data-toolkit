@@ -4,21 +4,24 @@ Alert rules, saved from /admin, and their checks.
 A rule watches one measure (measures.py) against a threshold: "error rate
 above 5 % over the last 10 minutes", "more than 25 hours since a backup
 succeeded", "under 10 GB free". Each is a spec in ``tk_alert`` (a SpecStore:
-db/specs.py), and its state is kept beside it (``EXTRA``): ``ok``, ``firing``
-or ``unknown`` (never checked), since when, the last value and check, and
-the last error reading it. So a restart neither forgets an alert nor fires it
-again.
+db/specs.py), and its state is kept beside it (``EXTRA``): ``ok``,
+``pending``, ``firing`` or ``unknown`` (never checked), since when, the last
+value and check, the last error reading it, and the incident it fires as. So
+a restart neither forgets an alert nor fires it again.
 
 ``tick`` runs every TICK_S (an every() loop in lifespan) and checks each rule
-whose ``every_s`` has passed. A rule whose condition holds is firing; going
-from anything else to firing sends ``alert.fired``, and from firing back to
-ok ``alert.resolved``, as webhooks (tasks/webhooks.py), so the endpoints that
-name them hear. A measure with nothing to judge (no requests to take a
-percentile of) is ok; one that cannot be read keeps the state as it was and
-notes the error. Changing a rule keeps its state, so a threshold raised past
-the value resolves it at the next check. A firing rule disabled or deleted
-is checked no more, so it sends ``alert.resolved`` then (its ``reason``
-says which), and a receiver's incident does not stay open.
+whose ``every_s`` has passed. A rule whose condition holds is pending until it
+has held ``for_s``, then firing; going to firing sends ``alert.fired``, and
+from firing back to ok ``alert.resolved``, as webhooks (tasks/webhooks.py), so
+the endpoints that name them hear. Both name the incident, and a change told
+again keeps its webhook-id, so a receiver can drop the second and match a
+``resolved`` that arrives before its ``fired``. A measure with nothing to
+judge (no requests to take a percentile of) does what the rule's ``no_data``
+says, one that cannot be read what its ``unreadable`` says: count as ok,
+keep the state, or fire. Changing a rule keeps its state, so a threshold
+raised past the value resolves it at the next check. A firing rule disabled
+or deleted is checked no more, so it sends ``alert.resolved`` then (its
+``reason`` says which), and a receiver's incident does not stay open.
 """
 
 import asyncio
@@ -47,10 +50,13 @@ TICK_S = 15.0
 FIRED, RESOLVED = "alert.fired", "alert.resolved"
 
 # A rule's state, as the API declares it too (api/responses/alerts.py).
-State = Literal["unknown", "ok", "firing"]
-UNKNOWN, OK, FIRING = get_args(State)
+State = Literal["unknown", "ok", "pending", "firing"]
+UNKNOWN, OK, PENDING, FIRING = get_args(State)
 OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
-FILTERS = ("model_id", "task", "kind")
+# The fields only some measures take (Measure.takes).
+FILTERS = ("model_id", "task", "kind", "min_requests")
+# What a check with no value to compare does.
+Otherwise = Literal["ok", "keep", "firing"]
 
 
 class Rule(NoExtra):
@@ -67,6 +73,10 @@ class Rule(NoExtra):
     op: Literal[">", ">=", "<", "<="] = Field(">", description="It fires when the value is this to the threshold")
     threshold: float = Field(..., allow_inf_nan=False)
     every_s: float = Field(60, ge=30, le=86400, description="Seconds between checks")
+    for_s: float = Field(0, ge=0, le=86400, description="Seconds it must hold before it fires (pending till then)")
+    min_requests: int | None = Field(None, ge=1, description="Fewer requests in the window is nothing to judge")
+    no_data: Otherwise = Field("ok", description="What no requests in the window does")
+    unreadable: Otherwise = Field("keep", description="What a measure that cannot be read (the log off) does")
     enabled: bool = Field(True, description="Off, it is not checked; one firing is resolved")
 
     @model_validator(mode="after")
@@ -81,9 +91,13 @@ class Rule(NoExtra):
             raise ValueError(f"{self.measure} needs {' and '.join(missing)}")
         return self
 
-    def holds(self, value: float | None) -> bool:
-        """Whether the condition holds for ``value``: never for None, nothing to judge."""
-        return value is not None and OPS[self.op](value, self.threshold)
+    def holds(self, value: float | None, error: str | None = None) -> bool | None:
+        """Whether the condition holds for ``value``, or for what could not be read (``error``) or judged (None) as
+        ``unreadable`` and ``no_data`` say; None: the state stays as it is."""
+        if error is None and value is not None:
+            return OPS[self.op](value, self.threshold)
+        otherwise = self.unreadable if error is not None else self.no_data
+        return None if otherwise == "keep" else otherwise == FIRING
 
 
 def _finite(value: float | None) -> float | None:
@@ -100,7 +114,8 @@ class Alerts(SpecStore):
     """The rules and their states, in ``tk_alert`` (the service's own, scope ""), and their checks."""
 
     TABLE = ALERT
-    EXTRA = {"state": "VARCHAR", "since": "DOUBLE", "value": "DOUBLE", "checked": "DOUBLE", "error": "VARCHAR"}
+    EXTRA = {"state": "VARCHAR", "since": "DOUBLE", "value": "DOUBLE", "checked": "DOUBLE", "error": "VARCHAR",
+             "incident": "VARCHAR"}
 
     def __init__(self, database: Database, sources: Sources, webhooks: Webhooks):
         super().__init__(database)
@@ -150,8 +165,8 @@ class Alerts(SpecStore):
         return rule
 
     async def put(self, rule: Rule) -> dict[str, Any]:
-        """Create or replace a rule (``known``); a replaced one keeps its state, unless it is disabled while firing:
-        then it is resolved."""
+        """Create or replace a rule (``known``); a replaced one keeps its state, unless it is disabled while pending or
+        firing: then it is ok again, and one firing resolved."""
         self.known(rule)
         async with self._changing:
             if not rule.enabled:
@@ -166,22 +181,28 @@ class Alerts(SpecStore):
                 raise NotFound(f"No alert {name!r}")
 
     async def _resolve(self, name: str, reason: str) -> None:
-        """Send alert.resolved for the rule, when it is firing, as it stops being checked (``reason``), and keep it
-        ok. Told first, as a check does: a send that fails leaves it firing."""
+        """Make the rule ok as it stops being checked: one firing sends alert.resolved (``reason``), one pending is
+        ok silently, so it is not found to have held all along when it is enabled again. Told first, as a check does:
+        a send that fails leaves it firing."""
         saved = await self._run(self._find, "", name)
-        if saved is None or saved["state"] != FIRING:
+        if saved is None or saved["state"] not in (PENDING, FIRING):
             return
         now = time.time()
-        await self._tell(_rule(saved), OK, saved["value"], now, reason=reason)
+        if saved["state"] == FIRING:
+            await self._tell(_rule(saved), OK, saved["value"], now, saved["incident"], reason=reason)
         await self._note(name, {"state": OK, "since": now})
 
-    async def _tell(self, rule: Rule, state: str, value: float | None, since: float, reason: str | None = None) -> None:
-        """Send the change of state (``reason``: why a rule no longer checked was resolved), and log it."""
+    async def _tell(self, rule: Rule, state: str, value: float | None, since: float, incident: str,
+                    reason: str | None = None, error: str | None = None) -> None:
+        """Send the change of state of ``incident`` (``reason``: why a rule no longer checked was resolved;
+        ``error``: why its measure could not be read), and log it. Its webhook-id is the incident's and the state's,
+        so a change told again is the same message."""
         measure = MEASURES[rule.measure]
-        await self.webhooks.send(FIRED if state == FIRING else RESOLVED, {
+        await self.webhooks.send_each(FIRED if state == FIRING else RESOLVED, [{
             "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit,
-            "state": state, "value": _finite(value), "since": since, **({"reason": reason} if reason else {}),
-        })
+            "state": state, "value": _finite(value), "since": since, "incident": incident,
+            **({"reason": reason} if reason else {}), **({"error": error} if error else {}),
+        }], ids=[f"msg_{incident}_{state}"])
         logger.info("Alert %s %s%s: %s is %s %s", rule.name, "fired" if state == FIRING else "resolved",
                     f" ({reason})" if reason else "", measure.label, value, measure.unit)
 
@@ -201,10 +222,10 @@ class Alerts(SpecStore):
             return None, describe(e, "Reading it failed", False)
 
     async def measure(self, rule: Rule) -> dict[str, Any]:
-        """Read the rule's measure now, changing nothing: the value, whether the condition holds, or why it could not
-        be read."""
+        """Read the rule's measure now, changing nothing: the value or why it could not be read, and whether the
+        condition holds (None: the state would stay as it is)."""
         value, error = await self._read(self.known(rule), time.time())
-        return {"value": _finite(value), "holds": None if error else rule.holds(value), "error": error}
+        return {"value": _finite(value), "holds": rule.holds(value, error), "error": error}
 
     async def tick(self, now: float | None = None) -> None:
         """Check each enabled rule whose every_s has passed since its last check (by ``now``, the time without it)."""
@@ -226,15 +247,28 @@ class Alerts(SpecStore):
             saved = await self._run(self._find, "", rule.name)
             if saved is None or _rule(saved) != rule:
                 return
-            if error is not None:
-                await self._note(rule.name, {"checked": now, "error": error[:500]})
+            # A value that could not be read leaves the last one read.
+            seen = {"checked": now, "value": value, "error": None} if error is None else {"checked": now,
+                                                                                          "error": error[:500]}
+            holds = rule.holds(value, error)
+            if holds is None:
+                await self._note(rule.name, seen)
                 return
-            state = FIRING if rule.holds(value) else OK
             was = saved["state"]
+            if not holds:
+                state = OK
+            elif was == FIRING:
+                state = FIRING
+            else:
+                held_since = saved["since"] if was == PENDING else now
+                state = FIRING if now - held_since >= rule.for_s else PENDING
             since = saved["since"] if state == was else now
-            if state != was and not (state == OK and was != FIRING):
+            incident = saved["incident"]
+            if state == FIRING and was != FIRING:
+                # Named by when the state it leaves began, which a check that tells it again finds the same.
+                incident = f"{rule.name}-{round((saved['since'] or saved['created']) * 1000)}"
+            if state != was and FIRING in (state, was):
                 # Told first, then kept: a send that fails (or a stop between the two) leaves the old state, so the
                 # next check finds the change again and tells it. A change may so be told twice, never not at all.
-                await self._tell(rule, state, value, since)
-            await self._note(rule.name, {"state": state, "since": since, "value": value, "checked": now,
-                                         "error": None})
+                await self._tell(rule, state, value, since, incident, error=error)
+            await self._note(rule.name, {**seen, "state": state, "since": since, "incident": incident})

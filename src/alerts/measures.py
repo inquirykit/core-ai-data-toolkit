@@ -3,8 +3,9 @@ What an alert rule may watch: one entry of ``MEASURES`` each, a number read
 from the request log, the task queue or the host.
 
 A measure says what it reads, its unit, which of a rule's filters it takes
-(``model_id`` and ``task`` for the requests', ``kind`` for the tasks'), which
-it cannot do without, and whether it looks back over the rule's window. Its
+(``model_id``, ``task`` and ``min_requests`` for the requests', ``kind`` for
+the tasks'), which it cannot do without, and whether it looks back over the
+rule's window. Its
 ``read`` answers the number now, None when there is nothing to judge (no
 requests in the window to take a percentile of), or raises when it cannot be
 read (the request log is off). So a new measure is one entry here, and the
@@ -72,13 +73,19 @@ async def _requests(sources: Sources, rule: Any, now: float) -> dict[str, Any]:
     return await sources.requests(now - rule.window_s, now, rule.model_id, rule.task)
 
 
+def _enough(seen: dict[str, Any], rule: Any) -> bool:
+    """Whether the window has the requests a rate or a percentile needs: one, or the rule's min_requests."""
+    return seen["requests"] >= (rule.min_requests or 1)
+
+
 async def _error_rate(sources: Sources, rule: Any, now: float) -> float | None:
     seen = await _requests(sources, rule, now)
-    return 100 * seen["errors"] / seen["requests"] if seen["requests"] else None
+    return 100 * seen["errors"] / seen["requests"] if _enough(seen, rule) else None
 
 
 async def _p95(sources: Sources, rule: Any, now: float) -> float | None:
-    return (await _requests(sources, rule, now))["p95_ms"]
+    seen = await _requests(sources, rule, now)
+    return seen["p95_ms"] if _enough(seen, rule) else None
 
 
 async def _count(sources: Sources, rule: Any, now: float) -> float | None:
@@ -105,11 +112,13 @@ async def _disk_free(sources: Sources, rule: Any, now: float) -> float | None:
 
 
 REQUESTS = ("model_id", "task")
+# A rate or a percentile of a few requests says little: one failed of one is 100 %.
+SAMPLED = (*REQUESTS, "min_requests")
 MEASURES: dict[str, Measure] = {
     "error_rate": Measure("Error rate", "%", "Requests that failed on the service's side, of all in the window",
-                          _error_rate, takes=REQUESTS, windowed=True, reads_requests=True),
+                          _error_rate, takes=SAMPLED, windowed=True, reads_requests=True),
     "p95_ms": Measure("Latency p95", "ms", "The 95th percentile of the requests' durations in the window",
-                      _p95, takes=REQUESTS, windowed=True, reads_requests=True),
+                      _p95, takes=SAMPLED, windowed=True, reads_requests=True),
     "requests": Measure("Requests", "requests", "How many requests came in the window (below a floor: traffic stopped)",
                         _count, takes=REQUESTS, windowed=True, reads_requests=True),
     "tasks_failed": Measure("Tasks failed", "tasks", "Background tasks (of one kind, or any) that failed in the window",

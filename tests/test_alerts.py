@@ -17,17 +17,18 @@ from tasks.store import Ended, TaskStore
 
 
 class Heard:
-    """The webhooks, as far as alerts use them: the events sent."""
+    """The webhooks, as far as alerts use them: the events sent, and their webhook-ids."""
 
     def __init__(self):
-        self.declared, self.sent = [], []
+        self.declared, self.sent, self.ids = [], [], []
 
     def declare(self, *events):
         self.declared.extend(events)
 
-    async def send(self, event, data, extra_urls=()):
-        self.sent.append((event, data))
-        return 1
+    async def send_each(self, event, items, extra_urls=(), only=None, ids=None, priority="normal"):
+        self.sent.extend((event, data) for data in items)
+        self.ids.extend(ids or ())
+        return len(items)
 
 
 @pytest.fixture
@@ -59,6 +60,8 @@ def test_the_requests_measures_read_the_window(world):
     # Nothing to judge: no requests of that model in the window.
     assert asyncio.run(alerts.measure(rule(measure="error_rate", model_id="none"))) == {
         "value": None, "holds": False, "error": None}
+    # Too few requests to judge: one of the five m's failed.
+    assert asyncio.run(alerts.measure(rule(measure="error_rate", model_id="m", min_requests=6)))["value"] is None
 
 
 def test_the_task_measures_count_by_kind(world):
@@ -206,13 +209,13 @@ def test_a_rule_deleted_or_disabled_while_it_is_checked_does_not_fire(world, mon
 def test_saves_contend_in_one_loop_then_in_another(world):
     """The app's lifespan runs in a new loop for each TestClient: the rules' lock serves whichever loop is running."""
     alerts, _, _, heard = world
-    sending = heard.send
+    sending = heard.send_each
 
-    async def slow_send(event, data, extra_urls=()):
+    async def slow_send(event, items, **kw):
         await asyncio.sleep(0.02)
-        return await sending(event, data, extra_urls)
+        return await sending(event, items, **kw)
 
-    heard.send = slow_send
+    heard.send_each = slow_send
     disk = rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)
 
     async def contended():
@@ -261,19 +264,80 @@ def test_a_change_of_state_is_logged(world, caplog):
 
 def test_a_change_whose_event_could_not_be_sent_is_told_at_the_next_check(world):
     alerts, requests, tasks, heard = world
-    sending = heard.send
+    sending = heard.send_each
 
-    async def fails_once(event, data, extra_urls=()):
-        heard.send = sending
+    async def fails_once(event, items, **kw):
+        heard.send_each = sending
         raise RuntimeError("the queue is down")
 
-    heard.send = fails_once
+    heard.send_each = fails_once
     asyncio.run(alerts.put(rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)))
     now = time.time()
     asyncio.run(alerts.tick(now))  # the loop logs the failure
     assert heard.sent == [] and asyncio.run(alerts.get("disk"))["state"] != "firing"
     asyncio.run(alerts.tick(now + 31))
     assert [e for e, _ in heard.sent] == [FIRED] and asyncio.run(alerts.get("disk"))["state"] == "firing"
+
+
+def test_a_rule_fires_only_once_it_has_held_for_s_and_the_incident_names_its_messages(world):
+    alerts, _, _, heard = world
+    disk = rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30, for_s=60)
+    asyncio.run(alerts.put(disk))
+    now = time.time()
+    asyncio.run(alerts.tick(now))
+    asyncio.run(alerts.tick(now + 31))
+    assert asyncio.run(alerts.get("disk"))["state"] == "pending" and heard.sent == []
+    # Stopped holding before for_s: ok again, silently; then it holds afresh.
+    asyncio.run(alerts.put(disk.model_copy(update={"threshold": 1e12})))
+    asyncio.run(alerts.tick(now + 62))
+    asyncio.run(alerts.put(disk))
+    asyncio.run(alerts.tick(now + 93))
+    asyncio.run(alerts.tick(now + 124))
+    assert asyncio.run(alerts.get("disk"))["state"] == "pending" and heard.sent == []
+    asyncio.run(alerts.tick(now + 155))
+    saved = asyncio.run(alerts.get("disk"))
+    assert saved["state"] == "firing" and saved["since"] == now + 155
+    [(event, data)] = heard.sent
+    assert event == FIRED and data["incident"] == saved["incident"] == f"disk-{round((now + 93) * 1000)}"
+
+    asyncio.run(alerts.delete("disk"))
+    assert heard.sent[-1][1]["incident"] == saved["incident"]
+    assert heard.ids == [f"msg_{saved['incident']}_firing", f"msg_{saved['incident']}_ok"]
+
+
+def test_a_change_told_again_keeps_its_webhook_id(world):
+    alerts, _, _, heard = world
+    asyncio.run(alerts.put(rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)))
+    note = alerts._note
+    alerts._note = lambda name, state: (_ for _ in ()).throw(RuntimeError("the database is gone"))
+    now = time.time()
+    asyncio.run(alerts.tick(now))  # told, not kept
+    alerts._note = note
+    asyncio.run(alerts.tick(now + 31))
+    assert [e for e, _ in heard.sent] == [FIRED, FIRED] and heard.ids[0] == heard.ids[1]
+
+
+def test_a_disabled_pending_rule_starts_afresh(world):
+    alerts, _, _, heard = world
+    disk = rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30, for_s=60)
+    asyncio.run(alerts.put(disk))
+    now = time.time()
+    asyncio.run(alerts.tick(now))
+    asyncio.run(alerts.put(disk.model_copy(update={"enabled": False})))
+    assert asyncio.run(alerts.get("disk"))["state"] == "ok"
+    asyncio.run(alerts.put(disk))
+    asyncio.run(alerts.tick(now + 3600))
+    assert asyncio.run(alerts.get("disk"))["state"] == "pending" and heard.sent == []
+
+
+def test_no_data_and_an_unreadable_measure_do_as_the_rule_says(own_db, tmp_path):
+    heard = Heard()
+    alerts = Alerts(own_db, Sources(TaskRunner(TaskStore(own_db, TableStore(own_db))), tmp_path), heard)
+    asyncio.run(alerts.put(rule(name="errors", measure="error_rate", threshold=5, unreadable="firing")))
+    asyncio.run(alerts.tick())
+    saved = asyncio.run(alerts.get("errors"))
+    assert saved["state"] == "firing" and "request log is off" in saved["error"]
+    assert heard.sent[0][1]["error"] == saved["error"]
 
 
 def test_a_measure_that_cannot_be_read_keeps_the_state_and_says_why(own_db, tmp_path):
@@ -332,7 +396,14 @@ def test_a_rule_takes_only_the_filters_its_measure_does():
         rule(measure="hours_since_ok")
     with pytest.raises(ValidationError):
         rule(measure="requests", threshold=math.inf)
+    with pytest.raises(ValidationError, match="disk_free_gb takes no min_requests"):
+        rule(measure="disk_free_gb", min_requests=5)
     assert rule(measure="error_rate", model_id="m", task="t").holds(None) is False
+    # What a check with no value does: as the rule says.
+    assert rule(measure="error_rate", no_data="firing").holds(None) is True
+    assert rule(measure="error_rate", no_data="keep").holds(None) is None
+    assert rule(measure="error_rate").holds(None, "off") is None
+    assert rule(measure="error_rate", unreadable="ok").holds(3.0, "off") is False
 
 
 def test_the_routes(client, monkeypatch):

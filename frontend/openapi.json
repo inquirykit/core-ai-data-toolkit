@@ -337,6 +337,25 @@
             "title": "Every S",
             "type": "number"
           },
+          "for_s": {
+            "default": 0,
+            "description": "Seconds it must hold before it fires (pending till then)",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "For S",
+            "type": "number"
+          },
+          "incident": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident"
+          },
           "kind": {
             "anyOf": [
               {
@@ -364,6 +383,19 @@
             "title": "Measure",
             "type": "string"
           },
+          "min_requests": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fewer requests in the window is nothing to judge",
+            "title": "Min Requests"
+          },
           "model_id": {
             "anyOf": [
               {
@@ -381,6 +413,17 @@
             "description": "Lowercase letters, digits, - and _",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
             "title": "Name",
+            "type": "string"
+          },
+          "no_data": {
+            "default": "ok",
+            "description": "What no requests in the window does",
+            "enum": [
+              "ok",
+              "keep",
+              "firing"
+            ],
+            "title": "No Data",
             "type": "string"
           },
           "op": {
@@ -410,6 +453,7 @@
             "enum": [
               "unknown",
               "ok",
+              "pending",
               "firing"
             ],
             "title": "State",
@@ -431,6 +475,17 @@
           "threshold": {
             "title": "Threshold",
             "type": "number"
+          },
+          "unreadable": {
+            "default": "keep",
+            "description": "What a measure that cannot be read (the log off) does",
+            "enum": [
+              "ok",
+              "keep",
+              "firing"
+            ],
+            "title": "Unreadable",
+            "type": "string"
           },
           "updated": {
             "title": "Updated",
@@ -467,12 +522,17 @@
           "op",
           "threshold",
           "every_s",
+          "for_s",
+          "min_requests",
+          "no_data",
+          "unreadable",
           "enabled",
           "state",
           "since",
           "value",
           "checked",
           "error",
+          "incident",
           "created",
           "updated"
         ],
@@ -11595,6 +11655,14 @@
             "title": "Every S",
             "type": "number"
           },
+          "for_s": {
+            "default": 0,
+            "description": "Seconds it must hold before it fires (pending till then)",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "For S",
+            "type": "number"
+          },
           "kind": {
             "anyOf": [
               {
@@ -11622,6 +11690,19 @@
             "title": "Measure",
             "type": "string"
           },
+          "min_requests": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fewer requests in the window is nothing to judge",
+            "title": "Min Requests"
+          },
           "model_id": {
             "anyOf": [
               {
@@ -11639,6 +11720,17 @@
             "description": "Lowercase letters, digits, - and _",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
             "title": "Name",
+            "type": "string"
+          },
+          "no_data": {
+            "default": "ok",
+            "description": "What no requests in the window does",
+            "enum": [
+              "ok",
+              "keep",
+              "firing"
+            ],
+            "title": "No Data",
             "type": "string"
           },
           "op": {
@@ -11669,6 +11761,17 @@
           "threshold": {
             "title": "Threshold",
             "type": "number"
+          },
+          "unreadable": {
+            "default": "keep",
+            "description": "What a measure that cannot be read (the log off) does",
+            "enum": [
+              "ok",
+              "keep",
+              "firing"
+            ],
+            "title": "Unreadable",
+            "type": "string"
           },
           "window_s": {
             "default": 600,

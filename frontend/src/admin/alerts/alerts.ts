@@ -35,7 +35,7 @@ export function alertHash(loc: AlertLocation): string {
 export const NEW_RULE: Partial<AlertBody> = { name: "", measure: "hours_since_ok", kind: "backup", op: ">", threshold: 25, every_s: 300 };
 
 /** The filters a rule may give; a measure takes some of them. */
-const FILTERS = ["model_id", "task", "kind"] as const;
+const FILTERS = ["model_id", "task", "kind", "min_requests"] as const;
 
 /** The rule as PUT and the check take it: the filters its measure does not take dropped, so a measure changed in the
  * form does not leave the last one's behind (a 422). */
@@ -59,9 +59,16 @@ export function fmtCondition(rule: Pick<AlertBody, "op" | "threshold" | "window_
   return `${measure.label} ${rule.op} ${fmtAmount(rule.threshold, measure.unit)}${over}`;
 }
 
+const FILTER_WORDS: Record<(typeof FILTERS)[number], (v: string | number) => string> = {
+  model_id: (v) => `model ${v}`,
+  task: (v) => `task ${v}`,
+  kind: (v) => `kind ${v}`,
+  min_requests: (v) => `at least ${v} requests`,
+};
+
 /** What a rule's filters narrow it to: "model m · task t", "kind backup"; empty without any. */
-export function fmtFilters(rule: Pick<AlertBody, "model_id" | "task" | "kind">): string {
-  return FILTERS.filter((f) => rule[f]).map((f) => `${f === "model_id" ? "model" : f} ${rule[f]}`).join(" · ");
+export function fmtFilters(rule: Partial<Pick<AlertBody, (typeof FILTERS)[number]>>): string {
+  return FILTERS.flatMap((f) => (rule[f] ? [FILTER_WORDS[f](rule[f])] : [])).join(" · ");
 }
 
 /** The last value read, in words. Null is "never" for a measure of time since something, else nothing to judge. */
@@ -71,16 +78,18 @@ export function fmtValue(rule: Pick<AlertRule, "value" | "checked" | "measure">,
   return fmtAmount(rule.value, measure?.unit ?? "");
 }
 
-/** A state's dot color and word. */
-export function stateTone(state: AlertRule["state"]): { color: string; label: string } {
+/** A state's dot color and word: unknown is "not checked" until a check left it so, by its no_data or unreadable. */
+export function stateTone({ state, checked }: Pick<AlertRule, "state" | "checked">): { color: string; label: string } {
   if (state === "firing") return { color: "var(--critical)", label: "firing" };
+  if (state === "pending") return { color: "var(--warning)", label: "pending" };
   if (state === "ok") return { color: "var(--good)", label: "ok" };
-  return { color: "var(--axis)", label: "not checked" };
+  return { color: "var(--axis)", label: checked == null ? "not checked" : "unknown" };
 }
 
-/** The outcome of a check now, as a notice. */
+/** The outcome of a check now, as a notice: what it read, and what the rule would do (by its no_data or unreadable
+ * when there is no value). */
 export function fmtCheck(result: AlertCheck, rule: Pick<AlertBody, "measure">, measure: AlertMeasure | undefined): { text: string; kind: "ok" | "error" } {
-  if (result.error) return { text: `Could not read it: ${result.error}`, kind: "error" };
-  const value = fmtValue({ ...result, checked: 1, measure: rule.measure }, measure);
-  return result.holds ? { text: `Now ${value}: it would fire.`, kind: "error" } : { text: `Now ${value}: all well.`, kind: "ok" };
+  const read = result.error ? `Could not read it (${result.error})` : `Now ${fmtValue({ ...result, checked: 1, measure: rule.measure }, measure)}`;
+  const then = result.holds == null ? "its state would stay as it is" : result.holds ? "it would fire" : "all well";
+  return { text: `${read}: ${then}.`, kind: result.error || result.holds ? "error" : "ok" };
 }

@@ -4132,6 +4132,14 @@ export interface components {
              */
             every_s: number;
             /**
+             * For S
+             * @description Seconds it must hold before it fires (pending till then)
+             * @default 0
+             */
+            for_s: number;
+            /** Incident */
+            incident: string | null;
+            /**
              * Kind
              * @description Only tasks of this kind (backup, job, run, workflow...)
              */
@@ -4143,6 +4151,11 @@ export interface components {
              */
             measure: "error_rate" | "p95_ms" | "requests" | "tasks_failed" | "tasks_queued" | "hours_since_ok" | "disk_free_gb";
             /**
+             * Min Requests
+             * @description Fewer requests in the window is nothing to judge
+             */
+            min_requests: number | null;
+            /**
              * Model Id
              * @description Only this model's requests
              */
@@ -4152,6 +4165,13 @@ export interface components {
              * @description Lowercase letters, digits, - and _
              */
             name: string;
+            /**
+             * No Data
+             * @description What no requests in the window does
+             * @default ok
+             * @enum {string}
+             */
+            no_data: "ok" | "keep" | "firing";
             /**
              * Op
              * @description It fires when the value is this to the threshold
@@ -4165,7 +4185,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "unknown" | "ok" | "firing";
+            state: "unknown" | "ok" | "pending" | "firing";
             /**
              * Task
              * @description Only this task's requests
@@ -4173,6 +4193,13 @@ export interface components {
             task: string | null;
             /** Threshold */
             threshold: number;
+            /**
+             * Unreadable
+             * @description What a measure that cannot be read (the log off) does
+             * @default keep
+             * @enum {string}
+             */
+            unreadable: "ok" | "keep" | "firing";
             /** Updated */
             updated: number;
             /** Value */
@@ -8713,6 +8740,12 @@ export interface components {
              */
             every_s?: number;
             /**
+             * For S
+             * @description Seconds it must hold before it fires (pending till then)
+             * @default 0
+             */
+            for_s?: number;
+            /**
              * Kind
              * @description Only tasks of this kind (backup, job, run, workflow...)
              */
@@ -8724,6 +8757,11 @@ export interface components {
              */
             measure: "error_rate" | "p95_ms" | "requests" | "tasks_failed" | "tasks_queued" | "hours_since_ok" | "disk_free_gb";
             /**
+             * Min Requests
+             * @description Fewer requests in the window is nothing to judge
+             */
+            min_requests?: number | null;
+            /**
              * Model Id
              * @description Only this model's requests
              */
@@ -8733,6 +8771,13 @@ export interface components {
              * @description Lowercase letters, digits, - and _
              */
             name: string;
+            /**
+             * No Data
+             * @description What no requests in the window does
+             * @default ok
+             * @enum {string}
+             */
+            no_data?: "ok" | "keep" | "firing";
             /**
              * Op
              * @description It fires when the value is this to the threshold
@@ -8747,6 +8792,13 @@ export interface components {
             task?: string | null;
             /** Threshold */
             threshold: number;
+            /**
+             * Unreadable
+             * @description What a measure that cannot be read (the log off) does
+             * @default keep
+             * @enum {string}
+             */
+            unreadable?: "ok" | "keep" | "firing";
             /**
              * Window S
              * @description How far back a measure over a window looks, in seconds

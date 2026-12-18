@@ -11,7 +11,7 @@ class AlertRule(AlertSpec):
     # Every field of the rule is in the answer, defaults included: required in the schema.
     model_config = ConfigDict(**OPEN, json_schema_serialization_defaults_required=True)
 
-    # unknown until first checked; firing while the condition holds
+    # unknown until first checked; pending while the condition holds for less than for_s, then firing
     state: AlertState
     # When it took that state, the last value read (null: nothing to judge, or "never" for hours_since_ok), and when
     # it was last checked (Unix time)
@@ -20,6 +20,8 @@ class AlertRule(AlertSpec):
     checked: float | None
     # Why the last check could not read the measure; the state stays as it was
     error: str | None
+    # The incident its last alert.fired named, which the alert.resolved that ends it names too
+    incident: str | None
     created: float
     updated: float
 
@@ -30,7 +32,7 @@ class AlertMeasure(Out):
     label: str
     unit: str
     description: str
-    # The filters it takes (model_id, task, kind), those it needs, and whether window_s counts
+    # The filters it takes (model_id, task, kind, min_requests), those it needs, and whether window_s counts
     takes: list[str]
     needs: list[str]
     windowed: bool
@@ -47,8 +49,8 @@ class Alerts(Out):
 
 
 class AlertCheck(Out):
-    # The measure now (null: nothing to judge, or "never"), whether the rule's condition holds, or why it could not
-    # be read
+    # The measure now (null: nothing to judge, or "never"), or why it could not be read, and whether the rule's
+    # condition holds (null: the state would stay as it is, by its no_data or unreadable)
     value: float | None
     holds: bool | None
     error: str | None

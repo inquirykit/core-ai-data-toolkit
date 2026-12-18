@@ -383,7 +383,10 @@ With `for_s` it is `pending` until it has held that long, so a value about
 the threshold does not flap. `no_data` and `unreadable` say what a check
 with no value does: count as ok (no data's default), keep the state (an
 unreadable measure's), or fire. Both events name the `incident`, so a
-receiver matches a `resolved` to its `fired` even when it arrives first:
+receiver matches a `resolved` to its `fired` even when it arrives first.
+With `repeat_s`, a rule still firing sends `alert.fired` again that often
+(`"repeat": true`). Each rule keeps its last 50 changes told (`history`),
+which its page in the Alerts section lists:
 
 ```bash
 # No backup has succeeded for a day (or ever)

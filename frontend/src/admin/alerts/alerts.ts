@@ -2,7 +2,7 @@
 // words, the rule as the API takes it, and the outcome of a check.
 
 import { parseHash } from "../../shared/browser";
-import { fmtDuration } from "../../shared/format";
+import { fmtDuration, fmtSeconds } from "../../shared/format";
 import type { Schemas } from "../../shared/api";
 import { key } from "../../shared/api";
 
@@ -13,6 +13,7 @@ export type AlertMeasure = Schemas["AlertMeasure"];
 /** The body of PUT /admin/alerts/{name} and POST /admin/alerts/check */
 export type AlertBody = Schemas["Rule"];
 export type AlertCheck = Schemas["AlertCheck"];
+export type AlertChange = Schemas["AlertChange"];
 
 /** The rules (GET /admin/alerts), with their states: what a save or a delete changes. */
 export const ALERTS = key("/admin/alerts");
@@ -84,6 +85,18 @@ export function stateTone({ state, checked }: Pick<AlertRule, "state" | "checked
   if (state === "pending") return { color: "var(--warning)", label: "pending" };
   if (state === "ok") return { color: "var(--good)", label: "ok" };
   return { color: "var(--axis)", label: checked == null ? "not checked" : "unknown" };
+}
+
+/** A change told, in words: "fired at 7.1 %", "resolved after 28 min (disabled)". A resolve's time is counted from
+ * the firing of its incident among ``history``, when that is still kept. */
+export function fmtChange(change: AlertChange, history: AlertChange[], measure: AlertMeasure | undefined): string {
+  const why = change.reason ?? change.error;
+  if (change.state === "firing") {
+    const value = change.value == null ? "" : ` at ${fmtAmount(change.value, measure?.unit ?? "")}`;
+    return `fired${value}${why ? ` (${why})` : ""}`;
+  }
+  const fired = history.find((c) => c.incident === change.incident && c.state === "firing");
+  return `resolved${fired ? ` after ${fmtSeconds(change.at - fired.at)}` : ""}${why ? ` (${why})` : ""}`;
 }
 
 /** The outcome of a check now, as a notice: what it read, and what the rule would do (by its no_data or unreadable

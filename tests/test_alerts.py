@@ -8,7 +8,7 @@ import time
 import pytest
 from pydantic import ValidationError
 
-from alerts import FIRED, RESOLVED, Alerts, Rule, Sources
+from alerts import FIRED, RESOLVED, Alerts, Rule, Sources, rules
 from db.tables import TableStore
 from monitoring import MonitoringStore
 from core.errors import Refused
@@ -315,6 +315,33 @@ def test_a_change_told_again_keeps_its_webhook_id(world):
     alerts._note = note
     asyncio.run(alerts.tick(now + 31))
     assert [e for e, _ in heard.sent] == [FIRED, FIRED] and heard.ids[0] == heard.ids[1]
+
+
+def test_a_rule_still_firing_is_told_again_every_repeat_s(world):
+    alerts, _, _, heard = world
+    asyncio.run(alerts.put(rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30, repeat_s=60)))
+    now = time.time()
+    for t in (0, 31, 62, 93, 124):
+        asyncio.run(alerts.tick(now + t))
+    assert [(e, d.get("repeat")) for e, d in heard.sent] == [(FIRED, None), (FIRED, True), (FIRED, True)]
+    assert {d["incident"] for _, d in heard.sent} == {heard.sent[0][1]["incident"]} and len(set(heard.ids)) == 3
+    assert heard.sent[1][1]["since"] == now and [c["state"] for c in asyncio.run(alerts.get("disk"))["history"]] == [
+        "firing"], "a repeat is no change"
+
+
+def test_a_rule_keeps_its_last_changes_told(world, monkeypatch):
+    monkeypatch.setattr(rules, "HISTORY", 3)
+    alerts, _, _, _ = world
+    firing = rule(name="disk", measure="disk_free_gb", op=">", threshold=0, every_s=30)
+    now = time.time()
+    for i in range(2):
+        asyncio.run(alerts.put(firing))
+        asyncio.run(alerts.tick(now + 100 * i))
+        asyncio.run(alerts.put(firing.model_copy(update={"enabled": False})))
+    history = asyncio.run(alerts.get("disk"))["history"]
+    assert [(c["state"], c.get("reason")) for c in history] == [("ok", "disabled"), ("firing", None), ("ok", "disabled")]
+    assert history[0]["incident"] == history[1]["incident"] != history[2]["incident"]
+    assert history[1]["at"] == now + 100 and history[1]["value"] > 0
 
 
 def test_a_disabled_pending_rule_starts_afresh(world):

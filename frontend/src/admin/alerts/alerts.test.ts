@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AlertMeasure } from "./alerts";
-import { alertHash, fmtCheck, fmtCondition, fmtFilters, fmtValue, locationFromHash, sentRule } from "./alerts";
+import { alertHash, fmtChange, fmtCheck, fmtCondition, fmtFilters, fmtValue, locationFromHash, sentRule } from "./alerts";
 
 const ERROR_RATE: AlertMeasure = {
   name: "error_rate", label: "Error rate", unit: "%", description: "", takes: ["model_id", "task", "min_requests"], needs: [], windowed: true,
@@ -32,6 +32,14 @@ describe("alerts", () => {
     expect(fmtValue({ value: null, checked: 1, measure: "hours_since_ok" }, SINCE_OK)).toBe("never");
     expect(fmtValue({ value: null, checked: 1, measure: "error_rate" }, ERROR_RATE)).toBe("nothing to judge");
     expect(fmtValue({ value: 4.25, checked: 1, measure: "error_rate" }, ERROR_RATE)).toBe("4.3 %");
+  });
+
+  it("says a change told, a resolve with how long it fired", () => {
+    const fired = { state: "firing" as const, at: 1000, value: 7.12, incident: "r-1" };
+    const resolved = { state: "ok" as const, at: 2800, value: 1, incident: "r-1", reason: "disabled" };
+    expect(fmtChange(fired, [resolved, fired], ERROR_RATE)).toBe("fired at 7.1 %");
+    expect(fmtChange(resolved, [resolved, fired], ERROR_RATE)).toBe("resolved after 30 min (disabled)");
+    expect(fmtChange({ ...resolved, reason: null }, [resolved], ERROR_RATE)).toBe("resolved");
   });
 
   it("says what a check found", () => {

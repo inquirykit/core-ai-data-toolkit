@@ -4073,6 +4073,27 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /**
+         * AlertChange
+         * @description A change of a rule's state that was told: alert.fired (state firing) or alert.resolved (state ok).
+         */
+        AlertChange: {
+            /** At */
+            at: number;
+            /** Error */
+            error?: string | null;
+            /** Incident */
+            incident: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unknown" | "ok" | "pending" | "firing";
+            /** Value */
+            value: number | null;
+        };
         /** AlertCheck */
         AlertCheck: {
             /** Error */
@@ -4137,6 +4158,8 @@ export interface components {
              * @default 0
              */
             for_s: number;
+            /** History */
+            history: components["schemas"]["AlertChange"][];
             /** Incident */
             incident: string | null;
             /**
@@ -4179,6 +4202,11 @@ export interface components {
              * @enum {string}
              */
             op: ">" | ">=" | "<" | "<=";
+            /**
+             * Repeat S
+             * @description Seconds between alert.fired sent again while it fires (none: once)
+             */
+            repeat_s: number | null;
             /** Since */
             since: number | null;
             /**
@@ -8785,6 +8813,11 @@ export interface components {
              * @enum {string}
              */
             op?: ">" | ">=" | "<" | "<=";
+            /**
+             * Repeat S
+             * @description Seconds between alert.fired sent again while it fires (none: once)
+             */
+            repeat_s?: number | null;
             /**
              * Task
              * @description Only this task's requests

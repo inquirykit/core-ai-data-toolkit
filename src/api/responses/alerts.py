@@ -6,6 +6,17 @@ from alerts import Rule as AlertSpec, State as AlertState
 from .common import OPEN, Out
 
 
+class AlertChange(Out):
+    """A change of a rule's state that was told: alert.fired (state firing) or alert.resolved (state ok)."""
+    state: AlertState
+    at: float
+    value: float | None
+    incident: str
+    # Why a rule no longer checked was resolved (disabled, deleted); why its measure could not be read
+    reason: str | None = None
+    error: str | None = None
+
+
 class AlertRule(AlertSpec):
     """A rule as PUT /admin/alerts/{name} takes it, with its state as the last check left it."""
     # Every field of the rule is in the answer, defaults included: required in the schema.
@@ -22,6 +33,8 @@ class AlertRule(AlertSpec):
     error: str | None
     # The incident its last alert.fired named, which the alert.resolved that ends it names too
     incident: str | None
+    # Its last changes told, the newest first
+    history: list[AlertChange]
     created: float
     updated: float
 

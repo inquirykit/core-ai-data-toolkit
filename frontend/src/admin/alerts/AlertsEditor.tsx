@@ -10,7 +10,7 @@ import { fmtAgo, fmtClock, fmtDuration } from "../../shared/format";
 import type { UiSchema } from "../../shared/schema-form";
 import type { AlertBody, AlertMeasure, AlertRule } from "./alerts";
 import { SpecFooter, useSpecEditor } from "../spec-editor";
-import { ALERTS, alertHash, fmtCheck, fmtCondition, fmtFilters, fmtValue, NEW_RULE, sentRule, stateTone } from "./alerts";
+import { ALERTS, alertHash, fmtChange, fmtCheck, fmtCondition, fmtFilters, fmtValue, NEW_RULE, sentRule, stateTone } from "./alerts";
 
 type Edited = Partial<AlertBody>;
 
@@ -24,7 +24,7 @@ function alertUi(opts: { isNew: boolean; measure: AlertMeasure | undefined; meas
     "ui:layout": [
       { title: "About", rows: [["name", "enabled"], ["description"]] },
       { title: "What it watches", hint: opts.measure?.description, rows: [["measure"], ["model_id", "task", "kind"], ["window_s", "min_requests"]] },
-      { title: "When it fires", rows: [["op", "threshold"], ["every_s", "for_s"], ["no_data", "unreadable"]] },
+      { title: "When it fires", rows: [["op", "threshold"], ["every_s", "for_s"], ["no_data", "unreadable"], ["repeat_s"]] },
     ],
     name: {
       "ui:placeholder": "backup-age",
@@ -46,6 +46,7 @@ function alertUi(opts: { isNew: boolean; measure: AlertMeasure | undefined; meas
     every_s: { "ui:title": "Check every (seconds)" },
     min_requests: { ...takes("min_requests"), "ui:title": "At least (requests)", "ui:placeholder": "1" },
     for_s: { "ui:title": "For (seconds)" },
+    repeat_s: { "ui:title": "Repeat every (seconds)", "ui:placeholder": "once" },
     no_data: { "ui:title": "With nothing to judge", "ui:enumNames": OTHERWISE },
     unreadable: { "ui:title": "When it cannot be read", "ui:enumNames": OTHERWISE },
   };
@@ -138,6 +139,20 @@ function StateLine({ rule, measures }: { rule: AlertRule; measures: AlertMeasure
           ["Last check", rule.error ? <span className="text-critical-text">{rule.error}</span> : "read well"],
         ]}
       />
+      {rule.history.length > 0 && (
+        <details className="text-xs">
+          <summary className="cursor-pointer">Recent changes ({rule.history.length})</summary>
+          <ul className="mt-1 grid gap-1">
+            {rule.history.map((change) => (
+              <li key={`${change.incident}-${change.state}-${change.at}`} className="flex items-center gap-2">
+                <StatusDot color={stateTone({ state: change.state, checked: change.at }).color} />
+                <span className="tabular-nums">{fmtClock(change.at, true)}</span>
+                {fmtChange(change, rule.history, measure)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </span>
   );
 }

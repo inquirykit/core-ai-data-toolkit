@@ -193,6 +193,70 @@
         "title": "AdminConfig",
         "type": "object"
       },
+      "AlertChange": {
+        "description": "A change of a rule's state that was told: alert.fired (state firing) or alert.resolved (state ok).",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "incident": {
+            "title": "Incident",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "unknown",
+              "ok",
+              "pending",
+              "firing"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "state",
+          "at",
+          "value",
+          "incident"
+        ],
+        "title": "AlertChange",
+        "type": "object"
+      },
       "AlertCheck": {
         "properties": {
           "error": {
@@ -345,6 +409,13 @@
             "title": "For S",
             "type": "number"
           },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AlertChange"
+            },
+            "title": "History",
+            "type": "array"
+          },
           "incident": {
             "anyOf": [
               {
@@ -438,6 +509,20 @@
             "title": "Op",
             "type": "string"
           },
+          "repeat_s": {
+            "anyOf": [
+              {
+                "maximum": 604800.0,
+                "minimum": 60.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds between alert.fired sent again while it fires (none: once)",
+            "title": "Repeat S"
+          },
           "since": {
             "anyOf": [
               {
@@ -523,6 +608,7 @@
           "threshold",
           "every_s",
           "for_s",
+          "repeat_s",
           "min_requests",
           "no_data",
           "unreadable",
@@ -533,6 +619,7 @@
           "checked",
           "error",
           "incident",
+          "history",
           "created",
           "updated"
         ],
@@ -11744,6 +11831,20 @@
             ],
             "title": "Op",
             "type": "string"
+          },
+          "repeat_s": {
+            "anyOf": [
+              {
+                "maximum": 604800.0,
+                "minimum": 60.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds between alert.fired sent again while it fires (none: once)",
+            "title": "Repeat S"
           },
           "task": {
             "anyOf": [

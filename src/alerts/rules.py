@@ -6,8 +6,9 @@ above 5 % over the last 10 minutes", "more than 25 hours since a backup
 succeeded", "under 10 GB free". Each is a spec in ``tk_alert`` (a SpecStore:
 db/specs.py), and its state is kept beside it (``EXTRA``): ``ok``,
 ``pending``, ``firing`` or ``unknown`` (never checked), since when, the last
-value and check, the last error reading it, and the incident it fires as. So
-a restart neither forgets an alert nor fires it again.
+value and check, the last error reading it, the incident it fires as, when
+it last told it, and its last HISTORY changes told. So a restart neither
+forgets an alert nor fires it again.
 
 ``tick`` runs every TICK_S (an every() loop in lifespan) and checks each rule
 whose ``every_s`` has passed. A rule whose condition holds is pending until it
@@ -15,7 +16,8 @@ has held ``for_s``, then firing; going to firing sends ``alert.fired``, and
 from firing back to ok ``alert.resolved``, as webhooks (tasks/webhooks.py), so
 the endpoints that name them hear. Both name the incident, and a change told
 again keeps its webhook-id, so a receiver can drop the second and match a
-``resolved`` that arrives before its ``fired``. A measure with nothing to
+``resolved`` that arrives before its ``fired``. With ``repeat_s``, a rule
+still firing sends ``alert.fired`` again that often (``repeat``: true). A measure with nothing to
 judge (no requests to take a percentile of) does what the rule's ``no_data``
 says, one that cannot be read what its ``unreadable`` says: count as ok,
 keep the state, or fire. Changing a rule keeps its state, so a threshold
@@ -25,6 +27,7 @@ or deleted is checked no more, so it sends ``alert.resolved`` then (its
 """
 
 import asyncio
+import json
 import logging
 import math
 import operator
@@ -48,6 +51,8 @@ ALERT = "tk_alert"
 # How often the rules are looked at; each is checked as often as its every_s says.
 TICK_S = 15.0
 FIRED, RESOLVED = "alert.fired", "alert.resolved"
+# The changes told that a rule keeps, the newest first.
+HISTORY = 50
 
 # A rule's state, as the API declares it too (api/responses/alerts.py).
 State = Literal["unknown", "ok", "pending", "firing"]
@@ -74,6 +79,8 @@ class Rule(NoExtra):
     threshold: float = Field(..., allow_inf_nan=False)
     every_s: float = Field(60, ge=30, le=86400, description="Seconds between checks")
     for_s: float = Field(0, ge=0, le=86400, description="Seconds it must hold before it fires (pending till then)")
+    repeat_s: float | None = Field(None, ge=60, le=7 * 86400, description="Seconds between alert.fired sent again "
+                                                                          "while it fires (none: once)")
     min_requests: int | None = Field(None, ge=1, description="Fewer requests in the window is nothing to judge")
     no_data: Otherwise = Field("ok", description="What no requests in the window does")
     unreadable: Otherwise = Field("keep", description="What a measure that cannot be read (the log off) does")
@@ -115,7 +122,7 @@ class Alerts(SpecStore):
 
     TABLE = ALERT
     EXTRA = {"state": "VARCHAR", "since": "DOUBLE", "value": "DOUBLE", "checked": "DOUBLE", "error": "VARCHAR",
-             "incident": "VARCHAR"}
+             "incident": "VARCHAR", "told": "DOUBLE", "history": "JSON"}
 
     def __init__(self, database: Database, sources: Sources, webhooks: Webhooks):
         super().__init__(database)
@@ -137,7 +144,8 @@ class Alerts(SpecStore):
 
     def _spec(self, row: dict[str, Any]) -> dict[str, Any]:
         spec = super()._spec(row)
-        return {**spec, "state": spec["state"] or UNKNOWN, "value": _finite(spec["value"])}
+        return {**spec, "state": spec["state"] or UNKNOWN, "value": _finite(spec["value"]),
+                "history": spec["history"] or []}
 
     @on_pool
     def list(self) -> list[dict[str, Any]]:
@@ -188,23 +196,30 @@ class Alerts(SpecStore):
         if saved is None or saved["state"] not in (PENDING, FIRING):
             return
         now = time.time()
+        told = {}
         if saved["state"] == FIRING:
-            await self._tell(_rule(saved), OK, saved["value"], now, saved["incident"], reason=reason)
-        await self._note(name, {"state": OK, "since": now})
+            told = await self._tell(_rule(saved), saved, OK, saved["value"], saved["incident"], now, reason=reason)
+        await self._note(name, {"state": OK, "since": now, **told})
 
-    async def _tell(self, rule: Rule, state: str, value: float | None, since: float, incident: str,
-                    reason: str | None = None, error: str | None = None) -> None:
-        """Send the change of state of ``incident`` (``reason``: why a rule no longer checked was resolved;
-        ``error``: why its measure could not be read), and log it. Its webhook-id is the incident's and the state's,
-        so a change told again is the same message."""
+    async def _tell(self, rule: Rule, saved: dict[str, Any], state: str, value: float | None, incident: str,
+                    now: float, *, reason: str | None = None, error: str | None = None,
+                    repeat: bool = False) -> dict[str, Any]:
+        """Send the change of state of ``incident`` from ``saved``, or with ``repeat`` that it still fires
+        (``reason``: why a rule no longer checked was resolved; ``error``: why its measure could not be read), and
+        log it; the columns to keep with it. Its webhook-id is the incident's and the state's (and a repeat's, the
+        last told's), so a change told again is the same message."""
         measure = MEASURES[rule.measure]
+        change = {"state": state, "at": now, "value": _finite(value), "incident": incident,
+                  **({"reason": reason} if reason else {}), **({"error": error} if error else {})}
         await self.webhooks.send_each(FIRED if state == FIRING else RESOLVED, [{
-            "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit,
-            "state": state, "value": _finite(value), "since": since, "incident": incident,
-            **({"reason": reason} if reason else {}), **({"error": error} if error else {}),
-        }], ids=[f"msg_{incident}_{state}"])
-        logger.info("Alert %s %s%s: %s is %s %s", rule.name, "fired" if state == FIRING else "resolved",
+            "id": rule.name, **rule.model_dump(), "label": measure.label, "unit": measure.unit, **change,
+            "since": saved["since"] if repeat else now, **({"repeat": True} if repeat else {}),
+        }], ids=[f"msg_{incident}_{state}" + (f"_{round((saved['told'] or saved['since']) * 1000)}" if repeat else "")])
+        logger.info("Alert %s %s%s: %s is %s %s", rule.name,
+                    "still firing" if repeat else "fired" if state == FIRING else "resolved",
                     f" ({reason})" if reason else "", measure.label, value, measure.unit)
+        told = {"told": now} if state == FIRING else {}
+        return told if repeat else {**told, "history": json.dumps([change, *saved["history"]][:HISTORY])}
 
     @on_pool
     def _note(self, name: str, state: dict[str, Any]) -> bool:
@@ -267,8 +282,11 @@ class Alerts(SpecStore):
             if state == FIRING and was != FIRING:
                 # Named by when the state it leaves began, which a check that tells it again finds the same.
                 incident = f"{rule.name}-{round((saved['since'] or saved['created']) * 1000)}"
-            if state != was and FIRING in (state, was):
+            repeat = (state == was == FIRING and rule.repeat_s is not None
+                      and now - (saved["told"] or since) >= rule.repeat_s)
+            told = {}
+            if (state != was and FIRING in (state, was)) or repeat:
                 # Told first, then kept: a send that fails (or a stop between the two) leaves the old state, so the
                 # next check finds the change again and tells it. A change may so be told twice, never not at all.
-                await self._tell(rule, state, value, since, incident, error=error)
-            await self._note(rule.name, {**seen, "state": state, "since": since, "incident": incident})
+                told = await self._tell(rule, saved, state, value, incident, now, error=error, repeat=repeat)
+            await self._note(rule.name, {**seen, "state": state, "since": since, "incident": incident, **told})

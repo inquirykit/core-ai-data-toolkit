@@ -12,6 +12,11 @@ src/api/static/
 # Model servers a user lists (docs/GUIDE.md): may hold tokens and internal hosts
 /model_servers.toml
 
+# The operator's own model and job files (models/README.md, jobs/README.md): found like
+# the others, never committed
+src/models/families/local/
+src/jobs/local/
+
 # Job environments (scripts/setup_job_env.sh)
 /envs/
 

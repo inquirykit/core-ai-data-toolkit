@@ -120,6 +120,8 @@ Within the first rule that applies, the class registered for the requested task 
 
 Folders are for organisation only; put a file wherever it makes sense. Files and folders whose names start with `_` are skipped, so shared helpers can live in e.g. `generic/_utils.py`. A file that fails to import is logged and skipped.
 
+A model of your own that should not be committed goes in `local/` (`models/families/local/`), which git ignores. It is found like any other and runs in the service's process with its full trust, the keys it holds included. Its task, if new, has no row in STRUCTURE.md's Tasks table, and `tests/test_docs.py` leaves it out.
+
 ### A new task
 
 Define its contract next to the model, then register for it:

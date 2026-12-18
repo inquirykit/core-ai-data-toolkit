@@ -80,7 +80,7 @@ torch's build follows `JOB_DEVICE` on Linux, where PyPI's is the CUDA one with a
 
 In the container, `JOB_ENVS_DIR` is `/opt/envs`, a volume of its own (`envs` in `docker-compose.yml`), and the Python 3.13 that uv downloads for the environments lives there too (`UV_PYTHON_INSTALL_DIR`), since each environment's interpreter links to it. It is not backed up: an environment is rebuilt from its requirements file. Installing needs the network (PyPI, and a Python build when missing); the proxy variables reach the job.
 
-The service imports every job file to read its name and params, so **import the job's libraries inside `run()`**, not at the top of the file; a job file may import only pydantic and `jobs` at the top. Files and folders whose names start with `_` are not registered (helpers such as `jobs/autogluon/_common.py`), but jobs can import them.
+The service imports every job file to read its name and params, so **import the job's libraries inside `run()`**, not at the top of the file; a job file may import only pydantic and `jobs` at the top. Files and folders whose names start with `_` are not registered (helpers such as `jobs/autogluon/_common.py`), but jobs can import them. A job of your own that should not be committed goes in `jobs/local/`, which git ignores; it is found like any other.
 
 ## How a job runs
 

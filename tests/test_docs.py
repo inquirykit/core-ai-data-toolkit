@@ -47,7 +47,8 @@ def test_every_task_has_its_row_in_the_tasks_table():
     from models import registry
 
     registry.discover()
-    tasks = {e.task for e in registry._entries if e.cls.__module__.startswith("models.families.")}
+    tasks = {e.task for e in registry._entries if e.cls.__module__.startswith("models.families.")
+             and not e.cls.__module__.startswith("models.families.local.")}
     rows = set(re.findall(r"^\| `([a-z-]+)` \|", _section("Tasks"), re.M))
     assert sorted(tasks - rows) == [], "add the task to STRUCTURE.md's Tasks table"
     assert sorted(rows - tasks) == [], "STRUCTURE.md's Tasks table names a task no model file registers"

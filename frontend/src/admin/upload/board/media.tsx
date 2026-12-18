@@ -302,6 +302,8 @@ function Excerpt({ d, large }: { d: Dropped; large: boolean }) {
         )}
       >
       {table ? (
+        // A picture of the file's first lines on its card, not a list of rows to sort or page.
+        // ast-grep-ignore: raw-table
         <table className="w-full table-fixed border-collapse">
           <tbody>
             {lines.filter(Boolean).map((line, i) => (

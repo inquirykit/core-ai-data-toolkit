@@ -1616,33 +1616,48 @@ too. Each file is `DATA_DIR/files/<workspace>/<bucket>/<id>`; a new bucket whose
 folder already holds files, or whose name differs from another bucket's
 folder only by case (one folder on macOS's disks), is refused (`409`).
 
-In `/admin`, drag files onto any page, paste them (⌘V: a screenshot, files copied in the Finder), or press a bucket's
-Upload files: they are sorted into boxes, a box per
-place they will go (the bucket or table whose page you are on, a bucket whose name fits them, a table whose fields
-fit a CSV's columns, a new bucket or table), each card saying why. A few files are large cards showing the file
-itself; more are smaller, and many a line each. Each box names its workspace before its name, as two workspaces may
-each have a bucket of the same name. Drag a card, a group or a whole box into another box to change it; a card's or a
-group's × (on hover) takes it off the upload. New bucket (click it, drop files on it, or pick it in
-a file's or a group's list) asks for the workspace and the name, and makes the bucket at once, empty: its files go up
-when you upload, and while the board is open only the files you put in it go there. A name a bucket of that workspace
-has puts the files in that one. The bucket the board suggests when there is none (uploads) is made on Upload, unless
-you name it first. Click a group of images, videos or recordings to send them smaller (Smaller looks
-the same; Smallest is for previews and speech; More settings picks the format, quality, frame and bitrate), with
-their originals too if you tick it. A file's panel has its own Size tab, whose choice is that file's alone until you use it for all of its kind: what each choice makes of it, measured on a sample (a video's or a recording's first seconds, its whole size reckoned from them), and the original wiped against the choice under the pointer, a video's both playing together; Full screen shows the comparison over the whole window, the choices under it, and the panel's left edge drags to make it wider. They are made smaller in
-the browser, so only the smaller bytes go up, and each is kept with `original_sha256` and `original_size`, as above
-(what the browser says: the service does not check them). A JPEG photo whose EXIF says where it was taken (shown in
-its panel) goes up without it, unless you untick Leave out where photos were taken: the rest of the photo is as it
-was, and it too is kept with `original_sha256` and `original_size`, so dropping it again finds it.
-A file whose bytes (or whose original's) are in its bucket already, or a second copy in the drop, is marked: remove
-it, send it anyway, or leave all of them out at once with the button the board's header shows. Click a file's name at the top of its panel to rename it; a group's or a box's panel renames
-all of its files by a pattern, such as `{date} trip {n}` (the day a photo was taken, else the day the file last
-changed, and its number), each keeping its extension. Files from a dropped or chosen folder remember the folders they
-were in (shown in Details): Keep their folders names them `{folder}/{name}`, so `trip/day1/a.jpg` stays apart from
-`trip/day2/a.jpg`. Fields, in the same panels, give files going to a bucket fields of their own; Label them by their
-folder sets `label` to the folder each was in (`pets/cats/tom.jpg` is a cat). A bucket's box panel lists the
-workflows whose Table read node reads that bucket: tick one and it starts once the upload's files are in, so a
-workflow that reads only new rows (a File node, then a Task node: transcribe, describe, embed) does just the files
-that came. When none reads it, the panel links to Workflows to make one.
+In `/admin`, files are sent from a desk: see [The Desk](#the-desk-work-on-files-then-send-them). A bucket's Upload files opens one with the
+bucket as their target.
+
+### The Desk: work on files, then send them
+
+A *desk* (`/admin#/desk`) is a board you work on files with before anything is sent. Drop files on it, or on any page of
+`/admin`, or paste them (⌘V: a screenshot, files copied in the Finder): each is a card, and nothing leaves the browser
+until you send it or run a step on it. The left column lists your desks, with a chat about the open one under them.
+
+- **Versions.** The tabs over a card are its versions: Original, and what you add with the + beside them. An image can
+  be Smaller, Smallest, Turned or Black and white; a video or a recording can be made smaller or trimmed. They are made in the
+  browser, from the original each time. The panel's Version tab compares one with the original, side by side, and
+  has the settings behind it (format, quality, frame, bitrate). The version whose tab is open is the one sent, kept with
+  `original_sha256` and `original_size`, as above (what the browser says: the service does not check them).
+- **Steps.** The + at a card's right, or a line drawn from it to the empty board, offers what can be made from it on a card of its
+  own: read the text in a picture (OCR), describe it, transcribe a recording, take out a document's words, summarize,
+  ask a question, find names, or make an image from a text. Pick the model once; the next step of that kind starts with
+  it. The new card is joined to what it was made from. Change the source, or what is asked, and it says it is out of
+  date: press its arrow to run it again. Summarize and Ask read several cards at once: select them, or draw
+  more lines to the card. Making images needs an entry of the task `image-generation` on a model server that
+  answers `/v1/images/generations`.
+- **Target.** Each card's Target is the bucket or table it goes to. One is suggested for a dropped file (the bucket or table whose page you were on, a
+  bucket whose name fits, a table whose fields fit a CSV's columns), and the panel says why; a card a step made stays on the
+  desk until you choose one. Select several cards (drag a box round them, or ⌘ click) to set the target of all
+  of them at once. New bucket… asks for the workspace and the name.
+- **Send.** The button at the top sends every card that has a target and is not sent yet. Beside it, What sending does
+  lists the workflows whose Table read node reads a target bucket: tick one and it starts once the files are in.
+- **Notes** are for you: no step reads them and they are not sent.
+- **The chat** sees the cards' names, targets and texts, not the files themselves. Ask it about them, or ask it to do
+  something: each thing it proposes waits for Accept.
+
+A file whose bytes are in its bucket already, or a second copy of one on the desk, is marked. A JPEG photo whose EXIF says
+where it was taken (shown in its panel) goes up without it, unless you untick Leave out where photos were taken. Click a
+file's name in the panel to rename it; with several selected, rename them by a pattern, such as `{date} trip {n}` (the
+day a photo was taken, else the day the file last changed, and its number), each keeping its extension; files from a
+dropped folder can be named by it (`{folder}/{name}`). Fields, in the same panels, give files going to a bucket fields
+of their own; Label them by their folder sets `label` to the folder each was in (`pets/cats/tom.jpg` is a cat).
+
+A desk is saved as you work and kept until you delete it. The service keeps its cards, texts and targets; the files
+themselves stay in the browser you dropped them in until they are sent. Open the desk in another browser and a
+file not sent yet shows as a card without its content: drop the same file there again and the card has it back. A file
+sent to a bucket is read back from the bucket. Nothing expires a desk, and deleting one leaves what was sent where it is.
 
 ### A bucket's remote: its files copied outside the service
 

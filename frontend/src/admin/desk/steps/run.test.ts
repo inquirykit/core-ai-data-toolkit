@@ -54,21 +54,30 @@ describe("taking fields out", () => {
     const { r, post } = running(null, { prompt: "total (number)", sources: cards, limits });
     post.mockImplementation(async (_: string, { body }: { body: { messages: { content: string }[] } }) => {
       const text = body.messages[0].content.split("The text:\n")[1];
-      return said(text.startsWith("a") ? '{"total": "1,5"}' : text.startsWith("b") ? "no idea" : '{"total": "a lot"}');
+      if (text.startsWith("b")) throw new Error("The model did not reply with JSON");
+      return said(text.startsWith("a") ? '{"total": "1,5"}' : '{"total": "a lot"}');
     });
     const made = (await extract(r)) as { text: string; note?: string };
     expect(made.text.split("\n").map((l) => JSON.parse(l) as unknown)).toEqual([
-      { id: "c_a", source: "a.txt", total: 1.5 },
-      { id: "c_c", source: "c.txt", total: null },
+      { id: "c_a", total: 1.5 },
+      { id: "c_c", total: null },
     ]);
-    expect(made.note).toContain("No row from 1 of 3: b.txt (the model did not answer with fields)");
+    expect(made.note).toContain("No row from 1 of 3: b.txt (The model did not reply with JSON)");
     expect(made.note).toContain("total of c.txt");
     expect(made.note).toContain("Only the start of");
     for (const [, { body }] of post.mock.calls) expect(body.messages[0].content.length + JSON.stringify(body.response_format.json_schema.schema).length).toBeLessThan(2000);
   });
 
+  it("keeps the rows that fit on a card, and says so", async () => {
+    const { r } = running(said(JSON.stringify({ text: "x".repeat(90_000) })), { prompt: "text", sources: cards, limits });
+    const made = (await extract(r)) as { text: string; note?: string };
+    expect(made.text.split("\n")).toHaveLength(2);
+    expect(made.note).toContain("Only 2 of 3 rows fit");
+  });
+
   it("fails when no card gave a row, and when it is stopped", async () => {
-    const none = running(said("no idea"), { prompt: "total (number)", sources: cards, limits });
+    const none = running(null, { prompt: "total (number)", sources: cards, limits });
+    none.post.mockRejectedValue(new Error("no idea"));
     await expect(extract(none.r)).rejects.toThrow("No row came of it: a.txt");
     const stopped = new AbortController();
     const { r, post } = running(null, { prompt: "total (number)", sources: cards, limits, signal: stopped.signal });

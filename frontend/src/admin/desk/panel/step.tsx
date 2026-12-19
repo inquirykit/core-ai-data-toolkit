@@ -1,6 +1,7 @@
 // The step that makes a card, in its panel: the cards it reads, the model that does it, what it is asked, and running
 // it; for several cards, all at once.
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Play, RotateCw, Sparkles, Square, Table2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -148,11 +149,14 @@ function Model({ step, tasks, model, onChange }: { step: StepType; tasks: string
 /** The fields of a table there is, taken as those asked for; the rows then go to it. */
 function FromTable({ id, onPick }: { id: string; onPick(fields: string, place: string): void }) {
   const client = useApi();
+  const queries = useQueryClient();
   const { session, known } = useDesk();
   const read = useAction(
     async (p: Place) => {
-      const { tables } = await client.get("/db/{workspace}", { params: { path: { workspace: p.workspace } } });
-      onPick(linesOf(tables.find((t) => t.name === p.name)?.fields ?? []), p.id);
+      const { tables } = await queries.fetchQuery(client.queryOptions("get", "/db/{workspace}", { params: { path: { workspace: p.workspace } } }));
+      const lines = linesOf(tables.find((t) => t.name === p.name)?.fields ?? []);
+      if (!lines) throw new Error(`${placeLabel(p)} declares no fields that a text's words could fill`);
+      onPick(lines, p.id);
     },
     { failed: "The table's fields could not be read" },
   );

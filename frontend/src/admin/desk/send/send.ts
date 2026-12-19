@@ -5,6 +5,7 @@
 // out, which stops them all. Only a file the service failed to keep (a 5xx) is sent again by itself: a connection
 // lost may have kept it, and an import may have been queued, so those wait for the admin, who sees on the board
 // whether the file is there. A part that went up (the original beside a smaller copy) is not sent again.
+import { message } from "../../../shared/errors";
 import { ApiError, AuthError, type ApiClient } from "../../../shared/api";
 import { fmtInt } from "../../../shared/format";
 import type { Dropped } from "../read/sniff";
@@ -48,8 +49,6 @@ const FOLLOW_MS = 10 * 60 * 1000;
 const FORMAT: Record<string, "csv" | "tsv" | "jsonl" | "json"> = { "CSV table": "csv", "TSV table": "tsv", "JSON Lines": "jsonl", JSON: "json" };
 const ROWS_TYPE = { csv: "text/csv", tsv: "text/tab-separated-values", jsonl: "application/jsonl", json: "application/json" };
 
-/** What a failure says, in a few words. */
-const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The service failed to keep it (a 5xx): nothing of it stayed, so it can go again. */
 const unkept = (e: unknown) => e instanceof ApiError && e.status >= 500;
 
@@ -92,7 +91,7 @@ export async function sendAll(files: Dropped[], sending: Sending, done: Readonly
         report(d.id, { state: "done", note, at: { workspace: p.workspace, name: p.name, file_id } });
       } catch (e) {
         if (e instanceof AuthError) signedOut = true;
-        report(d.id, { state: "failed", why: e instanceof DOMException && e.name === "AbortError" ? "Not sent: stopped" : why(e) });
+        report(d.id, { state: "failed", why: e instanceof DOMException && e.name === "AbortError" ? "Not sent: stopped" : message(e) });
       }
     }
   };

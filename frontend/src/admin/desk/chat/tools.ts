@@ -8,7 +8,7 @@ import { choices, NOWHERE, placeLabel, type Known, type Plan } from "../route/ru
 import { named } from "../send/names";
 import { asFile, cardOf, cardsOf, type Session } from "../session";
 import { inputOf } from "../steps/inputs";
-import { STEPS, stepOf, stepsFor } from "../steps/steps";
+import { stepOf, STEPS, stepsFor, together } from "../steps/steps";
 
 export interface Proposal {
   /** In words, before the button. */
@@ -95,11 +95,11 @@ const DESK_TOOLS: readonly DeskTool[] = [
   {
     name: "run_step",
     description: `Make a new card from cards. ${STEPS.map((s) => `${s.action}: ${s.says}`).join(". ")}`,
-    properties: { step: { type: "string", enum: STEPS.map((s) => s.action) }, cards: CARDS, each: { type: "boolean", description: "A card from each of them, rather than one from them all" }, prompt: { type: "string", description: "What to ask, for the steps that ask; leave it out for the usual" } },
+    properties: { step: { type: "string", enum: STEPS.map((s) => s.action) }, cards: CARDS, each: { type: "boolean", description: "A card from each of them, rather than one from them all" }, prompt: { type: "string", description: `What to ask, for the steps that ask; leave it out for the usual. ${STEPS.flatMap((s) => (s.prompt?.fields ? [`For ${s.action}, the fields, one on each line as here:\n${s.prompt.fields}`] : [])).join("\n")}` } },
     required: ["step", "cards"],
     propose(args, { ids, names, board }) {
       const step = stepOf(String(args.step));
-      const each = args.each === true && step?.joins === "asked" && ids.length > 1;
+      const each = args.each === true && ids.length > 1 && step !== undefined && !together(step, true);
       const says = `${step?.label ?? String(args.step)}${each ? ", each on its own" : ""}: ${names}`;
       if (!step) return { says, refused: "There is no such step" };
       const inputs = ids.map((id) => inputOf(board.session, id));

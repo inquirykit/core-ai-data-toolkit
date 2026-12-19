@@ -38,6 +38,9 @@ const WORDS: readonly Input[] = ["document", "text", "data", "text-card"];
 /** Words alone go to a text model; with an image among them, to one that sees. */
 const chats = (inputs: Input[]) => (inputs.includes("image") ? ["vision-language"] : ["text-generation", "vision-language"]);
 
+/** Whether a step over several cards makes one card from them all, when ``each`` on its own is asked for or not. */
+export const together = (step: StepType, each?: boolean): boolean => step.joins === "always" || (step.joins === "asked" && !each);
+
 export const STEPS: readonly StepType[] = [
   {
     action: "read",

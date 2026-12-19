@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Check, Loader2, MessageSquare, Square, StickyNote, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { message } from "../../../shared/errors";
 import { useAction } from "../../../shared/action";
 import { ApiError, key, useApi } from "../../../shared/api";
 import { filterModels, CHAT_TASKS } from "../../../shared/model-browser/catalog";
@@ -116,7 +117,7 @@ function Talk({ start }: { start: Turn[] }) {
         setTurns(next);
         void save.run(next, asked);
       } catch (e) {
-        if (!(e instanceof DOMException && e.name === "AbortError")) setFailed(e instanceof Error ? e.message : String(e));
+        if (!(e instanceof DOMException && e.name === "AbortError")) setFailed(message(e));
       }
     },
     { failed: "The model did not answer" },

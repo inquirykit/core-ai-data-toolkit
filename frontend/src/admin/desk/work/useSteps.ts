@@ -3,6 +3,7 @@
 // makes goes to its card, and a failure is said on it.
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject } from "react";
 import { toast } from "sonner";
+import { message } from "../../../shared/errors";
 import { useApi } from "../../../shared/api";
 import { goingUp, settingsOf, type Action, type Session } from "../session";
 import type { Squeezed } from "../shrink/targets";
@@ -108,7 +109,7 @@ export function useSteps(
           return true;
         } catch (e) {
           // What it held is as far from its sources as it was before.
-          dispatch({ type: "run", id, run: aborted(e) ? null : { state: "failed", why: e instanceof Error ? e.message : String(e) }, ...(was && { stale: true }) });
+          dispatch({ type: "run", id, run: aborted(e) ? null : { state: "failed", why: message(e) }, ...(was && { stale: true }) });
           return false;
         }
       };

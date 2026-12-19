@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnsOf, fieldsIn, linesOf, numberIn, objectIn, readRows, rowId, schemaOf, sourceOf, valuesOf, writeRows, type Row } from "./rows";
+import { columnsOf, fieldsIn, linesOf, kindOf, numberIn, readRows, rowId, schemaOf, sourceOf, typedAs, valuesOf, writeRows, type Row } from "./rows";
 
 describe("the fields asked for", () => {
   it("reads one on each line, with its kind and what it is", () => {
@@ -19,6 +19,8 @@ describe("the fields asked for", () => {
     ["id", "the row's own"],
     ["Total\ntotal", "there twice"],
     ["123", "cannot name a field"],
+    ["supplier, total", "cannot name a field"],
+    ["total (number) with tax", "cannot name a field"],
   ])("says what is wrong with %j", (text, wrong) => expect(fieldsIn(text).wrong).toContain(wrong));
 
   it("writes a table's, without those that hold no plain value", () => {
@@ -40,18 +42,21 @@ describe("a number in a text", () => {
     ["1,200.50", 1200.5],
     ["1.200,50 €", 1200.5],
     ["€ 1 200,5", 1200.5],
-    ["1,200", 1200],
+    ["1 200", 1200],
     ["0,125", 0.125],
     ["12,5", 12.5],
-    ["1.200", 1.2],
+    ["1.200.300,5", 1200300.5],
     ["1.200.300", 1200300],
     ["-5", -5],
+    ["- 5", -5],
+    ["-€5.50", -5.5],
+    ["Balance: -5", -5],
+    ["35 EUR", 35],
     ["approx. 5", 5],
-    ["Nr.5", 5],
     [".5", 0.5],
     [7, 7],
   ])("%j is %d", (text, n) => expect(numberIn(text)).toBe(n));
-  it.each(["none", "", "-", "2026-12-05", "10 to 20", true])("%j is none", (text) => expect(numberIn(text)).toBeUndefined());
+  it.each(["none", "", "-", "2026-12-05", "10 to 20", true, "1,200", "10.000", "12.05.2024", "1,23,456", "192.168.1.1", "3.5 million", "INV-2024", "A4", "(5.00)", "Total - 5"])("%j is none", (text) => expect(numberIn(text)).toBeUndefined());
 });
 
 describe("a model's answer", () => {
@@ -66,25 +71,37 @@ describe("a model's answer", () => {
     expect(valuesOf({ supplier: { name: "Acme" }, paid: "maybe" }, fields).odd).toEqual(["supplier", "paid"]);
   });
 
-  it("is found in a fenced block", () => {
-    expect(objectIn('Here:\n```json\n{"total": 1}\n```')).toEqual({ total: 1 });
-    for (const none of ["", "null", "I cannot", '{"total": ']) expect(() => objectIn(none)).toThrow("did not answer with fields");
+  it("is a date only when it is a day, and never what every object has", () => {
+    const dates = fieldsIn("due (date)\nconstructor\npaid (yes or no)").fields;
+    expect(valuesOf({ due: "2026-12-31" }, dates)).toEqual({ values: { due: "2026-12-31", constructor: null, paid: null }, odd: [] });
+    for (const due of ["31.12.2026", "2026-02-31", "unknown", 20261231]) expect(valuesOf({ due, paid: "__proto__" }, dates).odd).toEqual(["due", "paid"]);
   });
 
   it("may say null for every field", () => expect(Object.values(schemaOf(fields).properties).every((p) => p.type.includes("null"))).toBe(true));
 });
 
+describe("a value typed", () => {
+  const { fields } = fieldsIn("total (number)\ncode");
+  it("is of its field's kind, a dot its decimal point", () => {
+    expect([typedAs(fields[0].kind, "1.250"), typedAs(fields[0].kind, " "), typedAs(fields[0].kind, "lots")]).toEqual([1.25, null, undefined]);
+    expect(typedAs(fields[1].kind, "007")).toBe("007");
+  });
+  it("is of the kind of the value there when its field is not asked for any more", () => {
+    expect([typedAs(kindOf(3), "12"), typedAs(kindOf(true), "no"), typedAs(kindOf("a"), "12")]).toEqual([12, false, "12"]);
+  });
+});
+
 describe("the rows on a card", () => {
   const rows: Row[] = [
-    { id: rowId("made", "from"), source: "a.txt", note: "two\nlines" },
-    { id: rowId("made", "other"), source: "b.txt", total: 1 },
+    { id: rowId("made", "from"), note: "two\nlines" },
+    { id: rowId("made", "other"), total: 1 },
   ];
   it("are read back as they were written, a broken line left out", () => {
     expect(readRows(writeRows(rows))).toEqual(rows);
     expect(readRows(`{"a": 1}\n{"a":\n[1]\n\nnull`)).toEqual([{ a: 1 }]);
   });
   it("say their columns, and the card each is from", () => {
-    expect(columnsOf(rows)).toEqual(["source", "note", "total"]);
+    expect(columnsOf(rows)).toEqual(["note", "total"]);
     expect(rows.map(sourceOf)).toEqual(["from", "other"]);
   });
 });

@@ -1,14 +1,16 @@
 // How each step runs (steps.ts names these), over the routes any client of the service uses: /v1 for chats and
 // transcripts, /inference for the rest, /desks/text for a file's words. Media goes inline, so it is made fit for the
 // service here first: an image drawn at most 2,048 pixels wide in a format models read, sound as one low-rate channel.
+import { message } from "../../../shared/errors";
 import type { ApiClient, Schemas } from "../../../shared/api";
 import { fmtInt } from "../../../shared/format";
 import type { Dropped } from "../read/sniff";
 import { stemOf } from "../send/names";
 import { shrinkQueue } from "../shrink/queue";
 import { containerOf, type Job } from "../shrink/targets";
+import { MOST_TEXT } from "../session";
 import { limited } from "../work/limited";
-import { asking, fieldsIn, objectIn, rowId, schemaOf, valuesOf, writeRows, type Row } from "./rows";
+import { asking, fieldsIn, rowId, schemaOf, valuesOf, writeRows, type Row } from "./rows";
 
 /** A card as a step reads it. */
 export interface Source {
@@ -98,9 +100,6 @@ const AROUND = 32;
 /** The start of ``text``, never half of a character. */
 const start = (text: string, most: number) => (text.length > most ? text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "") : text);
 
-/** What a failure says, in a few words. */
-const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
 const tooLong = (r: Running, of: string) => `Only the start of ${of} was read: the service takes ${fmtInt(r.limits.max_input_chars)} characters at once (MAX_INPUT_CHARS)`;
 
 export const wordsOf: Runner = async (r) => {
@@ -186,8 +185,8 @@ const AT_ONCE = 4;
 export const extract: Runner = async (r) => {
   const { fields } = fieldsIn(r.prompt);
   const [asked, schema] = [asking(fields), schemaOf(fields)];
-  // The service puts the schema and a sentence beside the text (models/toolcalls.py).
-  const room = r.limits.max_input_chars - AROUND - asked.length - JSON.stringify(schema).length - 100;
+  // The service puts the schema, with a space after each comma and colon, and a sentence beside the text (models/toolcalls.py).
+  const room = r.limits.max_input_chars - AROUND - asked.length - JSON.stringify(schema).length - 6 * fields.length - 100;
   if (room <= 0) throw new Error("These are too many fields for what the service reads at once (MAX_INPUT_CHARS)");
   const few = limited(AT_ONCE);
   let cut = false;
@@ -209,23 +208,27 @@ export const extract: Runner = async (r) => {
         },
         signal: r.signal,
       })) as Reply;
-      const got = valuesOf(objectIn(reply.choices[0]?.message.content ?? ""), fields);
+      // The service has checked that it is JSON of this schema.
+      const got = valuesOf(JSON.parse(reply.choices[0]?.message.content ?? "{}") as Record<string, unknown>, fields);
       odd.push(...got.odd.map((f) => `${f} of ${s.name}`));
-      return [{ id: rowId(r.id, s.id), source: s.name, ...got.values }];
+      return [{ id: rowId(r.id, s.id), ...got.values }];
     } catch (e) {
       if (r.signal.aborted) throw e;
-      failed.push(`${s.name} (${why(e)})`);
+      failed.push(`${s.name} (${message(e)})`);
       return [];
     }
   };
   const rows = (await Promise.all(r.sources.map((s) => few(() => row(s))))).flat();
   if (!rows.length) throw new Error(`No row came of it: ${failed[0]}`);
+  let size = 0;
+  const kept = rows.filter((row) => (size += writeRows([row]).length + 1) <= MOST_TEXT);
   const notes = [
+    kept.length < rows.length && `Only ${fmtInt(kept.length)} of ${fmtInt(rows.length)} rows fit on a card: take the rest out on another`,
     failed.length && `No row from ${fmtInt(failed.length)} of ${fmtInt(r.sources.length)}: ${failed.join(", ")}`,
     odd.length && `Left empty, as the answer was not of its kind: ${odd.join(", ")}`,
     cut && tooLong(r, "the long cards"),
   ].filter(Boolean);
-  return { text: writeRows(rows), ...(notes.length && { note: notes.join(". ") }) };
+  return { text: writeRows(kept), ...(notes.length && { note: notes.join(". ") }) };
 };
 
 export const image: Runner = async (r) => {

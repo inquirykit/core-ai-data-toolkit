@@ -1,16 +1,16 @@
 // The rows on a text's card (steps/rows.ts): their first ones on the card, and all of them in a dialog, where each value
 // can be corrected beside the text and the picture it was taken from before a table gets them.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { plural } from "../../../shared/format";
+import { fmtInt, plural } from "../../../shared/format";
 import { DataGrid, type GridColumn } from "../../../shared/grid";
 import { useActs, useDesk } from "../context";
 import { FIELD } from "../parts";
-import { goingUp, type TextCard } from "../session";
-import { columnsOf, fieldsIn, readRows, sourceOf, writeRows, type Field, type Row, type Value } from "../steps/rows";
+import { cardsOf, goingUp, type TextCard } from "../session";
+import { columnsOf, fieldsIn, kindOf, readRows, sourceOf, typedAs, writeRows, type Field, type Row, type Value } from "../steps/rows";
 import { useFileText, useFileUrl } from "./media";
 
 /** As many as fit on the card. */
@@ -22,7 +22,7 @@ const shown = (v: Value | undefined) => (v === null || v === undefined ? "" : ty
 export function RowsFace({ t }: { t: TextCard }) {
   const { checkRows } = useActs();
   const rows = useMemo(() => readRows(t.text), [t.text]);
-  const all = columnsOf(rows).filter((c) => c !== "source");
+  const all = columnsOf(rows);
   const columns = all.slice(0, COLUMNS);
   return (
     <div className="flex h-28 flex-col text-[11px]">
@@ -68,31 +68,47 @@ function Rows({ t }: { t: TextCard }) {
   const { session, dispatch } = useDesk();
   const [open, setOpen] = useState<string | null>(null);
   const rows = readRows(t.text);
-  const fixed = goingUp(session.sent.get(t.id));
-  const fields = new Map(fieldsIn(session.making.get(t.id)?.step.prompt ?? "").fields.map((f) => [f.name, f]));
+  const fixed = goingUp(session.sent.get(t.id)) || session.runs.get(t.id)?.state === "running";
+  const making = session.making.get(t.id);
+  const fields = new Map(fieldsIn(making?.step.prompt ?? "").fields.map((f) => [f.name, f]));
+  const names = new Map(cardsOf(session).map((c) => [c.id, c.name]));
+  const from = new Set(rows.map(sourceOf));
+  const without = (making?.sources ?? []).filter((id) => !from.has(id)).map((id) => names.get(id));
+  const nameOf = (r: Row) => names.get(sourceOf(r)) ?? "a card taken off the desk";
   const keep = (next: Row[]) => dispatch({ type: "text", id: t.id, text: writeRows(next) });
-  const columns: GridColumn<Row>[] = columnsOf(rows).map((c) => ({
-    key: c,
-    label: c,
-    render: (r) =>
-      c === "source" && !fields.has(c) ? (
+  const columns: GridColumn<Row>[] = [
+    {
+      key: "from",
+      label: "Taken from",
+      render: (r) => (
         <button type="button" aria-expanded={open === r.id} className="max-w-52 truncate text-primary hover:underline" onClick={() => setOpen(open === r.id ? null : String(r.id))}>
-          {shown(r[c])}
+          {nameOf(r)}
         </button>
-      ) : (
-        <Cell label={`${c} of ${shown(r.source) || "the row"}`} value={r[c]} field={fields.get(c)} fixed={fixed} onChange={(v) => keep(rows.map((x) => (x === r ? { ...x, [c]: v } : x)))} />
       ),
-  }));
-  columns.push({
-    key: "",
-    render: (r) => (
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Leave out the row of ${shown(r.source)}`} title="Leave this row out" disabled={fixed} onClick={() => keep(rows.filter((x) => x !== r))}>
-        <Trash2 aria-hidden="true" />
-      </Button>
-    ),
-  });
+    },
+    // A field's name may be "from" too.
+    ...columnsOf(rows).map((c) => ({
+      key: `field ${c}`,
+      label: c,
+      render: (r: Row) => <Cell label={`${c} of ${nameOf(r)}`} value={r[c]} field={fields.get(c)} fixed={fixed} onChange={(v) => keep(rows.map((x) => (x === r ? { ...x, [c]: v } : x)))} />,
+    })),
+    {
+      key: "remove",
+      label: "",
+      render: (r) => (
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Leave out the row of ${nameOf(r)}`} title="Leave this row out" disabled={fixed} onClick={() => keep(rows.filter((x) => x !== r))}>
+          <Trash2 aria-hidden="true" />
+        </Button>
+      ),
+    },
+  ];
   return (
-    <div className="min-h-0 overflow-auto">
+    <div className="min-h-0 space-y-3 overflow-auto">
+      {without.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          No row here from {fmtInt(without.length)} of {fmtInt(making!.sources.length)} cards: {without.join(", ")}
+        </p>
+      )}
       <DataGrid
         aria-label="The rows"
         columns={columns}
@@ -109,21 +125,32 @@ function Rows({ t }: { t: TextCard }) {
 /** One value, kept as it is typed when it is of its field's kind; said, and not kept, when it is not. */
 function Cell({ label, value, field, fixed, onChange }: { label: string; value: Value | undefined; field?: Field; fixed: boolean; onChange(v: Value): void }) {
   const [typed, setTyped] = useState(shown(value));
-  const read = (s: string): Value | undefined => (s.trim() ? (field ? field.kind.read(s) : s.trim()) : null);
-  const wrong = read(typed) === undefined;
+  // Of the value it opened with: one emptied would be a text from then on.
+  const [was] = useState(() => kindOf(value));
+  const kind = field?.kind ?? was;
+  // What the card has of it: a value that came from elsewhere (its step ran again) is shown.
+  const told = useRef(value);
+  useEffect(() => {
+    if (value === told.current) return;
+    told.current = value;
+    setTyped(shown(value));
+  }, [value]);
+  const wrong = typedAs(kind, typed) === undefined;
   return (
     <input
       aria-label={label}
       aria-invalid={wrong}
-      title={wrong ? `Not kept: this is no ${field?.kind.words[0]}` : undefined}
+      title={wrong ? `Not kept: this is no ${[kind.words[0], kind.how].filter(Boolean).join(", ")}` : undefined}
       placeholder="empty"
       disabled={fixed}
       className={cn(FIELD, "min-w-28", wrong && "border-critical")}
       value={typed}
       onChange={(e) => {
         setTyped(e.target.value);
-        const v = read(e.target.value);
-        if (v !== undefined) onChange(v);
+        const v = typedAs(kind, e.target.value);
+        if (v === undefined) return;
+        told.current = v;
+        onChange(v);
       }}
     />
   );

@@ -10,7 +10,7 @@ import { choices, NOWHERE, type Place, type PlaceKind } from "../route/rules";
 import { asFile } from "../session";
 import { OFFERED, SAYS, settingWords, versionName, type Squeezable } from "../shrink/targets";
 import { inputOf } from "../steps/inputs";
-import { stepsFor } from "../steps/steps";
+import { stepsFor, together } from "../steps/steps";
 
 const KIND_WORD: Record<PlaceKind, string> = { bucket: "", "new-bucket": "new", table: "its rows", "new-table": "its rows, new" };
 
@@ -75,14 +75,14 @@ export function StepItems({ ids, at }: { ids: string[]; at?: { x: number; y: num
   if (!steps.length) return <p className="px-2 py-1.5 text-sm text-muted-foreground">{ids.length > 1 ? "Nothing takes all of these together" : "Nothing can be made from this kind of card yet"}</p>;
   const many = ids.length > 1;
   return steps
-    .flatMap((s) => (many && s.joins === "asked" ? [{ s, each: false, how: ", all together" }, { s, each: true, how: ", each on its own" }] : [{ s, each: true, how: "" }]))
-    .map(({ s, each, how }) => (
-      <DropdownMenuItem key={s.action + how} className="grid gap-0.5" onSelect={() => make(s, ids, { at, each })}>
+    .flatMap((s) => (many && s.joins === "asked" ? [false, true] : [undefined]).map((each) => ({ s, each })))
+    .map(({ s, each }) => (
+      <DropdownMenuItem key={`${s.action} ${each}`} className="grid gap-0.5" onSelect={() => make(s, ids, { at, each })}>
         <span>
           {s.label}
-          {how}
+          {each !== undefined && (each ? ", each on its own" : ", all together")}
         </span>
-        <span className="text-xs text-muted-foreground">{!how ? s.says : each ? `${fmtInt(ids.length)} cards, one from each` : "One card from them all"}</span>
+        <span className="text-xs text-muted-foreground">{!many ? s.says : together(s, each) ? "One card from them all" : `${fmtInt(ids.length)} cards, one from each`}</span>
       </DropdownMenuItem>
     ));
 }

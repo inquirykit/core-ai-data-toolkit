@@ -25,7 +25,7 @@ import { readDefaults, writeDefaults, type Defaults } from "./shrink/targets";
 import { fromSpec, toSpec, type DeskInfo } from "./spec";
 import { cardActions, copyable, copyActions } from "./steps/card";
 import { inputOf, modelFor } from "./steps/inputs";
-import { missing } from "./steps/steps";
+import { missing, together } from "./steps/steps";
 import { useFiles } from "./work/useFiles";
 import { useSaved } from "./work/useSaved";
 import { useSending } from "./work/useSending";
@@ -127,7 +127,7 @@ export function Desk({ desk, chatAt }: Props) {
         // A proposal of the chat may come after its cards were taken off.
         const ids = asked.filter((id) => latest.current.at.has(id));
         if (!ids.length) return void toast.warning("The cards it is made from are not on the desk any more");
-        const joined = step.joins === "always" || (step.joins && !how.each);
+        const joined = together(step, how.each);
         if (joined && ids.length > MOST_SOURCES) return void toast.warning(`A step reads at most ${MOST_SOURCES} cards together`);
         const each = joined ? [ids] : ids.map((id) => [id]);
         if (!room(each.length)) return;

@@ -1656,7 +1656,8 @@ until you send it or run a step on it. The left column lists your desks, with a 
   A kind is text (when none is said), number, whole number, date or yes or no. Take a table's fields, under them, writes those of a table there is and makes it the
   card's target. Check the rows opens them to be corrected: click a source's name to see the text, and the picture it
   was read from, under its row (a PDF opens in a tab). Then choose a table, or a new one, as the target and send it. A row keeps its id, so one
-  corrected and sent again replaces itself. For photos and scans, read the text in them first (OCR, each on its own),
+  corrected and sent again replaces itself. What could be read two ways is left empty and
+  said: 1,200 and 1.200 are a thousand apart from one country to another, and a date is taken only as YYYY-MM-DD. For photos and scans, read the text in them first (OCR, each on its own),
   then take the fields out of those cards. A model that thinks before it answers is slow at this and may run out
   of tokens first: turn that off in its model server entry (for llama.cpp and vLLM,
   `"extra": {"chat_template_kwargs": {"enable_thinking": false}}`).

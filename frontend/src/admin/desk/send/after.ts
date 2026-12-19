@@ -2,6 +2,7 @@
 // panel, each started once a file of this upload went into that bucket, as POST /workflows/{id}/run starts it. A
 // workflow that reads only new rows then does just the files that came; it is queued, and the Workflows section
 // follows it.
+import { message } from "../../../shared/errors";
 import type { ApiClient, Schemas } from "../../../shared/api";
 
 type Workflow = Schemas["WorkflowInfo"];
@@ -35,7 +36,7 @@ export async function runAfter(client: Pick<ApiClient, "post">, after: ReadonlyM
       await client.post("/workflows/{id}/run", { params: { path: { id } }, body: { priority: "low" } });
       out.started.push(a.name);
     } catch (e) {
-      out.failed.push(`${a.name}: ${e instanceof Error ? e.message : String(e)}`);
+      out.failed.push(`${a.name}: ${message(e)}`);
     }
   }
   return out;

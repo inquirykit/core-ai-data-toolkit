@@ -3,7 +3,8 @@
 // the admin corrects them and from where a table takes them.
 
 export type Value = string | number | boolean | null;
-/** ``id`` is the row's own in its table, made from its card and its source's, so that sent again it replaces itself. */
+/** ``id`` is the row's own in its table, made from its card's and its source's, so that sent again it replaces itself.
+ * Nothing else is put beside the fields asked for: a strict table would refuse it. */
 export type Row = Record<string, Value>;
 
 interface Kind {
@@ -11,55 +12,73 @@ interface Kind {
   words: readonly string[];
   /** What a model may answer for it. A small one writes "1,200.50" for a number: so a text too, read here. */
   json: readonly string[];
-  /** A table's field type that is this. */
-  type: string;
+  /** A table's field type that is this, where there is one. */
+  type?: string;
   /** Said to the model with the field. */
   how?: string;
-  /** What is answered, or typed, as this kind; undefined when it is not one. */
+  /** What is answered as this kind; undefined when it is not one, or could be read two ways. */
   read(v: string | number | boolean): Value | undefined;
 }
 
-/** A number in a text: its thousands grouped by a space or ', or by a comma or a dot, whichever is not its decimal one. */
-const NUMBER = /(?:(?<![\p{L}\d])[-−])?(?:\d{1,3}(?:[\s'’]\d{3})+(?:[.,]\d+)?|\d(?:[\d.,]*\d)?|(?<![\p{L}\d.,])[.,]\d+)/gu;
+/** A word after a number that makes it another: 3.5 million. */
+const TIMES = /^\s*(?:k|m|mn|mio|mln|bn|mlrd|thousand|million|billion)(?!\p{L})/iu;
 
-/** The one number said in a text: 1,200.50 and 1.200,50 and € 1 200,5. None when there are two, which may be a date.
- * One comma before three digits groups them (1,200), and one dot is a decimal point (1.200): so JSON writes it. */
+/** The one number said in a text: 1,200.50 and 1.200,50 and € 1 200,5. None when there are two or it is part of a word
+ * (INV-2024), and none for 1.200 and 1,200, which one country writes for a thousand times what another does. */
 export function numberIn(v: string | number | boolean): number | undefined {
   if (typeof v !== "string") return typeof v === "number" ? v : undefined;
-  const found = v.match(NUMBER) ?? [];
-  if (found.length !== 1) return undefined;
-  const s = found[0].replace("−", "-").replace(/[\s'’]/g, "");
-  const [dots, commas] = [s.split(".").length - 1, s.split(",").length - 1];
-  let decimal = "";
-  if (dots && commas) decimal = s.lastIndexOf(".") > s.lastIndexOf(",") ? "." : ",";
-  else if (dots === 1) decimal = ".";
-  else if (commas === 1 && !/^-?[1-9]\d{0,2},\d{3}$/.test(s)) decimal = ",";
-  const plain = [...s].filter((c) => /[\d-]/.test(c) || c === decimal).join("").replace(",", ".");
-  return /^-?(\d+(\.\d+)?|\.\d+)$/.test(plain) ? Number(plain) : undefined;
+  const [found, ...more] = v.matchAll(/(?:(?<![\p{L}\d])[.,])?\d(?:[\d.,\s'’]*\d)?/gu);
+  if (!found || more.length) return undefined;
+  const [before, after] = [v.slice(0, found.index), v.slice(found.index + found[0].length)];
+  // (5) is how books write -5, and "Total - 5" may be either.
+  if (/\p{L}[-−]?$/u.test(before) || TIMES.test(after) || (before.endsWith("(") && after.startsWith(")"))) return undefined;
+  const minus = /[-−](\s*)\p{Sc}?\s*$/u.exec(before);
+  if (minus?.[1] && /\p{L}/u.test(before)) return undefined;
+  const n = digitsOf(found[0]);
+  return n === undefined ? undefined : minus ? -n : n;
 }
 
-const KINDS: readonly Kind[] = [
-  { words: ["text", "string"], json: ["string", "number", "null"], type: "string", read: (v) => String(v).trim() },
-  { words: ["number", "amount", "decimal"], json: ["number", "string", "null"], type: "number", read: numberIn },
-  {
-    words: ["whole number", "integer"],
-    json: ["integer", "string", "null"],
-    type: "integer",
-    read: (v) => {
-      const n = numberIn(v);
-      return Number.isSafeInteger(n) ? n : undefined;
-    },
+function digitsOf(s: string): number | undefined {
+  if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(s)) return undefined;
+  if (/^\d*(?:[.,]\d+)?$/.test(s)) return Number(s.replace(",", "."));
+  const [, whole, by, part] = /^(\d{1,3}(?:([\s'’.,])\d{3})(?:\2\d{3})*)(?:[.,](\d+))?$/.exec(s) ?? [];
+  if (!whole || (part && s[whole.length] === by)) return undefined;
+  return Number(`${whole.replace(/\D/g, "")}.${part ?? 0}`);
+}
+
+/** A day there is, as YYYY-MM-DD. */
+const isDay = (s: string) => /^\d{4}-\d\d-\d\d$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
+
+const YES_NO = new Map([["true", true], ["yes", true], ["1", true], ["false", false], ["no", false], ["0", false]]);
+
+const TEXT: Kind = { words: ["text", "string"], json: ["string", "number", "null"], type: "string", read: (v) => String(v).trim() };
+const NUMBER: Kind = { words: ["number", "amount", "decimal"], json: ["number", "string", "null"], type: "number", read: numberIn };
+const WHOLE: Kind = {
+  words: ["whole number", "integer"],
+  json: ["integer", "string", "null"],
+  type: "integer",
+  read: (v) => {
+    const n = numberIn(v);
+    return Number.isSafeInteger(n) ? n : undefined;
   },
-  { words: ["date"], json: ["string", "null"], type: "", how: "as YYYY-MM-DD", read: (v) => String(v).trim() },
-  {
-    words: ["yes or no", "yes/no", "boolean"],
-    json: ["boolean", "string", "null"],
-    type: "boolean",
-    how: "true or false",
-    read: (v) => ({ true: true, yes: true, "1": true, false: false, no: false, "0": false })[String(v).trim().toLowerCase()],
+};
+const DATE: Kind = {
+  words: ["date"],
+  json: ["string", "null"],
+  how: "as YYYY-MM-DD",
+  read: (v) => {
+    const day = String(v).trim();
+    return isDay(day) ? day : undefined;
   },
-];
-const TEXT = KINDS[0];
+};
+const YES: Kind = { words: ["yes or no", "yes/no", "boolean"], json: ["boolean", "string", "null"], type: "boolean", how: "true or false", read: (v) => YES_NO.get(String(v).trim().toLowerCase()) };
+const KINDS: readonly Kind[] = [TEXT, NUMBER, WHOLE, DATE, YES];
+
+/** The kind of a value whose field is not asked for any more. */
+export const kindOf = (v: Value | undefined): Kind => (typeof v === "number" ? NUMBER : typeof v === "boolean" ? YES : TEXT);
+
+/** What an admin typed, as a kind: their dot is a decimal point, where a text's could be either. */
+export const typedAs = (kind: Kind, s: string): Value | undefined => (s.trim() ? kind.read(kind !== TEXT && /^-?\d*\.?\d+$/.test(s.trim()) ? Number(s) : s) : null);
 
 export interface Field {
   name: string;
@@ -85,9 +104,10 @@ export function fieldsIn(text: string): { fields: Field[]; wrong: string | null 
   const no = (wrong: string) => ({ fields, wrong });
   for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
     const [, said = "", of, says = ""] = /^(.+?)\s*(?:\(([^()]*)\))?\s*(?::\s*(.*))?$/.exec(line) ?? [];
-    const name = nameOf(said);
+    // Two fields on one line, or a sentence, would otherwise be one field with a long name.
+    const name = /[^\p{L}\p{M}\d _-]/u.test(said) ? "" : nameOf(said);
     const kind = of === undefined ? TEXT : KINDS.find((k) => k.words.includes(of.trim().toLowerCase()));
-    if (!NAME.test(name)) return no(`“${said || line}” cannot name a field: use letters, digits and underscores, starting with a letter`);
+    if (!NAME.test(name)) return no(`“${said || line}” cannot name a field: write one on each line, as name (kind): what it is`);
     if (!kind) return no(`${name}: (${of}) is no kind. Use ${KINDS.map((k) => k.words[0]).join(", ")}`);
     if (name.toLowerCase() === "id") return no("id is the row's own: give the field another name");
     if (fields.some((f) => f.name.toLowerCase() === name.toLowerCase())) return no(`${name} is there twice`);
@@ -117,23 +137,12 @@ export const asking = (fields: readonly Field[]): string =>
 /** The JSON Schema of its answer. A field left out is one not found, so none is required. */
 export const schemaOf = (fields: readonly Field[]) => ({ type: "object", properties: Object.fromEntries(fields.map((f) => [f.name, { type: f.kind.json }])) });
 
-/** The JSON object in a model's answer: some put it in a fenced block, or a word before it. */
-export function objectIn(answer: string): Record<string, unknown> {
-  try {
-    const found = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)) as unknown;
-    if (found && typeof found === "object") return found as Record<string, unknown>;
-  } catch {
-    // Said below.
-  }
-  throw new Error("the model did not answer with fields");
-}
-
 /** A model's answer as a row's values, and the fields whose answer was not of their kind: left empty. */
 export function valuesOf(answer: Readonly<Record<string, unknown>>, fields: readonly Field[]): { values: Row; odd: string[] } {
   const odd: string[] = [];
   const values = Object.fromEntries(
     fields.map(({ name, kind }) => {
-      const v = answer[name];
+      const v = Object.hasOwn(answer, name) ? answer[name] : null;
       if (v === null || v === undefined || v === "") return [name, null];
       const read = typeof v === "object" ? undefined : kind.read(v as string | number | boolean);
       if (read === undefined) odd.push(name);

@@ -89,6 +89,9 @@ export function shares(lengths: number[], room: number): number[] {
   return out;
 }
 
+/** What the service writes round a chat for a model without a chat template ("User: ", "Assistant:"), and some to spare. */
+const AROUND = 32;
+
 /** The start of ``text``, never half of a character. */
 const start = (text: string, most: number) => (text.length > most ? text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "") : text);
 
@@ -117,7 +120,7 @@ export const answer: Runner = async (r) => {
     parts.push({ type: "text", text: "" });
   }
   // The service keeps the end of what is too long for it, which would lose what is asked: so it is made to fit here.
-  const room = r.limits.max_input_chars - r.prompt.length - said.reduce((n, s) => n + s.head.length + 2, 0);
+  const room = r.limits.max_input_chars - AROUND - r.prompt.length - said.reduce((n, s) => n + s.head.length + 2, 0);
   if (said.length && room <= 0) throw new Error(`What it is asked leaves no room for the cards: the service takes ${fmtInt(r.limits.max_input_chars)} characters at once (MAX_INPUT_CHARS)`);
   const most = shares(said.map((s) => s.text.length), room);
   said.forEach((s, i) => (parts[s.part] = { type: "text", text: s.head + start(s.text, most[i]) }));

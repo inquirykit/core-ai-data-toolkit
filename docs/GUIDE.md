@@ -1647,7 +1647,7 @@ until you send it or run a step on it. The left column lists your desks, with a 
   desk until you choose one. Select several cards (drag a box round them, or ⌘ click) to set the target of all
   of them at once. New bucket… asks for the workspace and the name.
 - **Send.** The button at the top sends every card that has a target and is not sent yet; a card a step is still making
-  waits until it is made. Beside it, What sending does
+  is left out until it is made. Beside it, What sending does
   lists the workflows whose Table read node reads a target bucket: tick one and it starts once the files are in.
 - **Notes** are for you: no step reads them and they are not sent.
 - **The chat** sees the cards' names, targets and texts, not the files themselves. Ask it about them, or ask it to do

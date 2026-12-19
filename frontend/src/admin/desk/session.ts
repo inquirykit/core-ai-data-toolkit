@@ -306,7 +306,8 @@ export function session(state: Session, action: Action): Session {
       return changed({ ...state, making, texts: state.texts.map((t) => (t.id === action.id ? { ...t, text } : t)) }, action.id);
     }
     case "step": {
-      const ids = new Set(action.ids);
+      // A card asked the same of the same model already is not out of date for it.
+      const ids = new Set(action.ids.filter((id) => Object.entries(action.step).some(([k, v]) => state.making.get(id)?.step[k as keyof Step] !== v)));
       return { ...state, making: new Map([...state.making].map(([id, m]) => [id, ids.has(id) ? { ...m, step: { ...m.step, ...action.step }, stale: true } : m] as const)) };
     }
     case "link": {

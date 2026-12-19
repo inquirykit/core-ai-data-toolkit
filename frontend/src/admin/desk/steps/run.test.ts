@@ -28,7 +28,7 @@ describe("asking a model", () => {
     const { r, post } = running(REPLY, { sources: [{ name: "long.txt", text: `START ${"x".repeat(500)}` }] });
     const made = await answer(r);
     expect(asked(post)).toMatch(/^Summarize this\.\n\nSTART x+$/);
-    expect(asked(post).length).toBeLessThanOrEqual(100);
+    expect(asked(post).length).toBeLessThanOrEqual(100 - "User: \nAssistant:".length);
     expect(made).toMatchObject({ text: "Short.", note: expect.stringContaining("Only the start of it was read") });
   });
 

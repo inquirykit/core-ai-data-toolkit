@@ -90,14 +90,20 @@ export function useSteps(
           const text = latest.current.texts.find((t) => t.id === id);
           const file = latest.current.files.find((f) => f.id === id);
           const back = latest.current.making.get(id)?.edited ? () => dispatch({ type: "text", id, text: text!.text }) : file && !file.away && (() => void put(id, file.file));
-          const putBack = async () => {
+          const putBack = async (e: { preventDefault(): void }) => {
+            if (goingUp(latest.current.sent.get(id))) {
+              // The message stays, to be pressed again.
+              e.preventDefault();
+              toast.info("It is being sent: put it back once it is there");
+              return;
+            }
             await (back as () => unknown)();
-            // As far from its sources as it was.
-            if (was) dispatch({ type: "run", id, run: null, stale: true });
+            // As far from its sources as it was; one running again by now says so itself.
+            if (was && latest.current.runs.get(id)?.state !== "running") dispatch({ type: "run", id, run: null, stale: true });
           };
           if ("text" in result) dispatch({ type: "text", id, text: result.text, made: true });
           else await put(id, result.file);
-          if (back) toast(`${(text ?? file)!.name} was made again`, { description: text ? "What you had changed in it was written over" : undefined, duration: BACK_MS, action: { label: "Put back", onClick: () => void putBack() } });
+          if (back) toast(`${(text ?? file)!.name} was made again`, { description: text ? "What you had changed in it was written over" : undefined, duration: BACK_MS, action: { label: "Put back", onClick: (e) => void putBack(e) } });
           dispatch({ type: "run", id, run: result.note ? { state: "done", note: result.note } : null });
           return true;
         } catch (e) {

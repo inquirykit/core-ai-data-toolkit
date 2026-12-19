@@ -117,6 +117,8 @@ describe("what is made from what", () => {
   it("sets the step of several cards at once", () => {
     const s = session(chain, { type: "step", ids: ["t", "u"], step: { model: "other" } });
     expect([...s.making.values()].map((m) => [m.step.model, m.step.action, m.stale])).toEqual([["other", "read", true], ["other", "read", true]]);
+    // The same as they have is no change.
+    expect([...session(chain, { type: "step", ids: ["t", "u"], step: { model: "m" } }).making.values()].map((m) => m.stale)).toEqual([false, false]);
   });
 
   it("names a file a step made for what it is", () => {

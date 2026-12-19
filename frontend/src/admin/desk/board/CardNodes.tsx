@@ -263,9 +263,11 @@ function Words({ id, text, fresh, fixed, placeholder, className }: { id: string;
   }, [dispatch, id]);
   useEffect(() => {
     if (text === told.current) return;
+    // Its step's words came while it was written in: what is typed stays.
+    if (now.current !== told.current) return tell();
     told.current = text;
     setTyped(text);
-  }, [text]);
+  }, [text, tell]);
   useEffect(() => {
     const rest = setTimeout(tell, TYPED_MS);
     return () => clearTimeout(rest);
@@ -319,16 +321,16 @@ const TextBox = memo(function TextBox({ id, data, selected }: NodeProps<TextNode
           {run?.state === "running" && !t.text ? <Waiting>Writing it…</Waiting> : making && !t.text ? <NotRun id={id} /> : <Words id={id} text={t.text} fresh={Boolean(selected) && !making && !t.text} fixed={goingUp(sent)} placeholder="Write something" className="h-28" />}
         </div>
         {run?.state === "failed" && (
-          <p className="line-clamp-3 px-3 pb-1.5 text-[11px] text-critical-text" title={run.why}>
+          <p className="line-clamp-3 mx-3 mb-1.5 text-[11px] text-critical-text" title={run.why}>
             {run.why}
           </p>
         )}
         {run?.state === "done" && (
-          <p className="line-clamp-2 px-3 pb-1.5 text-[11px] text-muted-foreground" title={run.note}>
+          <p className="line-clamp-2 mx-3 mb-1.5 text-[11px] text-muted-foreground" title={run.note}>
             {run.note}
           </p>
         )}
-        {sent?.state === "failed" && <p className="line-clamp-2 px-3 pb-1.5 text-[11px] text-critical-text">{sent.why}</p>}
+        {sent?.state === "failed" && <p className="line-clamp-2 mx-3 mb-1.5 text-[11px] text-critical-text">{sent.why}</p>}
         <Target id={id} data={data} />
         <Out id={id} name={t.name} />
       </div>

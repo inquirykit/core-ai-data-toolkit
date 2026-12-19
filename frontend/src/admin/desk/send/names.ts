@@ -3,7 +3,7 @@
 // bytes. A name is one the service takes (buckets/files.py): 1 to 255 characters, not only spaces, no control characters.
 import type { Dropped } from "../read/sniff";
 
-const MOST_NAME = 255;
+export const MOST_NAME = 255;
 
 /** Why the service would refuse ``name``; null when it takes it. */
 export function nameProblem(name: string): string | null {

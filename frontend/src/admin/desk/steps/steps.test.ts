@@ -62,7 +62,7 @@ describe("a card duplicated", () => {
     { type: "write" as const, card: { id: "t", kind: "text" as const, name: "report 2024.txt", text: "warm light" }, at: { x: 0, y: 0 } },
     { type: "write" as const, card: { id: "a", kind: "text" as const, name: "report answer.txt", text: "In May" }, at: { x: 400, y: 0 }, making },
   ].reduce(session, EMPTY);
-  const copy = (from: string, to: string, of = s) => copyActions(of, from, to, { x: 0, y: 400 }).reduce(session, of);
+  const copy = (from: string, to: string, of = s) => copyActions(of, from, new Map([[from, to]]), { x: 0, y: 400 }).reduce(session, of);
 
   it("asks the same of the same cards, not run yet, under a name of its own", () => {
     const two = copy("a", "b");
@@ -70,6 +70,23 @@ describe("a card duplicated", () => {
     expect(two.texts[2]).toMatchObject({ name: "report 2024 answer.txt", text: "" });
     expect(copy("b", "c", two).texts[3].name).toBe("report 2024 answer 2.txt");
     expect(copy("c", "d", copy("b", "c", two)).texts[4].name).toBe("report 2024 answer 3.txt");
+  });
+
+  it("is made from the copies of what is copied with it, in the same order", () => {
+    const step = { action: "ask", model: "m", prompt: "" };
+    const of = [
+      { type: "write" as const, card: { id: "x", kind: "text" as const, name: "x.txt", text: "x" }, at: { x: 0, y: 900 } },
+      { type: "write" as const, card: { id: "z", kind: "text" as const, name: "z.txt", text: "z" }, at: { x: 800, y: 0 }, making: { step, sources: ["a", "x"], stale: false } },
+    ].reduce(session, s);
+    const to = new Map([["z", "z2"], ["a", "a2"]]);
+    const all = ["z", "a"].reduce((now, id) => copyActions(now, id, to, { x: 0, y: 400 }).reduce(session, now), of);
+    expect([all.making.get("z2")?.sources, all.making.get("a2")?.sources]).toEqual([["a2", "x"], ["t"]]);
+    expect(all.texts.find((t) => t.id === "z2")?.name).toBe("report answer answer.txt");
+  });
+
+  it("has a name the service takes", () => {
+    const long = session(s, { type: "rename", names: [["t", `${"n".repeat(251)}.txt`]] });
+    expect(copy("t", "u", long).texts[2].name).toBe(`${"n".repeat(249)} 2.txt`);
   });
 
   it("has a text's words, and is none of a file dropped", () => {

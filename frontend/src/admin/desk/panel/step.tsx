@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ModelPicker } from "../../playground/ModelPicker";
 import type { PickerEntry } from "../../playground/categories";
-import { plural } from "../../../shared/format";
+import { fmtInt, plural } from "../../../shared/format";
 import { filterModels } from "../../../shared/model-browser/catalog";
 import { useDesk } from "../context";
 import { Part } from "../parts";
@@ -40,9 +40,11 @@ function StepPart({ action, ids }: { action: string; ids: string[] }) {
   const many = ids.length > 1;
   const running = ids.filter((id) => session.runs.get(id)?.state === "running");
   const needs = new Map(cards.map(({ id, m }) => [id, missing(step, inputs(m), m.step.model, m.step.prompt)]));
-  const ready = cards.filter(({ id }) => !needs.get(id) && !goingUp(session.sent.get(id)));
-  // Of several, those out of date, but for what was changed by hand; once none is, all of them again.
-  const due = ready.filter(({ m }) => m.stale && !(many && m.edited));
+  // Of several, what was changed by hand is left as it is: it is run on its own.
+  const mine = many ? cards.filter(({ m }) => m.edited).length : 0;
+  const ready = cards.filter(({ id, m }) => !needs.get(id) && !goingUp(session.sent.get(id)) && !(many && m.edited));
+  // Those out of date; once none is, all of them again.
+  const due = ready.filter(({ m }) => m.stale);
   const next = due.length ? due : ready;
   const why = [...needs.values()].find(Boolean);
   return (
@@ -65,11 +67,11 @@ function StepPart({ action, ids }: { action: string; ids: string[] }) {
           </Button>
         ) : (
           <Button type="button" size="sm" disabled={!next.length} onClick={() => next.forEach(({ id }) => run(id))}>
-            {due.length ? <Play aria-hidden="true" /> : <RotateCw aria-hidden="true" />} {many ? `Run ${next.length}` : "Run it"}
+            {due.length ? <Play aria-hidden="true" /> : <RotateCw aria-hidden="true" />} {!many ? "Run it" : next.length ? `Run ${next.length}` : "Run them"}
             {!due.length && next.length > 0 && " again"}
           </Button>
         )}
-        {why && <span className="text-xs text-muted-foreground">{why}</span>}
+        {(why || mine > 0) && <span className="text-xs text-muted-foreground">{why ?? `${fmtInt(mine)} changed by hand: left as ${mine > 1 ? "they are" : "it is"}`}</span>}
       </div>
     </Part>
   );

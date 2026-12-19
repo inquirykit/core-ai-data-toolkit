@@ -147,15 +147,7 @@ export function Desk({ desk, chatAt }: Props) {
         const ids = asked.filter((id) => copyable(latest.current, id));
         if (!ids.length || !room(ids.length)) return;
         const to = new Map(ids.map((id) => [id, newId()]));
-        for (const [id, copy] of to) copyActions(latest.current, id, copy, under(id, latest.current)).forEach(dispatch);
-        // The copies of a chain are made from each other: joined once all are there.
-        for (const [id, copy] of to) {
-          for (const source of latest.current.making.get(id)?.sources ?? []) {
-            if (!to.has(source)) continue;
-            dispatch({ type: "link", from: source, to: copy, off: true });
-            dispatch({ type: "link", from: to.get(source)!, to: copy });
-          }
-        }
+        for (const id of ids) copyActions(latest.current, id, to, under(id, latest.current)).forEach(dispatch);
         select([...to.values()]);
         view.current.reveal(latest.current.at.get(to.get(ids[0])!)!);
       },

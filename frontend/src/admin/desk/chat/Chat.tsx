@@ -65,7 +65,7 @@ function Talk({ start }: { start: Turn[] }) {
   // One that writes before one that sees, which was last used to read a scan perhaps: only the first can propose.
   const model = link.model || (CHAT_TASKS.map((t) => modelFor([t], catalog)).find(Boolean) ?? "");
   const proposes = !catalog.find((c) => c.task === "vision-language")?.models.some((m) => m.id === model);
-  const most = client.useQuery("get", "/playground/limits", undefined, { staleTime: Infinity }).data?.max_generation_length ?? 512;
+  const most = client.useQuery("get", "/tasks", undefined, { staleTime: Infinity }).data?.limits.max_generation_length ?? 512;
   // In braces: a browser may answer scrollIntoView with a promise, which React would take for the effect's cleanup.
   useEffect(() => {
     void foot.current?.scrollIntoView({ block: "nearest" });

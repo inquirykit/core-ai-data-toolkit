@@ -2,7 +2,7 @@
 // and cards made again beside themselves.
 import { kindByName, type Dropped } from "../read/sniff";
 import { NOWHERE } from "../route/rules";
-import { extOf, stemOf } from "../send/names";
+import { extOf, MOST_NAME, stemOf } from "../send/names";
 import { cardOf, cardsOf, type Action, type At, type Making, type Session } from "../session";
 import { stepOf, type StepType } from "./steps";
 
@@ -14,13 +14,14 @@ function free(s: Session, name: string): string {
   const first = stemOf(name).replace(/ \d+$/, "");
   const stem = taken.has(first + ext) ? first : stemOf(name);
   let to = name;
-  for (let n = 2; taken.has(to); n++) to = `${stem} ${n}${ext}`;
+  for (let n = 2; taken.has(to); n++) to = `${stem.slice(0, MOST_NAME - ext.length - ` ${n}`.length)} ${n}${ext}`;
   return to;
 }
 
-/** What puts a step's card on the desk: it stays there until the admin gives it a place. */
-export function cardActions(s: Session, id: string, step: StepType, making: Making, at: At): Action[] {
-  const of = cardOf(s, making.sources[0]);
+/** What puts a step's card on the desk: it stays there until the admin gives it a place. ``named``: the card it is
+ * named for. */
+export function cardActions(s: Session, id: string, step: StepType, making: Making, at: At, named = making.sources[0]): Action[] {
+  const of = cardOf(s, named);
   const stem = `${of ? stemOf(of.name) : "Desk"} ${step.made.toLowerCase()}`.slice(0, 240);
   const name = free(s, `${stem}.${step.gives === "text" ? "txt" : step.gives.ext}`);
   if (step.gives === "text") return [{ type: "write", card: { id, kind: "text", name, text: "" }, at, making }];
@@ -35,11 +36,13 @@ export function cardActions(s: Session, id: string, step: StepType, making: Maki
 /** Whether a card can be made again: a text, or one a step makes. A file dropped is the one it is. */
 export const copyable = (s: Session, id: string) => s.texts.some((t) => t.id === id) || Boolean(stepOf(s.making.get(id)?.step.action ?? ""));
 
-/** What puts a card like ``id`` on the desk as ``to``, made from the same cards. */
-export function copyActions(s: Session, id: string, to: string, at: At): Action[] {
+/** What puts a card like ``id`` on the desk, made from the same cards. ``to``: the ids of the cards copied together and
+ * of their copies, so that those of a chain are made from each other. */
+export function copyActions(s: Session, id: string, to: ReadonlyMap<string, string>, at: At): Action[] {
+  const copy = to.get(id)!;
   const m = s.making.get(id);
   const step = m && stepOf(m.step.action);
-  if (step) return cardActions(s, to, step, { step: m.step, sources: m.sources, stale: true }, at);
+  if (step) return cardActions(s, copy, step, { step: m.step, sources: m.sources.map((x) => to.get(x) ?? x), stale: true }, at, m.sources[0]);
   const t = s.texts.find((x) => x.id === id);
-  return t ? [{ type: "write", card: { ...t, id: to, name: t.kind === "note" ? t.name : free(s, t.name) }, at }] : [];
+  return t ? [{ type: "write", card: { ...t, id: copy, name: t.kind === "note" ? t.name : free(s, t.name) }, at }] : [];
 }

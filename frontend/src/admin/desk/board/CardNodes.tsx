@@ -8,7 +8,7 @@ import { AlertTriangle, Check, ChevronDown, Files, Loader2, Play, Plus, RotateCw
 import { cn } from "@/lib/utils";
 import { useActs } from "../context";
 import { flags, type GroupKey } from "../read/sniff";
-import { MOST_TEXT, type Making, type Run, type Sent } from "../session";
+import { goingUp, MOST_TEXT, type Making, type Run, type Sent } from "../session";
 import { squeezable } from "../shrink/targets";
 import { stepOf } from "../steps/steps";
 import { measures, progressOf, type Progress } from "../tile";
@@ -48,8 +48,8 @@ function Out({ id, name }: { id: string; name: string }) {
   );
 }
 
-/** Over a card a step makes: the step, how it goes, and running it. ``ran``: it holds what the step made once. */
-function StepBar({ id, making, ran, run }: { id: string; making: Making; ran: boolean; run?: Run }) {
+/** Over a card a step makes: the step, how it goes, and running it. ``ran``: it holds what the step made once. ``fixed``: it is going up. */
+function StepBar({ id, making, ran, run, fixed }: { id: string; making: Making; ran: boolean; run?: Run; fixed: boolean }) {
   const acts = useActs();
   const running = run?.state === "running";
   return (
@@ -64,6 +64,7 @@ function StepBar({ id, making, ran, run }: { id: string; making: Making; ran: bo
       <button
         type="button"
         aria-label={running ? "Stop" : "Run it"}
+        disabled={fixed && !running}
         title={running ? "Stop" : ran ? "Run it again" : "Run it"}
         className="nodrag shrink-0 rounded p-0.5 hover:bg-muted hover:text-foreground"
         onClick={(e) => {
@@ -138,7 +139,7 @@ const FileCard = memo(function FileCard({ id, data, selected }: NodeProps<FileNo
   return (
     <div className="group/card" style={{ width: CARD }}>
       <div className="relative -mb-px flex h-7 items-end gap-1 text-xs text-muted-foreground">
-        {making ? <StepBar id={id} making={making} ran={!d.away} run={run} /> : null}
+        {making ? <StepBar id={id} making={making} ran={!d.away} run={run} fixed={goingUp(sent)} /> : null}
         {(kind || versions) && (
           <div role="tablist" aria-label={`Versions of ${d.name}`} className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             {tab(0, "Original")}
@@ -244,7 +245,7 @@ function NotRun({ id }: { id: string }) {
 const TYPED_MS = 400;
 
 /** Words written on a card: a click into them writes. ``fresh``: the card was just made, to be written in. */
-function Words({ id, text, fresh, placeholder, className }: { id: string; text: string; fresh: boolean; placeholder: string; className?: string }) {
+function Words({ id, text, fresh, fixed, placeholder, className }: { id: string; text: string; fresh: boolean; fixed?: boolean; placeholder: string; className?: string }) {
   const { dispatch } = useActs();
   const [typed, setTyped] = useState(text);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -284,6 +285,7 @@ function Words({ id, text, fresh, placeholder, className }: { id: string; text: 
       ref={field}
       value={typed}
       maxLength={MOST_TEXT}
+      readOnly={fixed}
       placeholder={placeholder}
       aria-label={placeholder}
       className={cn("nodrag nowheel block w-full resize-none bg-transparent text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground", className)}
@@ -302,7 +304,7 @@ const TextBox = memo(function TextBox({ id, data, selected }: NodeProps<TextNode
   const { t, sent, run, making } = data;
   return (
     <div className="group/card" style={{ width: CARD }}>
-      <div className="flex h-7 items-center pb-1 text-xs text-muted-foreground">{making ? <StepBar id={id} making={making} ran={Boolean(t.text)} run={run} /> : <span>Text</span>}</div>
+      <div className="flex h-7 items-center pb-1 text-xs text-muted-foreground">{making ? <StepBar id={id} making={making} ran={Boolean(t.text)} run={run} fixed={goingUp(sent)} /> : <span>Text</span>}</div>
       <div className={cn(BOX, edge(selected, sent, run))}>
         {making && <Handle type="target" position={Position.Left} />}
         <div className="cursor-grab px-3 pt-2 text-[13px] font-medium">
@@ -311,7 +313,7 @@ const TextBox = memo(function TextBox({ id, data, selected }: NodeProps<TextNode
           </span>
         </div>
         <div className="relative min-h-28 px-3 py-1.5">
-          {run?.state === "running" && !t.text ? <Waiting>Writing it…</Waiting> : making && !t.text ? <NotRun id={id} /> : <Words id={id} text={t.text} fresh={Boolean(selected) && !making && !t.text} placeholder="Write something" className="h-28" />}
+          {run?.state === "running" && !t.text ? <Waiting>Writing it…</Waiting> : making && !t.text ? <NotRun id={id} /> : <Words id={id} text={t.text} fresh={Boolean(selected) && !making && !t.text} fixed={goingUp(sent)} placeholder="Write something" className="h-28" />}
         </div>
         {run?.state === "failed" && (
           <p className="line-clamp-3 px-3 pb-1.5 text-[11px] text-critical-text" title={run.why}>

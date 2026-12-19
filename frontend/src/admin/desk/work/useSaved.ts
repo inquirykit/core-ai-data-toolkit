@@ -4,6 +4,7 @@
 // not written over, and nothing more is saved here until the admin says which of the two stays.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { useAction } from "../../../shared/action";
 import { ApiError, useApi, type ApiClient } from "../../../shared/api";
 import { DESKS } from "../new-desk";
@@ -44,7 +45,11 @@ export function useSaved(id: string, spec: DeskSpec | null, opened: string, sinc
         from.current = (await client.put("/desks/{id}", { params: { path: { id }, query: { since: from.current } }, body: desk })).updated;
         return "kept";
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) return "changed";
+        if (e instanceof ApiError && e.status === 409) {
+          // Said here too: the desk may have been left by now, and its header with it.
+          toast.warning(`${desk.title} was changed in another tab or browser`, { description: "What was just changed here is not saved" });
+          return "changed";
+        }
         throw e;
       }
     },

@@ -18,7 +18,7 @@ import { newId, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
 import { plan as makePlan } from "./route/rules";
 import { senders } from "./send/senders";
-import { MOST_CARDS, MOST_SOURCES, settingsOf } from "./session";
+import { goingUp, MOST_CARDS, MOST_SOURCES, settingsOf } from "./session";
 import { useShrink } from "./shrink/queue";
 import { readDefaults, writeDefaults, type Defaults } from "./shrink/targets";
 import { fromSpec, toSpec, type DeskInfo } from "./spec";
@@ -102,7 +102,8 @@ export function Desk({ desk, chatAt }: Props) {
       select,
       ask: setAsking,
       fetchSent: (id) => void fetchSent(id),
-      run,
+      // Not while the card goes up: it would say it is sent over what it no longer holds.
+      run: (id) => void (goingUp(latest.current.sent.get(id)) || run(id)),
       stop,
       add: async (list, how = {}) => {
         await add(list, (dropped) => spread(dropped, latest.current, how.at ?? view.current.at()), how);

@@ -42,11 +42,14 @@ export const keptMade = (desk: string, card: string, setting: string) => run<Squ
 
 const kept = async (range?: IDBKeyRange) => (await run("readonly", (s) => s.getAllKeys(range))) as string[];
 
-/** Forget what the desk does not name any more: when it opens, so a card removed can be put back until then.
- * ``cards``: each card with the settings of its versions. */
-export async function tidy(desk: string, cards: ReadonlyMap<string, string[]>): Promise<void> {
+/** The keys kept of a desk that it does not name any more. ``cards``: each card with the settings of its versions. */
+export async function unnamed(desk: string, cards: ReadonlyMap<string, string[]>): Promise<string[]> {
   const named = new Set([...cards].flatMap(([card, settings]) => [fileKey(desk, card), ...settings.map((s) => madeKey(desk, card, s))]));
-  for (const key of await kept(under(`${desk}/`))) if (!named.has(key)) await run("readwrite", (s) => s.delete(key));
+  return (await kept(under(`${desk}/`))).filter((key) => !named.has(key));
+}
+
+export async function forget(keys: string[]): Promise<void> {
+  for (const key of keys) await run("readwrite", (s) => s.delete(key));
 }
 
 /** The desks whose files are kept here. */

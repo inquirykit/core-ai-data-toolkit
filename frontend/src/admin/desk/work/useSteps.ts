@@ -69,12 +69,14 @@ export function useSteps(
           return false;
         }
         dispatch({ type: "run", id, run: { state: "running" } });
+        let was = asked.stale;
         try {
           const result = await limit(async () => {
             // Its turn may come late: the step as it is now, and up to date from here on.
             const m = latest.current.making.get(id);
             if (!m) throw new DOMException("Taken off the desk", "AbortError");
             ctrl.signal.throwIfAborted();
+            was = m.stale;
             dispatch({ type: "run", id, run: { state: "running" }, stale: false });
             const sources = await Promise.all(m.sources.map((s) => source(s, ctrl.signal)));
             return step.run({ client, id, sources, model: m.step.model, prompt: m.step.prompt, mostTokens: most.current, signal: ctrl.signal });
@@ -85,7 +87,7 @@ export function useSteps(
           return true;
         } catch (e) {
           // What it held is as far from its sources as it was before.
-          dispatch({ type: "run", id, run: aborted(e) ? null : { state: "failed", why: e instanceof Error ? e.message : String(e) }, ...(asked.stale && { stale: true }) });
+          dispatch({ type: "run", id, run: aborted(e) ? null : { state: "failed", why: e instanceof Error ? e.message : String(e) }, ...(was && { stale: true }) });
           return false;
         }
       };
@@ -101,6 +103,8 @@ export function useSteps(
       void (async () => {
         // Those out of date run in their order, and a failure among them stops what waits for it.
         for (const card of runOrder(latest.current.making, id, (card) => running.current.has(card))) {
+          // One that was running when this was asked for may be done by now: it is not run twice.
+          if (card !== id && !latest.current.making.get(card)?.stale && !running.current.has(card)) continue;
           if (await one(card)) continue;
           if (card !== id) dispatch({ type: "run", id, run: { state: "failed", why: "A card it is made from did not run" } });
           return;

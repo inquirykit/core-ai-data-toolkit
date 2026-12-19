@@ -154,7 +154,7 @@ export const TOOLS: Schemas["Tool"][] = DESK_TOOLS.map(({ name, description, pro
 }));
 
 /** One call of a model as a proposal: what it would do, or why it cannot. */
-export function proposal(name: string, args: Record<string, unknown>, board: Board): Proposal {
+function proposal(name: string, args: Record<string, unknown>, board: Board): Proposal {
   const tool = DESK_TOOLS.find((t) => t.name === name);
   if (!tool) return { says: name, refused: "There is nothing of that name to do here" };
   if (tool.alone) return tool.propose(args, { ids: [], names: "", board });

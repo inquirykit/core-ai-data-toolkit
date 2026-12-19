@@ -8,7 +8,7 @@ import type { PickerEntry } from "../../playground/categories";
 import { filterModels } from "../../../shared/model-browser/catalog";
 import { useDesk } from "../context";
 import { Part } from "../parts";
-import { cardsOf, MOST_TEXT } from "../session";
+import { cardsOf, goingUp, MOST_TEXT } from "../session";
 import { inputOf, rememberModel } from "../steps/inputs";
 import { missing, stepOf, taskOf, type StepType } from "../steps/steps";
 
@@ -43,7 +43,7 @@ export function StepPart({ id }: { id: string }) {
             <Square aria-hidden="true" /> Stop
           </Button>
         ) : (
-          <Button type="button" size="sm" disabled={Boolean(needs)} onClick={() => run(id)}>
+          <Button type="button" size="sm" disabled={Boolean(needs) || goingUp(session.sent.get(id))} onClick={() => run(id)}>
             {ran ? <RotateCw aria-hidden="true" /> : <Play aria-hidden="true" />} {ran ? "Run it again" : "Run it"}
           </Button>
         )}

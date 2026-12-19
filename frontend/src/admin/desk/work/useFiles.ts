@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject 
 import { toast } from "sonner";
 import { useApi } from "../../../shared/api";
 import { fmtInt, plural } from "../../../shared/format";
-import { keepFile, keepMade, keptFile, keptMade, tidy } from "../bytes";
+import { forget, keepFile, keepMade, keptFile, keptMade, unnamed } from "../bytes";
 import { folderOf } from "../read/dropped";
 import { detail } from "../read/facts";
 import { sniff, type Dropped } from "../read/sniff";
@@ -15,6 +15,23 @@ import { limited } from "./limited";
 
 /** A file sent is read back from its bucket by itself up to this size; a larger one when asked. */
 const FETCHED = 32 * 1024 * 1024;
+
+/** Runs ``work`` when no other tab has the desk open: one may hold cards it has not saved, whose files seem
+ * to be of no card here. The reply closes it here. Over plain HTTP a browser has no locks, and the work is done. */
+function alone(desk: string, work: () => void): () => void {
+  if (!navigator.locks) {
+    work();
+    return () => undefined;
+  }
+  let close = () => {};
+  const closed = new Promise<void>((done) => (close = done));
+  void navigator.locks.request(`desk:${desk}`, { ifAvailable: true }, (lock) => {
+    if (!lock) return;
+    work();
+    return closed;
+  });
+  return close;
+}
 
 export interface Files {
   add(files: File[], place: (d: Dropped[]) => At[], how: { folders?: ReadonlyMap<File, string>; here?: Dropped["here"] }): Promise<string[]>;
@@ -84,7 +101,11 @@ export function useFiles(desk: string, latest: RefObject<Session>, dispatch: Dis
   useEffect(() => {
     const { files, versions } = latest.current;
     const away = files.filter((d) => d.away === "reading");
-    void tidy(desk, new Map(files.map((d) => [d.id, (versions.get(d.id)?.list ?? []).map((v) => settingKey(v.setting))]))).catch(() => undefined);
+    const named = new Map(files.map((d) => [d.id, (versions.get(d.id)?.list ?? []).map((v) => settingKey(v.setting))]));
+    // What no card names is forgotten when the desk opens, so a card removed can be put back until then. It is looked
+    // for at once, before the lock is had: files dropped to open the desk are kept meanwhile, and are not among them.
+    const old = unnamed(desk, named).catch(() => []);
+    const close = alone(desk, () => void old.then(forget).catch(() => undefined));
     for (const d of away) {
       void read(async () => {
         const file = await keptFile(desk, d.id).catch(() => undefined);
@@ -95,6 +116,7 @@ export function useFiles(desk: string, latest: RefObject<Session>, dispatch: Dis
         dispatch({ type: "gone", id: d.id });
       });
     }
+    return close;
   }, [desk, latest, dispatch, read, arrived, fetchSent]);
 
   const add = useCallback<Files["add"]>(

@@ -361,7 +361,7 @@ test("files dropped on a page open a desk: versions, a step, a bucket made for o
   await signIn(page);
   const seen = watch(page);
   const card = (name: string) => page.locator(".react-flow__node").filter({ has: page.getByTitle(name, { exact: true }) });
-  const target = (name: string) => card(name).getByRole("button", { name: /^Target:/ });
+  const target = (name: string) => card(name).getByRole("button", { name: /^(Target:|Not stored|No target)/ });
   await opens(seen, "Drop an image and rows on the overview", async () => {
     await page.goto("/admin#/overview");
     await settle(page);
@@ -388,6 +388,7 @@ test("files dropped on a page open a desk: versions, a step, a bucket made for o
     await page.dispatchEvent("body", "drop", { dataTransfer: files });
     await expect(page).toHaveURL(/#\/desk\/[0-9a-f]+$/);
     await expect(page.getByRole("button", { name: "3 without a target" })).toBeVisible();
+    await expect(target("notes.txt")).toContainText("Not stored: choose a target");
     await expect(page.getByRole("button", { name: "Nothing to send" })).toBeDisabled();
   });
   await opens(seen, "Take the places suggested for them: one on its card, the other with all that have none", async () => {
@@ -409,7 +410,7 @@ test("files dropped on a page open a desk: versions, a step, a bucket made for o
     await page.getByRole("button", { name: "Make something from notes.txt" }).click();
     await page.getByRole("menuitem", { name: /^Take out its text/ }).click();
     await expect(card("notes text.txt").getByRole("textbox")).toHaveValue(/Call Ann back on Monday/);
-    await expect(target("notes text.txt")).toContainText("stays on the desk");
+    await expect(target("notes text.txt")).toContainText("No target: choose one");
     await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   });
   await opens(seen, "Put the notes in a new bucket of the workspace", async () => {

@@ -124,13 +124,13 @@ function Placeless() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" className="font-normal text-muted-foreground" title="They stay on the desk when you send">
+        <Button type="button" variant="ghost" size="sm" className="font-normal text-muted-foreground" title="They are not sent until they have one">
           {fmtInt(ids.length)} without a target
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="grid max-h-[70vh] w-80 gap-4 overflow-y-auto text-sm">
         <p className="text-muted-foreground">
-          {!ids.length ? "Every card has a target." : `${plural(ids.length, "card")} will stay on the desk when you send${some ? "" : `. No bucket or table fits ${ids.length > 1 ? "them" : "it"} well enough to suggest`}.`}
+          {!ids.length ? "Every card has a target." : `${plural(ids.length, "card")} will not be sent without a target${some ? "" : `. No bucket or table fits ${ids.length > 1 ? "them" : "it"} well enough to suggest`}.`}
         </p>
         <Suggested ids={ids} />
         <TargetMenu

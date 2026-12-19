@@ -43,7 +43,7 @@ function Targets({ ids }: { ids: string[] }) {
   return (
     <>
       <DropdownMenuItem onSelect={() => dispatch({ type: "choose", ids, place: NOWHERE })}>
-        {mark(NOWHERE)} Stays on the desk <Minus className="ml-auto" aria-hidden="true" />
+        {mark(NOWHERE)} No target <Minus className="ml-auto" aria-hidden="true" />
       </DropdownMenuItem>
       {[...by].map(([workspace, places]) => (
         <div key={workspace} role="group" aria-label={workspace}>

@@ -85,8 +85,17 @@ function StepBar({ id, making, ran, run, fixed }: { id: string; making: Making; 
   );
 }
 
+/** What is said of a card that goes nowhere. A file is only in this browser until it is sent; a text's words are kept with
+ * the desk, and a card its step has not made yet holds nothing. */
+const NO_PLACE = {
+  file: { is: "Not stored", choose: "choose a target", title: "The file is only in your browser until it is sent to a bucket or a table" },
+  other: { is: "No target", choose: "choose one", title: "It is not sent to a bucket or a table until you choose one" },
+};
+
+type NoPlace = (typeof NO_PLACE)[keyof typeof NO_PLACE];
+
 /** "Target: photos", and the places it could go instead; while it goes nowhere, the one suggested, taken by a press. */
-function Target({ id, name: card, data }: { id: string; name: string; data: FileData | TextData }) {
+function Target({ id, name: card, none, data }: { id: string; name: string; none: NoPlace; data: FileData | TextData }) {
   const { place, route, sent, sending } = data;
   const { dispatch } = useActs();
   const done = sent?.state === "done" ? sent : undefined;
@@ -102,12 +111,12 @@ function Target({ id, name: card, data }: { id: string; name: string; data: File
           <button
             type="button"
             disabled={sending}
-            title={[to && `${to.workspace} / ${to.name}`, done ? done.note : place && route?.why, warn].filter(Boolean).join("\n")}
+            title={[to ? `${to.workspace} / ${to.name}` : none.title, done ? done.note : place && route?.why, warn].filter(Boolean).join("\n")}
             className="flex min-w-0 flex-1 items-center gap-1.5 rounded-b-lg px-3 py-2 text-left hover:bg-muted/60 disabled:opacity-60"
           >
             <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="text-muted-foreground">Target:</span>
-            <span className={cn("truncate", to ? "font-medium" : "text-muted-foreground")}>{to?.name ?? (could ? "none" : "stays on the desk")}</span>
+            {to && <span className="text-muted-foreground">Target:</span>}
+            <span className={cn("truncate", to ? "font-medium" : "text-muted-foreground")}>{to?.name ?? (could ? none.is : `${none.is}: ${none.choose}`)}</span>
             {warn && <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={warn} />}
             {done ? (
               <span className="ml-auto flex shrink-0 items-center gap-1 text-good-text">
@@ -246,7 +255,7 @@ const FileCard = memo(function FileCard({ id, data, selected }: NodeProps<FileNo
         {progress.share !== undefined && progress.tone !== "plain" && progress.tone !== "sent" && (
           <span className={cn("block h-0.5 transition-[width] duration-300", TONE[progress.tone])} style={{ width: `${progress.share * 100}%` }} />
         )}
-        <Target id={id} name={d.name} data={data} />
+        <Target id={id} name={d.name} none={d.size ? NO_PLACE.file : NO_PLACE.other} data={data} />
         <Out id={id} name={d.name} />
       </div>
     </div>
@@ -357,7 +366,7 @@ const TextBox = memo(function TextBox({ id, data, selected }: NodeProps<TextNode
           </p>
         )}
         {sent?.state === "failed" && <p className="line-clamp-2 mx-3 mb-1.5 text-[11px] text-critical-text">{sent.why}</p>}
-        <Target id={id} name={t.name} data={data} />
+        <Target id={id} name={t.name} none={NO_PLACE.other} data={data} />
         <Out id={id} name={t.name} />
       </div>
     </div>

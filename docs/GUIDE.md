@@ -1661,8 +1661,9 @@ until you send it or run a step on it. The left column lists your desks, with a 
   then take the fields out of those cards. A model that thinks before it answers is slow at this and may run out
   of tokens first: turn that off in its model server entry (for llama.cpp and vLLM,
   `"extra": {"chat_template_kwargs": {"enable_thinking": false}}`).
-- **Target.** Each card's Target is the bucket or table it goes to. A card has none until you give it one, and stays on
-  the desk: nothing is sent to a place you did not choose. Dropping a file on a bucket's or a table's page, or its
+- **Target.** Each card's Target is the bucket or table it goes to. A card has none until you give it one:
+  nothing is sent to a place you did not choose. A file without one says Not stored, as it is only in your browser until
+  it is sent. Dropping a file on a bucket's or a table's page, or its
   Upload files, is choosing it. For the others one may be suggested, with a question mark beside the Target: a bucket
   whose name fits the kind of file, or a table whose fields fit the rows' columns. Press it to take it. At the top, "3
   without a target" opens what is suggested for them all, and sets one target for all of them. Select several cards (drag a

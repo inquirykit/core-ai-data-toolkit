@@ -125,7 +125,7 @@ function Where({ d }: { d: Dropped }) {
         ids={[d.id]}
         trigger={
           <Button type="button" variant="outline" size="sm" disabled={sending} className="w-full min-w-0 justify-between font-normal">
-            <span className="truncate">{place ? placeLabel(place) : "Stays on the desk"}</span>
+            <span className="truncate">{place ? placeLabel(place) : "No target"}</span>
             <ChevronDown aria-hidden="true" />
           </Button>
         }
@@ -206,7 +206,7 @@ function Many({ files, texts }: { files: Dropped[]; texts: TextCard[] }) {
               ids={ids}
               trigger={
                 <Button type="button" variant="outline" size="sm" disabled={sending} className="w-full min-w-0 justify-between font-normal">
-                  <span className="truncate">{place ? placeLabel(place) : places.size === 1 ? "Stay on the desk" : "Different places"}</span>
+                  <span className="truncate">{place ? placeLabel(place) : places.size === 1 ? "No target" : "Different places"}</span>
                   <ChevronDown aria-hidden="true" />
                 </Button>
               }

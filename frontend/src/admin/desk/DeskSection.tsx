@@ -28,8 +28,17 @@ export function DeskSection() {
     writeLocal(STORED, { shut: !shut });
     setShut(!shut);
   };
-  // Loaded each time one is opened and not again while it is: the open desk is the newest there is.
-  const desk = useQuery({ queryKey: openDesk(id), queryFn: () => loadDesk(client, id!), enabled: id !== null, gcTime: 0, staleTime: Infinity, retry: false });
+  // Loaded each time one is opened and not again while it is: the open desk is the newest there is. Nothing stands in for
+  // it while it loads: a desk opened again would start from what it was the last time, and stay so.
+  const desk = useQuery({
+    queryKey: openDesk(id),
+    queryFn: () => loadDesk(client, id!),
+    enabled: id !== null,
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+    placeholderData: undefined,
+  });
 
   // Under the desks, where the open desk draws its chat: the column stays as it is from one desk to the next.
   const [chatAt, setChatAt] = useState<HTMLElement | null>(null);

@@ -305,6 +305,21 @@ test("a workspace in the Data section's picker counts what it holds by kind, and
   });
 });
 
+test("Escape in the workspace picker's search clears it, and closes the picker once it is empty", async ({ page }) => {
+  await signIn(page);
+  await page.goto(`/admin${dataHash({ workspace: "default" })}`);
+  // Whether it is open is read off the switcher: a picker that is closing still shows its search for a moment.
+  const switcher = page.getByTitle("Switch workspace, or find a table");
+  await switcher.click();
+  const search = page.getByLabel("Find a table or workspace");
+  await search.fill("nothing_named_this");
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(switcher).toHaveAttribute("aria-expanded", "true");
+  await search.press("Escape");
+  await expect(switcher).toHaveAttribute("aria-expanded", "false");
+});
+
 test("a CSV is imported on a table's page, filtered and exported", async ({ page, request }) => {
   await request.post("/db", { headers: { "X-API-Key": ADMIN_KEY }, data: { name: "smoke_import" } });
   await signIn(page);

@@ -87,7 +87,13 @@ function WorkspaceSwitcher({ workspace, picker }: { workspace: WorkspaceEntry; p
         </span>
         <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="max-h-[75vh] w-80 overflow-y-auto p-2">
+      <PopoverContent
+        align="start"
+        className="max-h-[75vh] w-80 overflow-y-auto p-2"
+        // Escape in a search with text in it clears the search (TreeSearch) and leaves the picker open. Said here, since
+        // the popover hears the key before the search does.
+        onEscapeKeyDown={(e) => e.target instanceof HTMLInputElement && e.target.value && e.preventDefault()}
+      >
         {picker(() => setOpen(false))}
       </PopoverContent>
     </Popover>
@@ -243,13 +249,7 @@ function TreeSearch({ value, onChange }: { value: string; onChange(value: string
         className="h-8 pr-7 pl-7 text-sm"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape clears a search; with none, it goes on to close the picker.
-          if (e.key === "Escape" && value) {
-            e.stopPropagation();
-            onChange("");
-          }
-        }}
+        onKeyDown={(e) => e.key === "Escape" && onChange("")}
       />
       {value && (
         <button type="button" aria-label="Clear the search" className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => onChange("")}>

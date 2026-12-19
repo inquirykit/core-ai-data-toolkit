@@ -1643,6 +1643,21 @@ until you send it or run a step on it. The left column lists your desks, with a 
   Duplicate, in the panel, puts the same step beside it, not run yet: choose another model there to compare the two.
   A text longer than the service takes (`MAX_INPUT_CHARS`) is read from its start, and the card says so. Making images needs an entry of the task `image-generation` on a model server that
   answers `/v1/images/generations`.
+- **Rows from texts.** Take fields out into rows reads each selected card by itself and gives one card with a row from
+  each: invoices into a table, say. Write the fields in the panel, one on each line, as `name (kind): what it is`:
+
+  ```
+  supplier
+  total (number): with tax
+  due_date (date)
+  paid (yes or no)
+  ```
+
+  A kind is text (when none is said), number, whole number, date or yes or no. Take a table's fields, under them, writes those of a table there is and makes it the
+  card's target. Check the rows opens them to be corrected: click a source's name to see the text, and the picture it
+  was read from, under its row (a PDF opens in a tab). Then choose a table, or a new one, as the target and send it. A row keeps its id, so one
+  corrected and sent again replaces itself. For photos and scans, read the text in them first (OCR, each on its own),
+  then take the fields out of those cards.
 - **Target.** Each card's Target is the bucket or table it goes to. One is suggested for a dropped file (the bucket or table whose page you were on, a
   bucket whose name fits, a table whose fields fit a CSV's columns), and the panel says why; a card a step made stays on the
   desk until you choose one. Select several cards (drag a box round them, or ⌘ click) to set the target of all

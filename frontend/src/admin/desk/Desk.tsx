@@ -8,6 +8,7 @@ import { useApi } from "../../shared/api";
 import { fmtInt, plural } from "../../shared/format";
 import { Board, type BoardView } from "./board/Board";
 import { beside, near, spread, under } from "./board/layout";
+import { RowsDialog } from "./board/rows";
 import { Chat } from "./chat/Chat";
 import { ActsContext, DeskContext, type Acts, type Ask, type ChatLink, type Desk as OpenDesk } from "./context";
 import { Header } from "./Header";
@@ -52,6 +53,7 @@ export function Desk({ desk, chatAt }: Props) {
   newest.current = defaults;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<Ask | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
   const catalog = client.useQuery("get", "/models/catalog", undefined, { select: (c) => c.tasks, staleTime: 30_000 }).data ?? NO_CATALOG;
   const models = useRef(catalog);
   models.current = catalog;
@@ -101,6 +103,7 @@ export function Desk({ desk, chatAt }: Props) {
       dispatch,
       select,
       ask: setAsking,
+      checkRows: setChecking,
       fetchSent: (id) => void fetchSent(id),
       run,
       stop,
@@ -124,7 +127,7 @@ export function Desk({ desk, chatAt }: Props) {
         // A proposal of the chat may come after its cards were taken off.
         const ids = asked.filter((id) => latest.current.at.has(id));
         if (!ids.length) return void toast.warning("The cards it is made from are not on the desk any more");
-        const joined = step.joins && !how.each;
+        const joined = step.joins === "always" || (step.joins && !how.each);
         if (joined && ids.length > MOST_SOURCES) return void toast.warning(`A step reads at most ${MOST_SOURCES} cards together`);
         const each = joined ? [ids] : ids.map((id) => [id]);
         if (!room(each.length)) return;
@@ -177,6 +180,7 @@ export function Desk({ desk, chatAt }: Props) {
             <Panel />
           </div>
         </div>
+        <RowsDialog id={checking} onClose={() => setChecking(null)} />
         <NewBucketDialog ask={send.busy ? null : asking} onClose={() => setAsking(null)} />
       </DeskContext.Provider>
     </ActsContext.Provider>

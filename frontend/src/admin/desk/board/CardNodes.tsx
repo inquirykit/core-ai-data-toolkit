@@ -10,12 +10,14 @@ import { useActs } from "../context";
 import { flags, type GroupKey } from "../read/sniff";
 import { goingUp, MOST_TEXT, type Making, type Run, type Sent } from "../session";
 import { squeezable } from "../shrink/targets";
+import { holdsRows } from "../steps/rows";
 import { stepOf } from "../steps/steps";
 import { measures, progressOf, type Progress } from "../tile";
 import type { FileData, TextData } from "./card-data";
 import { CARD, FACE } from "./layout";
 import { Face, Media } from "./media";
 import { StepMenu, TargetMenu, VersionMenu } from "./menus";
+import { RowsFace } from "./rows";
 
 export type FileNode = Node<FileData, "file">;
 export type TextNode = Node<TextData, "text">;
@@ -318,7 +320,7 @@ const TextBox = memo(function TextBox({ id, data, selected }: NodeProps<TextNode
           </span>
         </div>
         <div className="relative min-h-28 px-3 py-1.5">
-          {run?.state === "running" && !t.text ? <Waiting>Writing it…</Waiting> : making && !t.text ? <NotRun id={id} /> : <Words id={id} text={t.text} fresh={Boolean(selected) && !making && !t.text} fixed={goingUp(sent)} placeholder="Write something" className="h-28" />}
+          {run?.state === "running" && !t.text ? <Waiting>Writing it…</Waiting> : making && !t.text ? <NotRun id={id} /> : holdsRows(t.name) ? <RowsFace t={t} /> : <Words id={id} text={t.text} fresh={Boolean(selected) && !making && !t.text} fixed={goingUp(sent)} placeholder="Write something" className="h-28" />}
         </div>
         {run?.state === "failed" && (
           <p className="line-clamp-3 mx-3 mb-1.5 text-[11px] text-critical-text" title={run.why}>

@@ -99,7 +99,7 @@ const DESK_TOOLS: readonly DeskTool[] = [
     required: ["step", "cards"],
     propose(args, { ids, names, board }) {
       const step = stepOf(String(args.step));
-      const each = args.each === true && Boolean(step?.joins) && ids.length > 1;
+      const each = args.each === true && step?.joins === "asked" && ids.length > 1;
       const says = `${step?.label ?? String(args.step)}${each ? ", each on its own" : ""}: ${names}`;
       if (!step) return { says, refused: "There is no such step" };
       const inputs = ids.map((id) => inputOf(board.session, id));

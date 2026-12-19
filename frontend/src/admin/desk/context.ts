@@ -20,6 +20,8 @@ export interface Acts {
   dispatch: Dispatch<Action>;
   /** Opens the New bucket dialog. */
   ask(a: Ask): void;
+  /** Opens the rows of a card, to correct them. */
+  checkRows(id: string): void;
   /** Puts files on the desk: around a point of the board, else in its free part. */
   add(files: File[], how?: { folders?: ReadonlyMap<File, string>; at?: At; here?: Dropped["here"] }): Promise<void>;
   /** A text or a note to write in. */

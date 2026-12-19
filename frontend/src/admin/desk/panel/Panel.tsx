@@ -2,7 +2,7 @@
 // is; the step that makes a card, with its model and what it is asked; what can be made from what is selected; and, for
 // several, what can be done with them all at once.
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Copy, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ChevronDown, Copy, Plus, Sparkles, Table2, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtBytes, plural } from "../../../shared/format";
@@ -20,6 +20,7 @@ import { NameField, RenameMany } from "./rename";
 import { LeaveOutWhere } from "./sizes";
 import { StepParts } from "./step";
 import { copyable } from "../steps/card";
+import { holdsRows } from "../steps/rows";
 
 type Tab = "card" | "version" | "details";
 
@@ -83,6 +84,7 @@ function OneFile({ d, tab, onTab }: { d: Dropped; tab: Tab; onTab(t: Tab): void 
 }
 
 function OneText({ t }: { t: TextCard }) {
+  const { checkRows } = useDesk();
   const d = asFile(t);
   return (
     <>
@@ -93,6 +95,11 @@ function OneText({ t }: { t: TextCard }) {
         ) : (
           <>
             <StepParts ids={[t.id]} />
+            {holdsRows(t.name) && t.text && (
+              <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => checkRows(t.id)}>
+                <Table2 aria-hidden="true" /> Check the rows
+              </Button>
+            )}
             <Where d={d} />
             <MakeFrom ids={[t.id]} />
           </>

@@ -22,9 +22,10 @@ function free(s: Session, name: string): string {
  * named for. */
 export function cardActions(s: Session, id: string, step: StepType, making: Making, at: At, named = making.sources[0]): Action[] {
   const of = cardOf(s, named);
-  const stem = `${of ? stemOf(of.name) : "Desk"} ${step.made.toLowerCase()}`.slice(0, 240);
-  const name = free(s, `${stem}.${step.gives === "text" ? "txt" : step.gives.ext}`);
-  if (step.gives === "text") return [{ type: "write", card: { id, kind: "text", name, text: "" }, at, making }];
+  // Rows are of all their cards, and their card's name is what a new table is called.
+  const stem = step.gives === "rows" ? step.made : `${of ? stemOf(of.name) : "Desk"} ${step.made.toLowerCase()}`.slice(0, 240);
+  const name = free(s, `${stem}.${step.gives === "text" ? "txt" : step.gives === "rows" ? "jsonl" : step.gives.ext}`);
+  if (typeof step.gives === "string") return [{ type: "write", card: { id, kind: "text", name, text: "" }, at, making }];
   const { ext, type } = step.gives;
   const file: Dropped = { id, file: new File([], name, { type }), name, size: 0, told: "extension", facts: [], ready: true, away: "gone", ...kindByName(`x.${ext}`, type) };
   return [

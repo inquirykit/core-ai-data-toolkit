@@ -5,6 +5,7 @@
 import type { Extra } from "./read/facts";
 import type { Dropped } from "./read/sniff";
 import type { After } from "./send/after";
+import { columnsOf, holdsRows, readRows } from "./steps/rows";
 import { renamed, settingKey, versionName, type Setting } from "./shrink/targets";
 
 /** Where a card that was sent is. */
@@ -390,12 +391,16 @@ export function settingsOf(versions: ReadonlyMap<string, Versions>): ReadonlyMap
 
 const TEXT_FILES = new WeakMap<TextCard, Dropped>();
 
-/** A text as the file it is sent as: the same one while its words and its name are the same. */
+/** A text, or the rows it holds, as the file it is sent as: the same one while its words and its name are the same. */
 export function asFile(t: TextCard): Dropped {
   let d = TEXT_FILES.get(t);
   if (!d) {
-    const file = new File([t.text], t.name, { type: "text/plain" });
-    d = { id: t.id, file, name: t.name, ext: "txt", size: file.size, group: "text", kind: "Text", told: "extension", facts: [], ready: true };
+    const rows = holdsRows(t.name) ? readRows(t.text) : null;
+    const file = new File([t.text], t.name, { type: rows ? "application/jsonl" : "text/plain" });
+    const is = rows
+      ? { ext: "jsonl", group: "data" as const, kind: "JSON Lines", facts: [["Rows", String(rows.length)]] as [string, string][], list: { label: "Fields of the rows", items: columnsOf(rows) } }
+      : { ext: "txt", group: "text" as const, kind: "Text", facts: [] };
+    d = { id: t.id, file, name: t.name, size: file.size, told: "extension", ready: true, ...is };
     TEXT_FILES.set(t, d);
   }
   return d;

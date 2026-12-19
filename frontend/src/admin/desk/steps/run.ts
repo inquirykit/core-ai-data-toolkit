@@ -7,9 +7,12 @@ import type { Dropped } from "../read/sniff";
 import { stemOf } from "../send/names";
 import { shrinkQueue } from "../shrink/queue";
 import { containerOf, type Job } from "../shrink/targets";
+import { limited } from "../work/limited";
+import { asking, fieldsIn, objectIn, rowId, schemaOf, valuesOf, writeRows, type Row } from "./rows";
 
 /** A card as a step reads it. */
 export interface Source {
+  id: string;
   name: string;
   /** A text card's words. */
   text?: string;
@@ -95,6 +98,9 @@ const AROUND = 32;
 /** The start of ``text``, never half of a character. */
 const start = (text: string, most: number) => (text.length > most ? text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "") : text);
 
+/** What a failure says, in a few words. */
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 const tooLong = (r: Running, of: string) => `Only the start of ${of} was read: the service takes ${fmtInt(r.limits.max_input_chars)} characters at once (MAX_INPUT_CHARS)`;
 
 export const wordsOf: Runner = async (r) => {
@@ -171,6 +177,55 @@ export const entities: Runner = async (r) => {
   for (const e of reply.result.entities) by.set(e.label, (by.get(e.label) ?? new Set()).add(e.text));
   if (!by.size) return { text: "Nothing was found in it.", note };
   return { text: [...by].map(([label, texts]) => `${label}: ${[...texts].join(", ")}`).join("\n"), note };
+};
+
+/** How many cards a model reads at once: the service takes one model's requests together. */
+const AT_ONCE = 4;
+
+/** A row from each card, of the fields asked for. One that gives none is said, and the others are kept. */
+export const extract: Runner = async (r) => {
+  const { fields } = fieldsIn(r.prompt);
+  const [asked, schema] = [asking(fields), schemaOf(fields)];
+  // The service puts the schema and a sentence beside the text (models/toolcalls.py).
+  const room = r.limits.max_input_chars - AROUND - asked.length - JSON.stringify(schema).length - 100;
+  if (room <= 0) throw new Error("These are too many fields for what the service reads at once (MAX_INPUT_CHARS)");
+  const few = limited(AT_ONCE);
+  let cut = false;
+  const odd: string[] = [];
+  const failed: string[] = [];
+  const row = async (s: Source): Promise<Row[]> => {
+    r.signal.throwIfAborted();
+    try {
+      const { text } = await words(r, s);
+      if (!text.trim()) throw new Error("there is no text in it");
+      cut ||= text.length > room;
+      const reply = (await r.client.post("/v1/chat/completions", {
+        body: {
+          model: r.model,
+          messages: [{ role: "user", content: `${asked}\n${start(text, room)}` }],
+          response_format: { type: "json_schema", json_schema: { name: "row", schema } },
+          temperature: 0,
+          max_tokens: r.limits.max_generation_length,
+        },
+        signal: r.signal,
+      })) as Reply;
+      const got = valuesOf(objectIn(reply.choices[0]?.message.content ?? ""), fields);
+      odd.push(...got.odd.map((f) => `${f} of ${s.name}`));
+      return [{ id: rowId(r.id, s.id), source: s.name, ...got.values }];
+    } catch (e) {
+      if (r.signal.aborted) throw e;
+      failed.push(`${s.name} (${why(e)})`);
+      return [];
+    }
+  };
+  const rows = (await Promise.all(r.sources.map((s) => few(() => row(s))))).flat();
+  if (!rows.length) throw new Error(`No row came of it: ${failed[0]}`);
+  const notes = [
+    failed.length && `No row from ${fmtInt(failed.length)} of ${fmtInt(r.sources.length)}: ${failed.join(", ")}`,
+    odd.length && `Left empty, as the answer was not of its kind: ${odd.join(", ")}`,
+    cut && tooLong(r, "the long cards"),
+  ].filter(Boolean);
+  return { text: writeRows(rows), ...(notes.length && { note: notes.join(". ") }) };
 };
 
 export const image: Runner = async (r) => {

@@ -75,14 +75,14 @@ export function StepItems({ ids, at }: { ids: string[]; at?: { x: number; y: num
   if (!steps.length) return <p className="px-2 py-1.5 text-sm text-muted-foreground">{ids.length > 1 ? "Nothing takes all of these together" : "Nothing can be made from this kind of card yet"}</p>;
   const many = ids.length > 1;
   return steps
-    .flatMap((s) => (many && s.joins ? [{ s, each: false, how: ", all together" }, { s, each: true, how: ", each on its own" }] : [{ s, each: true, how: "" }]))
+    .flatMap((s) => (many && s.joins === "asked" ? [{ s, each: false, how: ", all together" }, { s, each: true, how: ", each on its own" }] : [{ s, each: true, how: "" }]))
     .map(({ s, each, how }) => (
       <DropdownMenuItem key={s.action + how} className="grid gap-0.5" onSelect={() => make(s, ids, { at, each })}>
         <span>
           {s.label}
           {how}
         </span>
-        <span className="text-xs text-muted-foreground">{!many ? s.says : each ? `${fmtInt(ids.length)} cards, one from each` : "One card from them all"}</span>
+        <span className="text-xs text-muted-foreground">{!how ? s.says : each ? `${fmtInt(ids.length)} cards, one from each` : "One card from them all"}</span>
       </DropdownMenuItem>
     ));
 }

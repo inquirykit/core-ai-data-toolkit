@@ -1,17 +1,22 @@
 // The step that makes a card, in its panel: the cards it reads, the model that does it, what it is asked, and running
 // it; for several cards, all at once.
 import { useState } from "react";
-import { Play, RotateCw, Sparkles, Square } from "lucide-react";
+import { Play, RotateCw, Sparkles, Square, Table2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { ModelPicker } from "../../playground/ModelPicker";
 import type { PickerEntry } from "../../playground/categories";
+import { useAction } from "../../../shared/action";
+import { useApi } from "../../../shared/api";
 import { fmtInt, plural } from "../../../shared/format";
 import { filterModels } from "../../../shared/model-browser/catalog";
 import { useDesk } from "../context";
 import { Part } from "../parts";
-import { cardsOf, goingUp, MOST_TEXT, type Making } from "../session";
+import { choices, placeLabel, type Place } from "../route/rules";
+import { asFile, cardsOf, goingUp, MOST_TEXT, type Making } from "../session";
 import { inputOf, rememberModel } from "../steps/inputs";
+import { linesOf } from "../steps/rows";
 import { missing, stepOf, taskOf, type StepType } from "../steps/steps";
 
 /** The steps that make ``ids``, a part for each step: its cards' model and question are set, and they are run, together. */
@@ -30,6 +35,8 @@ const common = (values: string[]) => (values.every((v) => v === values[0]) ? val
 
 function StepPart({ action, ids }: { action: string; ids: string[] }) {
   const { session, dispatch, run, stop, select } = useDesk();
+  // How often a table's fields were put in the question: it is typed in a field of its own, drawn anew with them.
+  const [filled, setFilled] = useState(0);
   const step = stepOf(action);
   if (!step) return <p className="text-xs text-muted-foreground">Made by a step this page does not have: {action}</p>;
   const cards = ids.map((id) => ({ id, m: session.making.get(id)! }));
@@ -53,11 +60,22 @@ function StepPart({ action, ids }: { action: string; ids: string[] }) {
       {tasks.length > 0 && <Model step={step} tasks={tasks} model={model} onChange={(to) => dispatch({ type: "step", ids, step: { model: to } })} />}
       {step.prompt && (
         <Prompt
-          key={ids.join()}
+          key={`${ids.join()} ${filled}`}
           label={step.prompt.label}
-          hint={prompt === null ? "They are asked different things: what you write here is asked of them all" : step.prompt.label}
+          hint={prompt === null ? "They are asked different things: what you write here is asked of them all" : (step.prompt.fields ?? step.prompt.label)}
+          lines={step.prompt.fields ? 6 : 3}
           value={prompt ?? ""}
           onChange={(to) => dispatch({ type: "step", ids, step: { prompt: to } })}
+        />
+      )}
+      {step.prompt?.fields && (
+        <FromTable
+          id={ids[0]}
+          onPick={(fields, place) => {
+            dispatch({ type: "step", ids, step: { prompt: fields } });
+            dispatch({ type: "choose", ids, place });
+            setFilled((n) => n + 1);
+          }}
         />
       )}
       <div className="flex items-center gap-2">
@@ -127,14 +145,46 @@ function Model({ step, tasks, model, onChange }: { step: StepType; tasks: string
   );
 }
 
+/** The fields of a table there is, taken as those asked for; the rows then go to it. */
+function FromTable({ id, onPick }: { id: string; onPick(fields: string, place: string): void }) {
+  const client = useApi();
+  const { session, known } = useDesk();
+  const read = useAction(
+    async (p: Place) => {
+      const { tables } = await client.get("/db/{workspace}", { params: { path: { workspace: p.workspace } } });
+      onPick(linesOf(tables.find((t) => t.name === p.name)?.fields ?? []), p.id);
+    },
+    { failed: "The table's fields could not be read" },
+  );
+  const card = session.texts.find((t) => t.id === id);
+  const tables = card ? choices(asFile(card), known).filter((p) => p.kind === "table") : [];
+  if (!tables.length) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="sm" disabled={read.busy} className="justify-self-start">
+          <Table2 aria-hidden="true" /> Take a table's fields
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 max-w-80">
+        {tables.map((p) => (
+          <DropdownMenuItem key={p.id} onSelect={() => void read.run(p)}>
+            <span className="truncate">{placeLabel(p)}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** What the model is asked, kept as it is typed, so Run is there to press as soon as a question is written. */
-function Prompt({ label, hint, value, onChange }: { label: string; hint: string; value: string; onChange(value: string): void }) {
+function Prompt({ label, hint, lines, value, onChange }: { label: string; hint: string; lines: number; value: string; onChange(value: string): void }) {
   const [typed, setTyped] = useState(value);
   return (
     <Textarea
       aria-label={label}
       placeholder={hint}
-      rows={3}
+      rows={lines}
       maxLength={MOST_TEXT}
       className="text-[13px]"
       value={typed}

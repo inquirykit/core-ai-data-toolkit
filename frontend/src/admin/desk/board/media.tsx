@@ -144,17 +144,7 @@ const HEAD = 4096;
 
 /** A text's first lines, or a table's first rows under its columns. */
 function Excerpt({ d }: { d: Dropped }) {
-  const [text, setText] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    void d.file
-      .slice(0, HEAD)
-      .text()
-      .then((t) => live && setText(t), () => live && setText(""));
-    return () => {
-      live = false;
-    };
-  }, [d.file]);
+  const text = useFileText(d.file, HEAD);
   const table = d.kind === "CSV table" || d.kind === "TSV table";
   const lines = (text ?? "").split(/\r?\n/).slice(0, 40);
   if (d.size > HEAD) lines.pop();
@@ -192,6 +182,23 @@ export function Face({ d }: { d: Dropped }) {
       <span className="text-xs text-muted-foreground">{d.kind}</span>
     </div>
   );
+}
+
+/** A file's first ``most`` bytes as text: none while it is read, or for none. */
+export function useFileText(file: Blob | null | undefined, most: number): string | undefined {
+  const [text, setText] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    setText(undefined);
+    void file
+      ?.slice(0, most)
+      .text()
+      .then((t) => live && setText(t), () => live && setText(""));
+    return () => {
+      live = false;
+    };
+  }, [file, most]);
+  return text;
 }
 
 /** An object URL of a file's bytes while the part showing them is there; none for none. */

@@ -3,7 +3,8 @@
 // gives a text, or a file, on a card of its own joined to the cards it was made from.
 import type { Schemas } from "../../../shared/api";
 import type { GroupKey } from "../read/sniff";
-import { answer, entities, image, transcript, wordsOf, type Runner } from "./run";
+import { fieldsIn } from "./rows";
+import { answer, entities, extract, image, transcript, wordsOf, type Runner } from "./run";
 
 /** What a card is to a step: a file's group, or a text. Notes are not read. */
 export type Input = GroupKey | "text-card";
@@ -17,14 +18,15 @@ export interface StepType {
   says: string;
   /** The cards it reads. */
   takes: readonly Input[];
-  /** It reads several cards at once; one otherwise, so several chosen each get a card. */
-  joins?: boolean;
+  /** It reads several cards at once: always, or when asked to (else each gets a card); one only otherwise. */
+  joins?: "asked" | "always";
   /** The tasks whose models do it, for what it reads; none: no model is needed. */
   tasks(inputs: Input[]): string[];
-  /** What the model is asked, to start from; none: it is asked nothing. ``needed``: what to do when it is left empty. */
-  prompt?: { start: string; label: string; needed?: string };
-  /** Words on a text's card, or a file: what one is called and is until the step has made it. */
-  gives: "text" | { ext: string; type: string };
+  /** What the model is asked, to start from; none: it is asked nothing. ``check``: what is wrong with it, or missing.
+   * ``fields``: it is a list of fields (rows.ts), which a table's can fill, with an example of one. */
+  prompt?: { start: string; label: string; check?(text: string): string | null; fields?: string };
+  /** Words on a text's card, rows on one, or a file: what one is called and is until the step has made it. */
+  gives: "text" | "rows" | { ext: string; type: string };
   /** What a model server needs to have for it, said when no model here does it. */
   server?: string;
   run: Runner;
@@ -85,7 +87,7 @@ export const STEPS: readonly StepType[] = [
     made: "Summary",
     says: "The main points, of one card or of several together",
     takes: [...WORDS, "image"],
-    joins: true,
+    joins: "asked",
     tasks: chats,
     prompt: { start: "Summarize this in a few sentences.", label: "How to summarize" },
     gives: "text",
@@ -97,9 +99,9 @@ export const STEPS: readonly StepType[] = [
     made: "Answer",
     says: "A question of your own, over one card or several together",
     takes: [...WORDS, "image"],
-    joins: true,
+    joins: "asked",
     tasks: chats,
-    prompt: { start: "", label: "Your question", needed: "Write your question" },
+    prompt: { start: "", label: "Your question", check: (text) => (text.trim() ? null : "Write your question") },
     gives: "text",
     run: answer,
   },
@@ -114,12 +116,30 @@ export const STEPS: readonly StepType[] = [
     run: entities,
   },
   {
+    action: "extract",
+    label: "Take fields out into rows",
+    made: "Extracted rows",
+    says: "A table's row from each card: say which fields, one on each line",
+    takes: ["text-card", "text", "document"],
+    joins: "always",
+    // The service takes a JSON schema for these alone.
+    tasks: () => ["text-generation"],
+    prompt: {
+      start: "",
+      label: "The fields, one on each line",
+      check: (text) => fieldsIn(text).wrong,
+      fields: "supplier\ntotal (number): with tax\ndue_date (date)\npaid (yes or no)",
+    },
+    gives: "rows",
+    run: extract,
+  },
+  {
     action: "image",
     label: "Make an image from it",
     made: "Image",
     says: "An image model draws what the text says",
     takes: ["text-card"],
-    joins: true,
+    joins: "asked",
     tasks: () => ["image-generation"],
     prompt: { start: "", label: "Added to the text" },
     gives: { ext: "png", type: "image/png" },
@@ -140,8 +160,7 @@ export function missing(step: StepType, inputs: Input[], model: string, prompt: 
   if (!inputs.length) return "Join a card to it first";
   if (inputs.some((i) => !step.takes.includes(i))) return "It cannot read one of the cards joined to it";
   if (step.tasks(inputs).length && !model) return "Choose a model";
-  if (step.prompt?.needed && !prompt.trim()) return step.prompt.needed;
-  return null;
+  return step.prompt?.check?.(prompt) ?? null;
 }
 
 type CatalogTask = Schemas["CatalogTask"];

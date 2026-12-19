@@ -44,7 +44,7 @@ export function useSteps(
   const source = useCallback(
     async (id: string, signal: AbortSignal): Promise<Source> => {
       const text = latest.current.texts.find((t) => t.id === id);
-      if (text) return { name: text.name, text: text.text };
+      if (text) return { id, name: text.name, text: text.text };
       for (;;) {
         signal.throwIfAborted();
         const d = latest.current.files.find((f) => f.id === id);
@@ -52,7 +52,7 @@ export function useSteps(
         if (d.away === "gone") throw new Error(`${d.name} has no bytes in this browser: drop it again`);
         const open = settingsOf(latest.current.versions).has(id);
         const sq = shrunk.current.get(id);
-        if (!d.away && d.ready && (!open || (sq && sq.state !== "working"))) return { name: d.name, file: { d, blob: open && sq?.blob ? sq.blob : d.file } };
+        if (!d.away && d.ready && (!open || (sq && sq.state !== "working"))) return { id, name: d.name, file: { d, blob: open && sq?.blob ? sq.blob : d.file } };
         await new Promise((r) => setTimeout(r, WAIT_MS));
       }
     },

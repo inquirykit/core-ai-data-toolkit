@@ -353,16 +353,15 @@ test("a table's action is saved on its Actions page and run on a row", async ({ 
   });
 });
 
-test("files dropped on a page are sorted into boxes, made smaller, one put in a bucket made for it, and sent", async ({ page, request }) => {
+test("files dropped on a page open a desk: versions, a step, a bucket made for one, sending, and the desk opened again", async ({ page, request }) => {
   const headers = { "X-API-Key": ADMIN_KEY };
   await request.post("/db", { headers, data: { name: "smoke_upload" } });
   await request.post("/db/smoke_upload", { headers, data: { name: "photos", bucket: true } });
   await request.post("/db/smoke_upload", { headers, data: { name: "people", fields: [{ name: "name", type: "string" }, { name: "email", type: "string" }] } });
   await signIn(page);
   const seen = watch(page);
-  // A few files are large cards, showing each file; a box's files are the cards of its groups, nodes of their own.
-  const card = (name: string) => page.locator(".react-flow__node-card").filter({ hasText: name });
-  const group = (id: string) => page.locator(`.react-flow__node-group[data-id="${id}"]`);
+  const card = (name: string) => page.locator(".react-flow__node").filter({ has: page.getByTitle(name, { exact: true }) });
+  const target = (name: string) => card(name).getByRole("button", { name: /^Target:/ });
   await opens(seen, "Drop an image and rows on the overview", async () => {
     await page.goto("/admin#/overview");
     await settle(page);
@@ -387,19 +386,30 @@ test("files dropped on a page are sorted into boxes, made smaller, one put in a 
     });
     await page.dispatchEvent("body", "dragenter", { dataTransfer: files });
     await page.dispatchEvent("body", "drop", { dataTransfer: files });
-    await expect(card("sun.png")).toBeVisible();
-    await expect(group("g:bucket:smoke_upload/photos|image")).toContainText("1 file");
-    await expect(group("g:table:smoke_upload/people|data")).toContainText("1 file");
+    await expect(page).toHaveURL(/#\/desk\/[0-9a-f]+$/);
+    await expect(target("sun.png")).toContainText("photos");
+    await expect(target("people-may.csv")).toContainText("people");
   });
-  await opens(seen, "Make the images smaller", async () => {
-    await page.locator(".react-flow__node-group").filter({ hasText: "Images" }).first().click({ position: { x: 60, y: 12 } });
-    await page.locator("aside").getByRole("button", { name: /^Smaller/ }).click();
+  await opens(seen, "Add a smaller version of the image", async () => {
+    await page.getByRole("button", { name: "Add a version of sun.png" }).click();
+    await page.getByRole("menuitem", { name: /^Smaller/ }).click();
+    await expect(card("sun.png").getByRole("tab", { name: "Smaller" })).toHaveAttribute("aria-selected", "true");
     await expect(card("sun.png")).toContainText("smaller", { timeout: 30000 });
-    await page.keyboard.press("Escape");
+  });
+  await opens(seen, "Take out the words of the notes, on a card of their own", async () => {
+    await card("notes.txt").hover();
+    await page.getByRole("button", { name: "Make something from notes.txt" }).click();
+    await page.getByRole("menuitem", { name: /^Take out its text/ }).click();
+    await expect(card("notes text.txt").getByRole("textbox")).toHaveValue(/Call Ann back on Monday/);
+    await expect(target("notes text.txt")).toContainText("stays on the desk");
+    await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   });
   await opens(seen, "Put the notes in a new bucket of the workspace", async () => {
-    await card("notes.txt").click();
-    await page.locator("aside select").first().selectOption({ label: "New bucket…" });
+    // The panel closed, the whole desk is in view again.
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByTitle("See all of it").click();
+    await target("notes.txt").click();
+    await page.getByRole("menuitem", { name: "New bucket…" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Workspace").selectOption("smoke_upload");
     // The workspace's own buckets are named, so a name another workspace has is not taken for this one's.
@@ -410,13 +420,20 @@ test("files dropped on a page are sorted into boxes, made smaller, one put in a 
     await dialog.getByRole("button", { name: "Make the bucket" }).click();
     await expect(dialog).toBeHidden();
     // Made at once, empty: the file goes up into it with the others.
-    await expect(group("g:bucket:smoke_upload/notes|text")).toContainText("1 file");
+    await expect(target("notes.txt")).toContainText("notes");
     const made = (await (await request.get("/db/smoke_upload", { headers })).json()).tables.find((t: { name: string }) => t.name === "notes");
     expect(made).toMatchObject({ bucket: true, count: 0 });
   });
   await opens(seen, "Send them", async () => {
-    await page.getByRole("button", { name: /^Upload 3 files/ }).click();
-    await expect(page.getByText("All 3 files sent")).toBeVisible({ timeout: 30000 });
+    await page.getByRole("button", { name: /^Send 3 cards/ }).click();
+    for (const name of ["sun.png", "people-may.csv", "notes.txt"]) await expect(target(name)).toContainText("Sent", { timeout: 30000 });
+  });
+  await opens(seen, "Open the desk again", async () => {
+    await expect(page.getByText("4 cards · Saved")).toBeVisible();
+    await page.reload();
+    await expect(card("sun.png").locator("img")).toBeVisible();
+    await expect(target("sun.png")).toContainText("Sent");
+    await expect(card("notes text.txt").getByRole("textbox")).toHaveValue(/Call Ann back on Monday/);
   });
   const photo = (await (await request.get("/db/smoke_upload/photos", { headers })).json()).rows[0];
   expect(photo).toMatchObject({ name: "sun.webp", content_type: "image/webp" });

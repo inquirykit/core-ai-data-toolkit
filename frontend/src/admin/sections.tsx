@@ -16,6 +16,7 @@ const AutoGluonSection = lazyPart(() => import("./autogluon/AutoGluonSection").t
 const BackupsSection = lazyPart(() => import("./backups/BackupsSection").then((m) => ({ default: m.BackupsSection })));
 const CustomNodesSection = lazyPart(() => import("./workflows/CustomNodes").then((m) => ({ default: m.CustomNodesSection })));
 const DataSection = lazyPart(() => import("./data/DataSection").then((m) => ({ default: m.DataSection })));
+const DeskSection = lazyPart(() => import("./desk/DeskSection").then((m) => ({ default: m.DeskSection })));
 const EnrichersSection = lazyPart(() => import("./enrichers/EnrichersSection").then((m) => ({ default: m.EnrichersSection })));
 const EvalsSection = lazyPart(() => import("./evals/EvalsSection").then((m) => ({ default: m.EvalsSection })));
 const EvidenceSection = lazyPart(() => import("./evidence/EvidenceSection").then((m) => ({ default: m.EvidenceSection })));
@@ -41,8 +42,8 @@ export interface SectionView {
   render(d: Dashboard): ReactNode;
   /** It shows figures over the time window, so the header offers it (Activity & logs has a range of its own). */
   windowed?: boolean;
-  /** It fills the page's height to its foot: the playground's chat keeps its input at the bottom. */
-  fill?: boolean;
+  /** It fills the page's height to its foot: the playground's chat keeps its input at the bottom; "edges", its width too (a board). */
+  fill?: boolean | "edges";
 }
 
 export const SECTIONS: Record<Section, SectionView> = {
@@ -59,6 +60,7 @@ export const SECTIONS: Record<Section, SectionView> = {
   jobs: { render: () => <JobsSection /> },
   workflows: { render: () => <WorkflowsSection /> },
   "custom-nodes": { render: () => <CustomNodesSection /> },
+  desk: { fill: "edges", render: () => <DeskSection /> },
   data: { render: () => <DataSection /> },
   remotes: { render: () => <RemotesSection /> },
   enrichers: { render: () => <EnrichersSection /> },

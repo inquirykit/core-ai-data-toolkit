@@ -1,7 +1,8 @@
 // A bucket's files, on its page in place of the rows a table shows (TableBrowser.tsx):
 // newest first, a page at a time (its rows, GET /db/{ws}/{bucket}), Upload files (which
-// opens the /admin uploader, upload/, that sends them here unless told otherwise), a download each (with the page's key, so as a blob saved
-// under its name: a plain link would carry no key) and a delete each, confirmed. Only
+// puts them on a desk, desk/, set to go here unless told otherwise), a download each
+// (with the page's key, so as a blob saved under its name: a plain link would carry no
+// key) and a delete each, confirmed. Only
 // the file routes write a bucket's rows, so there is no row editor or schema here.
 // Above them, its remote (RemoteBar): a choice of one for the admin, how many files
 // are copied there and wait to be, how its last copy went, and Copy now while it is
@@ -17,7 +18,7 @@ import { ConfirmButton, Notice, Segmented, SelectInput, StatusDot } from "../../
 import { fmtAgo, fmtBytes, fmtInt } from "../../../shared/format";
 import { DataGrid, type GridColumn } from "../../../shared/grid";
 import { errorText, poll, useReloadOn } from "../../../shared/query";
-import { openUpload } from "../../upload/Upload";
+import { openOnDesk } from "../../desk/Drop";
 import { copiedCell, copyBehind, copying, copyStatus, shortHash, type BucketFile, type BucketRemote } from "./buckets";
 import { listQuery, tableKey, WORKSPACE_CHANGED } from "../data";
 import { PAGE_SIZES, Pager, useCursorPages } from "../../layout";
@@ -68,7 +69,7 @@ export function BucketFiles(props: { workspace: string; bucket: string; readOnly
     const chosen = [...(event.target.files ?? [])];
     // The same files can be picked again.
     event.target.value = "";
-    if (chosen.length) openUpload(chosen);
+    if (chosen.length) openOnDesk(chosen);
   };
 
   const columns: GridColumn<BucketFile>[] = [

@@ -1,0 +1,105 @@
+// Over the board: the desk's name, typed anew in place, how many cards it has and whether it is saved; and sending what
+// is to go, with what happens around it (the workflows that start after, where photos were taken) beside the button.
+import { useState } from "react";
+import { Send, Settings2, Square } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { fmtBytes, plural } from "../../shared/format";
+import { deskHash } from "./address";
+import { useDesk } from "./context";
+import { AfterUpload } from "./panel/after";
+import { LeaveOutWhere } from "./panel/sizes";
+import { placeLabel } from "./route/rules";
+import { senders } from "./spec";
+import { sentSize } from "./shrink/targets";
+import { sendable } from "./work/useSending";
+import type { SaveState } from "./work/useSaved";
+
+const SAVED: Record<SaveState, string> = { saved: "Saved", saving: "Saving…", failed: "Not saved" };
+
+export function Header({ saved, readError, onSend, onStop }: { saved: { state: SaveState; retry(): void }; readError: string | null; onSend(): void; onStop(): void }) {
+  const { session, plan, shrunk, sending } = useDesk();
+  const cards = session.files.length + session.texts.length;
+  const going = senders(session).filter((d) => sendable(session, plan, d));
+  const places = plan.places.filter((p) => going.some((d) => plan.routes.get(d.id)?.place === p.id));
+  // A file is sent as its card shows it, so not before that is there.
+  const waiting = going.some((d) => !d.ready || shrunk.get(d.id)?.state === "working");
+  const bytes = going.reduce((n, d) => n + sentSize(d, shrunk.get(d.id)), 0);
+  return (
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b px-3">
+      <nav aria-label="Where you are" className="flex min-w-0 items-center gap-1.5 text-sm">
+        <a href={deskHash(null)} className="text-muted-foreground hover:text-foreground">
+          Desks
+        </a>
+        <span className="text-muted-foreground">/</span>
+        <Title />
+      </nav>
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums" role="status">
+        {plural(cards, "card")} ·{" "}
+        {saved.state === "failed" ? (
+          <button type="button" className="text-critical-text hover:underline" onClick={saved.retry}>
+            Not saved: try again
+          </button>
+        ) : (
+          SAVED[saved.state]
+        )}
+      </span>
+      {readError && <span className="truncate text-xs text-critical-text">The buckets could not be read: {readError}</span>}
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="What sending does" title="What sending does">
+              <Settings2 aria-hidden="true" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="grid max-h-[70vh] w-80 gap-4 overflow-y-auto text-sm">
+            {places.length ? (
+              places.map((p) => (
+                <div key={p.id} className="grid gap-2">
+                  <span className="font-medium">
+                    {placeLabel(p)}{" "}
+                    <span className="font-normal text-muted-foreground">{plural(going.filter((d) => plan.routes.get(d.id)?.place === p.id).length, "card")}</span>
+                  </span>
+                  {p.kind.endsWith("bucket") && <AfterUpload place={p} />}
+                </div>
+              ))
+            ) : (
+              <p className="text-muted-foreground">No card is waiting to go anywhere.</p>
+            )}
+            <LeaveOutWhere items={going} />
+          </PopoverContent>
+        </Popover>
+        {sending ? (
+          <Button type="button" variant="outline" size="sm" onClick={onStop}>
+            <Square aria-hidden="true" /> Stop sending
+          </Button>
+        ) : (
+          <Button type="button" size="sm" disabled={!going.length || waiting} title={waiting ? "A card is still being made ready" : undefined} onClick={onSend}>
+            <Send aria-hidden="true" /> {going.length ? `Send ${plural(going.length, "card")} (${fmtBytes(bytes)})` : "Nothing to send"}
+          </Button>
+        )}
+      </div>
+    </header>
+  );
+}
+
+function Title() {
+  const { session, dispatch } = useDesk();
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <input
+      aria-label="The desk's name"
+      maxLength={200}
+      className="field-sizing-content max-w-72 min-w-16 truncate rounded px-1 py-0.5 font-medium outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      value={typed ?? session.title}
+      onChange={(e) => setTyped(e.target.value)}
+      onBlur={() => {
+        if (typed?.trim()) dispatch({ type: "title", title: typed.trim() });
+        setTyped(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+    />
+  );
+}

@@ -6,7 +6,7 @@ import { fmtBytes } from "../../../shared/format";
 import type { Acts } from "../context";
 import { choices, NOWHERE, placeLabel, type Known, type Plan } from "../route/rules";
 import { named } from "../send/names";
-import { asFile, type Session } from "../session";
+import { asFile, cardOf, cardsOf, type Session } from "../session";
 import { inputOf } from "../steps/inputs";
 import { STEPS, stepOf, stepsFor } from "../steps/steps";
 
@@ -87,7 +87,6 @@ interface DeskTool {
 }
 
 const CARDS = { type: "array", items: { type: "integer" }, description: "The cards' numbers" };
-const cardsOf = (s: Session) => [...s.files, ...s.texts];
 
 const DESK_TOOLS: readonly DeskTool[] = [
   {
@@ -127,7 +126,7 @@ const DESK_TOOLS: readonly DeskTool[] = [
     properties: { card: { type: "integer" }, name: { type: "string" } },
     required: ["card", "name"],
     propose(args, { ids: [id], names, board }) {
-      const card = cardsOf(board.session).find((c) => c.id === id)!;
+      const card = cardOf(board.session, id)!;
       const stem = String(args.name ?? "").replace(/\.[A-Za-z0-9]{1,5}$/, "").trim();
       if (!stem) return { says: `Rename ${names}`, refused: "It gave no name" };
       const to = named("file" in card ? card : asFile(card), stem);
@@ -143,7 +142,7 @@ const DESK_TOOLS: readonly DeskTool[] = [
     propose(args) {
       const text = String(args.text ?? "").trim();
       if (!text) return { says: "Put a text on the desk", refused: "It gave no text" };
-      return { says: `Put a text on the desk: “${text.slice(0, 120)}${text.length > 120 ? "…" : ""}”`, accept: (acts) => void acts.write("text", undefined, text) };
+      return { says: `Put a text on the desk: “${text.slice(0, 120)}${text.length > 120 ? "…" : ""}”`, accept: (acts) => acts.write("text", undefined, text) };
     },
   },
 ];

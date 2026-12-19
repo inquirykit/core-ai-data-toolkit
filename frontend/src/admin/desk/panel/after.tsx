@@ -18,6 +18,7 @@ export function AfterUpload({ place }: { place: Place }) {
     <section className="grid gap-1.5">
       <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <Workflow className="size-3" aria-hidden="true" /> After the upload
+        {found.length > 0 && <span className="font-normal">(while the desk is open)</span>}
       </h4>
       {place.kind !== "bucket" ? (
         <p className="text-xs text-muted-foreground">Once the bucket is made, a workflow can read its new files and transcribe, describe or embed them.</p>

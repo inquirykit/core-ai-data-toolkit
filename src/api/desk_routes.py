@@ -71,10 +71,13 @@ async def get_desk(desks: deps.Desks, id: str = DeskId):
     return await desks.get(id)
 
 
-@router.put("/{id}", **responses.answering(responses.DeskInfo))
-async def update_desk(desks: deps.Desks, desk: DeskSpec, id: str = DeskId):
-    """Replace the desk's title, cards and chat. 404 if it was deleted."""
-    return await desks.update(id, desk.model_dump())
+@router.put("/{id}", **responses.answering(responses.DeskSummary))
+async def update_desk(desks: deps.Desks, desk: DeskSpec, id: str = DeskId,
+                      since: float | None = Query(None, description="The ``updated`` it was read or last saved with: "
+                                                                    "409 when it changed since")):
+    """Replace the desk's title, cards and chat, answering its summary. 404 if it was deleted; 409, with ``since``, if
+    another page changed it meanwhile."""
+    return await desks.update(id, desk.model_dump(), since)
 
 
 @router.delete("/{id}", status_code=204, response_class=Response)

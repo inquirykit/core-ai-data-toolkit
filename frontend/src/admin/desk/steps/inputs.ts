@@ -2,14 +2,15 @@
 // one that is loaded. None otherwise: a model is several gigabytes to load, so the admin says which.
 import type { Schemas } from "../../../shared/api";
 import { readLocal, writeLocal } from "../../../shared/storage";
-import type { Session } from "../session";
+import { cardOf, type Session } from "../session";
 import type { Input } from "./steps";
 
 /** What a card is to a step; null for a note, or a card that is not there. */
 export function inputOf(s: Session, id: string): Input | null {
-  const d = s.files.find((f) => f.id === id);
-  if (d) return d.group;
-  return s.texts.find((t) => t.id === id)?.kind === "text" ? "text-card" : null;
+  const card = cardOf(s, id);
+  if (!card) return null;
+  if ("file" in card) return card.group;
+  return card.kind === "text" ? "text-card" : null;
 }
 
 const STORED = "desk.models";

@@ -3,13 +3,11 @@
 // started (a row, a card) is not files, and is left to the page.
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useAction } from "../../shared/action";
-import { useApi } from "../../shared/api";
 import { locationFromHash } from "../data/data";
-import { datedTitle, deskFromHash, deskHash } from "./address";
+import { deskFromHash } from "./address";
 import { hand, type Incoming } from "./incoming";
 import { entriesOf, walk } from "./read/dropped";
-import { DESKS } from "./work/useSaved";
+import { useNewDesk } from "./new-desk";
 
 const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer && [...e.dataTransfer.types].includes("Files"));
 
@@ -35,12 +33,8 @@ export function openOnDesk(files: File[]): void {
 }
 
 export function Drop() {
-  const client = useApi();
   const [over, setOver] = useState(false);
-  const make = useAction((title: string) => client.post("/desks", { body: { title, nodes: [], chat: { conversation: null, model: "" } } }), {
-    invalidates: [DESKS],
-    failed: "A desk for the files could not be made",
-  });
+  const make = useNewDesk();
   const making = useRef(false);
 
   // The listeners are set once; what they call is the newest.
@@ -52,9 +46,8 @@ export function Drop() {
     // A second drop while the desk is being made waits for the same one.
     if (making.current) return;
     making.current = true;
-    const desk = await make.run(datedTitle());
+    await make.run();
     making.current = false;
-    if (desk) location.hash = deskHash(desk.id);
   };
 
   // Caught before the page's own drop targets.

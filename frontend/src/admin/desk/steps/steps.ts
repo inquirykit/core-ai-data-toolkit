@@ -1,6 +1,6 @@
 // What can be made from a card: a row for each step, saying what it takes, which task's models do it, what it asks, and
 // how it runs. A new step is a new row: the menu, the card it makes, its panel and the chat read this table. A step
-// gives a text, or an image, on a card of its own joined to the cards it was made from.
+// gives a text, or a file, on a card of its own joined to the cards it was made from.
 import type { Schemas } from "../../../shared/api";
 import type { GroupKey } from "../read/sniff";
 import { answer, entities, image, transcript, wordsOf, type Runner } from "./run";
@@ -23,7 +23,10 @@ export interface StepType {
   tasks(inputs: Input[]): string[];
   /** What the model is asked, to start from; none: it is asked nothing. ``needed``: what to do when it is left empty. */
   prompt?: { start: string; label: string; needed?: string };
-  gives: "text" | "image";
+  /** Words on a text's card, or a file: what one is called and is until the step has made it. */
+  gives: "text" | { ext: string; type: string };
+  /** What a model server needs to have for it, said when no model here does it. */
+  server?: string;
   run: Runner;
 }
 
@@ -119,7 +122,8 @@ export const STEPS: readonly StepType[] = [
     joins: true,
     tasks: () => ["image-generation"],
     prompt: { start: "", label: "Added to the text" },
-    gives: "image",
+    gives: { ext: "png", type: "image/png" },
+    server: "/v1/images/generations",
     run: image,
   },
 ];

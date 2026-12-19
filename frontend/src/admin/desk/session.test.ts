@@ -8,6 +8,8 @@ const run = (...actions: Action[]): Session => actions.reduce(session, EMPTY);
 const add = (...ids: string[]): Action => ({ type: "add", files: ids.map(file), at: ids.map((_, i) => ({ x: i * 300, y: 0 })) });
 const from = (...sources: string[]): Making => ({ step: { action: "read", model: "m", prompt: "" }, sources, stale: true });
 const text = (id: string, making?: Making): Action => ({ type: "write", card: { id, kind: "text", name: `${id}.txt`, text: "" }, at: { x: 0, y: 400 }, making });
+/** A step's run, from reading its sources to its words. */
+const made = (id: string, words: string): Action[] => [{ type: "run", id, run: { state: "running" }, stale: false }, { type: "text", id, text: words }, { type: "run", id, run: null }];
 const DONE = { state: "done" as const, note: "Sent", at: { workspace: "w", name: "x", file_id: "f" } };
 
 describe("the cards of a desk", () => {
@@ -80,7 +82,7 @@ describe("versions", () => {
   });
 
   it("makes what was made from the file out of date, and unsends it, when another version opens", () => {
-    const s = run(add("a"), text("t", from("a")), { type: "text", id: "t", text: "read", made: true }, { type: "sent", id: "a", sent: DONE });
+    const s = run(add("a"), text("t", from("a")), ...made("t", "read"), { type: "sent", id: "a", sent: DONE });
     expect(s.making.get("t")?.stale).toBe(false);
     const other = session(s, { type: "version", id: "a", setting: PRESETS.image.smaller });
     expect([other.making.get("t")?.stale, other.sent.has("a")]).toEqual([true, false]);
@@ -88,12 +90,24 @@ describe("versions", () => {
 });
 
 describe("what is made from what", () => {
-  const chain = run(add("a"), text("t", from("a")), text("u", from("t")), { type: "text", id: "t", text: "1", made: true }, { type: "text", id: "u", text: "2", made: true });
+  const chain = run(add("a"), text("t", from("a")), text("u", from("t")), ...made("t", "1"), ...made("u", "2"));
 
   it("marks everything after a changed card out of date, through the cards between", () => {
     expect([...madeFrom(chain.making, "a")].sort()).toEqual(["t", "u"]);
     const s = session(chain, { type: "text", id: "t", text: "mine" });
     expect([s.making.get("t")?.stale, s.making.get("u")?.stale]).toEqual([false, true]);
+  });
+
+  it("leaves a card out of date when a source changed while its step ran, or when the step failed", () => {
+    const running = session(chain, { type: "run", id: "u", run: { state: "running" }, stale: false });
+    const edited = session(running, { type: "text", id: "t", text: "other" });
+    expect(session(edited, { type: "text", id: "u", text: "of the old words" }).making.get("u")?.stale).toBe(true);
+    expect(session(running, { type: "run", id: "u", run: { state: "failed", why: "no" }, stale: true }).making.get("u")?.stale).toBe(true);
+  });
+
+  it("names a file a step made for what it is", () => {
+    const s = run({ type: "add", files: [{ ...file("i"), name: "sun image.png" }], at: [{ x: 0, y: 0 }], making: from() });
+    expect(session(s, { type: "arrived", id: "i", file: { ...file("i"), ext: "jpg", name: "image.jpg" }, made: true }).files[0].name).toBe("sun image.jpg");
   });
 
   it("joins a card to a step's once, and never round in a circle", () => {
@@ -110,6 +124,13 @@ describe("where cards go", () => {
     const s = run(add("a", "b"), { type: "choose", ids: ["a", "b"], place: "bucket:w/x" }, { type: "sent", id: "a", sent: DONE }, { type: "choose", ids: ["b"], place: null });
     expect([[...s.chosen], s.sent.has("a")]).toEqual([[["a", "bucket:w/x"]], true]);
     expect(session(s, { type: "choose", ids: ["a"], place: "bucket:w/y" }).sent.has("a")).toBe(false);
+  });
+
+  it("does not change the version or the place of a card on its way", () => {
+    const s = run(add("a"), { type: "choose", ids: ["a"], place: "bucket:w/x" }, { type: "sent", id: "a", sent: { state: "sending", sent: 1, total: 2 } });
+    expect(session(s, { type: "version", id: "a", setting: PRESETS.image.smaller })).toBe(s);
+    const moved = session(s, { type: "choose", ids: ["a"], place: "bucket:w/y" });
+    expect([moved.chosen.get("a"), moved.sent.has("a")]).toEqual(["bucket:w/x", true]);
   });
 
   it("keeps the buckets made on the desk, each once, with the cards sent there", () => {

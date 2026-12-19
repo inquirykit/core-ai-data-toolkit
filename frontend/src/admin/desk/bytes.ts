@@ -40,14 +40,17 @@ export const keptFile = (desk: string, card: string) => run<File | undefined>("r
 export const keepMade = (desk: string, card: string, setting: string, made: Squeezed) => run("readwrite", (s) => s.put({ ...made, preview: undefined }, madeKey(desk, card, setting)));
 export const keptMade = (desk: string, card: string, setting: string) => run<Squeezed | undefined>("readonly", (s) => s.get(madeKey(desk, card, setting)));
 
-/** Forget the files of cards that are not on the desk any more: when it opens, so one removed can be put back until then. */
-export async function tidy(desk: string, cards: ReadonlySet<string>): Promise<void> {
-  const keys = await run("readonly", (s) => s.getAllKeys(under(`${desk}/`)));
-  for (const key of keys as string[]) {
-    const card = key.slice(desk.length + 1).split("@")[0];
-    if (!cards.has(card)) await run("readwrite", (s) => s.delete(key));
-  }
+const kept = async (range?: IDBKeyRange) => (await run("readonly", (s) => s.getAllKeys(range))) as string[];
+
+/** Forget what the desk does not name any more: when it opens, so a card removed can be put back until then.
+ * ``cards``: each card with the settings of its versions. */
+export async function tidy(desk: string, cards: ReadonlyMap<string, string[]>): Promise<void> {
+  const named = new Set([...cards].flatMap(([card, settings]) => [fileKey(desk, card), ...settings.map((s) => madeKey(desk, card, s))]));
+  for (const key of await kept(under(`${desk}/`))) if (!named.has(key)) await run("readwrite", (s) => s.delete(key));
 }
+
+/** The desks whose files are kept here. */
+export const keptDesks = async (): Promise<string[]> => [...new Set((await kept()).map((key) => key.split("/")[0]))];
 
 /** Forget every file of a desk. */
 export const dropDesk = (desk: string) => run("readwrite", (s) => s.delete(under(`${desk}/`)));

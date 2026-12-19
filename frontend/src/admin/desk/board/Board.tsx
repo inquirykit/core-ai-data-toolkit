@@ -19,7 +19,7 @@ import { Hand, Image, Minus, MousePointer2, Music, Paperclip, Plus, StickyNote, 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useDesk } from "../context";
-import { madeFrom, type At } from "../session";
+import { madeFrom, MOST_SOURCES, type At } from "../session";
 import { inputOf } from "../steps/inputs";
 import { stepOf } from "../steps/steps";
 import { CARD_TYPES, type CardNode } from "./CardNodes";
@@ -44,7 +44,7 @@ const MARGIN = 24;
 
 export function Board({ onReady }: { onReady(view: BoardView): void }) {
   const desk = useDesk();
-  const { session, selected, select, dispatch, remove } = desk;
+  const { session, selected, sending, select, dispatch, remove } = desk;
   const flow = useReactFlow<CardNode, Edge>();
   const box = useRef<HTMLDivElement>(null);
   const [hand, setHand] = useState(false);
@@ -121,7 +121,7 @@ export function Board({ onReady }: { onReady(view: BoardView): void }) {
       const m = session.making.get(c.target);
       const step = m && stepOf(m.step.action);
       const input = inputOf(session, c.source);
-      if (!m || !step || !input || c.source === c.target || m.sources.includes(c.source)) return false;
+      if (!m || !step || !input || c.source === c.target || m.sources.length >= MOST_SOURCES || m.sources.includes(c.source)) return false;
       return step.takes.includes(input) && Boolean(step.joins || !m.sources.length) && !madeFrom(session.making, c.target).has(c.source);
     },
     [session],
@@ -153,7 +153,7 @@ export function Board({ onReady }: { onReady(view: BoardView): void }) {
             const [from, to] = edge.split(">");
             dispatch({ type: "link", from, to, off: true });
             setEdge(null);
-          } else if (selected.size) remove([...selected]);
+          } else if (selected.size && !sending) remove([...selected]);
           return false;
         }}
         deleteKeyCode={["Backspace", "Delete"]}

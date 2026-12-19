@@ -9,22 +9,11 @@ import { ConfirmButton } from "../../shared/components";
 import { fmtAgo } from "../../shared/format";
 import { errorText } from "../../shared/query";
 import { NavRow } from "../layout";
-import { datedTitle, deskHash } from "./address";
+import { deskHash } from "./address";
 import { dropDesk } from "./bytes";
-import { DESKS } from "./work/useSaved";
+import { DESKS, useNewDesk } from "./new-desk";
 
 const PAGE = 50;
-
-export function useNewDesk() {
-  const client = useApi();
-  return useAction(
-    async () => {
-      const desk = await client.post("/desks", { body: { title: datedTitle(), nodes: [], chat: { conversation: null, model: "" } } });
-      location.hash = deskHash(desk.id);
-    },
-    { invalidates: [DESKS], failed: "The desk could not be made" },
-  );
-}
 
 export function Desks({ open }: { open: string | null }) {
   const client = useApi();

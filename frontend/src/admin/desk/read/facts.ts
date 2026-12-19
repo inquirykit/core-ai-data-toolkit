@@ -10,23 +10,7 @@ import { utf16, type Dropped } from "./sniff";
 /** What facts.ts adds to a sniffed file. */
 export type Extra = Pick<Dropped, "facts" | "list" | "preview" | "sha256" | "media" | "taken" | "at">;
 
-/** Run ``work`` at most ``n`` at a time: a drop of hundreds of files is read a few at a time, not all at once. */
-export function limited(n: number): <T>(work: () => Promise<T>) => Promise<T> {
-  let busy = 0;
-  const waiting: (() => void)[] = [];
-  return async (work) => {
-    if (busy >= n) await new Promise<void>((go) => waiting.push(go));
-    busy++;
-    try {
-      return await work();
-    } finally {
-      busy--;
-      waiting.shift()?.();
-    }
-  };
-}
-
-/** The rest of what is read of a file: its facts, by kind, and its hash. */
+/** The rest of what is read of a file: its facts, by kind, and its hash, unless it is known (a desk opened again has it). */
 export async function detail(d: Dropped): Promise<Extra> {
   const extra: Extra = { facts: [] };
   try {
@@ -46,7 +30,7 @@ export async function detail(d: Dropped): Promise<Extra> {
     extra.facts.push(["Read", "could not read its contents"]);
   }
   try {
-    extra.sha256 = await sha256Of(d.file);
+    extra.sha256 = d.sha256 ?? (await sha256Of(d.file));
   } catch {
     extra.facts.push(["Read", "could not read it: was it moved or changed?"]);
   }

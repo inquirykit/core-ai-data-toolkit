@@ -10,7 +10,6 @@ const known: Known = {
   workspaces: [{ name: "crm", tables: [{ name: "photos", bucket: true, graph: false, kept: null, vector: null }, { name: "inbox", bucket: true, graph: false, kept: null, vector: null }], managed: null, label: null, created: null, edges: [] } as Schemas["WorkspaceEntry"]],
   fields: new Map(),
   files: new Map(),
-  catalog: {},
   made: [],
 };
 

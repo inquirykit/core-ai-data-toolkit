@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Dropped } from "./read/sniff";
+import { senders } from "./send/senders";
 import { EMPTY, session, type Action } from "./session";
 import { PRESETS } from "./shrink/targets";
-import { fromSpec, senders, toSpec, type DeskInfo } from "./spec";
+import { fromSpec, toSpec, type DeskInfo } from "./spec";
 
 const scan: Dropped = { id: "a", file: new File(["12345"], "scan.png", { type: "image/png" }), name: "may.png", ext: "png", size: 5, group: "image", kind: "PNG image", told: "signature", facts: [], ready: true, sha256: "0".repeat(64), fields: { label: "cat" } };
 const NONE = { places: [], routes: new Map() };
@@ -14,6 +15,7 @@ const ACTIONS: Action[] = [
   { type: "version", id: "a", setting: PRESETS.image.smaller },
   { type: "write", card: { id: "t", kind: "text", name: "words.txt", text: "Hello" }, at: { x: 400, y: 0 }, making: { step: { action: "read", model: "m", prompt: "p" }, sources: ["a"], stale: false } },
   { type: "write", card: { id: "n", kind: "note", name: "Note", text: "look" }, at: { x: 0, y: 500 } },
+  { type: "keep", id: "a", keep: true },
   { type: "choose", ids: ["a"], place: "bucket:crm/photos" },
   { type: "sent", id: "a", sent: { state: "done", note: "Sent this version", at: { workspace: "crm", name: "photos", file_id: "f1" } } },
 ];
@@ -25,7 +27,13 @@ describe("a desk kept and opened again", () => {
     expect(toSpec(again, NONE, CHAT)).toEqual(spec);
     expect(again.files[0]).toMatchObject({ name: "may.png", size: 5, group: "image", kind: "PNG image", away: "reading", fields: { label: "cat" } });
     expect(again.versions.get("a")).toEqual({ list: [{ name: "Smaller", setting: PRESETS.image.smaller }], open: 1 });
+    expect(again.keep.get("a")).toBe(true);
     expect(again.making.get("t")).toEqual({ step: { action: "read", model: "m", prompt: "p" }, sources: ["a"], stale: false });
+  });
+
+  it("opens again with a card whose step was still running out of date", () => {
+    const s = session(ACTIONS.reduce(session, EMPTY), { type: "run", id: "t", run: { state: "running" }, stale: false });
+    expect(fromSpec(toSpec(s, NONE, CHAT) as DeskInfo).making.get("t")?.stale).toBe(true);
   });
 
   it("keeps where the rules send a file, as that may change under the admin; a choice that is gone stays the choice", () => {

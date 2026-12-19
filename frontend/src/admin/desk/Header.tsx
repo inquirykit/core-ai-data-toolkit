@@ -10,14 +10,22 @@ import { useDesk } from "./context";
 import { AfterUpload } from "./panel/after";
 import { LeaveOutWhere } from "./panel/sizes";
 import { placeLabel } from "./route/rules";
-import { senders } from "./spec";
+import { sendable, senders } from "./send/senders";
 import { sentSize } from "./shrink/targets";
-import { sendable } from "./work/useSending";
-import type { SaveState } from "./work/useSaved";
+import type { Saved, SaveState } from "./work/useSaved";
 
-const SAVED: Record<SaveState, string> = { saved: "Saved", saving: "Saving…", failed: "Not saved" };
+const SAVED: Partial<Record<SaveState, string>> = { saved: "Saved", saving: "Saving…" };
 
-export function Header({ saved, readError, onSend, onStop }: { saved: { state: SaveState; retry(): void }; readError: string | null; onSend(): void; onStop(): void }) {
+interface Props {
+  saved: Saved;
+  /** Why the buckets could not be read: until they are, the desk cannot be saved either. */
+  readError: string | null;
+  onReadAgain(): void;
+  onSend(): void;
+  onStop(): void;
+}
+
+export function Header({ saved, readError, onReadAgain, onSend, onStop }: Props) {
   const { session, plan, shrunk, sending } = useDesk();
   const cards = session.files.length + session.texts.length;
   const going = senders(session).filter((d) => sendable(session, plan, d));
@@ -35,16 +43,35 @@ export function Header({ saved, readError, onSend, onStop }: { saved: { state: S
         <Title />
       </nav>
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums" role="status">
-        {plural(cards, "card")} ·{" "}
+        {plural(cards, "card")}
+        {saved.state !== "waiting" && " · "}
         {saved.state === "failed" ? (
           <button type="button" className="text-critical-text hover:underline" onClick={saved.retry}>
             Not saved: try again
           </button>
+        ) : saved.state === "changed" ? (
+          <span className="text-foreground">
+            Changed in another tab or browser.{" "}
+            <button type="button" className="text-primary hover:underline" onClick={saved.openOther}>
+              Open that one
+            </button>{" "}
+            or{" "}
+            <button type="button" className="text-primary hover:underline" onClick={saved.keepThis}>
+              keep this one
+            </button>
+          </span>
         ) : (
           SAVED[saved.state]
         )}
       </span>
-      {readError && <span className="truncate text-xs text-critical-text">The buckets could not be read: {readError}</span>}
+      {readError && saved.state === "waiting" && (
+        <span className="flex min-w-0 gap-1 text-xs text-critical-text" title={readError}>
+          <span className="truncate">Not saved: the buckets could not be read.</span>
+          <button type="button" className="shrink-0 hover:underline" onClick={onReadAgain}>
+            Try again
+          </button>
+        </span>
+      )}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <Popover>
           <PopoverTrigger asChild>

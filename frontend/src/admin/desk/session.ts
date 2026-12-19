@@ -5,7 +5,7 @@
 import type { Extra } from "./read/facts";
 import type { Dropped } from "./read/sniff";
 import type { After } from "./send/after";
-import { settingKey, versionName, type Setting } from "./shrink/targets";
+import { renamed, settingKey, versionName, type Setting } from "./shrink/targets";
 
 /** Where a card that was sent is. */
 export interface SentTo {
@@ -61,6 +61,13 @@ export interface At {
   y: number;
 }
 
+/** The most a desk holds (desks/spec.py, held to it by tests/test_vocabularies.py): past one its save is refused. */
+export const MOST_CARDS = 1000;
+export const MOST_TEXT = 200_000;
+export const MOST_SOURCES = 100;
+export const MOST_VERSIONS = 20;
+export const MOST_FIELDS = 20;
+
 export interface Session {
   title: string;
   files: Dropped[];
@@ -108,12 +115,14 @@ export type Action =
   /** Cards removed put back, as they were in ``from``. */
   | { type: "back"; ids: string[]; from: Session }
   | { type: "move"; at: [string, At][] }
-  /** A text's words, typed or (``made``) by its step. */
-  | { type: "text"; id: string; text: string; made?: boolean }
+  /** A text's words, typed or made by its step. */
+  | { type: "text"; id: string; text: string }
   | { type: "step"; id: string; step: Partial<Step> }
   /** A card made an input of a step's card, or taken from it. */
   | { type: "link"; from: string; to: string; off?: boolean }
-  | { type: "run"; id: string; run: Run | null }
+  /** How a step goes. It is up to date (``stale`` false) from when it reads its sources, so what changes while it runs
+   * marks it again; one that fails is as out of date as it was. */
+  | { type: "run"; id: string; run: Run | null; stale?: boolean }
   /** Cards named anew; null gives a file back the name it was dropped with. */
   | { type: "rename"; names: [string, string | null][] }
   /** Files' own fields set, each of the names given (a value of null takes that field off). */
@@ -144,6 +153,13 @@ function put<V>(map: ReadonlyMap<string, V>, key: string, value: V | null): Read
 function without<V>(map: ReadonlyMap<string, V>, keys: ReadonlySet<string>): ReadonlyMap<string, V> {
   return [...keys].some((k) => map.has(k)) ? new Map([...map].filter(([k]) => !keys.has(k))) : map;
 }
+
+/** Every card: the files, then the texts and notes. */
+export const cardsOf = (s: Session): (Dropped | TextCard)[] => [...s.files, ...s.texts];
+export const cardOf = (s: Session, id: string): Dropped | TextCard | undefined => s.files.find((d) => d.id === id) ?? s.texts.find((t) => t.id === id);
+
+/** The card is on its way: what is sent of it, and where, cannot change until it is there or stopped. */
+export const goingUp = (sent: Sent | undefined): boolean => sent?.state === "waiting" || sent?.state === "sending";
 
 /** Each file marked when its bytes are those of a file before it. */
 function marked(files: Dropped[]): Dropped[] {
@@ -180,6 +196,7 @@ function changed(state: Session, id: string): Session {
 
 /** The versions of a file, changed by ``to``; the cards made from it are out of date when the open one is another. */
 function versioned(state: Session, id: string, to: (v: Versions) => Versions): Session {
+  if (goingUp(state.sent.get(id))) return state;
   const was = state.versions.get(id) ?? { list: [], open: 0 };
   const now = to(was);
   if (now === was) return state;
@@ -187,9 +204,6 @@ function versioned(state: Session, id: string, to: (v: Versions) => Versions): S
   const key = (v: Versions) => (v.open ? settingKey(v.list[v.open - 1].setting) : "");
   return key(was) === key(now) ? next : changed(next, id);
 }
-
-/** The most versions a file has (desks/spec.py). */
-const MOST_VERSIONS = 20;
 
 const opened = (v: Versions, setting: Setting): Versions => {
   if (setting.level === "original") return v.open ? { ...v, open: 0 } : v;
@@ -218,7 +232,7 @@ export function session(state: Session, action: Action): Session {
     case "write":
       return {
         ...state,
-        texts: [...state.texts, action.card],
+        texts: [...state.texts, { ...action.card, text: action.card.text.slice(0, MOST_TEXT) }],
         at: put(state.at, action.card.id, action.at),
         making: action.making ? put(state.making, action.card.id, action.making) : state.making,
       };
@@ -226,9 +240,11 @@ export function session(state: Session, action: Action): Session {
       return { ...state, files: marked(state.files.map((d) => (d.id === action.id ? { ...d, ...action.extra, ready: true } : d))) };
     case "arrived": {
       const { id, file, made, whole } = action;
-      const files = state.files.map((d) => (d.id === id ? { ...file, id, name: d.name, folder: d.folder, fields: d.fields, sha256: made ? undefined : d.sha256 } : d));
+      // What a step made is named for what it is: the card was named before there was anything in it.
+      const name = (d: Dropped) => (made && file.ext ? renamed(d.name, file.ext) : d.name);
+      const files = state.files.map((d) => (d.id === id ? { ...file, id, name: name(d), folder: d.folder, fields: d.fields } : d));
       const next = { ...state, files, versions: whole ? put(state.versions, id, null) : state.versions };
-      return made ? fresh(changed(next, id), id) : next;
+      return made ? changed(next, id) : next;
     }
     case "gone":
       return { ...state, files: state.files.map((d) => (d.id === action.id ? { ...d, away: "gone" } : d)) };
@@ -276,9 +292,9 @@ export function session(state: Session, action: Action): Session {
       return { ...state, at };
     }
     case "text": {
-      if (state.texts.find((t) => t.id === action.id)?.text === action.text) return action.made ? fresh(state, action.id) : state;
-      const next = changed({ ...state, texts: state.texts.map((t) => (t.id === action.id ? { ...t, text: action.text } : t)) }, action.id);
-      return action.made ? fresh(next, action.id) : next;
+      const text = action.text.slice(0, MOST_TEXT);
+      if (state.texts.find((t) => t.id === action.id)?.text === text) return state;
+      return changed({ ...state, texts: state.texts.map((t) => (t.id === action.id ? { ...t, text } : t)) }, action.id);
     }
     case "step": {
       const m = state.making.get(action.id);
@@ -287,13 +303,19 @@ export function session(state: Session, action: Action): Session {
     case "link": {
       const m = state.making.get(action.to);
       if (!m || m.sources.includes(action.from) !== Boolean(action.off)) return state;
+      if (!action.off && m.sources.length >= MOST_SOURCES) return state;
       // Nothing is made from itself, through others or not.
       if (!action.off && (action.from === action.to || madeFrom(state.making, action.to).has(action.from))) return state;
       const sources = action.off ? m.sources.filter((s) => s !== action.from) : [...m.sources, action.from];
       return { ...state, making: put(state.making, action.to, { ...m, sources, stale: true }) };
     }
-    case "run":
-      return { ...state, runs: put(state.runs, action.id, action.run) };
+    case "run": {
+      const { id, run, stale } = action;
+      const m = state.making.get(id);
+      // Stopped or failed after the card was taken off: nothing is kept for it.
+      if (!m) return state;
+      return { ...state, runs: put(state.runs, id, run), making: stale === undefined || stale === m.stale ? state.making : put(state.making, id, { ...m, stale }) };
+    }
     case "rename": {
       const to = new Map(action.names);
       return {
@@ -318,6 +340,7 @@ export function session(state: Session, action: Action): Session {
       const chosen = new Map(state.chosen);
       const moved = new Set<string>();
       for (const id of action.ids) {
+        if (goingUp(state.sent.get(id))) continue;
         if (chosen.get(id) !== (action.place ?? undefined)) moved.add(id);
         if (action.place) chosen.set(id, action.place);
         else chosen.delete(id);
@@ -348,12 +371,6 @@ export function session(state: Session, action: Action): Session {
     case "sent":
       return { ...state, sent: put(state.sent, action.id, action.sent) };
   }
-}
-
-/** The card is what its step makes of its sources as they are now. */
-function fresh(state: Session, id: string): Session {
-  const m = state.making.get(id);
-  return m?.stale ? { ...state, making: put(state.making, id, { ...m, stale: false }) } : state;
 }
 
 /** The setting each file's open version is made by; none for one whose original is open. */

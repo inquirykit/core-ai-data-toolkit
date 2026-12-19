@@ -19,6 +19,9 @@ from core.bodies import NoExtra
 
 MAX_NODES = 1000
 MAX_TEXT = 200_000
+MAX_SOURCES = 100
+MAX_VERSIONS = 20
+MAX_FIELDS = 20
 
 CardId = Annotated[str, Field(min_length=1, max_length=64)]
 
@@ -63,7 +66,7 @@ class Made(Card):
     target: DeskTarget | None = Field(None, description="Where it goes; null: it stays on the desk")
     sent: DeskSent | None = None
     step: DeskStep | None = None
-    sources: list[CardId] = Field(default_factory=list, max_length=100, description="The cards it was made from")
+    sources: list[CardId] = Field(default_factory=list, max_length=MAX_SOURCES, description="The cards it was made from")
     stale: bool = Field(False, description="A source has changed since the step ran")
 
 
@@ -74,9 +77,11 @@ class DeskFile(Made):
     size: int = Field(0, ge=0)
     sha256: str | None = Field(None, pattern="^[0-9a-f]{64}$")
     folder: str | None = Field(None, max_length=1000, description="The folders it was in")
-    fields: dict[str, str] = Field(default_factory=dict, max_length=20, description="Its own fields in its bucket")
-    versions: list[DeskVersion] = Field(default_factory=list, max_length=20)
+    fields: dict[str, str] = Field(default_factory=dict, max_length=MAX_FIELDS, description="Its own fields in its bucket")
+    versions: list[DeskVersion] = Field(default_factory=list, max_length=MAX_VERSIONS)
     open: int = Field(0, ge=0, description="The version shown, from 1; 0 is the original")
+    keep_original: bool | None = Field(None, description="Whether a version of it is sent with the original; null: as "
+                                                         "the browser's own choice for every file says")
 
     @model_validator(mode="after")
     def open_is_there(self) -> DeskFile:

@@ -3,18 +3,13 @@
 import type { Schemas } from "../../shared/api";
 import { kindByName, type Dropped } from "./read/sniff";
 import { NOWHERE, place, placeOf, type Plan } from "./route/rules";
-import { asFile, EMPTY, type At, type Making, type Sent, type Session, type TextCard, type Versions } from "./session";
+import { EMPTY, type At, type Making, type Sent, type Session, type TextCard, type Versions } from "./session";
 import type { Setting } from "./shrink/targets";
 
 export type DeskSpec = Schemas["DeskSpec"];
 export type DeskInfo = Schemas["DeskInfo"];
 type Node = DeskInfo["nodes"][number];
 type DeskFile = Extract<Node, { kind: "file" }>;
-
-/** The cards that go somewhere: every file, and the texts given a place (one stays on the desk until then). */
-export function senders(s: Session): Dropped[] {
-  return [...s.files, ...s.texts.filter((t) => t.kind === "text" && s.chosen.has(t.id)).map(asFile)];
-}
 
 /** ``plan``: where each card goes, when the admin has not chosen: the rules' place is kept too, so it does not change under them. */
 export function toSpec(s: Session, plan: Plan, chat: DeskInfo["chat"]): DeskSpec {
@@ -31,7 +26,8 @@ export function toSpec(s: Session, plan: Plan, chat: DeskInfo["chat"]): DeskSpec
       sent: sent?.state === "done" ? { ...sent.at, note: sent.note } : null,
       step: m?.step ?? null,
       sources: m?.sources ?? [],
-      stale: m?.stale ?? false,
+      // A step still running has not made it: closed now, the desk opens again with the card out of date.
+      stale: Boolean(m?.stale || (m && s.runs.get(id)?.state === "running")),
     };
   };
   return {
@@ -51,6 +47,7 @@ export function toSpec(s: Session, plan: Plan, chat: DeskInfo["chat"]): DeskSpec
           fields: d.fields ?? {},
           versions: (v?.list ?? []).map((x) => ({ name: x.name, settings: { ...x.setting } })),
           open: v?.open ?? 0,
+          keep_original: s.keep.get(d.id) ?? null,
         };
       }),
       ...s.texts.map((t) =>
@@ -73,6 +70,7 @@ export function fromSpec(desk: Pick<DeskInfo, "title" | "nodes">): Session {
   const versions = new Map<string, Versions>();
   const chosen = new Map<string, string>();
   const sent = new Map<string, Sent>();
+  const keep = new Map<string, boolean>();
   for (const n of desk.nodes) {
     at.set(n.id, { x: n.x, y: n.y });
     if (n.kind === "note") {
@@ -88,9 +86,10 @@ export function fromSpec(desk: Pick<DeskInfo, "title" | "nodes">): Session {
     }
     if (!n.target) chosen.set(n.id, NOWHERE);
     files.push(awayFile(n));
+    if (typeof n.keep_original === "boolean") keep.set(n.id, n.keep_original);
     if (n.versions?.length) versions.set(n.id, { list: n.versions.map((v) => ({ name: v.name, setting: v.settings as unknown as Setting })), open: n.open ?? 0 });
   }
-  return { ...EMPTY, title: desk.title, files, texts, at, making, versions, chosen, sent };
+  return { ...EMPTY, title: desk.title, files, texts, at, making, versions, chosen, sent, keep };
 }
 
 /** A saved file before its bytes are found: what the desk says of it. */

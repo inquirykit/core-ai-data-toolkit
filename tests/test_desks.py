@@ -43,11 +43,28 @@ def test_a_desk_is_kept_replaced_and_deleted(client):
     assert kept["chat"] == {"conversation": None, "model": ""}
 
     changed = client.put(f"/desks/{id}", json=spec(scan, title="Autumn"))
-    assert changed.json()["title"] == "Autumn" and changed.json()["created"] == kept["created"]
+    assert changed.json() == {"id": id, "title": "Autumn", "cards": 1, "created": kept["created"], "updated": changed.json()["updated"]}
+    assert client.get(f"/desks/{id}").json()["nodes"][0]["id"] == "scan"
     assert client.delete(f"/desks/{id}").status_code == 204
     assert client.get(f"/desks/{id}").status_code == 404
     # Gone: a page still open on it does not bring it back.
     assert client.put(f"/desks/{id}", json=spec(scan)).status_code == 404
+
+
+def test_a_save_over_another_pages_is_refused(client):
+    made = client.post("/desks", json=spec(text("a"))).json()
+    url = f"/desks/{made['id']}"
+    first = client.put(url, params={"since": made["updated"]}, json=spec(text("a"), text("b")))
+    assert first.status_code == 200, first.text
+    # The other page read it before that save, and would drop its card.
+    late = client.put(url, params={"since": made["updated"]}, json=spec(text("a"), title="Late"))
+    assert late.status_code == 409
+    assert len(client.get(url).json()["nodes"]) == 2
+    # It goes on from the save's own answer, and one that says nothing of when replaces what is there.
+    assert client.put(url, params={"since": first.json()["updated"]}, json=spec(text("c"))).status_code == 200
+    assert client.put(url, json=spec(text("d"))).status_code == 200
+    client.delete(url)
+    assert client.put(url, params={"since": 1.0}, json=spec()).status_code == 404
 
 
 @pytest.mark.parametrize("nodes, says", [

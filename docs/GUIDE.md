@@ -1628,7 +1628,7 @@ until you send it or run a step on it. The left column lists your desks, with a 
 - **Versions.** The tabs over a card are its versions: Original, and what you add with the + beside them. An image can
   be Smaller, Smallest, Turned or Black and white; a video or a recording can be made smaller or trimmed. They are made in the
   browser, from the original each time. The panel's Version tab compares one with the original, side by side, and
-  has the settings behind it (format, quality, frame, bitrate). The version whose tab is open is the one sent, kept with
+  has the settings behind it (format, quality, frame, bitrate). Take the version off, in the same tab, removes it. The version whose tab is open is the one sent, kept with
   `original_sha256` and `original_size`, as above (what the browser says: the service does not check them).
 - **Steps.** The + at a card's right, or a line drawn from it to the empty board, offers what can be made from it on a card of its
   own: read the text in a picture (OCR), describe it, transcribe a recording, take out a document's words, summarize,
@@ -1657,7 +1657,9 @@ of their own; Label them by their folder sets `label` to the folder each was in 
 A desk is saved as you work and kept until you delete it. The service keeps its cards, texts and targets; the files
 themselves stay in the browser you dropped them in until they are sent. Open the desk in another browser and a
 file not sent yet shows as a card without its content: drop the same file there again and the card has it back. A file
-sent to a bucket is read back from the bucket. Nothing expires a desk, and deleting one leaves what was sent where it is.
+sent to a bucket is read back from the bucket. A desk open in two tabs or browsers is saved by one of them: the other says it was changed elsewhere, and you open that one
+or keep this one. A desk holds up to 1,000 cards. Nothing expires a desk, and deleting one leaves what was sent where it is.
+Closing a desk stops what it is sending; what was not sent yet is still on it.
 
 ### A bucket's remote: its files copied outside the service
 

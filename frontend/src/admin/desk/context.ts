@@ -6,6 +6,7 @@ import type { Schemas } from "../../shared/api";
 import type { Dropped } from "./read/sniff";
 import type { Known, Plan } from "./route/rules";
 import type { Action, At, Session } from "./session";
+import type { DeskInfo } from "./spec";
 import type { Defaults, Squeezed } from "./shrink/targets";
 import type { StepType } from "./steps/steps";
 
@@ -21,8 +22,8 @@ export interface Acts {
   ask(a: Ask): void;
   /** Puts files on the desk: around a point of the board, else in its free part. */
   add(files: File[], how?: { folders?: ReadonlyMap<File, string>; at?: At; here?: Dropped["here"] }): Promise<void>;
-  /** A text or a note to write in; its id. */
-  write(kind: "text" | "note", at?: At, text?: string): string;
+  /** A text or a note to write in. */
+  write(kind: "text" | "note", at?: At, text?: string): void;
   /** Takes cards off the desk, with a way back. */
   remove(ids: string[]): void;
   /** Makes a step's card (one for each of ``ids``, or one for them all), and runs it when nothing is left to choose. */
@@ -35,6 +36,8 @@ export interface Acts {
   /** The cards selected, and no others. */
   select(ids: string[]): void;
 }
+
+export type ChatLink = DeskInfo["chat"];
 
 export interface Desk extends Acts {
   id: string;
@@ -53,6 +56,9 @@ export interface Desk extends Acts {
   selected: ReadonlySet<string>;
   /** Files are going up: where they go cannot be changed. */
   sending: boolean;
+  /** The conversation beside the desk, and its model. */
+  chat: ChatLink;
+  setChat(chat: ChatLink): void;
 }
 
 export const DeskContext = createContext<Desk | null>(null);

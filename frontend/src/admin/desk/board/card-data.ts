@@ -42,23 +42,29 @@ function same(a: Record<string, unknown>, b: Record<string, unknown>, deep = tru
 
 type CardData = { type: "file"; data: FileData } | { type: "text" | "note"; data: TextData };
 
-export function useCards({ session: s, plan, shrunk, sending }: Desk): ReadonlyMap<string, CardData> {
-  const last = useRef<ReadonlyMap<string, CardData>>(new Map());
+type Cards = ReadonlyMap<string, CardData>;
+
+/** The cards as they are now, each one that is as it was in ``old`` the same object; ``old`` itself when they all are,
+ * as the board lays each new map over its own copy and draws again. */
+export function cardsOver(old: Cards, { session: s, plan, shrunk, sending }: Pick<Desk, "session" | "plan" | "shrunk" | "sending">): Cards {
   const places = new Map(plan.places.map((p) => [p.id, p]));
   const next = new Map<string, CardData>();
   const put = (id: string, card: CardData) => {
-    const was = last.current.get(id);
+    const was = old.get(id);
     next.set(id, was && was.type === card.type && same(was.data, card.data) ? was : card);
   };
   const shared = (id: string): Shared => {
     const route = plan.routes.get(id);
-    // Why the next step on it does not need to be drawn on the card: the panel says it.
-    const shown = route && { ...route, next: undefined };
-    return { route: shown, place: places.get(route?.place ?? ""), sent: s.sent.get(id), run: s.runs.get(id), making: s.making.get(id), sending };
+    return { route, place: places.get(route?.place ?? ""), sent: s.sent.get(id), run: s.runs.get(id), making: s.making.get(id), sending };
   };
   const light = s.files.length > MANY;
   for (const d of s.files) put(d.id, { type: "file", data: { d, versions: s.versions.get(d.id), sq: shrunk.get(d.id), light, ...shared(d.id) } });
   for (const t of s.texts) put(t.id, { type: t.kind, data: { t, ...shared(t.id) } });
-  last.current = next;
-  return next;
+  return next.size === old.size && [...next].every(([id, card]) => old.get(id) === card) ? old : next;
+}
+
+export function useCards(desk: Desk): Cards {
+  const last = useRef<Cards>(new Map());
+  last.current = cardsOver(last.current, desk);
+  return last.current;
 }

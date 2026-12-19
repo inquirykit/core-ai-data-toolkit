@@ -13,12 +13,10 @@ import { plural } from "../../../shared/format";
 import { Markdown } from "../../playground/Markdown";
 import { ModelPicker } from "../../playground/ModelPicker";
 import { useActs, useDesk } from "../context";
-import type { DeskInfo } from "../spec";
 import type { Reply } from "../steps/run";
 import { modelFor, rememberModel } from "../steps/inputs";
 import { deskInWords, proposals, SYSTEM, TOOLS, type Proposal } from "./tools";
 
-type Link = DeskInfo["chat"];
 interface Turn {
   role: "user" | "assistant";
   content: string;
@@ -28,9 +26,9 @@ interface Turn {
 
 const CONVERSATIONS = key("/playground/conversations");
 
-export function Chat({ link, onLink }: { link: Link; onLink(link: Link): void }) {
+export function Chat() {
   const client = useApi();
-  const conversation = link.conversation ?? null;
+  const conversation = useDesk().chat.conversation ?? null;
   // The conversation the desk names, once; one deleted since is begun anew.
   const opened = useQuery({
     queryKey: ["desk", "chat", conversation],
@@ -51,13 +49,13 @@ export function Chat({ link, onLink }: { link: Link; onLink(link: Link): void })
   const waiting = begun.current !== null && opened.isPending;
   if (waiting) return <p className="p-3 text-xs text-muted-foreground">Reading the chat…</p>;
   const log = begun.current === null ? [] : (opened.data?.columns[0]?.log ?? []).map((e): Turn => ({ role: e.role, content: e.content, model: e.model ?? undefined }));
-  return <Talk start={log} link={link} onLink={onLink} />;
+  return <Talk start={log} />;
 }
 
-function Talk({ start, link, onLink }: { start: Turn[]; link: Link; onLink(link: Link): void }) {
+function Talk({ start }: { start: Turn[] }) {
   const client = useApi();
   const desk = useDesk();
-  const { catalog, session, selected } = desk;
+  const { catalog, session, selected, chat: link, setChat } = desk;
   const acts = useActs();
   const [turns, setTurns] = useState<Turn[]>(start);
   const [text, setText] = useState("");
@@ -88,7 +86,7 @@ function Talk({ start, link, onLink }: { start: Turn[]; link: Link; onLink(link:
         }
       }
       const made = await client.post("/playground/conversations", { body });
-      onLink({ conversation: made.id, model: asked });
+      setChat({ conversation: made.id, model: asked });
     },
     { invalidates: [CONVERSATIONS], failed: "The chat was not saved" },
   );
@@ -233,7 +231,7 @@ function Talk({ start, link, onLink }: { start: Turn[]; link: Link; onLink(link:
           label="The chat's model"
           onChange={(e) => {
             rememberModel(e.task ?? CHAT_TASKS[0], e.id);
-            onLink({ ...link, model: e.id });
+            setChat({ ...link, model: e.id });
           }}
         />
       </form>

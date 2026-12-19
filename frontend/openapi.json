@@ -4299,6 +4299,18 @@
             "title": "Id",
             "type": "string"
           },
+          "keep_original": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether a version of it is sent with the original; null: as the browser's own choice for every file says",
+            "title": "Keep Original"
+          },
           "kind": {
             "const": "file",
             "title": "Kind",
@@ -30572,7 +30584,7 @@
         ]
       },
       "put": {
-        "description": "Replace the desk's title, cards and chat. 404 if it was deleted.",
+        "description": "Replace the desk's title, cards and chat, answering its summary. 404 if it was deleted; 409, with ``since``, if\nanother page changed it meanwhile.",
         "operationId": "update_desk_desks__id__put",
         "parameters": [
           {
@@ -30583,6 +30595,24 @@
               "pattern": "^[0-9a-f]{8,32}$",
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The ``updated`` it was read or last saved with: 409 when it changed since",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ``updated`` it was read or last saved with: 409 when it changed since",
+              "title": "Since"
             }
           }
         ],
@@ -30601,7 +30631,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeskInfo"
+                  "$ref": "#/components/schemas/DeskSummary"
                 }
               }
             },

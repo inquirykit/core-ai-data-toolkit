@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject } from "react";
 import { toast } from "sonner";
 import { useApi } from "../../../shared/api";
+import { fmtInt, plural } from "../../../shared/format";
 import { keepFile, keepMade, keptFile, keptMade, tidy } from "../bytes";
 import { folderOf } from "../read/dropped";
-import { detail, limited } from "../read/facts";
+import { detail } from "../read/facts";
 import { sniff, type Dropped } from "../read/sniff";
-import type { Action, At, Session } from "../session";
+import { MOST_CARDS, type Action, type At, type Session } from "../session";
 import type { Kept } from "../shrink/queue";
-import { squeezable, type Defaults } from "../shrink/targets";
+import { settingKey, squeezable, type Defaults } from "../shrink/targets";
+import { limited } from "./limited";
 
 /** A file sent is read back from its bucket by itself up to this size; a larger one when asked. */
 const FETCHED = 32 * 1024 * 1024;
@@ -50,8 +52,10 @@ export function useFiles(desk: string, latest: RefObject<Session>, dispatch: Dis
   }, []);
 
   const arrived = useCallback(
-    async (id: string, file: File, how: { made?: boolean; whole?: boolean } = {}) => {
-      const d = { ...(await sniff(file)), id };
+    async (id: string, file: File, { same, ...how }: { made?: boolean; whole?: boolean; same?: boolean } = {}) => {
+      // The very bytes the desk was saved with are not hashed again: on a desk of photos that is most of its opening.
+      const sha256 = same && latest.current.files.find((f) => f.id === id)?.sha256;
+      const d = { ...(await sniff(file)), id, ...(sha256 && { sha256 }) };
       dispatch({ type: "arrived", id, file: d, ...how });
       if (latest.current.files.some((f) => f.id === id)) void look(d);
     },
@@ -78,13 +82,13 @@ export function useFiles(desk: string, latest: RefObject<Session>, dispatch: Dis
 
   // Once, when the desk opens: its files' bytes.
   useEffect(() => {
-    const { files } = latest.current;
+    const { files, versions } = latest.current;
     const away = files.filter((d) => d.away === "reading");
-    void tidy(desk, new Set(files.map((d) => d.id))).catch(() => undefined);
+    void tidy(desk, new Map(files.map((d) => [d.id, (versions.get(d.id)?.list ?? []).map((v) => settingKey(v.setting))]))).catch(() => undefined);
     for (const d of away) {
       void read(async () => {
         const file = await keptFile(desk, d.id).catch(() => undefined);
-        if (file) return arrived(d.id, file);
+        if (file) return arrived(d.id, file, { same: true });
         const sent = latest.current.sent.get(d.id);
         const original = !latest.current.versions.get(d.id)?.open;
         if (sent?.state === "done" && sent.at.file_id && original && d.size <= FETCHED) return fetchSent(d.id);
@@ -115,6 +119,8 @@ export function useFiles(desk: string, latest: RefObject<Session>, dispatch: Dis
       });
       const lost = files.filter((_, i) => tried[i].status === "rejected").map((f) => f.name);
       if (lost.length) toast.warning(lost.length === 1 ? `${lost[0]} could not be read` : `${lost.length} files could not be read`, { description: lost.join(", ") });
+      const left = sniffed.splice(Math.max(0, MOST_CARDS - latest.current.at.size));
+      if (left.length) toast.warning(`A desk holds ${fmtInt(MOST_CARDS)} cards`, { description: `${plural(left.length, "file")} of these did not fit: put them on another desk` });
       if (!sniffed.length) return [];
       const version = (d: Dropped) => {
         const kind = squeezable(d);
@@ -142,5 +148,5 @@ export function useFiles(desk: string, latest: RefObject<Session>, dispatch: Dis
     () => ({ get: (id, setting) => keptMade(desk, id, setting), put: (id, setting, made) => keep(keepMade(desk, id, setting, made)) }),
     [desk, keep],
   );
-  return { add, fetchSent, put, kept };
+  return useMemo(() => ({ add, fetchSent, put, kept }), [add, fetchSent, put, kept]);
 }

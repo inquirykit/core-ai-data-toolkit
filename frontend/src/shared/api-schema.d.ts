@@ -2140,7 +2140,8 @@ export interface paths {
         get: operations["get_desk_desks__id__get"];
         /**
          * Update Desk
-         * @description Replace the desk's title, cards and chat. 404 if it was deleted.
+         * @description Replace the desk's title, cards and chat, answering its summary. 404 if it was deleted; 409, with ``since``, if
+         *     another page changed it meanwhile.
          */
         put: operations["update_desk_desks__id__put"];
         post?: never;
@@ -5681,6 +5682,11 @@ export interface components {
             folder?: string | null;
             /** Id */
             id: string;
+            /**
+             * Keep Original
+             * @description Whether a version of it is sent with the original; null: as the browser's own choice for every file says
+             */
+            keep_original?: boolean | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -17936,7 +17942,10 @@ export interface operations {
     };
     update_desk_desks__id__put: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The ``updated`` it was read or last saved with: 409 when it changed since */
+                since?: number | null;
+            };
             header?: never;
             path: {
                 id: string;
@@ -17955,7 +17964,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeskInfo"];
+                    "application/json": components["schemas"]["DeskSummary"];
                 };
             };
             /** @description The body or a parameter does not fit */

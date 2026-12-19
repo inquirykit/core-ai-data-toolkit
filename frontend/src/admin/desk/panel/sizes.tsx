@@ -1,6 +1,5 @@
 // The settings under a version of a file (format, quality, size; the part of a recording kept; an image turned or without
 // its colours), and two choices for what is sent: the original beside the version, and where a photo was taken.
-import { useEffect, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { useDesk } from "../context";
 import { FIELD } from "../parts";
@@ -172,16 +171,4 @@ export function LeaveOutWhere({ items }: { items: Dropped[] }) {
       </span>
     </label>
   );
-}
-
-/** An object URL of a file's bytes while the part showing them is there; none for none. */
-export function useFileUrl(blob: Blob | null | undefined): string | undefined {
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    if (!blob) return setUrl(undefined);
-    const made = URL.createObjectURL(blob);
-    setUrl(made);
-    return () => URL.revokeObjectURL(made);
-  }, [blob]);
-  return url;
 }

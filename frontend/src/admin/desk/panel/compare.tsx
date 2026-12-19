@@ -13,7 +13,8 @@ import { CLIP_SECONDS, sampleKey, useSamples, type Sample } from "../shrink/samp
 import { settingsOf } from "../session";
 import { edits, FORMAT_WORD, LEVEL_LABEL, NOUN, ORIGINAL, PRESETS, SAYS, settingKey, settingWords, squeezable, type Setting, type Squeezable } from "../shrink/targets";
 import { useDesk } from "../context";
-import { KeepOriginal, MoreSettings, useFileUrl } from "./sizes";
+import { useFileUrl } from "../board/media";
+import { KeepOriginal, MoreSettings } from "./sizes";
 
 const fact = (d: Dropped, label: string) => d.facts.find(([l]) => l === label)?.[1];
 
@@ -94,6 +95,11 @@ export function VersionTab({ d, kind }: { d: Dropped; kind: Squeezable }) {
       )}
       {(sq?.state === "same" || sq?.state === "failed") && <p className="text-xs text-muted-foreground">{sq.note}</p>}
       <MoreSettings d={d} kind={kind} shown={shown} onChange={(s) => dispatch({ type: "set", id: d.id, setting: s })} />
+      {versions && versions.open > 0 && (
+        <button type="button" className="flex items-center gap-1.5 justify-self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => dispatch({ type: "unversion", id: d.id, index: versions.open })}>
+          <X className="size-3" aria-hidden="true" /> Take the version {versions.list[versions.open - 1].name} off
+        </button>
+      )}
       {shown.level !== "original" && <KeepOriginal checked={keep(d)} onChange={(k) => dispatch({ type: "keep", id: d.id, keep: k })} />}
     </fieldset>
   );

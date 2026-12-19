@@ -8,6 +8,7 @@ import type { PickerEntry } from "../../playground/categories";
 import { filterModels } from "../../../shared/model-browser/catalog";
 import { useDesk } from "../context";
 import { Part } from "../parts";
+import { cardsOf, MOST_TEXT } from "../session";
 import { inputOf, rememberModel } from "../steps/inputs";
 import { missing, stepOf, taskOf, type StepType } from "../steps/steps";
 
@@ -17,7 +18,7 @@ export function StepPart({ id }: { id: string }) {
   const step = m && stepOf(m.step.action);
   if (!m) return null;
   if (!step) return <p className="text-xs text-muted-foreground">Made by a step this page does not have: {m.step.action}</p>;
-  const names = new Map([...session.files, ...session.texts].map((c) => [c.id, c.name]));
+  const names = new Map(cardsOf(session).map((c) => [c.id, c.name]));
   const inputs = m.sources.map((s) => inputOf(session, s)).filter((i) => i !== null);
   const tasks = step.tasks(inputs);
   const running = session.runs.get(id)?.state === "running";
@@ -70,13 +71,13 @@ function Model({ step, tasks, model, onChange }: { step: StepType; tasks: string
           onChange(e.id);
         }}
       />
-      {step.gives === "image" && !entries.length && (
+      {step.server && !entries.length && (
         <p className="text-xs text-muted-foreground">
-          No model here makes images: add one on a{" "}
+          No model here does this: add one on a{" "}
           <a href="#/servers" className="text-primary hover:underline">
             model server
           </a>{" "}
-          that has /v1/images/generations.
+          that has {step.server}.
         </p>
       )}
     </>
@@ -91,6 +92,7 @@ function Prompt({ label, value, onChange }: { label: string; value: string; onCh
       aria-label={label}
       placeholder={label}
       rows={3}
+      maxLength={MOST_TEXT}
       className="text-[13px]"
       value={typed}
       onChange={(e) => {

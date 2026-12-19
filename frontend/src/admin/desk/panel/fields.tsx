@@ -9,6 +9,7 @@ import type { Dropped } from "../read/sniff";
 import { filled } from "../send/names";
 import { useDesk } from "../context";
 import { FIELD } from "../parts";
+import { MOST_FIELDS } from "../session";
 
 /** A bucket's own fields, which a file's fields cannot be: tsc holds this to the API's BucketFile. */
 const OWN: Record<keyof Schemas["BucketFile"], true> = {
@@ -24,7 +25,7 @@ const OWN: Record<keyof Schemas["BucketFile"], true> = {
 };
 
 /** Why the service would refuse a field of this name (buckets/files.py); null when it takes it. */
-export function fieldProblem(name: string): string | null {
+function fieldProblem(name: string): string | null {
   if (!/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(name)) return "A field's name is letters, digits and underscores, starting with a letter";
   if (name in OWN) return `${name} is the bucket's own`;
   return null;
@@ -48,7 +49,8 @@ export function FieldsFor({ items }: { items: Dropped[] }) {
       have.set(k, m);
     }
   }
-  const problem = name ? fieldProblem(name) : null;
+  const full = open.some((d) => Object.keys(d.fields ?? {}).length >= MOST_FIELDS && !(name in (d.fields ?? {})));
+  const problem = name ? (fieldProblem(name) ?? (full ? `A file has at most ${MOST_FIELDS} fields` : null)) : null;
   // A value left empty for a file (its folder, for one dropped alone) sets nothing on it.
   const set = (n: string, v: string) => dispatch({ type: "fields", fields: open.map((d, i) => [d.id, { [n]: filled(v, d, i, open.length) || null }]) });
   const many = open.length > 1;

@@ -12,6 +12,7 @@ from typing import get_args
 
 from core import datafiles
 from db import refs, schema
+from desks import spec as desk_spec
 from enrichers import runner as enrichers
 from evals import scoring
 from models.capture import GOOD_FEEDBACK
@@ -23,6 +24,7 @@ EVALS_TS = ROOT / "frontend/src/admin/evals/evals.ts"
 ACTIVITY_TS = ROOT / "frontend/src/admin/activity/activity.ts"
 IMPORTS_TS = ROOT / "frontend/src/admin/data/tables/imports.ts"
 REFS_TS = ROOT / "frontend/src/admin/data/refs.ts"
+DESK_TS = ROOT / "frontend/src/admin/desk/session.ts"
 AUTOGLUON_TS = ROOT / "frontend/src/admin/autogluon/autogluon.ts"
 
 
@@ -71,3 +73,10 @@ def test_the_pages_read_the_data_files_the_service_reads():
     endings = dict(re.findall(r'(\w+): "(\w+)"', _constant("EXTENSIONS", IMPORTS_TS)))
     assert {f".{e}": f for e, f in endings.items()} == datafiles.FORMATS
     assert set(json.loads(_constant("DATA_FILES", AUTOGLUON_TS)).split(",")) == set(datafiles.FORMATS)
+
+
+def test_the_pages_know_the_most_a_desk_holds():
+    """Past one of these a desk's save is refused, so the page refuses first."""
+    most = {"MOST_CARDS": desk_spec.MAX_NODES, "MOST_TEXT": desk_spec.MAX_TEXT, "MOST_SOURCES": desk_spec.MAX_SOURCES,
+            "MOST_VERSIONS": desk_spec.MAX_VERSIONS, "MOST_FIELDS": desk_spec.MAX_FIELDS}
+    assert {name: int(_constant(name, DESK_TS).replace("_", "")) for name in most} == most

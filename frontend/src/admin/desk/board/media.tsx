@@ -7,7 +7,6 @@ import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GROUP, type Dropped } from "../read/sniff";
 import { GroupIcon } from "../parts";
-import { useFileUrl } from "../panel/sizes";
 
 /** ``blob``: the open version's bytes. ``light``: many cards are shown, so a picture is its small one. */
 export function Media({ d, blob, light }: { d: Dropped; blob: Blob; light: boolean }) {
@@ -193,4 +192,16 @@ export function Face({ d }: { d: Dropped }) {
       <span className="text-xs text-muted-foreground">{d.kind}</span>
     </div>
   );
+}
+
+/** An object URL of a file's bytes while the part showing them is there; none for none. */
+export function useFileUrl(blob: Blob | null | undefined): string | undefined {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!blob) return setUrl(undefined);
+    const made = URL.createObjectURL(blob);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [blob]);
+  return url;
 }

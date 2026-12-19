@@ -2,13 +2,13 @@
 // and where it goes. A text: its words, written or made by a step. A note: a yellow one, for the admin alone. A card a
 // step makes has an input on its left, says the step over it, and runs it again; every card that can be read has an
 // output on its right, with a button for what can be made from it.
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { AlertTriangle, Check, ChevronDown, Files, Loader2, Play, Plus, RotateCw, Sparkles, Square, Table2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useActs } from "../context";
 import { flags, type GroupKey } from "../read/sniff";
-import type { Making, Run, Sent } from "../session";
+import { MOST_TEXT, type Making, type Run, type Sent } from "../session";
 import { squeezable } from "../shrink/targets";
 import { stepOf } from "../steps/steps";
 import { measures, progressOf, type Progress } from "../tile";
@@ -115,7 +115,7 @@ const ONE: Record<GroupKey, string> = { image: "Image", video: "Video", audio: "
 const TONE: Record<Progress["tone"], string> = { plain: "bg-axis", working: "bg-primary", sending: "bg-primary", sent: "bg-good", failed: "bg-critical" };
 
 const FileCard = memo(function FileCard({ id, data, selected }: NodeProps<FileNode>) {
-  const { d, versions, sq, sent, run, making, route, light } = data;
+  const { d, versions, sq, sent, run, making, route, light, sending } = data;
   const { dispatch, fetchSent } = useActs();
   const kind = d.away ? null : squeezable(d);
   const open = versions?.open ?? 0;
@@ -128,6 +128,7 @@ const FileCard = memo(function FileCard({ id, data, selected }: NodeProps<FileNo
       type="button"
       role="tab"
       aria-selected={open === at}
+      disabled={sending}
       className={cn("nodrag h-7 shrink-0 rounded-t-md border border-b-0 px-2.5", open === at ? "z-10 bg-card font-medium text-foreground" : "bg-muted hover:text-foreground")}
       onClick={() => dispatch({ type: "open", id, open: at })}
     >
@@ -239,12 +240,33 @@ function NotRun({ id }: { id: string }) {
   );
 }
 
-/** Words written on a card: a click into them writes, and they are kept once they are left. ``fresh``: the card was just made, to be written in. */
+/** How long the typing rests before the desk has it. */
+const TYPED_MS = 400;
+
+/** Words written on a card: a click into them writes. ``fresh``: the card was just made, to be written in. */
 function Words({ id, text, fresh, placeholder, className }: { id: string; text: string; fresh: boolean; placeholder: string; className?: string }) {
   const { dispatch } = useActs();
   const [typed, setTyped] = useState(text);
   const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => setTyped(text), [text]);
+  // What the desk has of it, and what is typed: handed over once the typing rests, so a page closed mid-sentence keeps it.
+  const told = useRef(text);
+  const now = useRef(typed);
+  now.current = typed;
+  const tell = useCallback(() => {
+    if (now.current === told.current) return;
+    told.current = now.current;
+    dispatch({ type: "text", id, text: now.current });
+  }, [dispatch, id]);
+  useEffect(() => {
+    if (text === told.current) return;
+    told.current = text;
+    setTyped(text);
+  }, [text]);
+  useEffect(() => {
+    const rest = setTimeout(tell, TYPED_MS);
+    return () => clearTimeout(rest);
+  }, [typed, tell]);
+  useEffect(() => tell, [tell]);
   // The board hides a card until it has measured it, and what is hidden takes no focus: so it is tried for a few frames.
   useEffect(() => {
     if (!fresh) return;
@@ -261,11 +283,12 @@ function Words({ id, text, fresh, placeholder, className }: { id: string; text: 
     <textarea
       ref={field}
       value={typed}
+      maxLength={MOST_TEXT}
       placeholder={placeholder}
       aria-label={placeholder}
       className={cn("nodrag nowheel block w-full resize-none bg-transparent text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground", className)}
       onChange={(e) => setTyped(e.target.value)}
-      onBlur={() => dispatch({ type: "text", id, text: typed })}
+      onBlur={tell}
       onKeyDown={(e) => {
         if (e.key === "Escape") e.currentTarget.blur();
         // The board's own keys (Delete takes a card away) are not for a text being written.

@@ -1,6 +1,6 @@
 // Sending what is on the desk to where each card goes (send/): how far each got, a few times a second; then what it
 // changed is loaded again wherever the page shows it, and the workflows ticked for a bucket start.
-import { useRef, type Dispatch, type RefObject } from "react";
+import { useEffect, useRef, type Dispatch, type RefObject } from "react";
 import { toast } from "sonner";
 import { useAction } from "../../../shared/action";
 import { useApi } from "../../../shared/api";
@@ -10,7 +10,7 @@ import type { Plan } from "../route/rules";
 import { runAfter } from "../send/after";
 import { sendAll, type Part } from "../send/send";
 import type { Action, Sent, Session } from "../session";
-import { senders } from "../spec";
+import { sendable, senders } from "../send/senders";
 import type { Defaults, Squeezed } from "../shrink/targets";
 
 /** What a send changes: the rows of buckets and tables, the workspaces, the queue (imports), and where the desk looks
@@ -25,9 +25,6 @@ interface What {
   defaults: Defaults;
   dispatch: Dispatch<Action>;
 }
-
-/** Whether a card can go now: its bytes are here, it has a place, and it is not there yet. */
-export const sendable = (s: Session, plan: Plan, d: Dropped) => !d.away && plan.routes.has(d.id) && s.sent.get(d.id)?.state !== "done";
 
 export function useSending({ latest, plan, shrunk, keep, defaults, dispatch }: What) {
   const client = useApi();
@@ -64,5 +61,21 @@ export function useSending({ latest, plan, shrunk, keep, defaults, dispatch }: W
     },
     { invalidates: SENT_CHANGES, failed: "The sending stopped" },
   );
+  // What is sent is told to this desk alone, so sending stops with it: a card sent after it closed would not say so, and
+  // would be sent again.
+  useEffect(
+    () => () => {
+      if (!ctrl.current) return;
+      ctrl.current.abort();
+      toast.info("Sending stopped as the desk closed", { description: "What was not sent yet is still on it" });
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!send.busy) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [send.busy]);
   return { send, stop: () => ctrl.current?.abort() };
 }

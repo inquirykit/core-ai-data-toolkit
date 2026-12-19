@@ -27,21 +27,11 @@ export interface Place {
   name: string;
 }
 
-export interface Next {
-  task: string;
-  label: string;
-  /** The first model the service lists for the task; none when it lists none. */
-  model?: string;
-}
-
 export interface Route {
   place: string;
   why: string;
-  next?: Next;
   /** What to look at before it is sent: it is in its bucket already, or is a model's weights. */
   warn?: string;
-  /** It is in its bucket already (``warn`` says as what). */
-  there?: boolean;
   /** The admin chose it, not the rules. */
   chosen?: boolean;
 }
@@ -55,7 +45,6 @@ export interface Known {
   fields: Map<string, string[]>;
   /** The files found in a bucket, by "workspace/bucket": SHA-256 (its own, or its original's) to the file's name. */
   files: Map<string, Map<string, string>>;
-  catalog: Record<string, string[]>;
   /** The buckets made on this board, by place id: where the admin puts files, never the rules' pick while it is open. */
   made: string[];
 }
@@ -91,14 +80,6 @@ const WORDS: Record<GroupKey, string[]> = {
 /** Words in a bucket's name that say it takes any file. */
 const GENERAL = ["inbox", "upload", "incoming", "files", "misc", "general", "drop"];
 
-/** What could run on a file of the group once it is uploaded: a task the service has models for. */
-const NEXT: Partial<Record<GroupKey, { task: string; label: string }>> = {
-  audio: { task: "speech-to-text", label: "Transcribe" },
-  image: { task: "vision-language", label: "Describe" },
-  document: { task: "embedding", label: "Read and embed its text" },
-  text: { task: "embedding", label: "Embed" },
-};
-
 /** Its rows can be imported into a table (POST .../_import reads CSV, TSV, JSON Lines and a JSON list). */
 export const importable = (d: Dropped) =>
   ["CSV table", "TSV table", "JSON Lines"].includes(d.kind) || (d.kind === "JSON" && d.list?.label === "Fields of the first item");
@@ -124,7 +105,7 @@ export function tableName(fileName: string): string {
 }
 
 /** The admin's buckets and tables, by workspace; none that something else keeps. */
-export function holdings(known: Known) {
+function holdings(known: Known) {
   const buckets: Place[] = [];
   const tables: Place[] = [];
   for (const w of known.workspaces) {
@@ -211,12 +192,6 @@ function tableFor(d: Dropped, known: Known, tables: Place[]): { place: Place; wh
   return { place: newTableFor(d, known), why: best?.fit.matched ? "No table's fields fit its columns well" : "No table has these columns" };
 }
 
-function nextFor(group: GroupKey, known: Known): Next | undefined {
-  const n = NEXT[group];
-  if (!n) return undefined;
-  return { ...n, model: known.catalog[n.task]?.[0] };
-}
-
 /** The bucket the rules would send a file to, were it not there already: where to look for it. None for rows. */
 export function bucketOf(d: Dropped, all: Known): Place | null {
   const known = seenBy(d, all);
@@ -224,7 +199,7 @@ export function bucketOf(d: Dropped, all: Known): Place | null {
   return bucketFor(d.group, known, ruled(known)).place;
 }
 
-/** The rules' place for one file: the place, why, and what could run on it there. */
+/** The rules' place for one file, and why. */
 export function suggest(d: Dropped, all: Known): { place: Place; route: Route } {
   const known = seenBy(d, all);
   const { tables } = holdings(known);
@@ -237,9 +212,8 @@ export function suggest(d: Dropped, all: Known): { place: Place; route: Route } 
     return { place: t.place, route: { place: t.place.id, why: rows ? `${t.why}; ${rows} rows` : t.why } };
   }
   const b = bucketFor(d.group, known, buckets);
-  const there = alreadyIn(d, b.place, known);
-  const warn = there ?? (d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined);
-  return { place: b.place, route: { place: b.place.id, why: b.why, next: nextFor(d.group, known), ...(warn && { warn }), ...(there && { there: true }) } };
+  const warn = alreadyIn(d, b.place, known) ?? (d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined);
+  return { place: b.place, route: { place: b.place.id, why: b.why, ...(warn && { warn }) } };
 }
 
 /** Every place a file could be sent instead: the buckets, the tables for rows, a new table, and the new bucket the rules make. */
@@ -314,8 +288,7 @@ export function plan(items: Dropped[], known: Known, chosen: ReadonlyMap<string,
       if (p) {
         places.set(p.id, p);
         const warn = p.kind === "bucket" ? alreadyIn(d, p, known) : undefined;
-        const next = p.kind === "bucket" || p.kind === "new-bucket" ? nextFor(d.group, known) : undefined;
-        routes.set(d.id, { place: p.id, why: "Chosen on this desk", chosen: true, next, ...(warn && { warn, there: true }) });
+        routes.set(d.id, { place: p.id, why: "Chosen on this desk", chosen: true, ...(warn && { warn }) });
         continue;
       }
       // A desk is kept, and the bucket or table chosen on it may have gone since: said, not only sent elsewhere.

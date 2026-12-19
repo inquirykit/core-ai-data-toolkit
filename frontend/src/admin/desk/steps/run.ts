@@ -28,7 +28,8 @@ export interface Running {
   signal: AbortSignal;
 }
 
-export type Result = ({ text: string } | { image: File }) & { note?: string };
+/** What a step made: the words of its card, or its file (named for its extension: the card has its own name). */
+export type Result = ({ text: string } | { file: File }) & { note?: string };
 export type Runner = (r: Running) => Promise<Result>;
 
 /** A chat's reply, as much of OpenAI's as is read here: the schema leaves it open, as a stream has another. */
@@ -145,5 +146,5 @@ export const image: Runner = async (r) => {
   const [, type, data] = /^data:([^;]+);base64,(.*)$/s.exec(reply.result.images[0]) ?? [];
   if (!data) throw new Error("The model answered no image");
   const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-  return { image: new File([bytes], `image.${type === "image/jpeg" ? "jpg" : type.slice(6)}`, { type }) };
+  return { file: new File([bytes], `image.${type === "image/jpeg" ? "jpg" : type.slice(6)}`, { type }) };
 };

@@ -10,25 +10,21 @@ export interface Group {
   label: string;
   /** Drawn on a dark stage in either theme, so one color for both. */
   color: string;
-  /** What the toolkit can do with such a file, once it is in a bucket. */
-  hint: string;
-  href?: string;
 }
 
 /** The groups in the order they are drawn. */
-export const GROUPS: Group[] = [
-  { key: "image", label: "Images", color: "#60a5fa", hint: "Ask a vision model about it", href: "#/playground" },
-  { key: "audio", label: "Audio", color: "#fb923c", hint: "Transcribe it with a speech model", href: "#/playground" },
-  { key: "video", label: "Video", color: "#fb7185", hint: "Kept as a file: no video task yet" },
-  { key: "document", label: "Documents", color: "#a78bfa", hint: "A workflow's File node reads its text", href: "#/workflows" },
-  { key: "data", label: "Data", color: "#2dd4bf", hint: "Import it into a table, or train a predictor", href: "#/autogluon" },
-  { key: "text", label: "Text & code", color: "#facc15", hint: "Split, embed and search it in a workflow", href: "#/workflows" },
-  { key: "archive", label: "Archives", color: "#a3e635", hint: "Kept as it is: nothing unpacks it" },
-  { key: "model", label: "Model files", color: "#e879f9", hint: "Weights belong in a model folder, not a bucket", href: "#/models" },
-  { key: "other", label: "Other", color: "#94a3b8", hint: "Kept as a file" },
+const GROUPS: Group[] = [
+  { key: "image", label: "Images", color: "#60a5fa" },
+  { key: "audio", label: "Audio", color: "#fb923c" },
+  { key: "video", label: "Video", color: "#fb7185" },
+  { key: "document", label: "Documents", color: "#a78bfa" },
+  { key: "data", label: "Data", color: "#2dd4bf" },
+  { key: "text", label: "Text & code", color: "#facc15" },
+  { key: "archive", label: "Archives", color: "#a3e635" },
+  { key: "model", label: "Model files", color: "#e879f9" },
+  { key: "other", label: "Other", color: "#94a3b8" },
 ];
 export const GROUP: Record<GroupKey, Group> = Object.fromEntries(GROUPS.map((g) => [g.key, g])) as Record<GroupKey, Group>;
-export const groupIndex = (key: GroupKey) => GROUPS.findIndex((g) => g.key === key);
 
 export interface Dropped {
   id: string;

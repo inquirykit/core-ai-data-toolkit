@@ -1,14 +1,11 @@
 // What the rules read of the service, while a desk is open: the workspaces with their buckets and tables, the
-// fields of the tables (once rows were dropped), the models it lists (what could run on a file),
-// and, for each file whose hash is read, whether the bucket it goes to has it already (its bytes, or a smaller copy
+// fields of the tables (once rows were dropped), and, for each file whose hash is read, whether the bucket it goes to has it already (its bytes, or a smaller copy
 // made from them: original_sha256).
 import { useMemo, useRef } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ApiError, useApi, type ApiClient } from "../../../shared/api";
 import type { Dropped } from "../read/sniff";
 import { bucketOf, importable, type Known } from "./rules";
-
-const NO_CATALOG: Record<string, string[]> = {};
 
 /** What the board holds that the rules read: the files, where the admin put them, the buckets made on it. */
 export interface Board {
@@ -18,10 +15,9 @@ export interface Board {
 }
 
 /** ``sent``: the files already sent, which are not looked for (they would be found where they were just sent). */
-export function useKnown({ files, chosen, made }: Board, sent: ReadonlySet<string>): { known: Known; loaded: boolean; error: string | null } {
+export function useKnown({ files, chosen, made }: Board, sent: ReadonlySet<string>): { known: Known; loaded: boolean; error: string | null; retry(): void } {
   const client = useApi();
   const listing = client.useQuery("get", "/db", { params: { query: { _limit: 100 } } });
-  const catalog = client.useQuery("get", "/models/list", undefined);
   const workspaces = useMemo(() => (listing.data?.workspaces ?? []).filter((w) => !w.managed), [listing.data]);
 
   // The tables' fields, read only when rows were dropped: what their columns are matched against.
@@ -38,8 +34,8 @@ export function useKnown({ files, chosen, made }: Board, sent: ReadonlySet<strin
   }, [readsKey]);
 
   const base: Known = useMemo(
-    () => ({ here: {}, workspaces, fields, files: new Map(), catalog: (catalog.data as Record<string, string[]> | undefined) ?? NO_CATALOG, made }),
-    [workspaces, fields, catalog.data, made],
+    () => ({ here: {}, workspaces, fields, files: new Map(), made }),
+    [workspaces, fields, made],
   );
 
   // Each file looked for, by its hash, in the bucket the rules pick and in the one the admin put it in: one read of
@@ -66,7 +62,7 @@ export function useKnown({ files, chosen, made }: Board, sent: ReadonlySet<strin
     return { ...base, files: there };
   }, [base, foundKey]);
 
-  return { known, loaded: listing.data !== undefined, error: listing.error ? String(listing.error) : null };
+  return { known, loaded: listing.data !== undefined, error: listing.error ? String(listing.error) : null, retry: () => void listing.refetch() };
 }
 
 /** A bucket to look in, and the hashes to look for. */

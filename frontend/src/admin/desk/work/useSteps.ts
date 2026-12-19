@@ -3,13 +3,13 @@
 // makes goes to its card, and a failure is said on it.
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject } from "react";
 import { useApi } from "../../../shared/api";
-import { limited } from "../read/facts";
 import { settingsOf, type Action, type Session } from "../session";
 import type { Squeezed } from "../shrink/targets";
 import { inputOf } from "../steps/inputs";
 import { runOrder } from "../steps/order";
 import type { Source } from "../steps/run";
 import { missing, stepOf } from "../steps/steps";
+import { limited } from "./limited";
 
 const AT_ONCE = 3;
 const WAIT_MS = 200;
@@ -60,10 +60,10 @@ export function useSteps(
       if (had) return had.done;
       const ctrl = new AbortController();
       const work = async (): Promise<boolean> => {
-        const m = latest.current.making.get(id);
-        const step = m && stepOf(m.step.action);
-        if (!m || !step) return false;
-        const why = missing(step, m.sources.map((s) => inputOf(latest.current, s)).filter((i) => i !== null), m.step.model, m.step.prompt);
+        const asked = latest.current.making.get(id);
+        const step = asked && stepOf(asked.step.action);
+        if (!asked || !step) return false;
+        const why = missing(step, asked.sources.map((s) => inputOf(latest.current, s)).filter((i) => i !== null), asked.step.model, asked.step.prompt);
         if (why) {
           dispatch({ type: "run", id, run: { state: "failed", why } });
           return false;
@@ -71,15 +71,21 @@ export function useSteps(
         dispatch({ type: "run", id, run: { state: "running" } });
         try {
           const result = await limit(async () => {
+            // Its turn may come late: the step as it is now, and up to date from here on.
+            const m = latest.current.making.get(id);
+            if (!m) throw new DOMException("Taken off the desk", "AbortError");
+            ctrl.signal.throwIfAborted();
+            dispatch({ type: "run", id, run: { state: "running" }, stale: false });
             const sources = await Promise.all(m.sources.map((s) => source(s, ctrl.signal)));
             return step.run({ client, id, sources, model: m.step.model, prompt: m.step.prompt, mostTokens: most.current, signal: ctrl.signal });
           });
-          if ("text" in result) dispatch({ type: "text", id, text: result.text, made: true });
-          else await put(id, result.image);
+          if ("text" in result) dispatch({ type: "text", id, text: result.text });
+          else await put(id, result.file);
           dispatch({ type: "run", id, run: result.note ? { state: "done", note: result.note } : null });
           return true;
         } catch (e) {
-          dispatch({ type: "run", id, run: aborted(e) ? null : { state: "failed", why: e instanceof Error ? e.message : String(e) } });
+          // What it held is as far from its sources as it was before.
+          dispatch({ type: "run", id, run: aborted(e) ? null : { state: "failed", why: e instanceof Error ? e.message : String(e) }, ...(asked.stale && { stale: true }) });
           return false;
         }
       };
@@ -94,7 +100,7 @@ export function useSteps(
     (id: string) =>
       void (async () => {
         // Those out of date run in their order, and a failure among them stops what waits for it.
-        for (const card of runOrder(latest.current.making, id)) {
+        for (const card of runOrder(latest.current.making, id, (card) => running.current.has(card))) {
           if (await one(card)) continue;
           if (card !== id) dispatch({ type: "run", id, run: { state: "failed", why: "A card it is made from did not run" } });
           return;
@@ -103,5 +109,5 @@ export function useSteps(
     [latest, one, dispatch],
   );
   const stop = useCallback((id: string) => running.current.get(id)?.ctrl.abort(), []);
-  return { run, stop };
+  return useMemo(() => ({ run, stop }), [run, stop]);
 }

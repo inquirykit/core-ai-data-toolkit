@@ -32,18 +32,16 @@ function known(over: Partial<Known> = {}): Known {
       ["default/people", ["name"]],
     ]),
     files: new Map(),
-    catalog: { "vision-language": ["smolvlm"] },
     made: [],
     ...over,
   };
 }
 
 describe("suggest", () => {
-  it("sends an image to the bucket whose name fits it, with what could run on it there", () => {
+  it("sends an image to the bucket whose name fits it", () => {
     const { place, route } = suggest(file("sun.png"), known());
     expect(place.id).toBe("bucket:crm/photos");
     expect(route.why).toBe("Its name, “photos”, fits images");
-    expect(route.next).toEqual({ task: "vision-language", label: "Describe", model: "smolvlm" });
   });
 
   it("prefers the bucket whose page the files were dropped on, and makes one when there is none", () => {
@@ -76,7 +74,7 @@ describe("suggest", () => {
 
   it("sends every file somewhere, saying when one is in its bucket already or is a model's weights", () => {
     const there = known({ files: new Map([["crm/photos", new Map([["abc", "sun-old.png"]])]]) });
-    expect(suggest(file("sun.png", { sha256: "abc" }), there).route).toMatchObject({ place: "bucket:crm/photos", warn: "Already in photos as sun-old.png", there: true });
+    expect(suggest(file("sun.png", { sha256: "abc" }), there).route).toMatchObject({ place: "bucket:crm/photos", warn: "Already in photos as sun-old.png" });
     expect(suggest(file("sun.png", { sha256: "abd" }), there).route.warn).toBeUndefined();
     const weights = suggest(file("m.safetensors", { group: "model", kind: "Safetensors weights" }), known());
     expect(weights.route).toMatchObject({ place: "bucket:default/inbox", warn: "Weights load from a model folder or the Hub, not a bucket" });
@@ -94,7 +92,7 @@ describe("plan", () => {
   it("says a file is in the bucket the admin put it in already", () => {
     const k = known({ files: new Map([["default/inbox", new Map([["abc", "old.png"]])]]) });
     const p = plan([file("sun.png", { sha256: "abc" })], k, new Map([["sun.png", "bucket:default/inbox"]]));
-    expect(p.routes.get("sun.png")).toMatchObject({ place: "bucket:default/inbox", why: "Chosen on this desk", warn: "Already in inbox as old.png", there: true });
+    expect(p.routes.get("sun.png")).toMatchObject({ place: "bucket:default/inbox", why: "Chosen on this desk", warn: "Already in inbox as old.png" });
   });
 
   it("ignores a choice the file cannot take (an image into a table)", () => {

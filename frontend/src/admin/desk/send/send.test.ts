@@ -125,14 +125,6 @@ describe("sendAll", () => {
     expect(calls.filter((c) => c.includes('"name":"a.png"'))).toHaveLength(1);
   });
 
-  it("makes a new bucket once, before its files, and takes one already made", async () => {
-    const { sender, calls } = client((path) => (path === "/db/{workspace}" ? new ApiError("exists", 409) : {}));
-    const fresh = place("new-bucket", "default", "scans");
-    await send([file("a.png"), file("b.png")], planOf([["a.png", fresh], ["b.png", fresh]]), sender);
-    expect(calls.filter((c) => c.startsWith("post"))).toEqual(["post /db/default scans"]);
-    expect(calls.filter((c) => c.startsWith("upload"))).toHaveLength(2);
-  });
-
   it("sends again a file the service failed to keep, not a refused one; a failure is the file's alone; signed out stops the rest", async () => {
     let tries = 0;
     const { sender } = client((_, q) => {

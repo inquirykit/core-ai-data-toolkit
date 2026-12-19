@@ -12,7 +12,7 @@ const MOST = 100;
 export function AfterUpload({ place }: { place: Place }) {
   const client = useApi();
   const { session, dispatch, sending } = useDesk();
-  const list = client.useQuery("get", "/workflows", { params: { query: { limit: MOST } } }, { enabled: place.kind === "bucket" });
+  const list = client.useQuery("get", "/workflows", { params: { query: { limit: MOST } } });
   const found = reading(list.data?.workflows ?? [], place.workspace, place.name);
   return (
     <section className="grid gap-1.5">
@@ -20,9 +20,7 @@ export function AfterUpload({ place }: { place: Place }) {
         <Workflow className="size-3" aria-hidden="true" /> After the upload
         {found.length > 0 && <span className="font-normal">(while the desk is open)</span>}
       </h4>
-      {place.kind !== "bucket" ? (
-        <p className="text-xs text-muted-foreground">Once the bucket is made, a workflow can read its new files and transcribe, describe or embed them.</p>
-      ) : list.isLoading ? (
+      {list.isLoading ? (
         <p className="text-xs text-muted-foreground">Reading the workflows…</p>
       ) : found.length ? (
         found.map((w) => (

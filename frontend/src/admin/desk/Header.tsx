@@ -1,16 +1,18 @@
 // Over the board: the desk's name, typed anew in place, how many cards it has and whether it is saved; and sending what
 // is to go, with what happens around it (the workflows that start after, where photos were taken) beside the button.
 import { useState } from "react";
-import { Send, Settings2, Square } from "lucide-react";
+import { ChevronDown, Send, Settings2, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { fmtBytes, plural } from "../../shared/format";
+import { fmtBytes, fmtInt, plural } from "../../shared/format";
 import { deskHash } from "./address";
+import { TargetMenu } from "./board/menus";
 import { useDesk } from "./context";
 import { AfterUpload } from "./panel/after";
 import { LeaveOutWhere } from "./panel/sizes";
-import { placeLabel } from "./route/rules";
-import { sendable, senders } from "./send/senders";
+import { Suggested } from "./panel/suggested";
+import { placeLabel, suggestedFor } from "./route/rules";
+import { placeless, sendable, senders } from "./send/senders";
 import { sentSize } from "./shrink/targets";
 import type { Saved, SaveState } from "./work/useSaved";
 
@@ -73,6 +75,7 @@ export function Header({ saved, readError, onReadAgain, onSend, onStop }: Props)
         </span>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <Placeless />
         <Popover>
           <PopoverTrigger asChild>
             <Button type="button" variant="ghost" size="icon-sm" aria-label="What sending does" title="What sending does">
@@ -87,7 +90,7 @@ export function Header({ saved, readError, onReadAgain, onSend, onStop }: Props)
                     {placeLabel(p)}{" "}
                     <span className="font-normal text-muted-foreground">{plural(going.filter((d) => plan.routes.get(d.id)?.place === p.id).length, "card")}</span>
                   </span>
-                  {p.kind.endsWith("bucket") && <AfterUpload place={p} />}
+                  {p.kind === "bucket" && <AfterUpload place={p} />}
                 </div>
               ))
             ) : (
@@ -107,6 +110,37 @@ export function Header({ saved, readError, onReadAgain, onSend, onStop }: Props)
         )}
       </div>
     </header>
+  );
+}
+
+/** How many cards go nowhere: the places suggested for them, or one for them all. */
+function Placeless() {
+  const { session, plan, sending } = useDesk();
+  const ids = placeless(session, plan);
+  if (!ids.length) return null;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" className="font-normal text-muted-foreground" title="They stay on the desk when you send">
+          {fmtInt(ids.length)} without a target
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="grid max-h-[70vh] w-80 gap-4 overflow-y-auto text-sm">
+        <p className="text-muted-foreground">
+          {plural(ids.length, "card")} will stay on the desk when you send{suggestedFor(plan, ids).size ? "." : ", and nothing here fits them well enough to suggest."}
+        </p>
+        <Suggested ids={ids} />
+        <TargetMenu
+          ids={ids}
+          trigger={
+            <Button type="button" variant="outline" size="sm" disabled={sending} className="w-full justify-between font-normal">
+              {ids.length > 1 ? "Choose one target for them all" : "Choose its target"}
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          }
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 

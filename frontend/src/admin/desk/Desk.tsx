@@ -64,18 +64,17 @@ export function Desk({ desk, chatAt }: Props) {
   const made = useRef(shrunk);
   made.current = shrunk;
 
-  // Where each card goes: the rules', or the admin's choice.
-  const going = useMemo(() => senders(session), [session.files, session.texts, session.chosen]);
+  // Where each card goes, or could.
+  const going = useMemo(() => senders(session), [session.files, session.texts]);
   const sentIds = useMemo(() => new Set([...session.sent].filter(([, s]) => s.state === "done").map(([id]) => id)), [session.sent]);
-  const board = useMemo(() => ({ files: going, chosen: session.chosen, made: session.made }), [going, session.chosen, session.made]);
-  const { known, loaded, error, retry } = useKnown(board, sentIds);
+  const { known, loaded, error, retry } = useKnown(going, session.chosen, sentIds);
   const plan = useMemo(() => makePlan(going, known, session.chosen), [going, known, session.chosen]);
   const keep = useCallback((d: Dropped) => session.keep.get(d.id) ?? Boolean(defaults.keep), [session.keep, defaults.keep]);
 
   const steps = useSteps(latest, made, dispatch, files.put);
   const { send, stop: stopSending } = useSending({ latest, plan, shrunk, keep, defaults, dispatch });
 
-  // Saved as it is once the places are known: until then a file not yet sent would be saved without one.
+  // Saved as it is once the places are known: until then a file dropped on a bucket's page would be saved without its own.
   const spec = useMemo(() => (loaded ? toSpec(session, plan, chat) : null), [loaded, session, plan, chat]);
   const opened = useMemo(() => JSON.stringify(toSpec(fromSpec(desk), { places: [], routes: new Map() }, desk.chat)), [desk]);
   const saved = useSaved(desk.id, spec, opened, desk.updated);

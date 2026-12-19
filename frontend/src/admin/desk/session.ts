@@ -79,10 +79,8 @@ export interface Session {
   making: ReadonlyMap<string, Making>;
   versions: ReadonlyMap<string, Versions>;
   runs: ReadonlyMap<string, Run>;
-  /** A card's place, when the admin chose it (or NOWHERE): the rules' place otherwise (route/). */
+  /** The place the admin chose for a card, or NOWHERE (route/rules.ts says where the others go). */
   chosen: ReadonlyMap<string, string>;
-  /** The buckets made on this desk, by place id: never the rules' pick while it is open (route/rules.ts). */
-  made: string[];
   /** Whether a file's version is sent with its original, over the remembered choice. */
   keep: ReadonlyMap<string, boolean>;
   /** The workflows to start once files are in their bucket, by id (send/after.ts). */
@@ -99,7 +97,6 @@ export const EMPTY: Session = {
   versions: new Map(),
   runs: new Map(),
   chosen: new Map(),
-  made: [],
   keep: new Map(),
   after: new Map(),
   sent: new Map(),
@@ -131,9 +128,7 @@ export type Action =
   | { type: "rename"; names: [string, string | null][] }
   /** Files' own fields set, each of the names given (a value of null takes that field off). */
   | { type: "fields"; fields: [string, Record<string, string | null>][] }
-  | { type: "choose"; ids: string[]; place: string | null }
-  /** A bucket made with the New bucket dialog, and the cards sent there. */
-  | { type: "made"; place: string; ids: string[] }
+  | { type: "choose"; ids: string[]; place: string }
   /** The version with a setting opened, added first when the file has none like it. */
   | { type: "version"; id: string; setting: Setting }
   | { type: "open"; id: string; open: number }
@@ -352,15 +347,10 @@ export function session(state: Session, action: Action): Session {
       const moved = new Set<string>();
       for (const id of action.ids) {
         if (goingUp(state.sent.get(id))) continue;
-        if (chosen.get(id) !== (action.place ?? undefined)) moved.add(id);
-        if (action.place) chosen.set(id, action.place);
-        else chosen.delete(id);
+        if (chosen.get(id) !== action.place) moved.add(id);
+        chosen.set(id, action.place);
       }
       return { ...state, chosen, sent: without(state.sent, moved) };
-    }
-    case "made": {
-      const next = session(state, { type: "choose", ids: action.ids, place: action.place });
-      return next.made.includes(action.place) ? next : { ...next, made: [...next.made, action.place] };
     }
     case "version":
       return versioned(state, action.id, (v) => opened(v, action.setting));

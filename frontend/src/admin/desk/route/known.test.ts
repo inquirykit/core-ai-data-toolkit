@@ -10,19 +10,18 @@ const known: Known = {
   workspaces: [{ name: "crm", tables: [{ name: "photos", bucket: true, graph: false, kept: null, vector: null }, { name: "inbox", bucket: true, graph: false, kept: null, vector: null }], managed: null, label: null, created: null, edges: [] } as Schemas["WorkspaceEntry"]],
   fields: new Map(),
   files: new Map(),
-  made: [],
 };
 
 describe("lookupsOf", () => {
-  it("asks each bucket once for every file it may hold: the rules' bucket and the admin's", () => {
+  it("asks each bucket once for the files that go there, or could", () => {
     const files = [file("a"), file("b"), file("c", { sha256: undefined }), file("d")];
     const chosen = new Map([
       ["b", "bucket:crm/inbox"],
-      ["d", "new-bucket:crm/scans"],
+      ["d", "bucket:crm/gone"],
     ]);
     expect(lookupsOf(files, known, chosen, new Set(["a"]))).toEqual([
-      { workspace: "crm", bucket: "photos", hashes: ["h-b", "h-d"] },
       { workspace: "crm", bucket: "inbox", hashes: ["h-b"] },
+      { workspace: "crm", bucket: "photos", hashes: ["h-d"] },
     ]);
   });
 });

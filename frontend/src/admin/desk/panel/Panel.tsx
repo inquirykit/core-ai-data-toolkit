@@ -19,6 +19,7 @@ import { FieldsFor } from "./fields";
 import { NameField, RenameMany } from "./rename";
 import { LeaveOutWhere } from "./sizes";
 import { StepParts } from "./step";
+import { Suggested } from "./suggested";
 import { copyable } from "../steps/card";
 import { holdsRows } from "../steps/rows";
 
@@ -111,9 +112,9 @@ function OneText({ t }: { t: TextCard }) {
   );
 }
 
-/** Where the card goes and why, how its send went, and what to look at first. */
+/** Where the card goes and why, or could, how its send went, and what to look at first. */
 function Where({ d }: { d: Dropped }) {
-  const { session, plan, dispatch, sending } = useDesk();
+  const { session, plan, sending } = useDesk();
   const route = plan.routes.get(d.id);
   const sent = session.sent.get(d.id);
   const place = plan.places.find((p) => p.id === route?.place);
@@ -129,12 +130,7 @@ function Where({ d }: { d: Dropped }) {
           </Button>
         }
       />
-      {route && <p className="text-xs text-muted-foreground">{route.why}</p>}
-      {route?.chosen && !sending && (
-        <button type="button" className="justify-self-start text-xs text-primary hover:underline" onClick={() => dispatch({ type: "choose", ids: [d.id], place: null })}>
-          Use what was suggested
-        </button>
-      )}
+      {place ? <p className="text-xs text-muted-foreground">{route?.why}</p> : <Suggested ids={[d.id]} />}
       {sent?.state === "done" && (
         <p className="text-xs text-good-text">
           {sent.note}: {sent.at.workspace} / {sent.at.name}
@@ -195,7 +191,7 @@ function Many({ files, texts }: { files: Dropped[]; texts: TextCard[] }) {
   const places = new Set(ids.map((id) => plan.routes.get(id)?.place));
   const place = places.size === 1 ? plan.places.find((p) => places.has(p.id)) : undefined;
   const kinds = [...new Set(files.filter((d) => !d.away).map(squeezable))].filter((k): k is Squeezable => k !== null);
-  const toBuckets = files.filter((d) => /bucket:/.test(plan.routes.get(d.id)?.place ?? ""));
+  const toBuckets = files.filter((d) => plan.routes.get(d.id)?.place?.startsWith("bucket:"));
   return (
     <>
       <header className="shrink-0 border-b px-4 py-3">
@@ -215,6 +211,7 @@ function Many({ files, texts }: { files: Dropped[]; texts: TextCard[] }) {
                 </Button>
               }
             />
+            <Suggested ids={ids} />
           </Part>
         )}
         <MakeFrom ids={all} />

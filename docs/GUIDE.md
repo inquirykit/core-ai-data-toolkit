@@ -1661,10 +1661,12 @@ until you send it or run a step on it. The left column lists your desks, with a 
   then take the fields out of those cards. A model that thinks before it answers is slow at this and may run out
   of tokens first: turn that off in its model server entry (for llama.cpp and vLLM,
   `"extra": {"chat_template_kwargs": {"enable_thinking": false}}`).
-- **Target.** Each card's Target is the bucket or table it goes to. One is suggested for a dropped file (the bucket or table whose page you were on, a
-  bucket whose name fits, a table whose fields fit a CSV's columns), and the panel says why; a card a step made stays on the
-  desk until you choose one. Select several cards (drag a box round them, or ⌘ click) to set the target of all
-  of them at once. New bucket… asks for the workspace and the name.
+- **Target.** Each card's Target is the bucket or table it goes to. A card has none until you give it one, and stays on
+  the desk: nothing is sent to a place you did not choose. Dropping a file on a bucket's or a table's page, or its
+  Upload files, is choosing it. For the others one may be suggested, with a question mark beside the Target: a bucket
+  whose name fits the kind of file, or a table whose fields fit the rows' columns. Press it to take it. At the top, "3
+  without a target" opens what is suggested for them all, and sets one target for all of them. Select several cards (drag a
+  box round them, or ⌘ click) to do the same for those. New bucket… asks for the workspace and the name.
 - **Send.** The button at the top sends every card that has a target and is not sent yet; a card a step is still making
   is left out until it is made. Beside it, What sending does
   lists the workflows whose Table read node reads a target bucket: tick one and it starts once the files are in.

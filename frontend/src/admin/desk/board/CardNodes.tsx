@@ -10,6 +10,7 @@ import { useActs } from "../context";
 import { flags, type GroupKey } from "../read/sniff";
 import { goingUp, MOST_TEXT, type Making, type Run, type Sent } from "../session";
 import { squeezable } from "../shrink/targets";
+import { placeLabel, placeOf } from "../route/rules";
 import { holdsRows } from "../steps/rows";
 import { stepOf } from "../steps/steps";
 import { measures, progressOf, type Progress } from "../tile";
@@ -84,34 +85,51 @@ function StepBar({ id, making, ran, run, fixed }: { id: string; making: Making; 
   );
 }
 
-/** "Target: photos", and the places it could go instead. */
-function Target({ id, data }: { id: string; data: FileData | TextData }) {
+/** "Target: photos", and the places it could go instead; while it goes nowhere, the one suggested, taken by a press. */
+function Target({ id, name: card, data }: { id: string; name: string; data: FileData | TextData }) {
   const { place, route, sent, sending } = data;
-  const name = sent?.state === "done" ? sent.at.name : place?.name;
-  const Icon = (sent?.state === "done" ? !sent.at.file_id : place?.kind.endsWith("table")) ? Table2 : Files;
-  const workspace = sent?.state === "done" ? sent.at.workspace : place?.workspace;
+  const { dispatch } = useActs();
+  const done = sent?.state === "done" ? sent : undefined;
+  const to = done?.at ?? place;
+  const could = !to && route?.suggested ? placeOf(route.suggested) : null;
+  const Icon = (done ? !done.at.file_id : place?.kind.endsWith("table")) ? Table2 : Files;
   return (
-    <TargetMenu
-      ids={[id]}
-      trigger={
+    <div className="nodrag flex items-center rounded-b-lg border-t text-xs">
+      <TargetMenu
+        ids={[id]}
+        trigger={
+          <button
+            type="button"
+            disabled={sending}
+            title={[to && `${to.workspace} / ${to.name}`, done ? done.note : place && route?.why].filter(Boolean).join("\n")}
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-b-lg px-3 py-2 text-left hover:bg-muted/60 disabled:opacity-60"
+          >
+            <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="text-muted-foreground">Target:</span>
+            <span className={cn("truncate", to ? "font-medium" : "text-muted-foreground")}>{to?.name ?? (could ? "none" : "stays on the desk")}</span>
+            {done ? (
+              <span className="ml-auto flex shrink-0 items-center gap-1 text-good-text">
+                <Check className="size-3" aria-hidden="true" /> Sent
+              </span>
+            ) : (
+              <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground", !could && "ml-auto")} aria-hidden="true" />
+            )}
+          </button>
+        }
+      />
+      {could && (
         <button
           type="button"
           disabled={sending}
-          title={[workspace && `${workspace} / ${name}`, sent?.state === "done" ? sent.note : route?.why].filter(Boolean).join("\n")}
-          className="nodrag flex w-full min-w-0 items-center gap-1.5 rounded-b-lg border-t px-3 py-2 text-left text-xs hover:bg-muted/60 disabled:opacity-60"
+          aria-label={`Send ${card} to ${placeLabel(could)}, as suggested`}
+          title={`Suggested: ${placeLabel(could)}\n${route?.why}`}
+          className="mr-2 max-w-32 shrink-0 truncate rounded-full border border-dashed border-primary/60 px-2 py-0.5 text-primary hover:bg-primary/10 disabled:opacity-60"
+          onClick={() => dispatch({ type: "choose", ids: [id], place: could.id })}
         >
-          <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="text-muted-foreground">Target:</span>
-          <span className={cn("truncate", name ? "font-medium" : "text-muted-foreground")}>{name ?? "stays on the desk"}</span>
-          {sent?.state === "done" && (
-            <span className="ml-auto flex shrink-0 items-center gap-1 text-good-text">
-              <Check className="size-3" aria-hidden="true" /> Sent
-            </span>
-          )}
-          {sent?.state !== "done" && <ChevronDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          {could.name}?
         </button>
-      }
-    />
+      )}
+    </div>
   );
 }
 
@@ -222,7 +240,7 @@ const FileCard = memo(function FileCard({ id, data, selected }: NodeProps<FileNo
         {progress.share !== undefined && progress.tone !== "plain" && progress.tone !== "sent" && (
           <span className={cn("block h-0.5 transition-[width] duration-300", TONE[progress.tone])} style={{ width: `${progress.share * 100}%` }} />
         )}
-        <Target id={id} data={data} />
+        <Target id={id} name={d.name} data={data} />
         <Out id={id} name={d.name} />
       </div>
     </div>
@@ -333,7 +351,7 @@ const TextBox = memo(function TextBox({ id, data, selected }: NodeProps<TextNode
           </p>
         )}
         {sent?.state === "failed" && <p className="line-clamp-2 mx-3 mb-1.5 text-[11px] text-critical-text">{sent.why}</p>}
-        <Target id={id} data={data} />
+        <Target id={id} name={t.name} data={data} />
         <Out id={id} name={t.name} />
       </div>
     </div>

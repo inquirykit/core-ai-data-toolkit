@@ -5872,7 +5872,7 @@ export interface components {
              * @default bucket
              * @enum {string}
              */
-            kind?: "bucket" | "table" | "new-bucket" | "new-table";
+            kind?: "bucket" | "table" | "new-table";
             /**
              * Name
              * @description The bucket or the table

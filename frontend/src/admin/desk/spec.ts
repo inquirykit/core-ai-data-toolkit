@@ -2,7 +2,7 @@
 // they come from this browser's store, or the bucket it was sent to (bytes.ts), after the desk is open.
 import type { Schemas } from "../../shared/api";
 import { kindByName, type Dropped } from "./read/sniff";
-import { NOWHERE, place, placeOf, type Plan } from "./route/rules";
+import { place, placeOf, type Plan } from "./route/rules";
 import { EMPTY, type At, type Making, type Sent, type Session, type TextCard, type Versions } from "./session";
 import type { Setting } from "./shrink/targets";
 
@@ -11,11 +11,10 @@ export type DeskInfo = Schemas["DeskInfo"];
 type Node = DeskInfo["nodes"][number];
 type DeskFile = Extract<Node, { kind: "file" }>;
 
-/** ``plan``: where each card goes, when the admin has not chosen: the rules' place is kept too, so it does not change under them. */
+/** ``plan``: where a file goes by the page it was dropped on, which a saved desk does not say. */
 export function toSpec(s: Session, plan: Plan, chat: DeskInfo["chat"]): DeskSpec {
-  const places = new Map(plan.places.map((p) => [p.id, p]));
   const shared = (id: string, name: string) => {
-    const p = placeOf(s.chosen.get(id) ?? "") ?? (s.chosen.has(id) ? undefined : places.get(plan.routes.get(id)?.place ?? ""));
+    const p = placeOf(s.chosen.get(id) ?? plan.routes.get(id)?.place ?? "");
     const sent = s.sent.get(id);
     const m = s.making.get(id);
     return {
@@ -87,7 +86,6 @@ export function fromSpec(desk: Pick<DeskInfo, "title" | "nodes">): Session {
       texts.push({ id: n.id, kind: "text", name: n.name, text: n.text ?? "" });
       continue;
     }
-    if (!n.target) chosen.set(n.id, NOWHERE);
     files.push(awayFile(n));
     if (typeof n.keep_original === "boolean") keep.set(n.id, n.keep_original);
     if (n.versions?.length) versions.set(n.id, { list: n.versions.map((v) => ({ name: v.name, setting: v.settings as unknown as Setting })), open: n.open ?? 0 });

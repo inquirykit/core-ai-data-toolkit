@@ -33,7 +33,7 @@ export function NewBucketDialog({ ask, onClose }: { ask: Ask | null; onClose(): 
   };
   const submit = async (p: Place, ids: string[]) => {
     if (await make.run(p, ids)) {
-      dispatch({ type: "made", place: p.id, ids });
+      if (ids.length) dispatch({ type: "choose", ids, place: p.id });
       close();
     }
   };

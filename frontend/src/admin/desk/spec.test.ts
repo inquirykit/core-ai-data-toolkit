@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Dropped } from "./read/sniff";
-import { sendable, senders } from "./send/senders";
+import { placeless, sendable, senders } from "./send/senders";
 import { asFile, EMPTY, session, type Action } from "./session";
 import { PRESETS } from "./shrink/targets";
 import { fromSpec, toSpec, type DeskInfo } from "./spec";
@@ -56,9 +56,15 @@ describe("a desk kept and opened again", () => {
     expect(targets).toEqual(["photos", "inbox", undefined, undefined]);
   });
 
-  it("sends every file, and a text only once it has a place", () => {
-    const s = ACTIONS.reduce(session, EMPTY);
-    expect(senders(s).map((d) => d.id)).toEqual(["a", "b"]);
-    expect(senders(session(s, { type: "choose", ids: ["t"], place: "bucket:crm/notes" })).map((d) => d.name)).toEqual(["may.png", "may.png", "words.txt"]);
+  it("sends the cards that were given a place, and counts those without one", () => {
+    const s = [
+      { type: "write", card: { id: "t", kind: "text", name: "t.txt", text: "words" }, at: { x: 0, y: 0 } },
+      { type: "write", card: { id: "u", kind: "text", name: "u.txt", text: "words" }, at: { x: 0, y: 0 } },
+      { type: "write", card: { id: "empty", kind: "text", name: "e.txt", text: "" }, at: { x: 0, y: 0 } },
+      { type: "write", card: { id: "n", kind: "note", name: "Note", text: "mine" }, at: { x: 0, y: 0 } },
+    ].reduce((was, a) => session(was, a as Action), EMPTY);
+    const plan = { places: [], routes: new Map([["t", { place: "bucket:crm/notes" }], ["u", { suggested: "bucket:crm/notes" }]]) };
+    expect(senders(s).filter((d) => sendable(s, plan, d)).map((d) => d.id)).toEqual(["t"]);
+    expect(placeless(s, plan)).toEqual(["u"]);
   });
 });

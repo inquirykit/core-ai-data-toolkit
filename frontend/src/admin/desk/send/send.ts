@@ -1,7 +1,7 @@
 // Sending what the board settled: each file to its place, two at a time, telling how far it got. A file for a bucket
 // goes up as it is, or made smaller, saying what it was made from (with the original beside it when that was asked
-// for); a photo's original goes without where it was taken, unless that is kept, and so says what it was made from too; rows go to their table's import, which makes the table when it is new, and are followed until they are in; a
-// new bucket is made before its first file. A failure is that file's alone and the others go on, but for being signed
+// for); a photo's original goes without where it was taken, unless that is kept, and so says what it was made from too; rows go to their table's import, which makes the table when it is new, and are followed until they are in.
+// A failure is that file's alone and the others go on, but for being signed
 // out, which stops them all. Only a file the service failed to keep (a 5xx) is sent again by itself: a connection
 // lost may have kept it, and an import may have been queued, so those wait for the admin, who sees on the board
 // whether the file is there. A part that went up (the original beside a smaller copy) is not sent again.
@@ -59,24 +59,6 @@ export async function sendAll(files: Dropped[], sending: Sending, done: Readonly
   const todo = files.filter((d) => !done.has(d.id) && place(d));
   for (const d of todo) report(d.id, { state: "waiting" });
 
-  // A new bucket is made once, before the first of its files; a bucket made already (an earlier try) is fine.
-  const made = new Map<string, Promise<void>>();
-  const make = (p: Place) => {
-    let m = made.get(p.id);
-    if (!m) {
-      m = sending.client
-        .post("/db/{workspace}", { params: { path: { workspace: p.workspace } }, body: { name: p.name, bucket: true } })
-        .then(
-          () => undefined,
-          (e: unknown) => {
-            if (!(e instanceof ApiError && e.status === 409)) throw e;
-          },
-        );
-      made.set(p.id, m);
-    }
-    return m;
-  };
-
   let signedOut = false;
   const queue = [...todo];
   const worker = async () => {
@@ -87,7 +69,7 @@ export async function sendAll(files: Dropped[], sending: Sending, done: Readonly
       }
       try {
         const p = place(d)!;
-        const { note, file_id } = await one(d, p, sending, make);
+        const { note, file_id } = await one(d, p, sending);
         report(d.id, { state: "done", note, at: { workspace: p.workspace, name: p.name, file_id } });
       } catch (e) {
         if (e instanceof AuthError) signedOut = true;
@@ -99,7 +81,7 @@ export async function sendAll(files: Dropped[], sending: Sending, done: Readonly
 }
 
 /** One file to its place: what it came to, in a few words, and the file in its bucket (the version, over its original). */
-async function one(d: Dropped, p: Place, sending: Sending, make: (p: Place) => Promise<void>): Promise<{ note: string; file_id: string | null }> {
+async function one(d: Dropped, p: Place, sending: Sending): Promise<{ note: string; file_id: string | null }> {
   const { client, report, signal } = sending;
   const pause = sending.pause ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const tried = async <T>(go: () => Promise<T>): Promise<T> => {
@@ -127,7 +109,6 @@ async function one(d: Dropped, p: Place, sending: Sending, make: (p: Place) => P
     return { note: await followed(task.id, p, sending, pause), file_id: null };
   }
 
-  if (p.kind === "new-bucket") await make(p);
   const path = { workspace: p.workspace, bucket: p.name };
   const parts = sending.parts.get(d.id) ?? new Set<Part>();
   sending.parts.set(d.id, parts);

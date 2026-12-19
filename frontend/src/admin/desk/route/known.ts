@@ -5,17 +5,10 @@ import { useMemo, useRef } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ApiError, useApi, type ApiClient } from "../../../shared/api";
 import type { Dropped } from "../read/sniff";
-import { bucketOf, importable, type Known } from "./rules";
+import { importable, routeOf, type Known } from "./rules";
 
-/** What the board holds that the rules read: the files, where the admin put them, the buckets made on it. */
-export interface Board {
-  files: Dropped[];
-  chosen: ReadonlyMap<string, string>;
-  made: string[];
-}
-
-/** ``sent``: the files already sent, which are not looked for (they would be found where they were just sent). */
-export function useKnown({ files, chosen, made }: Board, sent: ReadonlySet<string>): { known: Known; loaded: boolean; error: string | null; retry(): void } {
+/** ``files``: the cards that could go somewhere; ``chosen``: where the admin put them. ``sent``: those already sent, which are not looked for (they would be found where they were just sent). */
+export function useKnown(files: Dropped[], chosen: ReadonlyMap<string, string>, sent: ReadonlySet<string>): { known: Known; loaded: boolean; error: string | null; retry(): void } {
   const client = useApi();
   const listing = client.useQuery("get", "/db", { params: { query: { _limit: 100 } } });
   const workspaces = useMemo(() => (listing.data?.workspaces ?? []).filter((w) => !w.managed), [listing.data]);
@@ -34,11 +27,11 @@ export function useKnown({ files, chosen, made }: Board, sent: ReadonlySet<strin
   }, [readsKey]);
 
   const base: Known = useMemo(
-    () => ({ here: {}, workspaces, fields, files: new Map(), made }),
-    [workspaces, fields, made],
+    () => ({ here: {}, workspaces, fields, files: new Map() }),
+    [workspaces, fields],
   );
 
-  // Each file looked for, by its hash, in the bucket the rules pick and in the one the admin put it in: one read of
+  // Each file looked for, by its hash, in the bucket it goes to, or the one suggested for it: one read of
   // SQL per bucket for all its files, not a request per file.
   // Asked once the files are all read: each one read would otherwise ask the bucket again with one hash more.
   const fresh = useMemo(() => lookupsOf(files, base, chosen, sent), [files, chosen, base, sent]);
@@ -72,18 +65,16 @@ export interface Lookup {
   hashes: string[];
 }
 
-/** What to look for where: each file whose hash is read and that is not sent, in its rules' bucket and its chosen one. */
+/** What to look for where: each file whose hash is read and that is not sent, in the bucket it goes to or could. */
 export function lookupsOf(files: Dropped[], known: Known, chosen: ReadonlyMap<string, string>, sent: ReadonlySet<string>): Lookup[] {
   const by = new Map<string, Set<string>>();
   for (const d of files) {
     if (!d.sha256 || sent.has(d.id)) continue;
-    const picked = chosen.get(d.id);
-    for (const id of [bucketOf(d, known)?.id, picked]) {
-      if (!id?.startsWith("bucket:")) continue;
-      const key = id.slice("bucket:".length);
-      if (!by.has(key)) by.set(key, new Set());
-      by.get(key)!.add(d.sha256);
-    }
+    const { place, suggested } = routeOf(d, known, chosen.get(d.id));
+    const id = place ?? suggested;
+    if (!id?.startsWith("bucket:")) continue;
+    const key = id.slice("bucket:".length);
+    by.set(key, (by.get(key) ?? new Set()).add(d.sha256));
   }
   return [...by].map(([key, hashes]) => {
     const [workspace, bucket] = key.split("/");

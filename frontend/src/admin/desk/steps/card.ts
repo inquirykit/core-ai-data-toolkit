@@ -1,7 +1,6 @@
 // The card a step makes, before the step has run: it stands beside its sources, with what it will hold still to come;
 // and cards made again beside themselves.
 import { kindByName, type Dropped } from "../read/sniff";
-import { NOWHERE } from "../route/rules";
 import { extOf, MOST_NAME, stemOf } from "../send/names";
 import { cardOf, cardsOf, type Action, type At, type Making, type Session } from "../session";
 import { stepOf, type StepType } from "./steps";
@@ -18,7 +17,7 @@ function free(s: Session, name: string): string {
   return to;
 }
 
-/** What puts a step's card on the desk: it stays there until the admin gives it a place. ``named``: the card it is
+/** What puts a step's card on the desk. ``named``: the card it is
  * named for. */
 export function cardActions(s: Session, id: string, step: StepType, making: Making, at: At, named = making.sources[0]): Action[] {
   const of = cardOf(s, named);
@@ -28,10 +27,7 @@ export function cardActions(s: Session, id: string, step: StepType, making: Maki
   if (typeof step.gives === "string") return [{ type: "write", card: { id, kind: "text", name, text: "" }, at, making }];
   const { ext, type } = step.gives;
   const file: Dropped = { id, file: new File([], name, { type }), name, size: 0, told: "extension", facts: [], ready: true, away: "gone", ...kindByName(`x.${ext}`, type) };
-  return [
-    { type: "add", files: [file], at: [at], making },
-    { type: "choose", ids: [id], place: NOWHERE },
-  ];
+  return [{ type: "add", files: [file], at: [at], making }];
 }
 
 /** Whether a card can be made again: a text, or one a step makes. A file dropped is the one it is. */

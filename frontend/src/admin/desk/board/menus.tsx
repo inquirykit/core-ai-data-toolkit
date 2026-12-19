@@ -12,7 +12,7 @@ import { OFFERED, SAYS, settingWords, versionName, type Squeezable } from "../sh
 import { inputOf } from "../steps/inputs";
 import { stepsFor, together } from "../steps/steps";
 
-const KIND_WORD: Record<PlaceKind, string> = { bucket: "", "new-bucket": "new", table: "its rows", "new-table": "its rows, new" };
+const KIND_WORD: Record<PlaceKind, string> = { bucket: "", table: "its rows", "new-table": "its rows, new" };
 
 function Menu({ trigger, label, children, align = "start" }: { trigger: ReactNode; label: string; children: ReactNode; align?: "start" | "end" }) {
   return (

@@ -4726,7 +4726,6 @@
             "enum": [
               "bucket",
               "table",
-              "new-bucket",
               "new-table"
             ],
             "title": "Kind",

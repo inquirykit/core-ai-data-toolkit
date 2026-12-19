@@ -30,7 +30,7 @@ class DeskTarget(NoExtra):
     """Where a card goes when it is sent."""
     workspace: str = Field(..., min_length=1, max_length=128)
     name: str = Field(..., min_length=1, max_length=128, description="The bucket or the table")
-    kind: Literal["bucket", "table", "new-bucket", "new-table"] = Field(
+    kind: Literal["bucket", "table", "new-table"] = Field(
         "bucket", description="A table takes a file's rows; a new one is made by the first file sent to it")
 
 

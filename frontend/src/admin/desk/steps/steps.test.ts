@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { NOWHERE } from "../route/rules";
 import { EMPTY, session, type Making } from "../session";
 import { cardActions, copyable, copyActions } from "./card";
 import { runOrder } from "./order";
@@ -102,6 +101,6 @@ describe("the card a step makes", () => {
     expect(put("summarize").texts[1]).toMatchObject({ id: "n", name: "dunes summary.txt", text: "" });
     const image = put("image");
     expect(image.files[0]).toMatchObject({ name: "dunes image.png", group: "image", kind: "PNG image", away: "gone" });
-    expect([image.making.get("n")?.sources, image.chosen.get("n")]).toEqual([["t"], NOWHERE]);
+    expect([image.making.get("n")?.sources, image.chosen.has("n")]).toEqual([["t"], false]);
   });
 });

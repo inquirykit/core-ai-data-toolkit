@@ -136,9 +136,9 @@ describe("what is made from what", () => {
 });
 
 describe("where cards go", () => {
-  it("keeps the admin's place until it is given back to the rules, and unsends a card that moves", () => {
-    const s = run(add("a", "b"), { type: "choose", ids: ["a", "b"], place: "bucket:w/x" }, { type: "sent", id: "a", sent: DONE }, { type: "choose", ids: ["b"], place: null });
-    expect([[...s.chosen], s.sent.has("a")]).toEqual([[["a", "bucket:w/x"]], true]);
+  it("keeps the admin's place, and unsends a card that moves", () => {
+    const s = run(add("a", "b"), { type: "choose", ids: ["a", "b"], place: "bucket:w/x" }, { type: "sent", id: "a", sent: DONE }, { type: "choose", ids: ["b"], place: "nowhere" });
+    expect([[...s.chosen], s.sent.has("a")]).toEqual([[["a", "bucket:w/x"], ["b", "nowhere"]], true]);
     expect(session(s, { type: "choose", ids: ["a"], place: "bucket:w/y" }).sent.has("a")).toBe(false);
   });
 
@@ -149,9 +149,4 @@ describe("where cards go", () => {
     expect([moved.chosen.get("a"), moved.sent.has("a")]).toEqual(["bucket:w/x", true]);
   });
 
-  it("keeps the buckets made on the desk, each once, with the cards sent there", () => {
-    const s = run(add("a", "b"), { type: "made", place: "bucket:default/scans", ids: ["a"] }, { type: "made", place: "bucket:default/scans", ids: ["b"] });
-    expect(s.made).toEqual(["bucket:default/scans"]);
-    expect([...s.chosen.keys()]).toEqual(["a", "b"]);
-  });
 });

@@ -2,8 +2,9 @@
 // many wait for it; a few at a time, as the service answers one model's requests in its own order anyway. What a step
 // makes goes to its card, and a failure is said on it.
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject } from "react";
+import { toast } from "sonner";
 import { useApi } from "../../../shared/api";
-import { settingsOf, type Action, type Session } from "../session";
+import { goingUp, settingsOf, type Action, type Session } from "../session";
 import type { Squeezed } from "../shrink/targets";
 import { inputOf } from "../steps/inputs";
 import { runOrder } from "../steps/order";
@@ -13,6 +14,11 @@ import { limited } from "./limited";
 
 const AT_ONCE = 3;
 const WAIT_MS = 200;
+
+/** Until the service has said its own (GET /tasks). */
+const LIMITS = { max_generation_length: 512, max_input_chars: 20_000, max_audio_bytes: 25 * 1024 * 1024 };
+/** How long what a step wrote over can be put back. */
+const BACK_MS = 20_000;
 
 const aborted = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
@@ -25,9 +31,8 @@ export function useSteps(
   const api = useApi();
   // So the traces tell these requests from others.
   const client = useMemo(() => api.with({ "X-Trace-Tag": "desk" }), [api]);
-  const limits = client.useQuery("get", "/playground/limits", undefined, { staleTime: Infinity });
-  const most = useRef(512);
-  most.current = limits.data?.max_generation_length ?? most.current;
+  const limits = useRef(LIMITS);
+  limits.current = client.useQuery("get", "/tasks", undefined, { staleTime: Infinity }).data?.limits ?? limits.current;
   const limit = useMemo(() => limited(AT_ONCE), []);
   const running = useRef(new Map<string, { done: Promise<boolean>; ctrl: AbortController }>());
   useEffect(() => {
@@ -79,10 +84,20 @@ export function useSteps(
             was = m.stale;
             dispatch({ type: "run", id, run: { state: "running" }, stale: false });
             const sources = await Promise.all(m.sources.map((s) => source(s, ctrl.signal)));
-            return step.run({ client, id, sources, model: m.step.model, prompt: m.step.prompt, mostTokens: most.current, signal: ctrl.signal });
+            return step.run({ client, id, sources, model: m.step.model, prompt: m.step.prompt, limits: limits.current, signal: ctrl.signal });
           });
-          if ("text" in result) dispatch({ type: "text", id, text: result.text });
+          // What cannot be had again by running it: words changed by hand, and an image, as no two are the same.
+          const text = latest.current.texts.find((t) => t.id === id);
+          const file = latest.current.files.find((f) => f.id === id);
+          const back = latest.current.making.get(id)?.edited ? () => dispatch({ type: "text", id, text: text!.text }) : file && !file.away && (() => void put(id, file.file));
+          const putBack = async () => {
+            await (back as () => unknown)();
+            // As far from its sources as it was.
+            if (was) dispatch({ type: "run", id, run: null, stale: true });
+          };
+          if ("text" in result) dispatch({ type: "text", id, text: result.text, made: true });
           else await put(id, result.file);
+          if (back) toast(`${(text ?? file)!.name} was made again`, { description: text ? "What you had changed in it was written over" : undefined, duration: BACK_MS, action: { label: "Put back", onClick: () => void putBack() } });
           dispatch({ type: "run", id, run: result.note ? { state: "done", note: result.note } : null });
           return true;
         } catch (e) {
@@ -105,6 +120,11 @@ export function useSteps(
         for (const card of runOrder(latest.current.making, id, (card) => running.current.has(card))) {
           // One that was running when this was asked for may be done by now: it is not run twice.
           if (card !== id && !latest.current.making.get(card)?.stale && !running.current.has(card)) continue;
+          // Nor is one written over while it goes up: it would say it is sent over what it no longer holds.
+          if (goingUp(latest.current.sent.get(card))) {
+            dispatch({ type: "run", id, run: { state: "failed", why: card === id ? "It is being sent: run it once it is there" : "A card it is made from is being sent: run it once that is there" } });
+            return;
+          }
           if (await one(card)) continue;
           if (card !== id) dispatch({ type: "run", id, run: { state: "failed", why: "A card it is made from did not run" } });
           return;

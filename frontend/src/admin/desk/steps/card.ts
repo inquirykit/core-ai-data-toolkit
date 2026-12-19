@@ -1,19 +1,45 @@
-// The card a step makes, before the step has run: it stands beside its sources, with what it will hold still to come.
+// The card a step makes, before the step has run: it stands beside its sources, with what it will hold still to come;
+// and cards made again beside themselves.
 import { kindByName, type Dropped } from "../read/sniff";
 import { NOWHERE } from "../route/rules";
-import { stemOf } from "../send/names";
-import { cardOf, type Action, type At, type Making, type Session } from "../session";
-import type { StepType } from "./steps";
+import { extOf, stemOf } from "../send/names";
+import { cardOf, cardsOf, type Action, type At, type Making, type Session } from "../session";
+import { stepOf, type StepType } from "./steps";
+
+/** ``name``, numbered when a card of the desk has it: "scan answer 2.txt". */
+function free(s: Session, name: string): string {
+  const taken = new Set(cardsOf(s).map((c) => c.name));
+  const ext = extOf(name);
+  // The copy of a numbered one is the next of the same, where its first is there too: "report 2024" keeps its year.
+  const first = stemOf(name).replace(/ \d+$/, "");
+  const stem = taken.has(first + ext) ? first : stemOf(name);
+  let to = name;
+  for (let n = 2; taken.has(to); n++) to = `${stem} ${n}${ext}`;
+  return to;
+}
 
 /** What puts a step's card on the desk: it stays there until the admin gives it a place. */
 export function cardActions(s: Session, id: string, step: StepType, making: Making, at: At): Action[] {
   const of = cardOf(s, making.sources[0]);
-  const name = `${of ? stemOf(of.name) : "Desk"} ${step.made.toLowerCase()}`.slice(0, 240);
-  if (step.gives === "text") return [{ type: "write", card: { id, kind: "text", name: `${name}.txt`, text: "" }, at, making }];
+  const stem = `${of ? stemOf(of.name) : "Desk"} ${step.made.toLowerCase()}`.slice(0, 240);
+  const name = free(s, `${stem}.${step.gives === "text" ? "txt" : step.gives.ext}`);
+  if (step.gives === "text") return [{ type: "write", card: { id, kind: "text", name, text: "" }, at, making }];
   const { ext, type } = step.gives;
-  const file: Dropped = { id, file: new File([], `${name}.${ext}`, { type }), name: `${name}.${ext}`, size: 0, told: "extension", facts: [], ready: true, away: "gone", ...kindByName(`x.${ext}`, type) };
+  const file: Dropped = { id, file: new File([], name, { type }), name, size: 0, told: "extension", facts: [], ready: true, away: "gone", ...kindByName(`x.${ext}`, type) };
   return [
     { type: "add", files: [file], at: [at], making },
     { type: "choose", ids: [id], place: NOWHERE },
   ];
+}
+
+/** Whether a card can be made again: a text, or one a step makes. A file dropped is the one it is. */
+export const copyable = (s: Session, id: string) => s.texts.some((t) => t.id === id) || Boolean(stepOf(s.making.get(id)?.step.action ?? ""));
+
+/** What puts a card like ``id`` on the desk as ``to``, made from the same cards. */
+export function copyActions(s: Session, id: string, to: string, at: At): Action[] {
+  const m = s.making.get(id);
+  const step = m && stepOf(m.step.action);
+  if (step) return cardActions(s, to, step, { step: m.step, sources: m.sources, stale: true }, at);
+  const t = s.texts.find((x) => x.id === id);
+  return t ? [{ type: "write", card: { ...t, id: to, name: t.kind === "note" ? t.name : free(s, t.name) }, at }] : [];
 }

@@ -32,8 +32,16 @@ describe("what it proposes", () => {
     expect(acts.make).not.toHaveBeenCalled();
     step.accept!(acts);
     target.accept!(acts);
-    expect(acts.make).toHaveBeenCalledWith(expect.objectContaining({ action: "read" }), ["x1"], { prompt: undefined });
+    expect(acts.make).toHaveBeenCalledWith(expect.objectContaining({ action: "read" }), ["x1"], { prompt: undefined, each: false });
     expect(acts.dispatch).toHaveBeenCalledWith({ type: "choose", ids: ["x1"], place: "bucket:crm/photos" });
+  });
+
+  it("makes a card from each of several when asked to", () => {
+    const acts = { make: vi.fn() } as unknown as Acts;
+    const [p] = proposals([call("run_step", { step: "summarize", cards: [1, 2], each: true })], board);
+    expect(p.says).toBe("Summarize, each on its own: scan.png, notes.txt");
+    p.accept!(acts);
+    expect(acts.make).toHaveBeenCalledWith(expect.anything(), ["x1", "x2"], { prompt: undefined, each: true });
   });
 
   it("refuses what cannot be done, saying why", () => {

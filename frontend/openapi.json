@@ -4756,6 +4756,12 @@
       "DeskText": {
         "additionalProperties": false,
         "properties": {
+          "edited": {
+            "default": false,
+            "description": "What its step wrote was changed by hand: only running that very card writes over it",
+            "title": "Edited",
+            "type": "boolean"
+          },
           "id": {
             "maxLength": 64,
             "minLength": 1,

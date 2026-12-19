@@ -26,8 +26,11 @@ export interface Acts {
   write(kind: "text" | "note", at?: At, text?: string): void;
   /** Takes cards off the desk, with a way back. */
   remove(ids: string[]): void;
-  /** Makes a step's card (one for each of ``ids``, or one for them all), and runs it when nothing is left to choose. */
-  make(step: StepType, ids: string[], how?: { prompt?: string; at?: At }): void;
+  /** Makes a step's card (one from all of ``ids`` when the step reads several, unless ``each``; else one from each), and
+   * runs it when nothing is left to choose. */
+  make(step: StepType, ids: string[], how?: { prompt?: string; at?: At; each?: boolean }): void;
+  /** Cards like these beside them: a text with its words, a step's card not run yet, to be asked otherwise. */
+  duplicate(ids: string[]): void;
   /** Runs a card's step, after those it is made from that are out of date. */
   run(id: string): void;
   stop(id: string): void;

@@ -1,7 +1,8 @@
 // How each step runs (steps.ts names these), over the routes any client of the service uses: /v1 for chats and
 // transcripts, /inference for the rest, /desks/text for a file's words. Media goes inline, so it is made fit for the
 // service here first: an image drawn at most 2,048 pixels wide in a format models read, sound as one low-rate channel.
-import type { ApiClient } from "../../../shared/api";
+import type { ApiClient, Schemas } from "../../../shared/api";
+import { fmtInt } from "../../../shared/format";
 import type { Dropped } from "../read/sniff";
 import { stemOf } from "../send/names";
 import { shrinkQueue } from "../shrink/queue";
@@ -23,8 +24,8 @@ export interface Running {
   sources: Source[];
   model: string;
   prompt: string;
-  /** The most tokens the service writes in one go (GET /playground/limits). */
-  mostTokens: number;
+  /** The most the service writes and reads in one go. */
+  limits: Pick<Schemas["TaskLimits"], "max_input_chars" | "max_generation_length" | "max_audio_bytes">;
   signal: AbortSignal;
 }
 
@@ -77,6 +78,22 @@ async function words(r: Running, s: Source): Promise<{ text: string; cut: boolea
 
 const CUT = "Only its first 200,000 characters";
 
+/** How much of each text is read when ``room`` characters are all there is: the short ones whole, the long ones alike. */
+export function shares(lengths: number[], room: number): number[] {
+  const out = lengths.map(() => 0);
+  const order = lengths.map((_, i) => i).sort((a, b) => lengths[a] - lengths[b]);
+  order.forEach((i, n) => {
+    out[i] = Math.min(lengths[i], Math.floor(room / (order.length - n)));
+    room -= out[i];
+  });
+  return out;
+}
+
+/** The start of ``text``, never half of a character. */
+const start = (text: string, most: number) => (text.length > most ? text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "") : text);
+
+const tooLong = (r: Running, of: string) => `Only the start of ${of} was read: the service takes ${fmtInt(r.limits.max_input_chars)} characters at once (MAX_INPUT_CHARS)`;
+
 export const wordsOf: Runner = async (r) => {
   const { text, cut } = await words(r, r.sources[0]);
   if (!text.trim()) throw new Error("There is no text in it: if it is a scan, put its pages on the desk as images and read those");
@@ -87,6 +104,7 @@ export const wordsOf: Runner = async (r) => {
 export const answer: Runner = async (r) => {
   const parts: Part[] = [{ type: "text", text: r.prompt }];
   let cut = false;
+  const said: { text: string; head: string; part: number }[] = [];
   for (const [n, s] of r.sources.entries()) {
     if (s.file?.d.group === "image") {
       const ready = await prepared(r, n, s.name, s.file.blob, { kind: "image", mime: "image/jpeg", quality: 0.9, maxSide: MOST_SIDE });
@@ -95,28 +113,39 @@ export const answer: Runner = async (r) => {
     }
     const read = await words(r, s);
     cut ||= read.cut;
-    parts.push({ type: "text", text: r.sources.length > 1 ? `${s.name}:\n${read.text}` : read.text });
+    said.push({ text: read.text, head: r.sources.length > 1 ? `${s.name}:\n` : "", part: parts.length });
+    parts.push({ type: "text", text: "" });
   }
+  // The service keeps the end of what is too long for it, which would lose what is asked: so it is made to fit here.
+  const room = r.limits.max_input_chars - r.prompt.length - said.reduce((n, s) => n + s.head.length + 2, 0);
+  if (said.length && room <= 0) throw new Error(`What it is asked leaves no room for the cards: the service takes ${fmtInt(r.limits.max_input_chars)} characters at once (MAX_INPUT_CHARS)`);
+  const most = shares(said.map((s) => s.text.length), room);
+  said.forEach((s, i) => (parts[s.part] = { type: "text", text: s.head + start(s.text, most[i]) }));
+  const long = said.some((s, i) => s.text.length > most[i]);
   // A text alone goes as a text: the models that take only words take no list of parts.
   const seen = parts.some((p) => p.type === "image_url");
   const content = seen ? parts : parts.map((p) => (p.type === "text" ? p.text : "")).join("\n\n");
   const reply = (await r.client.post("/v1/chat/completions", {
-    body: { model: r.model, messages: [{ role: "user", content: content as never }], temperature: 0, max_tokens: r.mostTokens },
+    body: { model: r.model, messages: [{ role: "user", content: content as never }], temperature: 0, max_tokens: r.limits.max_generation_length },
     signal: r.signal,
   })) as Reply;
   const choice = reply.choices[0];
   const text = (choice?.message.content ?? "").trim();
   if (!text) throw new Error("The model answered nothing");
-  const note = choice?.finish_reason === "length" ? `It stopped at ${r.mostTokens} tokens, the most the service writes (MAX_GENERATION_LENGTH)` : cut ? CUT : undefined;
-  return { text, note };
+  const notes = [
+    choice?.finish_reason === "length" && `It stopped at ${r.limits.max_generation_length} tokens, the most the service writes (MAX_GENERATION_LENGTH)`,
+    long ? tooLong(r, r.sources.length > 1 ? "the long cards" : "it") : cut && CUT,
+  ].filter(Boolean);
+  return { text, ...(notes.length && { note: notes.join(". ") }) };
 };
 
-/** The recordings the service reads as they are; the rest, and a video's sound, are made into one it does. */
+/** The recordings the service reads as they are, up to its limit; the rest, and a video's sound, are made into one it
+ * does. */
 const READ_AS_THEY_ARE = new Set(["WAV audio", "MP3 audio", "FLAC audio", "Ogg audio"]);
 
 export const transcript: Runner = async (r) => {
   const { d, blob } = r.sources[0].file!;
-  const asItIs = READ_AS_THEY_ARE.has(d.kind) && blob === d.file;
+  const asItIs = READ_AS_THEY_ARE.has(d.kind) && blob === d.file && blob.size <= r.limits.max_audio_bytes;
   const sound = asItIs ? d.file : await prepared(r, 0, d.file.name, blob, { kind: "audio", codec: "opus", bitrate: 32_000, channels: 1 });
   const body = new FormData();
   body.append("file", sound, sound.name);
@@ -128,15 +157,17 @@ export const transcript: Runner = async (r) => {
 };
 
 export const entities: Runner = async (r) => {
-  const { text } = await words(r, r.sources[0]);
+  const whole = (await words(r, r.sources[0])).text;
+  const text = start(whole, r.limits.max_input_chars);
+  const note = whole.length > text.length ? tooLong(r, "it") : undefined;
   const reply = (await r.client.post("/inference", { body: { model_id: r.model, task: "token-classification", input: { text } } as never, signal: r.signal })) as unknown as {
     result: { entities: { label: string; text: string }[] };
   };
   // Each once, under what it is.
   const by = new Map<string, Set<string>>();
   for (const e of reply.result.entities) by.set(e.label, (by.get(e.label) ?? new Set()).add(e.text));
-  if (!by.size) return { text: "Nothing was found in it." };
-  return { text: [...by].map(([label, texts]) => `${label}: ${[...texts].join(", ")}`).join("\n") };
+  if (!by.size) return { text: "Nothing was found in it.", note };
+  return { text: [...by].map(([label, texts]) => `${label}: ${[...texts].join(", ")}`).join("\n"), note };
 };
 
 export const image: Runner = async (r) => {

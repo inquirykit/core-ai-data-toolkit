@@ -1633,19 +1633,25 @@ until you send it or run a step on it. The left column lists your desks, with a 
 - **Steps.** The + at a card's right, or a line drawn from it to the empty board, offers what can be made from it on a card of its
   own: read the text in a picture (OCR), describe it, transcribe a recording, take out a document's words, summarize,
   ask a question, find names, or make an image from a text. Pick the model once; the next step of that kind starts with
-  it. The new card is joined to what it was made from. Change the source, or what is asked, and it says it is out of
-  date: press its arrow to run it again. Summarize and Ask read several cards at once: select them, or draw
-  more lines to the card. Making images needs an entry of the task `image-generation` on a model server that
+  it. The new card is joined to what it was made from, and says which model made it. Change the source, or what is
+  asked, and it says it is out of date: press its arrow to run it again. Words you corrected on a step's card are
+  yours: the steps after it read them as they are, and only running that very card writes over them (Put back, in the
+  message that follows, undoes it). With several cards selected, Summarize, Ask and Make an image offer
+  two ways: all together, on one card, or each on its own, a card from each. Draw more lines to a card to have it read
+  more. The panel sets the model and the question of all the selected cards of a step at once, and runs them.
+  Duplicate, in the panel, puts the same step beside it, not run yet: choose another model there to compare the two.
+  A text longer than the service takes (`MAX_INPUT_CHARS`) is read from its start, and the card says so. Making images needs an entry of the task `image-generation` on a model server that
   answers `/v1/images/generations`.
 - **Target.** Each card's Target is the bucket or table it goes to. One is suggested for a dropped file (the bucket or table whose page you were on, a
   bucket whose name fits, a table whose fields fit a CSV's columns), and the panel says why; a card a step made stays on the
   desk until you choose one. Select several cards (drag a box round them, or ⌘ click) to set the target of all
   of them at once. New bucket… asks for the workspace and the name.
-- **Send.** The button at the top sends every card that has a target and is not sent yet. Beside it, What sending does
+- **Send.** The button at the top sends every card that has a target and is not sent yet; a card a step is still making
+  waits until it is made. Beside it, What sending does
   lists the workflows whose Table read node reads a target bucket: tick one and it starts once the files are in.
 - **Notes** are for you: no step reads them and they are not sent.
 - **The chat** sees the cards' names, targets and texts, not the files themselves. Ask it about them, or ask it to do
-  something: each thing it proposes waits for Accept.
+  something: each thing it proposes waits for Accept. A model that sees (vision-language) answers, but proposes nothing.
 
 A file whose bytes are in its bucket already, or a second copy of one on the desk, is marked. A JPEG photo whose EXIF says
 where it was taken (shown in its panel) goes up without it, unless you untick Leave out where photos were taken. Click a

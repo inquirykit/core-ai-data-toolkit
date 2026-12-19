@@ -9,7 +9,7 @@ const add = (...ids: string[]): Action => ({ type: "add", files: ids.map(file), 
 const from = (...sources: string[]): Making => ({ step: { action: "read", model: "m", prompt: "" }, sources, stale: true });
 const text = (id: string, making?: Making): Action => ({ type: "write", card: { id, kind: "text", name: `${id}.txt`, text: "" }, at: { x: 0, y: 400 }, making });
 /** A step's run, from reading its sources to its words. */
-const made = (id: string, words: string): Action[] => [{ type: "run", id, run: { state: "running" }, stale: false }, { type: "text", id, text: words }, { type: "run", id, run: null }];
+const made = (id: string, words: string): Action[] => [{ type: "run", id, run: { state: "running" }, stale: false }, { type: "text", id, text: words, made: true }, { type: "run", id, run: null }];
 const DONE = { state: "done" as const, note: "Sent", at: { workspace: "w", name: "x", file_id: "f" } };
 
 describe("the cards of a desk", () => {
@@ -101,8 +101,22 @@ describe("what is made from what", () => {
   it("leaves a card out of date when a source changed while its step ran, or when the step failed", () => {
     const running = session(chain, { type: "run", id: "u", run: { state: "running" }, stale: false });
     const edited = session(running, { type: "text", id: "t", text: "other" });
-    expect(session(edited, { type: "text", id: "u", text: "of the old words" }).making.get("u")?.stale).toBe(true);
+    expect(session(edited, { type: "text", id: "u", text: "of the old words", made: true }).making.get("u")?.stale).toBe(true);
     expect(session(running, { type: "run", id: "u", run: { state: "failed", why: "no" }, stale: true }).making.get("u")?.stale).toBe(true);
+  });
+
+  it("knows what was changed by hand of what a step wrote, until the step writes it anew or it is emptied", () => {
+    const edited = (...actions: Action[]) => Boolean(actions.reduce(session, chain).making.get("t")?.edited);
+    const mine: Action = { type: "text", id: "t", text: "mine" };
+    expect([edited(), edited(mine), edited(mine, { type: "text", id: "t", text: "" })]).toEqual([false, true, false]);
+    expect(edited(mine, { type: "text", id: "t", text: "new", made: true })).toBe(false);
+    // The step wrote the very same words.
+    expect(edited(mine, { type: "text", id: "t", text: "mine", made: true })).toBe(false);
+  });
+
+  it("sets the step of several cards at once", () => {
+    const s = session(chain, { type: "step", ids: ["t", "u"], step: { model: "other" } });
+    expect([...s.making.values()].map((m) => [m.step.model, m.step.action, m.stale])).toEqual([["other", "read", true], ["other", "read", true]]);
   });
 
   it("names a file a step made for what it is", () => {

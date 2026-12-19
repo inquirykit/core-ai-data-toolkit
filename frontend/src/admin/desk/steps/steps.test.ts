@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NOWHERE } from "../route/rules";
 import { EMPTY, session, type Making } from "../session";
-import { cardActions } from "./card";
+import { cardActions, copyable, copyActions } from "./card";
 import { runOrder } from "./order";
 import { missing, stepOf, STEPS, stepsFor } from "./steps";
 
@@ -43,6 +43,38 @@ describe("the order to run in", () => {
     expect(runOrder(making, "c")).toEqual(["c"]);
     // One still running is up to date already, and is waited for.
     expect(runOrder(new Map([["b", card(false, "a")], ["d", card(true, "b")]]), "d", (id) => id === "b")).toEqual(["b", "d"]);
+  });
+});
+
+describe("what was changed by hand", () => {
+  it("is read as it is by what is made from it, and written over only when it is run itself", () => {
+    const step = { action: "ask", model: "", prompt: "" };
+    const making = new Map<string, Making>([["ocr", { step, stale: true, sources: ["scan"], edited: true }], ["sum", { step, stale: true, sources: ["ocr"] }]]);
+    expect(runOrder(making, "sum")).toEqual(["sum"]);
+    expect(runOrder(making, "ocr")).toEqual(["ocr"]);
+    expect(runOrder(making, "sum", (id) => id === "ocr")).toEqual(["ocr", "sum"]);
+  });
+});
+
+describe("a card duplicated", () => {
+  const making = { step: { action: "ask", model: "m", prompt: "When?" }, sources: ["t"], stale: false };
+  const s = [
+    { type: "write" as const, card: { id: "t", kind: "text" as const, name: "report 2024.txt", text: "warm light" }, at: { x: 0, y: 0 } },
+    { type: "write" as const, card: { id: "a", kind: "text" as const, name: "report answer.txt", text: "In May" }, at: { x: 400, y: 0 }, making },
+  ].reduce(session, EMPTY);
+  const copy = (from: string, to: string, of = s) => copyActions(of, from, to, { x: 0, y: 400 }).reduce(session, of);
+
+  it("asks the same of the same cards, not run yet, under a name of its own", () => {
+    const two = copy("a", "b");
+    expect(two.making.get("b")).toEqual({ ...making, stale: true });
+    expect(two.texts[2]).toMatchObject({ name: "report 2024 answer.txt", text: "" });
+    expect(copy("b", "c", two).texts[3].name).toBe("report 2024 answer 2.txt");
+    expect(copy("c", "d", copy("b", "c", two)).texts[4].name).toBe("report 2024 answer 3.txt");
+  });
+
+  it("has a text's words, and is none of a file dropped", () => {
+    expect(copy("t", "u").texts[2]).toMatchObject({ name: "report 2024 2.txt", text: "warm light" });
+    expect([copyable(s, "t"), copyable(s, "a"), copyable(s, "scan")]).toEqual([true, true, false]);
   });
 });
 

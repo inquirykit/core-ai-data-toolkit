@@ -15,7 +15,7 @@ import { ModelPicker } from "../../playground/ModelPicker";
 import { useActs, useDesk } from "../context";
 import type { Reply } from "../steps/run";
 import { modelFor, rememberModel } from "../steps/inputs";
-import { deskInWords, proposals, SYSTEM, TOOLS, type Proposal } from "./tools";
+import { deskInWords, proposals, system, TOOLS, type Proposal } from "./tools";
 
 interface Turn {
   role: "user" | "assistant";
@@ -62,7 +62,9 @@ function Talk({ start }: { start: Turn[] }) {
   const [failed, setFailed] = useState<string | null>(null);
   const ctrl = useRef<AbortController | null>(null);
   const foot = useRef<HTMLDivElement>(null);
-  const model = link.model || modelFor(CHAT_TASKS, catalog);
+  // One that writes before one that sees, which was last used to read a scan perhaps: only the first can propose.
+  const model = link.model || (CHAT_TASKS.map((t) => modelFor([t], catalog)).find(Boolean) ?? "");
+  const proposes = !catalog.find((c) => c.task === "vision-language")?.models.some((m) => m.id === model);
   const most = client.useQuery("get", "/playground/limits", undefined, { staleTime: Infinity }).data?.max_generation_length ?? 512;
   // In braces: a browser may answer scrollIntoView with a promise, which React would take for the effect's cleanup.
   useEffect(() => {
@@ -99,8 +101,8 @@ function Talk({ start }: { start: Turn[] }) {
         const reply = await client.with({ "X-Trace-Tag": "desk" }).post("/v1/chat/completions", {
           body: {
             model: asked,
-            messages: [{ role: "system", content: `${SYSTEM}\n\n${deskInWords(desk)}` }, ...log.map(({ role, content }) => ({ role, content }))],
-            tools: TOOLS,
+            messages: [{ role: "system", content: `${system(proposes)}\n\n${deskInWords(desk)}` }, ...log.map(({ role, content }) => ({ role, content }))],
+            ...(proposes && { tools: TOOLS }),
             temperature: 0.3,
             max_tokens: most,
           },
@@ -234,6 +236,7 @@ function Talk({ start }: { start: Turn[] }) {
             setChat({ ...link, model: e.id });
           }}
         />
+        {model && !proposes && <p className="px-1 text-[11px] text-muted-foreground">This model answers only. Choose a text model to have things proposed.</p>}
       </form>
     </section>
   );

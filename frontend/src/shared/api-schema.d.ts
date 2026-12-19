@@ -5883,6 +5883,12 @@ export interface components {
         };
         /** DeskText */
         DeskText: {
+            /**
+             * Edited
+             * @description What its step wrote was changed by hand: only running that very card writes over it
+             * @default false
+             */
+            edited?: boolean;
             /** Id */
             id: string;
             /**

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Check, FolderPlus, Minus } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { fmtInt } from "../../../shared/format";
 import { useActs, useDesk } from "../context";
 import type { Dropped } from "../read/sniff";
 import { choices, NOWHERE, type Place, type PlaceKind } from "../route/rules";
@@ -65,19 +66,25 @@ export const TargetMenu = ({ ids, trigger }: { ids: string[]; trigger: ReactNode
   </Menu>
 );
 
-/** The steps that take every one of ``ids``, each with what it does. */
+/** The steps that take every one of ``ids``, each with what it does; one that reads several, also card by card. */
 export function StepItems({ ids, at }: { ids: string[]; at?: { x: number; y: number } }) {
   const { session } = useDesk();
   const { make } = useActs();
   const inputs = ids.map((id) => inputOf(session, id));
   const steps = inputs.includes(null) ? [] : stepsFor(inputs.filter((i) => i !== null));
   if (!steps.length) return <p className="px-2 py-1.5 text-sm text-muted-foreground">{ids.length > 1 ? "Nothing takes all of these together" : "Nothing can be made from this kind of card yet"}</p>;
-  return steps.map((s) => (
-    <DropdownMenuItem key={s.action} className="grid gap-0.5" onSelect={() => make(s, ids, { at })}>
-      <span>{s.label}</span>
-      <span className="text-xs text-muted-foreground">{s.says}</span>
-    </DropdownMenuItem>
-  ));
+  const many = ids.length > 1;
+  return steps
+    .flatMap((s) => (many && s.joins ? [{ s, each: false, how: ", all together" }, { s, each: true, how: ", each on its own" }] : [{ s, each: true, how: "" }]))
+    .map(({ s, each, how }) => (
+      <DropdownMenuItem key={s.action + how} className="grid gap-0.5" onSelect={() => make(s, ids, { at, each })}>
+        <span>
+          {s.label}
+          {how}
+        </span>
+        <span className="text-xs text-muted-foreground">{!many ? s.says : each ? `${fmtInt(ids.length)} cards, one from each` : "One card from them all"}</span>
+      </DropdownMenuItem>
+    ));
 }
 
 export const StepMenu = ({ ids, trigger }: { ids: string[]; trigger: ReactNode }) => (

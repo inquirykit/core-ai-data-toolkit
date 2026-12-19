@@ -2,7 +2,7 @@
 // is; the step that makes a card, with its model and what it is asked; what can be made from what is selected; and, for
 // several, what can be done with them all at once.
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ChevronDown, Copy, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtBytes, plural } from "../../../shared/format";
@@ -18,7 +18,8 @@ import { Details } from "./details";
 import { FieldsFor } from "./fields";
 import { NameField, RenameMany } from "./rename";
 import { LeaveOutWhere } from "./sizes";
-import { StepPart } from "./step";
+import { StepParts } from "./step";
+import { copyable } from "../steps/card";
 
 type Tab = "card" | "version" | "details";
 
@@ -65,11 +66,12 @@ function OneFile({ d, tab, onTab }: { d: Dropped; tab: Tab; onTab(t: Tab): void 
       <Scroll>
         {open === "card" && (
           <>
-            <StepPart id={d.id} />
+            <StepParts ids={[d.id]} />
             <Where d={d} />
             <MakeFrom ids={[d.id]} />
             {place?.kind.endsWith("bucket") && session.sent.get(d.id)?.state !== "done" && <FieldsFor items={[d]} />}
             <LeaveOutWhere items={[d]} />
+            <Duplicate ids={[d.id]} />
             <Remove ids={[d.id]} />
           </>
         )}
@@ -90,11 +92,12 @@ function OneText({ t }: { t: TextCard }) {
           <p className="text-xs text-muted-foreground">For you alone: a note is not sent, and no step reads it.</p>
         ) : (
           <>
-            <StepPart id={t.id} />
+            <StepParts ids={[t.id]} />
             <Where d={d} />
             <MakeFrom ids={[t.id]} />
           </>
         )}
+        <Duplicate ids={[t.id]} />
         <Remove ids={[t.id]} />
       </Scroll>
     </>
@@ -155,6 +158,18 @@ function MakeFrom({ ids }: { ids: string[] }) {
   );
 }
 
+/** Cards like these: a step's, to ask another model or something else, with what it made before still there. */
+function Duplicate({ ids }: { ids: string[] }) {
+  const { session, duplicate } = useDesk();
+  const some = ids.filter((id) => copyable(session, id));
+  if (!some.length) return null;
+  return (
+    <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => duplicate(some)}>
+      <Copy aria-hidden="true" /> Duplicate{some.length > 1 ? ` ${some.length} cards` : ""}
+    </Button>
+  );
+}
+
 function Remove({ ids }: { ids: string[] }) {
   const { remove, sending } = useDesk();
   return (
@@ -164,7 +179,7 @@ function Remove({ ids }: { ids: string[] }) {
   );
 }
 
-/** Several cards: where they all go, a version for each kind of them, their names and fields. */
+/** Several cards: the steps that make them, where they all go, a version for each kind of them, their names and fields. */
 function Many({ files, texts }: { files: Dropped[]; texts: TextCard[] }) {
   const { plan, sending, dispatch } = useDesk();
   const cards = texts.filter((t) => t.kind === "text");
@@ -181,6 +196,7 @@ function Many({ files, texts }: { files: Dropped[]; texts: TextCard[] }) {
         {files.length > 0 && <p className="text-xs text-muted-foreground">{fmtBytes(files.reduce((n, d) => n + d.size, 0))} of files</p>}
       </header>
       <Scroll>
+        <StepParts ids={ids} />
         {ids.length > 0 && (
           <Part title="Send them all to">
             <TargetMenu
@@ -215,6 +231,7 @@ function Many({ files, texts }: { files: Dropped[]; texts: TextCard[] }) {
         {files.length > 1 && <RenameMany items={files} />}
         {toBuckets.length > 0 && <FieldsFor items={toBuckets} />}
         <LeaveOutWhere items={files} />
+        <Duplicate ids={all} />
         <Remove ids={all} />
       </Scroll>
     </>

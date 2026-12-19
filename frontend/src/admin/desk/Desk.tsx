@@ -7,7 +7,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useApi } from "../../shared/api";
 import { fmtInt, plural } from "../../shared/format";
 import { Board, type BoardView } from "./board/Board";
-import { beside, near, spread } from "./board/layout";
+import { beside, near, spread, under } from "./board/layout";
 import { Chat } from "./chat/Chat";
 import { ActsContext, DeskContext, type Acts, type Ask, type ChatLink, type Desk as OpenDesk } from "./context";
 import { Header } from "./Header";
@@ -18,11 +18,11 @@ import { newId, type Dropped } from "./read/sniff";
 import { useKnown } from "./route/known";
 import { plan as makePlan } from "./route/rules";
 import { senders } from "./send/senders";
-import { goingUp, MOST_CARDS, MOST_SOURCES, settingsOf } from "./session";
+import { MOST_CARDS, MOST_SOURCES, settingsOf } from "./session";
 import { useShrink } from "./shrink/queue";
 import { readDefaults, writeDefaults, type Defaults } from "./shrink/targets";
 import { fromSpec, toSpec, type DeskInfo } from "./spec";
-import { cardActions } from "./steps/card";
+import { cardActions, copyable, copyActions } from "./steps/card";
 import { inputOf, modelFor } from "./steps/inputs";
 import { missing } from "./steps/steps";
 import { useFiles } from "./work/useFiles";
@@ -102,8 +102,7 @@ export function Desk({ desk, chatAt }: Props) {
       select,
       ask: setAsking,
       fetchSent: (id) => void fetchSent(id),
-      // Not while the card goes up: it would say it is sent over what it no longer holds.
-      run: (id) => void (goingUp(latest.current.sent.get(id)) || run(id)),
+      run,
       stop,
       add: async (list, how = {}) => {
         await add(list, (dropped) => spread(dropped, latest.current, how.at ?? view.current.at()), how);
@@ -125,8 +124,9 @@ export function Desk({ desk, chatAt }: Props) {
         // A proposal of the chat may come after its cards were taken off.
         const ids = asked.filter((id) => latest.current.at.has(id));
         if (!ids.length) return void toast.warning("The cards it is made from are not on the desk any more");
-        if (step.joins && ids.length > MOST_SOURCES) return void toast.warning(`A step reads at most ${MOST_SOURCES} cards together`);
-        const each = step.joins ? [ids] : ids.map((id) => [id]);
+        const joined = step.joins && !how.each;
+        if (joined && ids.length > MOST_SOURCES) return void toast.warning(`A step reads at most ${MOST_SOURCES} cards together`);
+        const each = joined ? [ids] : ids.map((id) => [id]);
         if (!room(each.length)) return;
         const cards = each.map((sources, i) => {
           const s = latest.current;
@@ -142,6 +142,22 @@ export function Desk({ desk, chatAt }: Props) {
         });
         select(cards);
         view.current.reveal(latest.current.at.get(cards[0])!);
+      },
+      duplicate: (asked) => {
+        const ids = asked.filter((id) => copyable(latest.current, id));
+        if (!ids.length || !room(ids.length)) return;
+        const to = new Map(ids.map((id) => [id, newId()]));
+        for (const [id, copy] of to) copyActions(latest.current, id, copy, under(id, latest.current)).forEach(dispatch);
+        // The copies of a chain are made from each other: joined once all are there.
+        for (const [id, copy] of to) {
+          for (const source of latest.current.making.get(id)?.sources ?? []) {
+            if (!to.has(source)) continue;
+            dispatch({ type: "link", from: source, to: copy, off: true });
+            dispatch({ type: "link", from: to.get(source)!, to: copy });
+          }
+        }
+        select([...to.values()]);
+        view.current.reveal(latest.current.at.get(to.get(ids[0])!)!);
       },
     }),
     [dispatch, select, room, add, fetchSent, run, stop, latest],

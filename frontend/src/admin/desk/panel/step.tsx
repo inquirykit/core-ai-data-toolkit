@@ -1,59 +1,99 @@
-// The step that makes a card, in its panel: the cards it reads, the model that does it, what it is asked, and running it.
+// The step that makes a card, in its panel: the cards it reads, the model that does it, what it is asked, and running
+// it; for several cards, all at once.
 import { useState } from "react";
 import { Play, RotateCw, Sparkles, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ModelPicker } from "../../playground/ModelPicker";
 import type { PickerEntry } from "../../playground/categories";
+import { plural } from "../../../shared/format";
 import { filterModels } from "../../../shared/model-browser/catalog";
 import { useDesk } from "../context";
 import { Part } from "../parts";
-import { cardsOf, goingUp, MOST_TEXT } from "../session";
+import { cardsOf, goingUp, MOST_TEXT, type Making } from "../session";
 import { inputOf, rememberModel } from "../steps/inputs";
 import { missing, stepOf, taskOf, type StepType } from "../steps/steps";
 
-export function StepPart({ id }: { id: string }) {
+/** The steps that make ``ids``, a part for each step: its cards' model and question are set, and they are run, together. */
+export function StepParts({ ids }: { ids: string[] }) {
+  const { session } = useDesk();
+  const by = new Map<string, string[]>();
+  for (const id of ids) {
+    const action = session.making.get(id)?.step.action;
+    if (action !== undefined) by.set(action, [...(by.get(action) ?? []), id]);
+  }
+  return [...by].map(([action, of]) => <StepPart key={action} action={action} ids={of} />);
+}
+
+/** What all of ``values`` are; null when they differ. */
+const common = (values: string[]) => (values.every((v) => v === values[0]) ? values[0] : null);
+
+function StepPart({ action, ids }: { action: string; ids: string[] }) {
   const { session, dispatch, run, stop, select } = useDesk();
-  const m = session.making.get(id);
-  const step = m && stepOf(m.step.action);
-  if (!m) return null;
-  if (!step) return <p className="text-xs text-muted-foreground">Made by a step this page does not have: {m.step.action}</p>;
-  const names = new Map(cardsOf(session).map((c) => [c.id, c.name]));
-  const inputs = m.sources.map((s) => inputOf(session, s)).filter((i) => i !== null);
-  const tasks = step.tasks(inputs);
-  const running = session.runs.get(id)?.state === "running";
-  const needs = missing(step, inputs, m.step.model, m.step.prompt);
-  const ran = !m.stale;
+  const step = stepOf(action);
+  if (!step) return <p className="text-xs text-muted-foreground">Made by a step this page does not have: {action}</p>;
+  const cards = ids.map((id) => ({ id, m: session.making.get(id)! }));
+  const inputs = (m: Making) => m.sources.map((s) => inputOf(session, s)).filter((i) => i !== null);
+  const tasks = step.tasks([...new Set(cards.flatMap(({ m }) => inputs(m)))]);
+  const model = common(cards.map(({ m }) => m.step.model));
+  const prompt = common(cards.map(({ m }) => m.step.prompt));
+  const many = ids.length > 1;
+  const running = ids.filter((id) => session.runs.get(id)?.state === "running");
+  const needs = new Map(cards.map(({ id, m }) => [id, missing(step, inputs(m), m.step.model, m.step.prompt)]));
+  const ready = cards.filter(({ id }) => !needs.get(id) && !goingUp(session.sent.get(id)));
+  // Of several, those out of date, but for what was changed by hand; once none is, all of them again.
+  const due = ready.filter(({ m }) => m.stale && !(many && m.edited));
+  const next = due.length ? due : ready;
+  const why = [...needs.values()].find(Boolean);
   return (
-    <Part title={step.label} icon={<Sparkles className="size-3" aria-hidden="true" />}>
-      <p className="flex flex-wrap gap-1 text-xs text-muted-foreground">
-        From
-        {m.sources.map((s) => (
-          <button key={s} type="button" className="max-w-full truncate rounded bg-muted px-1.5 text-foreground hover:bg-muted/70" onClick={() => select([s])}>
-            {names.get(s)}
-          </button>
-        ))}
-        {!m.sources.length && "nothing yet: draw a line to it from a card"}
-      </p>
-      {tasks.length > 0 && <Model step={step} tasks={tasks} model={m.step.model} onChange={(model) => dispatch({ type: "step", id, step: { model } })} />}
-      {step.prompt && <Prompt key={id} label={step.prompt.label} value={m.step.prompt} onChange={(prompt) => dispatch({ type: "step", id, step: { prompt } })} />}
+    <Part title={many ? `${step.label}: ${plural(ids.length, "card")}` : step.label} icon={<Sparkles className="size-3" aria-hidden="true" />}>
+      {!many && <From sources={cards[0].m.sources} onSelect={(id) => select([id])} />}
+      {tasks.length > 0 && <Model step={step} tasks={tasks} model={model} onChange={(to) => dispatch({ type: "step", ids, step: { model: to } })} />}
+      {step.prompt && (
+        <Prompt
+          key={ids.join()}
+          label={step.prompt.label}
+          hint={prompt === null ? "They are asked different things: what you write here is asked of them all" : step.prompt.label}
+          value={prompt ?? ""}
+          onChange={(to) => dispatch({ type: "step", ids, step: { prompt: to } })}
+        />
+      )}
       <div className="flex items-center gap-2">
-        {running ? (
-          <Button type="button" variant="outline" size="sm" onClick={() => stop(id)}>
-            <Square aria-hidden="true" /> Stop
+        {running.length ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => running.forEach(stop)}>
+            <Square aria-hidden="true" /> {many ? `Stop ${running.length}` : "Stop"}
           </Button>
         ) : (
-          <Button type="button" size="sm" disabled={Boolean(needs) || goingUp(session.sent.get(id))} onClick={() => run(id)}>
-            {ran ? <RotateCw aria-hidden="true" /> : <Play aria-hidden="true" />} {ran ? "Run it again" : "Run it"}
+          <Button type="button" size="sm" disabled={!next.length} onClick={() => next.forEach(({ id }) => run(id))}>
+            {due.length ? <Play aria-hidden="true" /> : <RotateCw aria-hidden="true" />} {many ? `Run ${next.length}` : "Run it"}
+            {!due.length && next.length > 0 && " again"}
           </Button>
         )}
-        {needs && <span className="text-xs text-muted-foreground">{needs}</span>}
+        {why && <span className="text-xs text-muted-foreground">{why}</span>}
       </div>
     </Part>
   );
 }
 
-function Model({ step, tasks, model, onChange }: { step: StepType; tasks: string[]; model: string; onChange(model: string): void }) {
+/** The cards a step's card is made from, each a way to it. */
+function From({ sources, onSelect }: { sources: string[]; onSelect(id: string): void }) {
+  const { session } = useDesk();
+  const names = new Map(cardsOf(session).map((c) => [c.id, c.name]));
+  return (
+    <p className="flex flex-wrap gap-1 text-xs text-muted-foreground">
+      From
+      {sources.map((s) => (
+        <button key={s} type="button" className="max-w-full truncate rounded bg-muted px-1.5 text-foreground hover:bg-muted/70" onClick={() => onSelect(s)}>
+          {names.get(s)}
+        </button>
+      ))}
+      {!sources.length && "nothing yet: draw a line to it from a card"}
+    </p>
+  );
+}
+
+/** ``model``: the cards' own; null when they have different ones. */
+function Model({ step, tasks, model, onChange }: { step: StepType; tasks: string[]; model: string | null; onChange(model: string): void }) {
   const { catalog } = useDesk();
   const entries: PickerEntry[] = tasks.flatMap((t) =>
     filterModels(catalog.find((c) => c.task === t)?.models ?? [], { query: "", status: "all", tag: "" }).map((m) => ({ id: m.id, task: t, status: m.status })),
@@ -71,6 +111,7 @@ function Model({ step, tasks, model, onChange }: { step: StepType; tasks: string
           onChange(e.id);
         }}
       />
+      {model === null && <p className="text-xs text-muted-foreground">They have different models: the one you choose is for them all.</p>}
       {step.server && !entries.length && (
         <p className="text-xs text-muted-foreground">
           No model here does this: add one on a{" "}
@@ -85,12 +126,12 @@ function Model({ step, tasks, model, onChange }: { step: StepType; tasks: string
 }
 
 /** What the model is asked, kept as it is typed, so Run is there to press as soon as a question is written. */
-function Prompt({ label, value, onChange }: { label: string; value: string; onChange(value: string): void }) {
+function Prompt({ label, hint, value, onChange }: { label: string; hint: string; value: string; onChange(value: string): void }) {
   const [typed, setTyped] = useState(value);
   return (
     <Textarea
       aria-label={label}
-      placeholder={label}
+      placeholder={hint}
       rows={3}
       maxLength={MOST_TEXT}
       className="text-[13px]"

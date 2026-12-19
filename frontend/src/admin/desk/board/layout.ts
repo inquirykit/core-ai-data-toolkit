@@ -75,3 +75,9 @@ export function near(at: At, s: Session): At {
   const spot = nearest({ ...at, w: CARD, h: TEXT_HEIGHT }, [...boxes(s).values()]);
   return { x: spot.x, y: spot.y };
 }
+
+/** A free place under a card, for one like it. */
+export function under(id: string, s: Session): At {
+  const b = boxes(s).get(id)!;
+  return near({ x: b.x, y: b.y + b.h + GAP }, s);
+}

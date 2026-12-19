@@ -32,13 +32,14 @@ def client():
 def test_a_desk_is_kept_replaced_and_deleted(client):
     scan = file("scan", target={"workspace": "default", "name": "photos"}, open=1,
                 versions=[{"name": "Smaller", "settings": {"level": "smaller", "quality": 0.85}}])
-    words = text("words", sources=["scan"], step={"action": "read", "model": "ocr", "prompt": "Read it"})
+    words = text("words", sources=["scan"], step={"action": "read", "model": "ocr", "prompt": "Read it"}, edited=True)
     made = client.post("/desks", json=spec(scan, words, {"kind": "note", "id": "n", "x": 1.5, "y": -2, "text": "due 12th"}))
     assert made.status_code == 201, made.text
     id = made.json()["id"]
     kept = client.get(f"/desks/{id}").json()
     assert kept == made.json()
     assert kept["nodes"][0]["versions"][0]["settings"] == {"level": "smaller", "quality": 0.85}
+    assert kept["nodes"][1]["edited"] is True
     assert kept["nodes"][1]["sources"] == ["scan"] and kept["nodes"][1]["step"]["action"] == "read"
     assert kept["chat"] == {"conversation": None, "model": ""}
 

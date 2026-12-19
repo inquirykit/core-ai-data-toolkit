@@ -52,7 +52,7 @@ export function toSpec(s: Session, plan: Plan, chat: DeskInfo["chat"]): DeskSpec
       }),
       ...s.texts.map((t) =>
         t.kind === "text"
-          ? { kind: "text" as const, ...shared(t.id, t.name), text: t.text }
+          ? { kind: "text" as const, ...shared(t.id, t.name), text: t.text, edited: Boolean(s.making.get(t.id)?.edited) }
           : { kind: "note" as const, id: t.id, ...rounded(s.at.get(t.id)), text: t.text },
       ),
     ],
@@ -77,7 +77,10 @@ export function fromSpec(desk: Pick<DeskInfo, "title" | "nodes">): Session {
       texts.push({ id: n.id, kind: "note", name: "Note", text: n.text ?? "" });
       continue;
     }
-    if (n.step) making.set(n.id, { step: { action: n.step.action, model: n.step.model ?? "", prompt: n.step.prompt ?? "" }, sources: n.sources ?? [], stale: n.stale ?? false });
+    if (n.step) {
+      const step = { action: n.step.action, model: n.step.model ?? "", prompt: n.step.prompt ?? "" };
+      making.set(n.id, { step, sources: n.sources ?? [], stale: n.stale ?? false, ...(n.kind === "text" && n.edited && { edited: true }) });
+    }
     if (n.target) chosen.set(n.id, place(n.target.kind ?? "bucket", n.target.workspace, n.target.name).id);
     if (n.sent) sent.set(n.id, { state: "done", note: n.sent.note || "Sent", at: { workspace: n.sent.workspace, name: n.sent.name, file_id: n.sent.file_id ?? null } });
     if (n.kind === "text") {

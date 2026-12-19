@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ApiClient } from "../../../shared/api";
+import type { Dropped } from "../read/sniff";
+import { answer, shares, transcript, type Running } from "./run";
+
+const run = vi.hoisted(() => vi.fn());
+vi.mock("../shrink/queue", () => ({ shrinkQueue: () => ({ run, stop: vi.fn() }) }));
+
+/** A step's run against a service that answers ``reply``, and what it was sent. */
+function running(reply: unknown, over: Partial<Running>): { r: Running; post: ReturnType<typeof vi.fn> } {
+  const post = vi.fn().mockResolvedValue(reply);
+  const limits = { max_input_chars: 100, max_generation_length: 50, max_audio_bytes: 10 };
+  return { post, r: { client: { post } as unknown as ApiClient, id: "c", sources: [], model: "m", prompt: "Summarize this.", limits, signal: new AbortController().signal, ...over } };
+}
+const REPLY = { choices: [{ message: { content: "Short." }, finish_reason: "stop" }] };
+const asked = (post: ReturnType<typeof vi.fn>): string => post.mock.calls[0][1].body.messages[0].content;
+
+describe("how much of each text is read", () => {
+  it("gives the short ones whole and the long ones the same", () => {
+    expect(shares([10, 500, 300], 110)).toEqual([10, 50, 50]);
+    expect(shares([10, 20], 100)).toEqual([10, 20]);
+    expect(shares([], 100)).toEqual([]);
+  });
+});
+
+describe("asking a model", () => {
+  it("keeps what is asked and the start of a text too long for the service, and says so", async () => {
+    const { r, post } = running(REPLY, { sources: [{ name: "long.txt", text: `START ${"x".repeat(500)}` }] });
+    const made = await answer(r);
+    expect(asked(post)).toMatch(/^Summarize this\.\n\nSTART x+$/);
+    expect(asked(post).length).toBeLessThanOrEqual(100);
+    expect(made).toMatchObject({ text: "Short.", note: expect.stringContaining("Only the start of it was read") });
+  });
+
+  it("reads all of several cards that fit, each under its name, with nothing to say of it", async () => {
+    const { r, post } = running(REPLY, { sources: [{ name: "a", text: "one" }, { name: "b", text: "two" }] });
+    expect((await answer(r)).note).toBeUndefined();
+    expect(asked(post)).toBe("Summarize this.\n\na:\none\n\nb:\ntwo");
+  });
+
+  it("refuses a question that leaves no room for the cards", async () => {
+    const { r, post } = running(REPLY, { prompt: "?".repeat(120), sources: [{ name: "a", text: "one" }] });
+    await expect(answer(r)).rejects.toThrow("leaves no room");
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("transcribing", () => {
+  const wav = (size: number) => {
+    const file = new File(["x".repeat(size)], "call.wav", { type: "audio/wav" });
+    return { name: "call.wav", file: { d: { file, kind: "WAV audio", group: "audio" } as unknown as Dropped, blob: file } };
+  };
+  it("sends a recording as it is up to the service's limit, and makes a larger one smaller first", async () => {
+    run.mockResolvedValue({ done: { blob: new Blob(["small"]), type: "audio/ogg", ext: "ogg" } });
+    const sent = async (size: number) => {
+      const { r, post } = running({ text: "Hello" }, { sources: [wav(size)] });
+      await transcript(r);
+      return (post.mock.calls[0][1].body as FormData).get("file") as File;
+    };
+    expect((await sent(10)).name).toBe("call.wav");
+    expect(run).not.toHaveBeenCalled();
+    expect((await sent(11)).size).toBe(5);
+    expect(run).toHaveBeenCalledOnce();
+  });
+});

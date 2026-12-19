@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Dropped } from "./read/sniff";
-import { senders } from "./send/senders";
-import { EMPTY, session, type Action } from "./session";
+import { sendable, senders } from "./send/senders";
+import { asFile, EMPTY, session, type Action } from "./session";
 import { PRESETS } from "./shrink/targets";
 import { fromSpec, toSpec, type DeskInfo } from "./spec";
 
@@ -29,6 +29,18 @@ describe("a desk kept and opened again", () => {
     expect(again.versions.get("a")).toEqual({ list: [{ name: "Smaller", setting: PRESETS.image.smaller }], open: 1 });
     expect(again.keep.get("a")).toBe(true);
     expect(again.making.get("t")).toEqual({ step: { action: "read", model: "m", prompt: "p" }, sources: ["a"], stale: false });
+  });
+
+  it("keeps that a step's words were changed by hand", () => {
+    const s = session(ACTIONS.reduce(session, EMPTY), { type: "text", id: "t", text: "Hello, corrected" });
+    expect(fromSpec(toSpec(s, NONE, CHAT) as DeskInfo).making.get("t")?.edited).toBe(true);
+  });
+
+  it("sends a step's card once the step has made it, not before nor while it runs", () => {
+    const make = (text: string, run: Action[]) => [{ ...ACTIONS[3], card: { id: "t", kind: "text", name: "words.txt", text } } as Action, ...run].reduce(session, session(EMPTY, ACTIONS[1]));
+    const plan = { places: [], routes: new Map([["t", { place: "bucket:crm/notes", why: "" }]]) };
+    const goes = (s: ReturnType<typeof make>) => sendable(s, plan, asFile(s.texts[0]));
+    expect([goes(make("", [])), goes(make("Hello", [{ type: "run", id: "t", run: { state: "running" } }])), goes(make("Hello", []))]).toEqual([false, false, true]);
   });
 
   it("opens again with a card whose step was still running out of date", () => {

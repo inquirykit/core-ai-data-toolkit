@@ -45,6 +45,8 @@ export interface Making {
   stale: boolean;
   /** The cards it is made from, in the order the step reads them. */
   sources: string[];
+  /** What the step wrote was changed by hand: only running this very card writes over it (steps/order.ts). */
+  edited?: boolean;
 }
 
 /** A file's versions after the original, each a tab, and the one open: 0 is the original. */
@@ -115,9 +117,10 @@ export type Action =
   /** Cards removed put back, as they were in ``from``. */
   | { type: "back"; ids: string[]; from: Session }
   | { type: "move"; at: [string, At][] }
-  /** A text's words, typed or made by its step. */
-  | { type: "text"; id: string; text: string }
-  | { type: "step"; id: string; step: Partial<Step> }
+  /** A text's words, typed, or (``made``) what its step wrote. */
+  | { type: "text"; id: string; text: string; made?: boolean }
+  /** The step of one card, or of several at once. */
+  | { type: "step"; ids: string[]; step: Partial<Step> }
   /** A card made an input of a step's card, or taken from it. */
   | { type: "link"; from: string; to: string; off?: boolean }
   /** How a step goes. It is up to date (``stale`` false) from when it reads its sources, so what changes while it runs
@@ -293,12 +296,18 @@ export function session(state: Session, action: Action): Session {
     }
     case "text": {
       const text = action.text.slice(0, MOST_TEXT);
-      if (state.texts.find((t) => t.id === action.id)?.text === text) return state;
-      return changed({ ...state, texts: state.texts.map((t) => (t.id === action.id ? { ...t, text } : t)) }, action.id);
+      const { edited, ...m } = state.making.get(action.id) ?? {};
+      // Emptied, there is nothing of the admin's to keep.
+      const mine = !action.made && Boolean(text);
+      const same = state.texts.find((t) => t.id === action.id)?.text === text;
+      if (same && !(action.made && edited)) return state;
+      const making = "step" in m ? put(state.making, action.id, { ...(m as Making), ...(mine && { edited: true }) }) : state.making;
+      if (same) return { ...state, making };
+      return changed({ ...state, making, texts: state.texts.map((t) => (t.id === action.id ? { ...t, text } : t)) }, action.id);
     }
     case "step": {
-      const m = state.making.get(action.id);
-      return m ? { ...state, making: put(state.making, action.id, { ...m, step: { ...m.step, ...action.step }, stale: true }) } : state;
+      const ids = new Set(action.ids);
+      return { ...state, making: new Map([...state.making].map(([id, m]) => [id, ids.has(id) ? { ...m, step: { ...m.step, ...action.step }, stale: true } : m] as const)) };
     }
     case "link": {
       const m = state.making.get(action.to);

@@ -93,6 +93,8 @@ class DeskFile(Made):
 class DeskText(Made):
     kind: Literal["text"]
     text: str = Field("", max_length=MAX_TEXT)
+    edited: bool = Field(False, description="What its step wrote was changed by hand: only running that very card writes "
+                                            "over it")
 
 
 class DeskNote(Card):

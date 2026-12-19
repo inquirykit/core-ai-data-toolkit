@@ -55,9 +55,12 @@ function StepBar({ id, making, ran, run, fixed }: { id: string; making: Making; 
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <Sparkles className="size-3 shrink-0" aria-hidden="true" />
-      <span className="truncate">{stepOf(making.step.action)?.made ?? making.step.action}</span>
+      <span className="flex min-w-0 gap-1" title={[making.step.model, making.step.prompt].filter(Boolean).join("\n")}>
+        <span className="shrink-0">{stepOf(making.step.action)?.made ?? making.step.action}</span>
+        {making.step.model && <span className="truncate">· {making.step.model.split("/").pop()}</span>}
+      </span>
       {making.stale && ran && !running && (
-        <span className="shrink-0 rounded-sm bg-warning/20 px-1 text-foreground" title="What it is made from, or what it is asked, changed since it ran">
+        <span className="shrink-0 rounded-sm bg-warning/20 px-1 text-foreground" title={`What it is made from, or what it is asked, changed since it ran${making.edited ? ". You changed it by hand, so only running this card writes over it" : ""}`}>
           out of date
         </span>
       )}
@@ -320,7 +323,11 @@ const TextBox = memo(function TextBox({ id, data, selected }: NodeProps<TextNode
             {run.why}
           </p>
         )}
-        {run?.state === "done" && <p className="px-3 pb-1.5 text-[11px] text-muted-foreground">{run.note}</p>}
+        {run?.state === "done" && (
+          <p className="line-clamp-2 px-3 pb-1.5 text-[11px] text-muted-foreground" title={run.note}>
+            {run.note}
+          </p>
+        )}
         {sent?.state === "failed" && <p className="line-clamp-2 px-3 pb-1.5 text-[11px] text-critical-text">{sent.why}</p>}
         <Target id={id} data={data} />
         <Out id={id} name={t.name} />

@@ -63,9 +63,12 @@ export function deskInWords({ session: s, plan, known, selected }: Board): strin
   ].join("\n");
 }
 
-export const SYSTEM =
+/** ``tools``: the model takes them, so it can propose; one that sees takes none (POST /v1/chat/completions refuses them). */
+export const system = (tools: boolean) =>
   "You help with a desk: a board of cards (files, texts, notes) that can be turned into other cards and sent to buckets or tables. Answer in a few plain sentences. " +
-  "When the user wants something done on the desk, call a tool: each call is shown to them to accept. You see the words of text cards only, not files: to look into a file, propose a step.";
+  (tools
+    ? "When the user wants something done on the desk, call a tool: each call is shown to them to accept. You see the words of text cards only, not files: to look into a file, propose a step."
+    : "You see the words of text cards only, not files. You cannot change the desk: say what the user could do on it.");
 
 /** The cards a call names, as its tool works on them. */
 interface Named {
@@ -92,16 +95,17 @@ const DESK_TOOLS: readonly DeskTool[] = [
   {
     name: "run_step",
     description: `Make a new card from cards. ${STEPS.map((s) => `${s.action}: ${s.says}`).join(". ")}`,
-    properties: { step: { type: "string", enum: STEPS.map((s) => s.action) }, cards: CARDS, prompt: { type: "string", description: "What to ask, for the steps that ask; leave it out for the usual" } },
+    properties: { step: { type: "string", enum: STEPS.map((s) => s.action) }, cards: CARDS, each: { type: "boolean", description: "A card from each of them, rather than one from them all" }, prompt: { type: "string", description: "What to ask, for the steps that ask; leave it out for the usual" } },
     required: ["step", "cards"],
     propose(args, { ids, names, board }) {
       const step = stepOf(String(args.step));
-      const says = `${step?.label ?? String(args.step)}: ${names}`;
+      const each = args.each === true && Boolean(step?.joins) && ids.length > 1;
+      const says = `${step?.label ?? String(args.step)}${each ? ", each on its own" : ""}: ${names}`;
       if (!step) return { says, refused: "There is no such step" };
       const inputs = ids.map((id) => inputOf(board.session, id));
       if (inputs.includes(null) || !stepsFor(inputs.filter((i) => i !== null)).includes(step)) return { says, refused: "That step does not read this kind of card" };
       const prompt = typeof args.prompt === "string" && args.prompt.trim() ? args.prompt : undefined;
-      return { says: prompt && step.prompt ? `${says} (“${prompt.slice(0, 120)}”)` : says, accept: (acts) => acts.make(step, ids, { prompt }) };
+      return { says: prompt && step.prompt ? `${says} (“${prompt.slice(0, 120)}”)` : says, accept: (acts) => acts.make(step, ids, { prompt, each }) };
     },
   },
   {

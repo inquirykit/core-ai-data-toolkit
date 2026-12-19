@@ -5,7 +5,8 @@ delete, whatever key it takes: a DELETE, or a route whose grant needs delete
 (access/grants.py: _bulk-delete, _edges/_delete, a transaction, which may
 delete). A change is a POST, PUT, PATCH or DELETE; the
 few admin POSTs that only read or try something (a query, a probe, a test)
-are marked ``reads`` where they are declared, and left out. A route's level is
+are marked ``reads`` where they are declared, and left out, as is what a page
+saves by itself while an admin works on it (``autosaves``: an open desk). A route's level is
 its key check (api/deps.py), the one
 tests/test_access.py holds every route to, so a route added later is audited
 by the rule without being named here. A request without a key, or with one
@@ -35,6 +36,13 @@ def reads(endpoint):
     return endpoint
 
 
+def autosaves(endpoint):
+    """Mark a route's function, under its ``@router.put``: the page calls it by itself, every second or so of someone's
+    work, so its rows would bury the others. Making and deleting the same thing stay in the log."""
+    endpoint.audit_autosaves = True
+    return endpoint
+
+
 def _guards(dependant, found: set) -> set:
     for sub in dependant.dependencies:
         found.add(sub.call)
@@ -50,7 +58,7 @@ def _deletes(route: str) -> bool:
 def audited(route, method: str) -> bool:
     """Whether a request to ``route`` (the app's matched route) with ``method`` goes in the audit log."""
     endpoint = getattr(route, "endpoint", None)
-    if method not in WRITES or getattr(endpoint, "audit_reads", False):
+    if method not in WRITES or getattr(endpoint, "audit_reads", False) or getattr(endpoint, "audit_autosaves", False):
         return False
     if method == "DELETE" or endpoint in SETUP or _deletes(f"{method} {route.path}"):
         return True

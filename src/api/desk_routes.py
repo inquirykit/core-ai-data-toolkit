@@ -72,6 +72,7 @@ async def get_desk(desks: deps.Desks, id: str = DeskId):
 
 
 @router.put("/{id}", **responses.answering(responses.DeskSummary))
+@audit.autosaves
 async def update_desk(desks: deps.Desks, desk: DeskSpec, id: str = DeskId,
                       since: float | None = Query(None, description="The ``updated`` it was read or last saved with: "
                                                                     "409 when it changed since")):

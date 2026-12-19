@@ -98,7 +98,7 @@ frontend    React pages, typed from the API's schema                          th
   declared. A response's list of values is the domain's own (`TaskStatus` is `tasks/store.py`'s `Status`; `Literal[TYPES]`),
   never a copy; the pages key theirs by the schema's type (`Record<FieldType, ...>`), so tsc fails on a member missing.
 - The audit log keeps every change through an admin route and every delete, by middleware (`api/audit.py`). Mark a
-  POST that only reads with `@audit.reads`.
+  POST that only reads with `@audit.reads`, and a PUT a page sends by itself as someone works with `@audit.autosaves`.
 - A client key's grants (`access/grants.py`) are checked from the route alone: every client route has its line in
   `ROUTES`, saying the actions it takes and where (the table in its path, its whole workspace, its evidence, or no
   table), and a key held to tables is refused a client route without one. Write what a route reaches past its path (a

@@ -577,7 +577,8 @@ key an admin saves lands in it. The admin POSTs that only read or try
 something are left out, such as `/db/{ws}/_query`, a view's try, a
 workflow's dry run, the model server probe, an enricher's, a remote's and the
 webhook test, and an alert's check (each marked `@audit.reads` where it is
-declared, `src/api/audit.py`). Entries are
+declared, `src/api/audit.py`), and so is the save an open desk makes by itself
+(`@audit.autosaves`); making and deleting a desk are kept. Entries are
 kept `AUDIT_RETENTION_DAYS` (default 365; 0 keeps none) in the
 database. The **Audit log** tab of the dashboard's Settings (`/admin#/audit`) lists them
 with the same filters. It needs the admin key.

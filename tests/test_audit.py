@@ -25,14 +25,14 @@ def test_every_admin_change_and_every_delete_is_kept_but_reads_are_not():
                   "PUT /db/{workspace}/_views/{name}", "DELETE /db/{workspace}/_dashboards/{name}",
                   # A client's deletes sent as POST, which its grant says delete (access/grants.py).
                   "POST /db/{workspace}/{table}/_bulk-delete", "POST /db/{workspace}/_edges/_delete",
-                  "POST /db/{workspace}/_transaction"):
+                  "POST /db/{workspace}/_transaction", "POST /desks", "DELETE /desks/{id}"):
         assert route in kept, route
-    # The admin POSTs marked audit.reads are left out too.
+    # The admin POSTs marked audit.reads are left out too, and the save an open desk makes by itself (audit.autosaves).
     for route in ("POST /inference", "PUT /db/{workspace}/{table}/{row_id}", "POST /evidence/captures",
                   "GET /admin/config", "POST /db/{workspace}/_query", "POST /admin/model-servers/probe",
                   "POST /enrichers/{name}/test", "POST /queue/webhooks/test", "POST /db/{workspace}/_views/{name}",
                   "POST /db/{workspace}/_views/_try", "POST /db/{workspace}/{table}/_names",
-                  "POST /db/{workspace}/{table}/_referrers"):
+                  "POST /db/{workspace}/{table}/_referrers", "PUT /desks/{id}"):
         assert route not in kept, route
 
 

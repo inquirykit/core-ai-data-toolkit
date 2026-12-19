@@ -1,7 +1,7 @@
 // Over the board: the desk's name, typed anew in place, how many cards it has and whether it is saved; and sending what
 // is to go, with what happens around it (the workflows that start after, where photos were taken) beside the button.
 import { useState } from "react";
-import { ChevronDown, Send, Settings2, Square } from "lucide-react";
+import { ChevronDown, Pencil, Send, Settings2, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { fmtBytes, fmtInt, plural } from "../../shared/format";
@@ -14,6 +14,7 @@ import { Suggested } from "./panel/suggested";
 import { placeLabel, suggestedFor } from "./route/rules";
 import { placeless, sendable, senders } from "./send/senders";
 import { sentSize } from "./shrink/targets";
+import { TitleField } from "./title";
 import type { Saved, SaveState } from "./work/useSaved";
 
 const SAVED: Partial<Record<SaveState, string>> = { saved: "Saved", saving: "Saving…" };
@@ -149,21 +150,14 @@ function Placeless() {
 
 function Title() {
   const { session, dispatch } = useDesk();
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
+  if (typing) {
+    return <TitleField title={session.title} className="w-72 font-medium" onKeep={(title) => dispatch({ type: "title", title })} onDone={() => setTyping(false)} />;
+  }
   return (
-    <input
-      aria-label="The desk's name"
-      maxLength={200}
-      className="field-sizing-content max-w-72 min-w-16 truncate rounded px-1 py-0.5 font-medium outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      value={typed ?? session.title}
-      onChange={(e) => setTyped(e.target.value)}
-      onBlur={() => {
-        if (typed?.trim()) dispatch({ type: "title", title: typed.trim() });
-        setTyped(null);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-      }}
-    />
+    <button type="button" title="Rename the desk" className="group flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 font-medium hover:bg-muted" onClick={() => setTyping(true)}>
+      <span className="max-w-72 truncate">{session.title}</span>
+      <Pencil className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+    </button>
   );
 }

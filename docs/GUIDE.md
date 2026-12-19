@@ -1682,7 +1682,8 @@ day a photo was taken, else the day the file last changed, and its number), each
 dropped folder can be named by it (`{folder}/{name}`). Fields, in the same panels, give files going to a bucket fields
 of their own; Label them by their folder sets `label` to the folder each was in (`pets/cats/tom.jpg` is a cat).
 
-A desk is saved as you work and kept until you delete it. The service keeps its cards, texts and targets; the files
+A desk is named by when it was made: the pencil beside its name, over the board or in the list, renames it.
+It is saved as you work and kept until you delete it. The service keeps its cards, texts and targets; the files
 themselves stay in the browser you dropped them in until they are sent. Open the desk in another browser and a
 file not sent yet shows as a card without its content: drop the same file there again and the card has it back. A file
 sent to a bucket is read back from the bucket. A desk open in two tabs or browsers is saved by one of them: the other says it was changed elsewhere, and you open that one

@@ -477,6 +477,39 @@ test("files dropped on a page open a desk: versions, a step, a bucket made for o
     await expect(target("sun.png")).toContainText("Sent");
     await expect(card("notes text.txt").getByRole("textbox")).toHaveValue(/Call Ann back on Monday/);
   });
+  await opens(seen, "Rename the desk, open and not, and leave a name as it was with Escape", async () => {
+    const id = page.url().split("/").pop()!;
+    const list = page.getByRole("region", { name: "Desks" });
+    const row = (title: string) => list.getByRole("link", { name: title });
+    const field = page.getByLabel("The desk's name");
+    const saved = async () => (await (await request.get(`/desks/${id}`, { headers })).json()) as { title: string; nodes: unknown[] };
+    await page.getByTitle("Rename the desk").click();
+    await field.fill("Spring");
+    await field.press("Enter");
+    await expect(row("Spring")).toBeVisible();
+    await page.getByTitle("Rename the desk").click();
+    await field.fill("Not this");
+    await field.press("Escape");
+    await expect(page.getByTitle("Rename the desk")).toHaveText("Spring");
+    // From the list, the one that is open: the header says it too, and it is saved with its cards.
+    await row("Spring").hover();
+    await list.getByRole("button", { name: "Rename Spring" }).click();
+    await field.fill("Summer");
+    await field.press("Enter");
+    await expect(page.getByTitle("Rename the desk")).toHaveText("Summer");
+    await expect.poll(async () => (await saved()).title).toBe("Summer");
+    // One that is not open.
+    await page.goto("/admin#/desk");
+    await expect(page.getByText("Drop files anywhere to start a desk")).toBeVisible();
+    await row("Summer").hover();
+    await list.getByRole("button", { name: "Rename Summer" }).click();
+    await field.fill("Autumn");
+    await field.press("Enter");
+    await row("Autumn").click();
+    await expect(page.getByTitle("Rename the desk")).toHaveText("Autumn");
+    expect((await saved()).nodes).toHaveLength(4);
+    await expect(page.getByText("4 cards · Saved")).toBeVisible();
+  });
   const photo = (await (await request.get("/db/smoke_upload/photos", { headers })).json()).rows[0];
   expect(photo).toMatchObject({ name: "sun.webp", content_type: "image/webp" });
   expect(photo.original_sha256).toHaveLength(64);

@@ -22,6 +22,22 @@ export async function loadDesk(client: ApiClient, id: string): Promise<DeskInfo>
   return client.get("/desks/{id}", { params: { path: { id } } });
 }
 
+/** Names a desk that is not open here: an open one is named in its session, which would be saved over this. */
+export async function renameDesk(client: ApiClient, id: string, title: string): Promise<void> {
+  const work = loadDesk(client, id).then(({ nodes, chat, updated }) =>
+    client.put("/desks/{id}", { params: { path: { id }, query: { since: updated } }, body: { title, nodes, chat } }),
+  );
+  // Opened meanwhile, it waits for its name. A failure is this call's to tell.
+  hold(id, work.catch(() => undefined));
+  await work;
+}
+
+/** What loading the desk ``id`` waits for, until it is done. */
+function hold(id: string, work: Promise<unknown>) {
+  saving.set(id, work);
+  void work.finally(() => saving.get(id) === work && saving.delete(id));
+}
+
 /** ``waiting``: it cannot be told yet what to save. ``changed``: the desk was changed elsewhere meanwhile. */
 export type SaveState = "saved" | "saving" | "failed" | "waiting" | "changed";
 
@@ -75,8 +91,7 @@ export function useSaved(id: string, spec: DeskSpec | null, opened: string, sinc
       setProblem(kept === "kept" ? null : (kept ?? "failed"));
       if (kept !== "kept" && last.current === now.text) last.current = before;
     });
-    saving.set(id, work);
-    void work.finally(() => saving.get(id) === work && saving.delete(id));
+    hold(id, work);
   }, [id, run]);
 
   useEffect(() => {

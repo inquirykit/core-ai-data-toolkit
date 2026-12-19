@@ -1,7 +1,7 @@
 // The Desk section: boards of files, the steps taken with them and a chat beside them. On the left the desks and, for the
 // one that is open (#/desk/<id>), the chat about it; the rest is its board (Desk.tsx). Files dropped anywhere in /admin
 // come here too (Drop.tsx).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { errorText } from "../../shared/query";
 import { readLocal, writeLocal } from "../../shared/storage";
 import { DetailSkeleton } from "../layout";
 import { deskFromHash, deskHash } from "./address";
-import { Desk } from "./Desk";
+import { Desk, type Naming } from "./Desk";
 import { Desks } from "./Desks";
 import { useNewDesk } from "./new-desk";
 import { forgetGone } from "./work/forget";
@@ -42,6 +42,7 @@ export function DeskSection() {
 
   // Under the desks, where the open desk draws its chat: the column stays as it is from one desk to the next.
   const [chatAt, setChatAt] = useState<HTMLElement | null>(null);
+  const naming = useRef<Naming | null>(null);
   useEffect(() => void forgetGone(client).catch(() => undefined), [client]);
 
   return (
@@ -55,7 +56,7 @@ export function DeskSection() {
       )}
       {/* Hidden rather than gone: a reply may be on its way. */}
       <aside className={cn("flex w-72 shrink-0 flex-col border-r max-md:absolute max-md:inset-y-0 max-md:z-30 max-md:bg-background", shut && "hidden")}>
-        <Desks open={id} />
+        <Desks open={id} naming={naming} />
         <div ref={setChatAt} className="contents" />
         <div className="mt-auto border-t p-1.5">
           <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={toggle}>
@@ -64,7 +65,7 @@ export function DeskSection() {
         </div>
       </aside>
       {id && desk.data ? (
-        <Desk key={desk.data.id} desk={desk.data} chatAt={chatAt} />
+        <Desk key={desk.data.id} desk={desk.data} chatAt={chatAt} naming={naming} />
       ) : (
         <div className="min-w-0 flex-1 p-6">{id === null ? <Start /> : desk.error ? <Lost why={errorText(desk.error)} /> : <DetailSkeleton />}</div>
       )}

@@ -1,6 +1,6 @@
 // One desk, open: its state (work/useSession.ts) and what works on it, each a part of its own (reading files, steps,
 // sending, saving), given to the board, the panel and the header through the contexts (context.ts).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ReactFlowProvider } from "@xyflow/react";
@@ -36,13 +36,22 @@ interface Props {
   desk: DeskInfo;
   /** Where the chat about the desk is drawn: in the section's own column, under the desks. */
   chatAt: HTMLElement | null;
+  /** Filled in while the desk is open: the list of desks names it through this. */
+  naming: RefObject<Naming | null>;
 }
+
+/** Names the open desk. */
+export type Naming = (title: string) => void;
 
 const NO_CATALOG: OpenDesk["catalog"] = [];
 
-export function Desk({ desk, chatAt }: Props) {
+export function Desk({ desk, chatAt, naming }: Props) {
   const client = useApi();
   const [session, dispatch, latest] = useSession(() => fromSpec(desk));
+  useEffect(() => {
+    naming.current = (title) => dispatch({ type: "title", title });
+    return () => void (naming.current = null);
+  }, [naming, dispatch]);
   const [chat, setChat] = useState<ChatLink>(desk.chat);
   const [defaults, setDefaultsState] = useState<Defaults>(readDefaults);
   const setDefaults = useCallback((d: Defaults) => {

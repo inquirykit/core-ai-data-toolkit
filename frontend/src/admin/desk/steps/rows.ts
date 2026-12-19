@@ -30,8 +30,9 @@ export function numberIn(v: string | number | boolean): number | undefined {
   const [found, ...more] = v.matchAll(/(?:(?<![\p{L}\d])[.,])?\d(?:[\d.,\s'’]*\d)?/gu);
   if (!found || more.length) return undefined;
   const [before, after] = [v.slice(0, found.index), v.slice(found.index + found[0].length)];
-  // (5) is how books write -5, and "Total - 5" may be either.
-  if (/\p{L}[-−]?$/u.test(before) || TIMES.test(after) || (before.endsWith("(") && after.startsWith(")"))) return undefined;
+  // (5), ($5) and 5- are how books write -5, and "Total - 5" may be either.
+  if (/\p{L}[-−]?$/u.test(before) || TIMES.test(after) || /^\s*[-−]/.test(after)) return undefined;
+  if (/\([-−\s\p{Sc}]*$/u.test(before) && /^[\s\p{Sc}]*\)/u.test(after)) return undefined;
   const minus = /[-−](\s*)\p{Sc}?\s*$/u.exec(before);
   if (minus?.[1] && /\p{L}/u.test(before)) return undefined;
   const n = digitsOf(found[0]);

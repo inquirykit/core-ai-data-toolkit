@@ -142,6 +142,11 @@ describe("where cards go", () => {
     expect(session(s, { type: "choose", ids: ["a"], place: "bucket:w/y" }).sent.has("a")).toBe(false);
   });
 
+  it("goes on with the new table its rows made", () => {
+    const s = run(add("a", "b"), { type: "choose", ids: ["a", "b"], place: "new-table:w/may" }, { type: "sent", id: "a", sent: DONE });
+    expect([...s.chosen]).toEqual([["a", "table:w/may"], ["b", "new-table:w/may"]]);
+  });
+
   it("does not change the version or the place of a card on its way", () => {
     const s = run(add("a"), { type: "choose", ids: ["a"], place: "bucket:w/x" }, { type: "sent", id: "a", sent: { state: "sending", sent: 1, total: 2 } });
     expect(session(s, { type: "version", id: "a", setting: PRESETS.image.smaller })).toBe(s);

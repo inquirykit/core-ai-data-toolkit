@@ -132,9 +132,17 @@ function Cell({ label, value, field, fixed, onChange }: { label: string; value: 
   const told = useRef(value);
   useEffect(() => {
     if (value === told.current) return;
-    told.current = value;
+    told.current = before.current = value;
     setTyped(shown(value));
   }, [value]);
+  // What it was when the typing began: put back while what is typed is not of its kind, as its start may have been ("1,2"
+  // of "1,200").
+  const before = useRef(value);
+  const keep = (v: Value) => {
+    if (v === told.current) return;
+    told.current = v;
+    onChange(v);
+  };
   const wrong = typedAs(kind, typed) === undefined;
   return (
     <input
@@ -145,12 +153,11 @@ function Cell({ label, value, field, fixed, onChange }: { label: string; value: 
       disabled={fixed}
       className={cn(FIELD, "min-w-28", wrong && "border-critical")}
       value={typed}
+      onFocus={() => (before.current = value)}
       onChange={(e) => {
         setTyped(e.target.value);
         const v = typedAs(kind, e.target.value);
-        if (v === undefined) return;
-        told.current = v;
-        onChange(v);
+        keep(v === undefined ? (before.current ?? null) : v);
       }}
     />
   );

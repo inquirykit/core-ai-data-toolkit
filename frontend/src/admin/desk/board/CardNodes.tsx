@@ -92,6 +92,7 @@ function Target({ id, name: card, data }: { id: string; name: string; data: File
   const done = sent?.state === "done" ? sent : undefined;
   const to = done?.at ?? place;
   const could = !to && route?.suggested ? placeOf(route.suggested) : null;
+  const warn = done ? undefined : route?.warn;
   const Icon = (done ? !done.at.file_id : place?.kind.endsWith("table")) ? Table2 : Files;
   return (
     <div className="nodrag flex items-center rounded-b-lg border-t text-xs">
@@ -101,12 +102,13 @@ function Target({ id, name: card, data }: { id: string; name: string; data: File
           <button
             type="button"
             disabled={sending}
-            title={[to && `${to.workspace} / ${to.name}`, done ? done.note : place && route?.why].filter(Boolean).join("\n")}
+            title={[to && `${to.workspace} / ${to.name}`, done ? done.note : place && route?.why, warn].filter(Boolean).join("\n")}
             className="flex min-w-0 flex-1 items-center gap-1.5 rounded-b-lg px-3 py-2 text-left hover:bg-muted/60 disabled:opacity-60"
           >
             <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="text-muted-foreground">Target:</span>
             <span className={cn("truncate", to ? "font-medium" : "text-muted-foreground")}>{to?.name ?? (could ? "none" : "stays on the desk")}</span>
+            {warn && <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={warn} />}
             {done ? (
               <span className="ml-auto flex shrink-0 items-center gap-1 text-good-text">
                 <Check className="size-3" aria-hidden="true" /> Sent
@@ -121,10 +123,14 @@ function Target({ id, name: card, data }: { id: string; name: string; data: File
         <button
           type="button"
           disabled={sending}
-          aria-label={`Send ${card} to ${placeLabel(could)}, as suggested`}
+          aria-label={`Use the target suggested for ${card}: ${placeLabel(could)}`}
           title={`Suggested: ${placeLabel(could)}\n${route?.why}`}
           className="mr-2 max-w-32 shrink-0 truncate rounded-full border border-dashed border-primary/60 px-2 py-0.5 text-primary hover:bg-primary/10 disabled:opacity-60"
-          onClick={() => dispatch({ type: "choose", ids: [id], place: could.id })}
+          onClick={(e) => {
+            // This button goes with its suggestion, so the menu beside it takes the focus.
+            (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+            dispatch({ type: "choose", ids: [id], place: could.id });
+          }}
         >
           {could.name}?
         </button>
@@ -139,12 +145,12 @@ const ONE: Record<GroupKey, string> = { image: "Image", video: "Video", audio: "
 const TONE: Record<Progress["tone"], string> = { plain: "bg-axis", working: "bg-primary", sending: "bg-primary", sent: "bg-good", failed: "bg-critical" };
 
 const FileCard = memo(function FileCard({ id, data, selected }: NodeProps<FileNode>) {
-  const { d, versions, sq, sent, run, making, route, light, sending } = data;
+  const { d, versions, sq, sent, run, making, light, sending } = data;
   const { dispatch, fetchSent } = useActs();
   const kind = d.away ? null : squeezable(d);
   const open = versions?.open ?? 0;
   const progress = progressOf(d, open ? sq : undefined, sent);
-  const warn = sent?.state === "done" || d.away ? [] : [...flags(d), ...(route?.warn ? [route.warn] : [])];
+  const warn = sent?.state === "done" || d.away ? [] : flags(d);
   const failed = sent?.state === "failed" ? sent.why : run?.state === "failed" ? run.why : open && sq?.state === "failed" ? sq.note : undefined;
   const tab = (at: number, name: string) => (
     <button

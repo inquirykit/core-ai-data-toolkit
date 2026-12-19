@@ -25,7 +25,6 @@ const workspace = (name: string, tables: ReturnType<typeof table>[], managed: st
 
 function known(over: Partial<Known> = {}): Known {
   return {
-    here: {},
     workspaces: [workspace("default", [table("inbox", true), table("people")]), workspace("crm", [table("photos", true), table("customers")]), workspace("evidence", [table("files", true)], "evidence")],
     fields: new Map([
       ["crm/customers", ["name", "email", "country"]],
@@ -41,6 +40,8 @@ describe("what is suggested", () => {
     expect(suggest(file("sun.png"), known())).toMatchObject({ place: { id: "bucket:crm/photos" }, why: "Its name, “photos”, fits images" });
     expect(suggest(file("a.pdf", { group: "document", kind: "PDF document" }), known())).toBeNull();
     expect(suggest(file("sun.png"), known({ workspaces: [workspace("default", [])] }))).toBeNull();
+    const named = (name: string) => suggest(file("sun.png"), known({ workspaces: [workspace("default", [table(name, true)])] }))?.place.name;
+    expect(["topics", "myPhotos", "photo_2026", "epics", "Pics"].map(named)).toEqual([undefined, "myPhotos", "photo_2026", undefined, "Pics"]);
   });
 
   it("is the table whose fields fit the rows' columns, and nothing when none do", () => {
@@ -67,9 +68,9 @@ describe("where a card goes", () => {
     expect(plan([file("sun.png")], known(), new Map()).places).toEqual([]);
   });
 
-  it("is the place chosen for it, and with none chosen on purpose nothing is suggested", () => {
-    const p = plan([file("sun.png"), file("moon.png")], known(), new Map([["moon.png", "bucket:default/inbox"], ["sun.png", NOWHERE]]));
-    expect([p.routes.get("sun.png"), p.routes.get("moon.png")]).toEqual([{}, { place: "bucket:default/inbox", why: "Chosen on this desk" }]);
+  it("is the place chosen for it", () => {
+    const p = plan([file("sun.png"), file("moon.png")], known(), new Map([["moon.png", "bucket:default/inbox"]]));
+    expect(p.routes.get("moon.png")).toEqual({ place: "bucket:default/inbox", why: "Chosen on this desk" });
     expect(p.places.map((x) => x.id)).toEqual(["bucket:default/inbox"]);
   });
 
@@ -79,7 +80,8 @@ describe("where a card goes", () => {
     expect(on(csv("may.csv", ["name", "age"]), "crm", "photos").place).toBe("bucket:crm/photos");
     expect(on(csv("may.csv", ["name", "age"]), "default", "people")).toEqual({ place: "table:default/people", why: "The table whose page you dropped it on; 1 of 2 columns match its fields; 240 rows" });
     expect(on(file("sun.png"), "crm", "customers")).toMatchObject({ suggested: "bucket:crm/photos" });
-    expect(routeOf(file("sun.png", { here: { workspace: "default", table: "inbox" } }), known(), NOWHERE)).toEqual({});
+    // Kept on the desk, it is as any other without a place.
+    expect(routeOf(file("sun.png", { here: { workspace: "default", table: "inbox" } }), known(), NOWHERE)).toMatchObject({ suggested: "bucket:crm/photos" });
   });
 
   it("is not a place it cannot go to or that has gone: that is said, and it stays", () => {
@@ -87,8 +89,12 @@ describe("where a card goes", () => {
     expect(routeOf(file("moon.png"), known(), "bucket:crm/gone")).toEqual({ suggested: "bucket:crm/photos", why: "Its name, “photos”, fits images", warn: "crm / gone, chosen for it, is not there any more" });
   });
 
-  it("is the table chosen before it was made, once it is", () => {
-    expect(routeOf(csv("x.csv", ["name"]), known(), "new-table:default/people").place).toBe("table:default/people");
+  it("is the new table chosen by its name, whatever the card is called since, and not one made since", () => {
+    const rows = csv("renamed.csv", ["sku"]);
+    expect(routeOf(rows, known(), "new-table:crm/may").place).toBe("new-table:crm/may");
+    expect(routeOf(rows, known(), "new-table:default/People")).toEqual({ warn: "default / People has been made since it was chosen as a new table: choose it to add the rows there" });
+    expect(routeOf(rows, known(), "new-table:evidence/x").place).toBeUndefined();
+    expect(routeOf(file("sun.png"), known(), "new-table:crm/may").place).toBeUndefined();
   });
 
   it("comes with what to look at first: it is there already, or is a model's weights", () => {

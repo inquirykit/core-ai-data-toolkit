@@ -64,11 +64,11 @@ export function Desk({ desk, chatAt }: Props) {
   const made = useRef(shrunk);
   made.current = shrunk;
 
-  // Where each card goes, or could.
+  // Where each card goes, or could: said once the places there are known.
   const going = useMemo(() => senders(session), [session.files, session.texts]);
   const sentIds = useMemo(() => new Set([...session.sent].filter(([, s]) => s.state === "done").map(([id]) => id)), [session.sent]);
   const { known, loaded, error, retry } = useKnown(going, session.chosen, sentIds);
-  const plan = useMemo(() => makePlan(going, known, session.chosen), [going, known, session.chosen]);
+  const plan = useMemo(() => makePlan(loaded ? going : [], known, session.chosen), [loaded, going, known, session.chosen]);
   const keep = useCallback((d: Dropped) => session.keep.get(d.id) ?? Boolean(defaults.keep), [session.keep, defaults.keep]);
 
   const steps = useSteps(latest, made, dispatch, files.put);

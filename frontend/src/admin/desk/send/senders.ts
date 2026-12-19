@@ -12,5 +12,8 @@ const made = (s: Session, d: Dropped) => !s.making.has(d.id) || (d.size > 0 && s
 /** Whether a card can go now: its bytes are here, it has a place, and it is not there yet. */
 export const sendable = (s: Session, plan: Plan, d: Dropped) => !d.away && made(s, d) && Boolean(plan.routes.get(d.id)?.place) && s.sent.get(d.id)?.state !== "done";
 
-/** The cards that hold something and have no place yet. */
-export const placeless = (s: Session, plan: Plan): string[] => senders(s).filter((d) => d.size > 0 && !plan.routes.get(d.id)?.place).map((d) => d.id);
+/** The cards that could go now, but for a place: none before the plan is made. */
+export const placeless = (s: Session, plan: Plan): string[] =>
+  senders(s)
+    .filter((d) => d.size > 0 && !d.away && s.sent.get(d.id)?.state !== "done" && plan.routes.has(d.id) && !plan.routes.get(d.id)!.place)
+    .map((d) => d.id);

@@ -391,7 +391,7 @@ test("files dropped on a page open a desk: versions, a step, a bucket made for o
     await expect(page.getByRole("button", { name: "Nothing to send" })).toBeDisabled();
   });
   await opens(seen, "Take the places suggested for them: one on its card, the other with all that have none", async () => {
-    await page.getByRole("button", { name: "Send sun.png to smoke_upload / photos, as suggested" }).click();
+    await page.getByRole("button", { name: "Use the target suggested for sun.png: smoke_upload / photos" }).click();
     await expect(target("sun.png")).toContainText("photos");
     await page.getByRole("button", { name: "2 without a target" }).click();
     await page.getByRole("button", { name: /^Use smoke_upload \/ people/ }).click();

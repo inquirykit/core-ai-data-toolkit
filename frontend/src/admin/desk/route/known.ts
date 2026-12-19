@@ -27,7 +27,7 @@ export function useKnown(files: Dropped[], chosen: ReadonlyMap<string, string>, 
   }, [readsKey]);
 
   const base: Known = useMemo(
-    () => ({ here: {}, workspaces, fields, files: new Map() }),
+    () => ({ workspaces, fields, files: new Map() }),
     [workspaces, fields],
   );
 

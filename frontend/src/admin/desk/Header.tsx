@@ -116,10 +116,13 @@ export function Header({ saved, readError, onReadAgain, onSend, onStop }: Props)
 /** How many cards go nowhere: the places suggested for them, or one for them all. */
 function Placeless() {
   const { session, plan, sending } = useDesk();
+  const [open, setOpen] = useState(false);
   const ids = placeless(session, plan);
-  if (!ids.length) return null;
+  const some = suggestedFor(plan, ids).size > 0;
+  // Open, it stays until it is closed, though the last of them got its target: what has the focus does not go away.
+  if (!ids.length && !open) return null;
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button type="button" variant="ghost" size="sm" className="font-normal text-muted-foreground" title="They stay on the desk when you send">
           {fmtInt(ids.length)} without a target
@@ -127,14 +130,14 @@ function Placeless() {
       </PopoverTrigger>
       <PopoverContent align="end" className="grid max-h-[70vh] w-80 gap-4 overflow-y-auto text-sm">
         <p className="text-muted-foreground">
-          {plural(ids.length, "card")} will stay on the desk when you send{suggestedFor(plan, ids).size ? "." : ", and nothing here fits them well enough to suggest."}
+          {!ids.length ? "Every card has a target." : `${plural(ids.length, "card")} will stay on the desk when you send${some ? "" : `. No bucket or table fits ${ids.length > 1 ? "them" : "it"} well enough to suggest`}.`}
         </p>
         <Suggested ids={ids} />
         <TargetMenu
           ids={ids}
           trigger={
-            <Button type="button" variant="outline" size="sm" disabled={sending} className="w-full justify-between font-normal">
-              {ids.length > 1 ? "Choose one target for them all" : "Choose its target"}
+            <Button type="button" variant="outline" size="sm" disabled={sending || !ids.length} className="w-full justify-between font-normal">
+              {ids.length !== 1 ? "Choose one target for them all" : "Choose its target"}
               <ChevronDown aria-hidden="true" />
             </Button>
           }

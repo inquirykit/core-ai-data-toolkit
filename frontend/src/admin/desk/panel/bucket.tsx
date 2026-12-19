@@ -60,7 +60,7 @@ function Form({ ask, make, onMake, onCancel }: FormProps) {
   const { known, session, dispatch } = useDesk();
   const { ids } = ask;
   const files = session.files.filter((d) => ids.includes(d.id));
-  const [workspace, setWorkspace] = useState(homeWorkspace({ ...known, here: files.find((d) => d.here)?.here ?? known.here }));
+  const [workspace, setWorkspace] = useState(homeWorkspace(known, files.find((d) => d.here)?.here));
   const [typed, setTyped] = useState<string | null>(null);
   const groups = files.map((d) => d.group);
   const name = typed ?? suggestName(known, workspace, groups);

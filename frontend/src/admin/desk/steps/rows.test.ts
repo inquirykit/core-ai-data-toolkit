@@ -56,7 +56,7 @@ describe("a number in a text", () => {
     [".5", 0.5],
     [7, 7],
   ])("%j is %d", (text, n) => expect(numberIn(text)).toBe(n));
-  it.each(["none", "", "-", "2026-12-05", "10 to 20", true, "1,200", "10.000", "12.05.2024", "1,23,456", "192.168.1.1", "3.5 million", "INV-2024", "A4", "(5.00)", "Total - 5"])("%j is none", (text) => expect(numberIn(text)).toBeUndefined());
+  it.each(["none", "", "-", "2026-12-05", "10 to 20", true, "1,200", "10.000", "12.05.2024", "1,23,456", "192.168.1.1", "3.5 million", "INV-2024", "A4", "(5.00)", "($500.00)", "( €5 )", "5-", "Total - 5"])("%j is none", (text) => expect(numberIn(text)).toBeUndefined());
 });
 
 describe("a model's answer", () => {

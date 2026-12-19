@@ -66,5 +66,7 @@ describe("a desk kept and opened again", () => {
     const plan = { places: [], routes: new Map([["t", { place: "bucket:crm/notes" }], ["u", { suggested: "bucket:crm/notes" }]]) };
     expect(senders(s).filter((d) => sendable(s, plan, d)).map((d) => d.id)).toEqual(["t"]);
     expect(placeless(s, plan)).toEqual(["u"]);
+    expect(placeless(session(s, { type: "sent", id: "u", sent: { state: "done", note: "Sent", at: { workspace: "crm", name: "old", file_id: "1" } } }), plan)).toEqual([]);
+    expect(placeless(s, { places: [], routes: new Map() })).toEqual([]);
   });
 });

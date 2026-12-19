@@ -369,8 +369,12 @@ export function session(state: Session, action: Action): Session {
       return { ...state, keep: put(state.keep, action.id, action.keep) };
     case "after":
       return { ...state, after: put(state.after, action.id, action.after) };
-    case "sent":
-      return { ...state, sent: put(state.sent, action.id, action.sent) };
+    case "sent": {
+      const sent = put(state.sent, action.id, action.sent);
+      const to = state.chosen.get(action.id);
+      // The new table it went to is there now, and is where it goes from here on.
+      return action.sent.state === "done" && to?.startsWith("new-table:") ? { ...state, sent, chosen: put(state.chosen, action.id, to.slice("new-".length)) } : { ...state, sent };
+    }
   }
 }
 

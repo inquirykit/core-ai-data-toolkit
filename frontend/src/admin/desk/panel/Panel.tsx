@@ -71,7 +71,7 @@ function OneFile({ d, tab, onTab }: { d: Dropped; tab: Tab; onTab(t: Tab): void 
             <StepParts ids={[d.id]} />
             <Where d={d} />
             <MakeFrom ids={[d.id]} />
-            {place?.kind.endsWith("bucket") && session.sent.get(d.id)?.state !== "done" && <FieldsFor items={[d]} />}
+            {place?.kind === "bucket" && session.sent.get(d.id)?.state !== "done" && <FieldsFor items={[d]} />}
             <LeaveOutWhere items={[d]} />
             <Duplicate ids={[d.id]} />
             <Remove ids={[d.id]} />

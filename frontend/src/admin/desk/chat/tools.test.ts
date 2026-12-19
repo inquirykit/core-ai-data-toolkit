@@ -10,7 +10,7 @@ const s = [
   { type: "add" as const, files: [scan], at: [{ x: 0, y: 0 }] },
   { type: "write" as const, card: { id: "x2", kind: "text" as const, name: "notes.txt", text: "Call Ann" }, at: { x: 0, y: 0 } },
 ].reduce(session, { ...EMPTY, title: "Spring" });
-const known = { here: {}, workspaces: [{ name: "crm", managed: null, tables: [{ name: "photos", bucket: true, kept: false }] }], fields: new Map(), files: new Map() } as unknown as Known;
+const known = { workspaces: [{ name: "crm", managed: null, tables: [{ name: "photos", bucket: true, kept: false }] }], fields: new Map(), files: new Map() } as unknown as Known;
 const board: Board = { session: s, plan: { places: [], routes: new Map() }, known, selected: new Set(["x1"]) };
 const call = (name: string, args: unknown) => ({ function: { name, arguments: typeof args === "string" ? args : JSON.stringify(args) } });
 

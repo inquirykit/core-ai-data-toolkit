@@ -30,10 +30,8 @@ export interface Route {
   warn?: string;
 }
 
-/** What the rules read of the service and the page. */
+/** What the rules read of the service. */
 export interface Known {
-  /** The workspace and table of the page (a file dropped on another page carries its own: Dropped.here). */
-  here: { workspace?: string; table?: string };
   workspaces: WorkspaceEntry[];
   /** Each table's fields by "workspace/table", for the workspaces read so far. */
   fields: Map<string, string[]>;
@@ -41,7 +39,7 @@ export interface Known {
   files: Map<string, Map<string, string>>;
 }
 
-/** The choice of no place: the card stays on the desk, with nothing suggested. */
+/** The choice of no place: the card stays on the desk, whatever page it was dropped on. */
 export const NOWHERE = "nowhere";
 
 export const place = (kind: PlaceKind, workspace: string, name: string): Place => ({ id: `${kind}:${workspace}/${name}`, kind, workspace, name });
@@ -51,19 +49,16 @@ export function placeOf(id: string): Place | null {
   return kind ? place(kind as PlaceKind, workspace, name) : null;
 }
 
-/** What is known, from the page a file was dropped on. */
-const seenBy = (d: Dropped, known: Known): Known => (d.here ? { ...known, here: d.here } : known);
-
 export const placeLabel = (p: Place) => `${p.workspace} / ${p.name}`;
 
-/** Words in a bucket's name that say it holds a kind of file. */
+/** Words in a bucket's name, one or many of them, that say it holds a kind of file. */
 const WORDS: Record<GroupKey, string[]> = {
   image: ["image", "img", "photo", "picture", "pic", "screenshot", "media"],
   audio: ["audio", "sound", "voice", "recording", "call", "podcast", "memo", "media"],
   video: ["video", "clip", "movie", "footage", "media"],
-  document: ["doc", "pdf", "paper", "report", "contract", "invoice"],
+  document: ["doc", "document", "pdf", "paper", "report", "contract", "invoice"],
   data: ["data", "dataset", "csv", "raw", "export"],
-  text: ["text", "note", "code", "script", "prompt", "doc"],
+  text: ["text", "note", "code", "script", "prompt", "doc", "document"],
   archive: ["archive", "zip", "backup"],
   model: ["model", "weight", "checkpoint"],
   other: [],
@@ -93,23 +88,23 @@ export function tableName(fileName: string): string {
   return name.slice(0, 48).replace(/_+$/, "") || "rows";
 }
 
-/** The admin's buckets and tables, by workspace; none that something else keeps. */
-function holdings(known: Known) {
-  const buckets: Place[] = [];
-  const tables: Place[] = [];
-  for (const w of known.workspaces) {
-    if (w.managed) continue;
-    for (const t of w.tables) {
-      if (t.kept) continue;
-      (t.bucket ? buckets : tables).push(place(t.bucket ? "bucket" : "table", w.name, t.name));
-    }
+const HOLDINGS = new WeakMap<readonly WorkspaceEntry[], { buckets: Place[]; tables: Place[] }>();
+
+/** The admin's buckets and tables, by workspace; none that something else keeps. Every card asks, so listed once. */
+function holdings({ workspaces }: Known): { buckets: Place[]; tables: Place[] } {
+  let found = HOLDINGS.get(workspaces);
+  if (!found) {
+    const open = workspaces.filter((w) => !w.managed).flatMap((w) => w.tables.filter((t) => !t.kept).map((t) => place(t.bucket ? "bucket" : "table", w.name, t.name)));
+    found = { buckets: open.filter((p) => p.kind === "bucket"), tables: open.filter((p) => p.kind === "table") };
+    HOLDINGS.set(workspaces, found);
   }
-  return { buckets, tables };
+  return found;
 }
 
-/** Where something new is made: the page's workspace, unless something else keeps it; else the default one. */
-export const homeWorkspace = (known: Known) =>
-  known.workspaces.some((w) => w.name === known.here.workspace && !w.managed) ? known.here.workspace! : DEFAULT_WORKSPACE;
+const isOurs = (known: Known, workspace?: string) => known.workspaces.some((w) => w.name === workspace && !w.managed);
+
+/** Where something new is made: the workspace of the page (``here``), unless something else keeps it; else the default one. */
+export const homeWorkspace = (known: Known, here: Dropped["here"]) => (isOurs(known, here?.workspace) ? here!.workspace! : DEFAULT_WORKSPACE);
 
 /** The table or bucket of a workspace with a name, as the database matches names: ignoring case. */
 const tableIn = (known: Known, workspace: string, name: string) =>
@@ -120,11 +115,8 @@ const namesIn = (known: Known, workspace: string) => new Set(known.workspaces.fi
 
 /** The new table a file's rows would make: named for the file, past the names its workspace has. */
 function newTableFor(d: Dropped, known: Known): Place {
-  const workspace = homeWorkspace(known);
-  const taken = namesIn(known, workspace);
-  let name = tableName(d.name);
-  for (let n = 2; taken.has(name); n++) name = `${tableName(d.name)}_${n}`;
-  return place("new-table", workspace, name);
+  const workspace = homeWorkspace(known, d.here);
+  return place("new-table", workspace, freeName(known, workspace, tableName(d.name)));
 }
 
 /** The file is in this bucket already, by its hash or as a smaller copy's original: said on its route. */
@@ -136,7 +128,7 @@ function alreadyIn(d: Dropped, p: Place, known: Known): string | undefined {
 /** The bucket or table whose page a file was dropped on, when it takes the file: any bucket, and a table for rows. */
 function droppedOn(d: Dropped, known: Known): { place: Place; why: string } | null {
   const { buckets, tables } = holdings(known);
-  const at = (p: Place) => p.workspace === known.here.workspace && p.name === known.here.table;
+  const at = (p: Place) => p.workspace === d.here?.workspace && p.name === d.here.table;
   const bucket = buckets.find(at);
   if (bucket) return { place: bucket, why: "The bucket whose page you dropped it on" };
   const table = importable(d) ? tables.find(at) : undefined;
@@ -150,12 +142,19 @@ function fitWords(d: Dropped, known: Known, t: Place): string {
   return `${matched} of ${of} columns match its fields${rows ? `; ${rows} rows` : ""}`;
 }
 
+/** The words of a name, one for many: "myPhotos_2026" is my, photo. Whole ones: "topics" is no pic. */
+const wordsIn = (name: string) =>
+  name
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .flatMap((w) => [w, w.replace(/s$/, "")]);
+
 /** How much of a table's fields and of the rows' columns must be the same for it to be suggested. */
 const FITS = 0.5;
 
 /** Where a card could well go, and why; null when there is no good reason for any place. */
-export function suggest(d: Dropped, all: Known): { place: Place; why: string } | null {
-  const known = seenBy(d, all);
+export function suggest(d: Dropped, known: Known): { place: Place; why: string } | null {
   const { buckets, tables } = holdings(known);
   // A card its step has not made yet holds nothing to go by.
   if (!d.size) return null;
@@ -163,13 +162,12 @@ export function suggest(d: Dropped, all: Known): { place: Place; why: string } |
     const [best] = tables.map((t) => ({ t, score: fitOf(d, known, t).score })).sort((a, b) => b.score - a.score);
     return best && best.score >= FITS ? { place: best.t, why: fitWords(d, known, best.t) } : null;
   }
-  const named = buckets.find((b) => WORDS[d.group].some((w) => b.name.toLowerCase().includes(w)));
+  const named = buckets.find((b) => wordsIn(b.name).some((w) => WORDS[d.group].includes(w)));
   return named ? { place: named, why: `Its name, “${named.name}”, fits ${GROUP[d.group].label.toLowerCase()}` } : null;
 }
 
 /** Every place a card could be sent to: the buckets, and for rows the tables and a new one. */
-export function choices(d: Dropped, all: Known): Place[] {
-  const known = seenBy(d, all);
+export function choices(d: Dropped, known: Known): Place[] {
   const { buckets, tables } = holdings(known);
   return importable(d) ? [...buckets, ...tables, newTableFor(d, known)] : buckets;
 }
@@ -210,27 +208,29 @@ export function nameBucket(known: Known, workspace: string, typed: string): Nami
   return { make: place("bucket", workspace, name) };
 }
 
-/** Where a card goes: the place chosen for it, else the one whose page it was dropped on; else what is suggested. */
-export function routeOf(d: Dropped, all: Known, chosen?: string): Route {
-  if (chosen === NOWHERE) return {};
-  const known = seenBy(d, all);
-  const warned = (p?: Place, gone?: string) => {
-    const warn = gone ?? (p && alreadyIn(d, p, known)) ?? (d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined);
-    return warn ? { warn } : {};
-  };
-  if (chosen) {
-    const open = choices(d, known);
-    // A table to be made when it was chosen may have been made since.
-    const p = open.find((c) => c.id === chosen) ?? open.find((c) => c.id === chosen.replace(/^new-/, ""));
-    if (p) return { place: p.id, why: "Chosen on this desk", ...warned(p) };
-  } else {
-    const on = droppedOn(d, known);
-    if (on) return { place: on.place.id, why: on.why, ...warned(on.place) };
+/** The place chosen for a card, while it can go there; else why it cannot. */
+function chosenPlace(d: Dropped, known: Known, id: string): { place: Place } | { warn: string } {
+  const p = placeOf(id);
+  if (p?.kind === "new-table") {
+    // By its own name, whatever the card is called now. One made since is not the table that was chosen: rows go into
+    // it only when the admin says so.
+    if (tableIn(known, p.workspace, p.name)) return { warn: `${placeLabel(p)} has been made since it was chosen as a new table: choose it to add the rows there` };
+    if (importable(d) && isOurs(known, p.workspace)) return { place: p };
   }
-  // A desk is kept, and the bucket or table chosen on it may have gone since: said, and the card stays.
-  const gone = chosen && `${chosen.slice(chosen.indexOf(":") + 1).replace("/", " / ")}, chosen for it, is not there any more`;
+  const open = choices(d, known).find((c) => c.id === id);
+  return open ? { place: open } : { warn: `${p ? placeLabel(p) : id}, chosen for it, is not there any more` };
+}
+
+/** Where a card goes: the place chosen for it, else the one whose page it was dropped on; else what is suggested. */
+export function routeOf(d: Dropped, known: Known, chosen?: string): Route {
+  const look = (p?: Place) => (p && alreadyIn(d, p, known)) ?? (d.group === "model" ? "Weights load from a model folder or the Hub, not a bucket" : undefined);
+  const route = (r: Route, warn?: string): Route => (warn ? { ...r, warn } : r);
+  const picked = chosen && chosen !== NOWHERE ? chosenPlace(d, known, chosen) : null;
+  if (picked && "place" in picked) return route({ place: picked.place.id, why: "Chosen on this desk" }, look(picked.place));
+  const on = chosen ? null : droppedOn(d, known);
+  if (on) return route({ place: on.place.id, why: on.why }, look(on.place));
   const s = suggest(d, known);
-  return { ...(s && { suggested: s.place.id, why: s.why }), ...warned(s?.place, gone) };
+  return route(s ? { suggested: s.place.id, why: s.why } : {}, picked?.warn ?? look(s?.place));
 }
 
 export interface Plan {

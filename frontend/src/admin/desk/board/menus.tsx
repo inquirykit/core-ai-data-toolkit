@@ -29,9 +29,13 @@ function Menu({ trigger, label, children, align = "start" }: { trigger: ReactNod
 function Targets({ ids }: { ids: string[] }) {
   const { session, known, plan } = useDesk();
   const { dispatch, ask } = useActs();
-  const cards: Dropped[] = [...session.files, ...session.texts.map(asFile)].filter((d) => ids.includes(d.id));
-  const [first, ...rest] = cards.map((d) => choices(d, known));
-  const common = (first ?? []).filter((p) => rest.every((ps) => ps.some((x) => x.id === p.id)));
+  const asked = new Set(ids);
+  const cards: Dropped[] = [...session.files, ...session.texts.map(asFile)].filter((d) => asked.has(d.id));
+  const open = cards.map((d) => choices(d, known));
+  // How many of the cards each place takes: those that take all are offered.
+  const takes = new Map<string, number>();
+  for (const p of open.flat()) takes.set(p.id, (takes.get(p.id) ?? 0) + 1);
+  const common = (open[0] ?? []).filter((p) => takes.get(p.id) === cards.length);
   const by = new Map<string, Place[]>();
   for (const p of common) by.set(p.workspace, [...(by.get(p.workspace) ?? []), p]);
   const now = new Set(ids.map((id) => plan.routes.get(id)?.place ?? NOWHERE));

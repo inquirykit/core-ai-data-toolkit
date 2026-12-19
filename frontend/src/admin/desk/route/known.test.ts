@@ -6,7 +6,6 @@ import type { Known } from "./rules";
 
 const file = (id: string, over: Partial<Dropped> = {}): Dropped => ({ id, file: new File(["x"], id), name: id, ext: "", size: 1, group: "image", kind: "PNG image", told: "signature", facts: [], ready: true, sha256: `h-${id}`, ...over });
 const known: Known = {
-  here: {},
   workspaces: [{ name: "crm", tables: [{ name: "photos", bucket: true, graph: false, kept: null, vector: null }, { name: "inbox", bucket: true, graph: false, kept: null, vector: null }], managed: null, label: null, created: null, edges: [] } as Schemas["WorkspaceEntry"]],
   fields: new Map(),
   files: new Map(),

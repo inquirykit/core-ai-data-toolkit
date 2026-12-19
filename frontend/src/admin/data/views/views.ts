@@ -54,7 +54,7 @@ export const SOURCES = Object.entries(SOURCE_LABELS) as [SourceKind, string][];
 // ----------------------------------------------------------------- params
 type Property = { type?: unknown; default?: unknown; enum?: unknown; const?: unknown; anyOf?: unknown; oneOf?: unknown; allOf?: unknown };
 const propertiesOf = (params: ParamsSchema | undefined): Record<string, Property> =>
-  ((params?.properties ?? {}) as Record<string, Property>) ?? {};
+  (params?.properties ?? {}) as Record<string, Property>;
 
 /** The parameters a params schema declares, in order. */
 export const paramNames = (params: ParamsSchema | undefined): string[] => Object.keys(propertiesOf(params));

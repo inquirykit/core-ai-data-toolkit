@@ -99,6 +99,7 @@ are chosen in Settings, under Appearance, and kept per browser.
 cd frontend
 npm run dev        # http://localhost:5173/admin and /admin/setup with hot reload;
                    # API calls go to the server on :8000 (AI_TOOLKIT_URL to change it)
+npm run typecheck  # tsc
 npm test           # unit tests
 npm run test:e2e   # build, then open every page, section and tab in a browser (npx playwright install chromium once)
 npm run build      # typecheck, then build into src/api/static
@@ -110,6 +111,9 @@ Every API call in the pages is typed from the API's OpenAPI schema
 the client takes a route's path as the schema writes it (`"/jobs/{id}"`) and
 gets its parameters, body and reply types from there. The pytest suite fails
 when that file is out of date, so an API change cannot silently break the pages.
+
+Two versions of TypeScript are installed: 7 (`typescript-7` in `package.json`), which `npm run typecheck` runs, and 5,
+which openapi-typescript (`npm run gen:api`) needs. Once it takes 7, `typescript` can be 7 and the second one goes.
 
 Useful environment variables (see `env.example`): `DEFAULT_DEVICE` (auto/cpu/cuda/mps),
 `MAX_MEMORY_GB` (see [Model memory](#model-memory)), `RELOAD` and

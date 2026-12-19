@@ -217,7 +217,7 @@ function KindCounts({ workspace, loc }: { workspace: WorkspaceEntry; loc: DataLo
           ))}
         </span>
       </HoverCardTrigger>
-      <HoverCardContent side="right" align="start" aria-label={`In ${ws}`} className="grid max-h-(--radix-hover-card-content-available-height) gap-2 overflow-y-auto p-2">
+      <HoverCardContent side="right" align="start" aria-label={`In ${ws}`} className="grid max-h-[min(24rem,var(--radix-hover-card-content-available-height))] gap-2 overflow-y-auto p-2">
         {kinds.map(({ label, rows }) => (
           <Group key={label} label={label}>
             {rows}

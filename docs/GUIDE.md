@@ -1877,10 +1877,12 @@ relationships too, as in Neo4j). The list on the left shows one workspace
 at a time. Its name at the top opens the switcher, which finds a workspace
 or a table by name (`app/peo` looks for tables like `peo` in workspaces like
 `app`), lists the pinned tables first and folds the service's own data
-away under **The service's own** (browsable but read-only); the **+**
-beside it makes a workspace. Under it come the workspace's pages,
-**Overview**, **Query** and **Diagram**, then its **Tables** (an icon marks
-one with a vector field), **Buckets**, its tables of files,
+away under **The service's own** (browsable but read-only). Each workspace
+there shows how many tables, buckets and relationships it has, by their
+icons; hovering the counts lists them by name, each a link to its page. The
+**+** beside the switcher makes a workspace. Under it come the workspace's
+pages, **Overview**, **Query** and **Diagram**, then its **Tables** (an icon
+marks one with a vector field), **Buckets**, its tables of files,
 **Relationships** and **Views**
 ([below](#views-and-dashboards-saved-reads-a-client-runs)), each with a
 **+** that makes one: a table, empty or from a sample; a bucket; a

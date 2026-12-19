@@ -38,6 +38,7 @@ ai_toolkit/
 │   ├── views/                # Views and dashboards: saved reads over a workspace, run within limits
 │   ├── backup/               # Backups taken while the service runs (a kind of task: a database snapshot and DATA_DIR's files in one archive, tar then zstd, sealed with age to BACKUP_RECIPIENTS when set, read back before it counts), our own age on cryptography, and the offline restore
 │   ├── alerts/               # Alert rules over the request log, the queue and the disk (measures.py: what a rule may watch), sent as webhook events when one fires or resolves
+│   ├── desks/                # Desks: saved boards of files and the steps taken with them (spec.py: their cards, versions, targets and sources), drawn by the Desk section
 │   └── api/                  # FastAPI: the app and its wiring (app.py: create_app), what routes depend on (deps.py), one *_routes.py per router (see API below); static/ is built by frontend/ and not committed
 │       └── responses/        # The response models, one module per area
 ├── frontend/                 # The browser pages: React + TypeScript, built with Vite into api/static (see Browser Pages); openapi.json is the schema the types come from
@@ -78,6 +79,8 @@ ai_toolkit/
 | `echo` | `custom:*` echo example | `text` → `text` | `/inference` |
 | `tabular-prediction` | `autogluon:<job id>` from the `autogluon-tabular` job | `rows` (+ `probabilities`) → `predictions`, `probabilities` | `/inference` |
 | `time-series-forecasting` | `autogluon:<job id>` from the `autogluon-timeseries` job | `rows` (history), `known_covariates` → `forecast` | `/inference` |
+
+`image-generation` (`text`, with `size` and `count`, → `images` as data URLs, through `/inference`) has no model that runs here: a model server entry whose server has `/v1/images/generations` answers it.
 
 A task exists as soon as a model file registers for it.
 
@@ -176,6 +179,7 @@ admin key, admin is `ADMIN_API_KEY`, or `API_KEY` when no admin key is set, neve
 | `/admin/backups` (backups of the database and DATA_DIR: take one, list, download, delete, and their schedule) | `backup_routes.py` | admin |
 | `/traces/{id}/feedback` (what a client made of an answer, by the trace its reply named in `X-Trace-Id`) | `trace_routes.py` | client, for the traces of its own key's requests |
 | `/admin/alerts` (rules over the request log, the queue and the disk that send `alert.fired` and `alert.resolved`) | `alert_routes.py` | admin |
+| `/desks` (saved boards of files, and `/desks/text`: the words of a file not kept anywhere) | `desk_routes.py` | admin |
 
 ## First-Run Setup
 

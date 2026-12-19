@@ -438,6 +438,17 @@ def test_tools_and_json_mode_go_to_the_server():
     run(scenario)
 
 
+def test_images_are_made_by_their_server_as_data_urls():
+    serve(**{"local/draw": {"task": "image-generation"}})
+
+    async def scenario():
+        mgr = ModelManager(device="cpu")
+        out = await mgr.run_inference("local/draw", "image-generation", {"text": "dunes", "count": 2})
+        assert out["result"].images == ["data:image/png;base64,iVBORw0KGgo=", "data:image/jpeg;base64,/9j/4AAQSkY="]
+
+    run(scenario)
+
+
 def test_rerank_goes_to_its_server():
     serve(**{"local/rerank": {"task": "rerank"}})
 

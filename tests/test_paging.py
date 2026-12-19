@@ -18,6 +18,7 @@ SMALL = {
     # A workspace's or a table's schema, a dashboard's items, a file's columns and first rows.
     "/db/{workspace}", "/db/{workspace}/_edges", "/db/{workspace}/{table}/_schema", "/db/{workspace}/_dashboards/{name}",
     "/jobs/data/{path}/summary", "/playground/conversations/{conversation_id}",
+    "/desks/{id}",  # one desk's cards, 1,000 at most
     # Bounded by a limit, a range or a tail.
     "/admin/datasets/{dataset_id}/to-label", "/admin/events", "/admin/logs", "/admin/requests", "/admin/stats",
     "/admin/timeline", "/db/{workspace}/_graph", "/db/{workspace}/{table}/{row_id}/_traverse",

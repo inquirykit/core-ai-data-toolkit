@@ -41,8 +41,9 @@
 #
 # A model's keys:
 #   task             "text-generation", "vision-language" (images, audio),
-#                    "embedding" (/v1/embeddings), "rerank" (/v1/rerank) or
-#                    "speech-to-text" (/v1/audio/transcriptions), which a server
+#                    "embedding" (/v1/embeddings), "rerank" (/v1/rerank),
+#                    "speech-to-text" (/v1/audio/transcriptions) or
+#                    "image-generation" (/v1/images/generations), which a server
 #                    elsewhere can answer. Chat tasks get tools and
 #                    response_format passed through. Any other task GET /tasks
 #                    lists ("text-classification", "token-classification"...)

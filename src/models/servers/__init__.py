@@ -50,7 +50,7 @@ Where the parts are:
 - the entries in effect: registry.py;
 - the servers this service starts: processes.py;
 - the requests to a server (chat, completions, embeddings, rerank,
-  transcriptions): openai_client.py.
+  transcriptions, images): openai_client.py.
 
 The names the rest of the service uses are imported here, so ``models.servers``
 is the one module to import; ``register_specs`` and ``restored`` are for tests.

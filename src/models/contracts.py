@@ -562,6 +562,28 @@ define_task(
 )
 
 
+# -------------------------------------------------------- image-generation
+class ImageGenerationInput(TaskInput):
+    text: str = Field(..., min_length=1, max_length=Config.MAX_INPUT_CHARS, description="What the image should show")
+    size: str | None = Field(None, pattern=r"^[1-9]\d{1,3}x[1-9]\d{1,3}$",
+                             description="Width by height in pixels, e.g. 1024x1024; unset: the model's own")
+    count: int = Field(1, ge=1, le=4, description="How many to make")
+
+
+class GeneratedImages(TaskOutput):
+    images: list[str] = Field(..., min_length=1, description="Each image as a data URL (data:image/png;base64,...)")
+
+
+define_task(
+    "image-generation",
+    ImageGenerationInput,
+    GeneratedImages,
+    "Make images from a description, by a model server that has /v1/images/generations",
+    category="vision",
+    label="Image generation",
+)
+
+
 # --------------------------------------------------------------- embedding
 class EmbeddingInput(TaskInput):
     texts: list[Annotated[str, Field(min_length=1, max_length=Config.MAX_INPUT_CHARS)]] = Field(

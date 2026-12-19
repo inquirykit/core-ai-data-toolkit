@@ -30,6 +30,7 @@ from fastapi.security import APIKeyHeader, HTTPBearer
 import alerts
 import backup
 import buckets
+import desks
 import ingest
 import tasks.webhooks
 import monitoring.metrics
@@ -243,6 +244,7 @@ Runs = Annotated[RunExecutor, _state("runs")]
 Enrichers = Annotated[EnrichService, _state("enrichers")]
 Evidence = Annotated[EvidenceStore, _state("evidence")]
 Playground = Annotated[PlaygroundStore, _state("playground")]
+Desks = Annotated[desks.Desks, _state("desks")]
 ClientKeys = Annotated[ClientKeyStore, _state("client_keys")]
 KeyUsage = Annotated[KeyUsageStore, _state("key_usage")]
 Manager = Annotated[ModelManager, _state("manager")]

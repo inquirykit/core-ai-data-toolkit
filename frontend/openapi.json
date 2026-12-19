@@ -4235,6 +4235,630 @@
         "title": "Deleted",
         "type": "object"
       },
+      "DeskChat": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The playground conversation it is saved as",
+            "title": "Conversation"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "title": "DeskChat",
+        "type": "object"
+      },
+      "DeskFile": {
+        "additionalProperties": false,
+        "properties": {
+          "dropped_as": {
+            "default": "",
+            "description": "The name it came with",
+            "maxLength": 255,
+            "title": "Dropped As",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its own fields in its bucket",
+            "maxProperties": 20,
+            "title": "Fields",
+            "type": "object"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folders it was in",
+            "title": "Folder"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "file",
+            "title": "Kind",
+            "type": "string"
+          },
+          "media_type": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Media Type",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "default": 0,
+            "description": "The version shown, from 1; 0 is the original",
+            "minimum": 0.0,
+            "title": "Open",
+            "type": "integer"
+          },
+          "sent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskSent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "The cards it was made from",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Sources",
+            "type": "array"
+          },
+          "stale": {
+            "default": false,
+            "description": "A source has changed since the step ran",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskTarget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it goes; null: it stays on the desk"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DeskVersion"
+            },
+            "maxItems": 20,
+            "title": "Versions",
+            "type": "array"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "y",
+          "name",
+          "kind"
+        ],
+        "title": "DeskFile",
+        "type": "object"
+      },
+      "DeskInfo": {
+        "description": "A desk: its spec, as PUT takes it, with its id and when it was made and last changed (Unix time).",
+        "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/DeskChat",
+            "default": {
+              "model": ""
+            }
+          },
+          "created": {
+            "title": "Created",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "nodes": {
+            "description": "Its cards",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "file": "#/components/schemas/DeskFile",
+                  "note": "#/components/schemas/DeskNote",
+                  "text": "#/components/schemas/DeskText"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DeskFile"
+                },
+                {
+                  "$ref": "#/components/schemas/DeskText"
+                },
+                {
+                  "$ref": "#/components/schemas/DeskNote"
+                }
+              ]
+            },
+            "maxItems": 1000,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          }
+        },
+        "required": [
+          "title",
+          "nodes",
+          "chat",
+          "id",
+          "created",
+          "updated"
+        ],
+        "title": "DeskInfo",
+        "type": "object"
+      },
+      "DeskList": {
+        "description": "A page of the desks, the last changed first; ``next`` is the next page's cursor, absent on the last.",
+        "properties": {
+          "desks": {
+            "items": {
+              "$ref": "#/components/schemas/DeskSummary"
+            },
+            "title": "Desks",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "desks"
+        ],
+        "title": "DeskList",
+        "type": "object"
+      },
+      "DeskNote": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "note",
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 200000,
+            "title": "Text",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "y",
+          "kind"
+        ],
+        "title": "DeskNote",
+        "type": "object"
+      },
+      "DeskSent": {
+        "additionalProperties": false,
+        "description": "Where a card went, as it is now.",
+        "properties": {
+          "file_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its file in the bucket; null for rows imported",
+            "title": "File Id"
+          },
+          "name": {
+            "maxLength": 128,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "How it went, in a few words",
+            "maxLength": 1000,
+            "title": "Note",
+            "type": "string"
+          },
+          "workspace": {
+            "maxLength": 128,
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace",
+          "name"
+        ],
+        "title": "DeskSent",
+        "type": "object"
+      },
+      "DeskSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/DeskChat",
+            "default": {
+              "model": ""
+            }
+          },
+          "nodes": {
+            "description": "Its cards",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "file": "#/components/schemas/DeskFile",
+                  "note": "#/components/schemas/DeskNote",
+                  "text": "#/components/schemas/DeskText"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DeskFile"
+                },
+                {
+                  "$ref": "#/components/schemas/DeskText"
+                },
+                {
+                  "$ref": "#/components/schemas/DeskNote"
+                }
+              ]
+            },
+            "maxItems": 1000,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "DeskSpec",
+        "type": "object"
+      },
+      "DeskStep": {
+        "additionalProperties": false,
+        "description": "What made a card.",
+        "properties": {
+          "action": {
+            "description": "The page's name for it: read, transcribe, ask...",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "description": "The model it runs; empty when none is chosen or needed",
+            "maxLength": 256,
+            "title": "Model",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "description": "What the model is asked, for the steps that ask",
+            "maxLength": 200000,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "DeskStep",
+        "type": "object"
+      },
+      "DeskSummary": {
+        "properties": {
+          "cards": {
+            "title": "Cards",
+            "type": "integer"
+          },
+          "created": {
+            "title": "Created",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "cards",
+          "created",
+          "updated"
+        ],
+        "title": "DeskSummary",
+        "type": "object"
+      },
+      "DeskTarget": {
+        "additionalProperties": false,
+        "description": "Where a card goes when it is sent.",
+        "properties": {
+          "kind": {
+            "default": "bucket",
+            "description": "A table takes a file's rows; a new one is made by the first file sent to it",
+            "enum": [
+              "bucket",
+              "table",
+              "new-bucket",
+              "new-table"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "The bucket or the table",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "workspace": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace",
+          "name"
+        ],
+        "title": "DeskTarget",
+        "type": "object"
+      },
+      "DeskText": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "text",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskSent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "description": "The cards it was made from",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Sources",
+            "type": "array"
+          },
+          "stale": {
+            "default": false,
+            "description": "A source has changed since the step ran",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskTarget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it goes; null: it stays on the desk"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 200000,
+            "title": "Text",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "y",
+          "name",
+          "kind"
+        ],
+        "title": "DeskText",
+        "type": "object"
+      },
+      "DeskVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Its tab",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "description": "What the page makes it by",
+            "maxProperties": 32,
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "settings"
+        ],
+        "title": "DeskVersion",
+        "type": "object"
+      },
       "DryRun": {
         "additionalProperties": false,
         "properties": {
@@ -6595,6 +7219,25 @@
         "title": "FileSummary",
         "type": "object"
       },
+      "FileText": {
+        "description": "The words of a file.",
+        "properties": {
+          "cut": {
+            "title": "Cut",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "cut"
+        ],
+        "title": "FileText",
+        "type": "object"
+      },
       "Files": {
         "properties": {
           "files": {
@@ -6757,6 +7400,24 @@
           "name"
         ],
         "title": "FunctionDefinition",
+        "type": "object"
+      },
+      "GeneratedImages": {
+        "properties": {
+          "images": {
+            "description": "Each image as a data URL (data:image/png;base64,...)",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Images",
+            "type": "array"
+          }
+        },
+        "required": [
+          "images"
+        ],
+        "title": "GeneratedImages",
         "type": "object"
       },
       "GeneratedText": {
@@ -7121,6 +7782,246 @@
           "ids"
         ],
         "title": "Ids",
+        "type": "object"
+      },
+      "ImageGenerationBatchInferenceRequest": {
+        "additionalProperties": false,
+        "description": "Make images from a description, by a model server that has /v1/images/generations",
+        "properties": {
+          "inputs": {
+            "description": "Run together; results come back in this order",
+            "items": {
+              "$ref": "#/components/schemas/ImageGenerationInput"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "task": {
+            "const": "image-generation",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "task",
+          "inputs"
+        ],
+        "title": "ImageGenerationBatchInferenceRequest",
+        "type": "object"
+      },
+      "ImageGenerationBatchInferenceResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
+            "title": "Backend"
+          },
+          "cold_start": {
+            "default": false,
+            "description": "True when this request had to load the model first",
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "processing_time": {
+            "title": "Processing Time",
+            "type": "number"
+          },
+          "results": {
+            "description": "One result per input, in the same order",
+            "items": {
+              "$ref": "#/components/schemas/GeneratedImages"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
+            "title": "Revision"
+          },
+          "task": {
+            "const": "image-generation",
+            "title": "Task",
+            "type": "string"
+          },
+          "trace_ids": {
+            "description": "Each input's trace (GET /admin/traces/{id}), in order, when tracing is on",
+            "items": {
+              "type": "string"
+            },
+            "title": "Trace Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task",
+          "model_used",
+          "processing_time",
+          "results"
+        ],
+        "title": "ImageGenerationBatchInferenceResponse",
+        "type": "object"
+      },
+      "ImageGenerationInferenceRequest": {
+        "additionalProperties": false,
+        "description": "Make images from a description, by a model server that has /v1/images/generations",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/ImageGenerationInput"
+          },
+          "model_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "task": {
+            "const": "image-generation",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "task",
+          "input"
+        ],
+        "title": "ImageGenerationInferenceRequest",
+        "type": "object"
+      },
+      "ImageGenerationInferenceResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What served a model server entry, e.g. \"ollama: qwen3.5:4b\"",
+            "title": "Backend"
+          },
+          "cold_start": {
+            "default": false,
+            "description": "True when this request had to load the model first",
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "processing_time": {
+            "title": "Processing Time",
+            "type": "number"
+          },
+          "result": {
+            "$ref": "#/components/schemas/GeneratedImages"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Hub commit of the weights that answered; null when they are not from the Hub cache",
+            "title": "Revision"
+          },
+          "task": {
+            "const": "image-generation",
+            "title": "Task",
+            "type": "string"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This request's trace (GET /admin/traces/{id}), when tracing is on",
+            "title": "Trace Id"
+          }
+        },
+        "required": [
+          "task",
+          "model_used",
+          "processing_time",
+          "result"
+        ],
+        "title": "ImageGenerationInferenceResponse",
+        "type": "object"
+      },
+      "ImageGenerationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "default": 1,
+            "description": "How many to make",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9]\\d{1,3}x[1-9]\\d{1,3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Width by height in pixels, e.g. 1024x1024; unset: the model's own",
+            "title": "Size"
+          },
+          "text": {
+            "description": "What the image should show",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ImageGenerationInput",
         "type": "object"
       },
       "ImagePart": {
@@ -17274,6 +18175,7 @@
                 "decision",
                 "echo",
                 "embedding",
+                "image-generation",
                 "question-answering",
                 "rerank",
                 "speech-to-text",
@@ -17352,6 +18254,7 @@
                 "decision",
                 "echo",
                 "embedding",
+                "image-generation",
                 "question-answering",
                 "rerank",
                 "speech-to-text",
@@ -17405,6 +18308,7 @@
                 "decision",
                 "echo",
                 "embedding",
+                "image-generation",
                 "question-answering",
                 "rerank",
                 "speech-to-text",
@@ -17480,6 +18384,7 @@
                 "decision",
                 "echo",
                 "embedding",
+                "image-generation",
                 "question-answering",
                 "rerank",
                 "speech-to-text",
@@ -29335,6 +30240,408 @@
         ]
       }
     },
+    "/desks": {
+      "get": {
+        "description": "A page of the desks, the last changed first: each one's title and how many cards it has (GET one for them).",
+        "operationId": "list_desks_desks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The previous page's next",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's next",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "List Desks",
+        "tags": [
+          "desks"
+        ]
+      },
+      "post": {
+        "description": "Make a desk. Its cards name buckets, tables and files that are not checked: they may go at any time.",
+        "operationId": "create_desk_desks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeskSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Create Desk",
+        "tags": [
+          "desks"
+        ]
+      }
+    },
+    "/desks/text": {
+      "post": {
+        "description": "The words of the file in the request's body, which is not kept: a PDF's or a Word document's text, an HTML or\nMHTML page's visible text, else the file as UTF-8. 400 for a file that is not text or cannot be read (a scan has no\nwords: a vision-language model reads those), 413 past 32 MiB.",
+        "operationId": "read_text_desks_text_post",
+        "parameters": [
+          {
+            "description": "Its name, whose extension says what it is",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Its name, whose extension says what it is",
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The file's bytes, as they are",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Read Text",
+        "tags": [
+          "desks"
+        ]
+      }
+    },
+    "/desks/{id}": {
+      "delete": {
+        "description": "Delete the desk. The files, rows and conversation its cards and chat name stay as they are; deleting one that is\nnot there is not an error.",
+        "operationId": "delete_desk_desks__id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8,32}$",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Delete Desk",
+        "tags": [
+          "desks"
+        ]
+      },
+      "get": {
+        "description": "The desk: its cards and its chat, with when it was made and changed.",
+        "operationId": "get_desk_desks__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8,32}$",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Get Desk",
+        "tags": [
+          "desks"
+        ]
+      },
+      "put": {
+        "description": "Replace the desk's title, cards and chat. 404 if it was deleted.",
+        "operationId": "update_desk_desks__id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8,32}$",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeskSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "The body or a parameter does not fit"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A refusal (core/errors.py: its status says which) or an internal error (500): {detail}"
+          }
+        },
+        "security": [
+          {
+            "AdminKey": []
+          },
+          {
+            "AdminBearer": []
+          }
+        ],
+        "summary": "Update Desk",
+        "tags": [
+          "desks"
+        ]
+      }
+    },
     "/enrich": {
       "post": {
         "description": "Run every enricher that takes the value's type and merge what they found.",
@@ -31348,6 +32655,9 @@
                     "$ref": "#/components/schemas/VisionLanguageInferenceRequest"
                   },
                   {
+                    "$ref": "#/components/schemas/ImageGenerationInferenceRequest"
+                  },
+                  {
                     "$ref": "#/components/schemas/EmbeddingInferenceRequest"
                   },
                   {
@@ -31401,6 +32711,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/VisionLanguageInferenceResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ImageGenerationInferenceResponse"
                     },
                     {
                       "$ref": "#/components/schemas/EmbeddingInferenceResponse"
@@ -31493,6 +32806,9 @@
                     "$ref": "#/components/schemas/VisionLanguageBatchInferenceRequest"
                   },
                   {
+                    "$ref": "#/components/schemas/ImageGenerationBatchInferenceRequest"
+                  },
+                  {
                     "$ref": "#/components/schemas/EmbeddingBatchInferenceRequest"
                   },
                   {
@@ -31546,6 +32862,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/VisionLanguageBatchInferenceResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ImageGenerationBatchInferenceResponse"
                     },
                     {
                       "$ref": "#/components/schemas/EmbeddingBatchInferenceResponse"

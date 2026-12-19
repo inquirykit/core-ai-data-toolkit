@@ -5,8 +5,8 @@ A stand-in OpenAI-compatible model server for tests/test_model_server.py.
 
 It answers /v1/chat/completions with "echo: <last user text>" (streamed
 word by word when asked; a call of the first tool when given tools, and a
-JSON object when given a response_format), /v1/embeddings, /v1/rerank and
-/v1/audio/transcriptions, and supports vLLM's /sleep and /wake_up and
+JSON object when given a response_format), /v1/embeddings, /v1/rerank,
+/v1/images/generations and /v1/audio/transcriptions, and supports vLLM's /sleep and /wake_up and
 Ollama's unload (/api/generate with keep_alive 0). A chat's top_k shows in
 the reply. A user message "crash" makes it exit mid-request; --fail makes it
 exit at once; a request for a model named missing... is a 404, as Ollama answers
@@ -115,6 +115,10 @@ class Handler(BaseHTTPRequestHandler):
                 "data": [{"index": i, "embedding": [float(len(t)), 1.0]} for i, t in reversed(list(enumerate(body["input"])))],
                 "usage": {"prompt_tokens": 3},
             })
+        if self.path == "/v1/images/generations":
+            # PNG's first bytes, then JPEG's.
+            made = [{"b64_json": b} for b in ("iVBORw0KGgo=", "/9j/4AAQSkY=")][: body["n"]]
+            return self._json(200, {"data": made if body["response_format"] == "b64_json" else []})
         if self.path == "/v1/rerank":
             # Longer documents score higher; answered in request order, so the client must sort.
             results = [{"index": i, "relevance_score": float(len(d))} for i, d in enumerate(body["documents"])]

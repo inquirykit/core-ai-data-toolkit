@@ -26,6 +26,8 @@ NAMES_ONLY = {
     "POST /playground/conversations", "PUT /playground/conversations/{conversation_id}",
     # An alert rule filters the request log by model.
     "PUT /admin/alerts/{name}", "POST /admin/alerts/check",
+    # A desk remembers the models its steps and chat use; the page runs them through /v1 and /inference.
+    "POST /desks", "PUT /desks/{id}",
 }
 # A /db table's text, and its vector field embedded from it with a model.
 VECTOR_FIELDS = [{"name": "text", "type": "string"}, {"name": "v", "type": "vector", "model": OTHER, "from": "text"}]

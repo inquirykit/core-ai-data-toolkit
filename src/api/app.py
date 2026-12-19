@@ -42,6 +42,7 @@ from core.priorities import HIGH, PRIORITIES
 from tasks.runner import TaskRunner, TaskStore
 from tasks.schedule import POLL_S, Scheduler
 from tasks.webhooks import Endpoints, Webhooks
+from desks import Desks
 from workflows import CustomNodeStore, ScriptHost, WorkflowRunner, WorkflowStore
 from workflows.scripts import REFILL_S as SPARES_REFILL_S
 from enrichers import EnrichService, EnricherStore, ResultCache
@@ -71,7 +72,7 @@ APP_VERSION = "0.7alpha5"
 ROUTERS = ("public_routes", "inference_routes", "openai_routes", "decision_routes", "admin_routes", "settings_routes",
            "setup_routes", "key_routes", "playground_routes", "view_routes", "file_routes", "remote_routes",
            "table_routes", "job_routes", "eval_routes", "enrich_routes", "model_server_routes", "metrics_routes",
-           "evidence_routes", "workflow_routes", "queue_routes", "backup_routes", "trace_routes", "alert_routes")
+           "evidence_routes", "workflow_routes", "queue_routes", "backup_routes", "trace_routes", "alert_routes", "desk_routes")
 
 
 def _answer(request: Request, message: str, status: int, headers: dict[str, str] | None = None) -> JSONResponse:
@@ -330,6 +331,8 @@ def create_app() -> FastAPI:
     tables.on_drop.append(views.forget)
     # The playground's saved chats and presets.
     playground = PlaygroundStore(database, tables)
+    # The Desk section's saved boards: an admin's own, kept until deleted, so no prune.
+    desks = Desks(database)
     # Datasets, runs and scores; a run's outputs are cut to TRACE_MAX_CHARS, as traces are.
     evals = EvalStore(database, tables, Config.TRACE_MAX_CHARS)
     # Background work waits in one task table, each kind with its limit: jobs, eval runs, judging, webhook deliveries,
@@ -560,6 +563,7 @@ def create_app() -> FastAPI:
     app.state.imports = imports
     app.state.views = views
     app.state.playground = playground
+    app.state.desks = desks
     app.state.jobs = jobs
     app.state.backups = backups
     app.state.tasks = tasks

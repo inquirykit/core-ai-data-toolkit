@@ -393,6 +393,8 @@ class ServerModel(BaseModel):
                 result = await self.client.rerank(request)
             elif self.task == "speech-to-text":
                 result = await self.client.transcribe(request)
+            elif self.task == "image-generation":
+                result = await self.client.images(request)
             else:
                 result = await self.client.chat(request, on_text)
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:

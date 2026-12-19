@@ -2080,6 +2080,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/desks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Desks
+         * @description A page of the desks, the last changed first: each one's title and how many cards it has (GET one for them).
+         */
+        get: operations["list_desks_desks_get"];
+        put?: never;
+        /**
+         * Create Desk
+         * @description Make a desk. Its cards name buckets, tables and files that are not checked: they may go at any time.
+         */
+        post: operations["create_desk_desks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/desks/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Text
+         * @description The words of the file in the request's body, which is not kept: a PDF's or a Word document's text, an HTML or
+         *     MHTML page's visible text, else the file as UTF-8. 400 for a file that is not text or cannot be read (a scan has no
+         *     words: a vision-language model reads those), 413 past 32 MiB.
+         */
+        post: operations["read_text_desks_text_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/desks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Desk
+         * @description The desk: its cards and its chat, with when it was made and changed.
+         */
+        get: operations["get_desk_desks__id__get"];
+        /**
+         * Update Desk
+         * @description Replace the desk's title, cards and chat. 404 if it was deleted.
+         */
+        put: operations["update_desk_desks__id__put"];
+        post?: never;
+        /**
+         * Delete Desk
+         * @description Delete the desk. The files, rows and conversation its cards and chat name stay as they are; deleting one that is
+         *     not there is not an error.
+         */
+        delete: operations["delete_desk_desks__id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/enrich": {
         parameters: {
             query?: never;
@@ -5571,6 +5646,286 @@ export interface components {
             /** Deleted */
             deleted: string;
         };
+        /** DeskChat */
+        DeskChat: {
+            /**
+             * Conversation
+             * @description The playground conversation it is saved as
+             */
+            conversation?: string | null;
+            /**
+             * Model
+             * @default
+             */
+            model?: string;
+        };
+        /** DeskFile */
+        DeskFile: {
+            /**
+             * Dropped As
+             * @description The name it came with
+             * @default
+             */
+            dropped_as?: string;
+            /**
+             * Fields
+             * @description Its own fields in its bucket
+             */
+            fields?: {
+                [key: string]: string;
+            };
+            /**
+             * Folder
+             * @description The folders it was in
+             */
+            folder?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "file";
+            /**
+             * Media Type
+             * @default
+             */
+            media_type?: string;
+            /** Name */
+            name: string;
+            /**
+             * Open
+             * @description The version shown, from 1; 0 is the original
+             * @default 0
+             */
+            open?: number;
+            sent?: components["schemas"]["DeskSent"] | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /**
+             * Size
+             * @default 0
+             */
+            size?: number;
+            /**
+             * Sources
+             * @description The cards it was made from
+             */
+            sources?: string[];
+            /**
+             * Stale
+             * @description A source has changed since the step ran
+             * @default false
+             */
+            stale?: boolean;
+            step?: components["schemas"]["DeskStep"] | null;
+            /** @description Where it goes; null: it stays on the desk */
+            target?: components["schemas"]["DeskTarget"] | null;
+            /** Versions */
+            versions?: components["schemas"]["DeskVersion"][];
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /**
+         * DeskInfo
+         * @description A desk: its spec, as PUT takes it, with its id and when it was made and last changed (Unix time).
+         */
+        DeskInfo: {
+            /**
+             * @default {
+             *       "model": ""
+             *     }
+             */
+            chat: components["schemas"]["DeskChat"];
+            /** Created */
+            created: number;
+            /** Id */
+            id: string;
+            /**
+             * Nodes
+             * @description Its cards
+             */
+            nodes: (components["schemas"]["DeskFile"] | components["schemas"]["DeskText"] | components["schemas"]["DeskNote"])[];
+            /** Title */
+            title: string;
+            /** Updated */
+            updated: number;
+        };
+        /**
+         * DeskList
+         * @description A page of the desks, the last changed first; ``next`` is the next page's cursor, absent on the last.
+         */
+        DeskList: {
+            /** Desks */
+            desks: components["schemas"]["DeskSummary"][];
+            /** Next */
+            next?: string | null;
+        };
+        /** DeskNote */
+        DeskNote: {
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "note";
+            /**
+             * Text
+             * @default
+             */
+            text?: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /**
+         * DeskSent
+         * @description Where a card went, as it is now.
+         */
+        DeskSent: {
+            /**
+             * File Id
+             * @description Its file in the bucket; null for rows imported
+             */
+            file_id?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Note
+             * @description How it went, in a few words
+             * @default
+             */
+            note?: string;
+            /** Workspace */
+            workspace: string;
+        };
+        /** DeskSpec */
+        DeskSpec: {
+            /**
+             * @default {
+             *       "model": ""
+             *     }
+             */
+            chat?: components["schemas"]["DeskChat"];
+            /**
+             * Nodes
+             * @description Its cards
+             */
+            nodes?: (components["schemas"]["DeskFile"] | components["schemas"]["DeskText"] | components["schemas"]["DeskNote"])[];
+            /** Title */
+            title: string;
+        };
+        /**
+         * DeskStep
+         * @description What made a card.
+         */
+        DeskStep: {
+            /**
+             * Action
+             * @description The page's name for it: read, transcribe, ask...
+             */
+            action: string;
+            /**
+             * Model
+             * @description The model it runs; empty when none is chosen or needed
+             * @default
+             */
+            model?: string;
+            /**
+             * Prompt
+             * @description What the model is asked, for the steps that ask
+             * @default
+             */
+            prompt?: string;
+        };
+        /** DeskSummary */
+        DeskSummary: {
+            /** Cards */
+            cards: number;
+            /** Created */
+            created: number;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Updated */
+            updated: number;
+        };
+        /**
+         * DeskTarget
+         * @description Where a card goes when it is sent.
+         */
+        DeskTarget: {
+            /**
+             * Kind
+             * @description A table takes a file's rows; a new one is made by the first file sent to it
+             * @default bucket
+             * @enum {string}
+             */
+            kind?: "bucket" | "table" | "new-bucket" | "new-table";
+            /**
+             * Name
+             * @description The bucket or the table
+             */
+            name: string;
+            /** Workspace */
+            workspace: string;
+        };
+        /** DeskText */
+        DeskText: {
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            /** Name */
+            name: string;
+            sent?: components["schemas"]["DeskSent"] | null;
+            /**
+             * Sources
+             * @description The cards it was made from
+             */
+            sources?: string[];
+            /**
+             * Stale
+             * @description A source has changed since the step ran
+             * @default false
+             */
+            stale?: boolean;
+            step?: components["schemas"]["DeskStep"] | null;
+            /** @description Where it goes; null: it stays on the desk */
+            target?: components["schemas"]["DeskTarget"] | null;
+            /**
+             * Text
+             * @default
+             */
+            text?: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** DeskVersion */
+        DeskVersion: {
+            /**
+             * Name
+             * @description Its tab
+             */
+            name: string;
+            /**
+             * Settings
+             * @description What the page makes it by
+             */
+            settings: {
+                [key: string]: unknown;
+            };
+        };
         /** DryRun */
         DryRun: {
             /**
@@ -6579,6 +6934,16 @@ export interface components {
             /** Rows */
             rows: number;
         };
+        /**
+         * FileText
+         * @description The words of a file.
+         */
+        FileText: {
+            /** Cut */
+            cut: boolean;
+            /** Text */
+            text: string;
+        };
         /** Files */
         Files: {
             /** Files */
@@ -6648,6 +7013,14 @@ export interface components {
             parameters?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** GeneratedImages */
+        GeneratedImages: {
+            /**
+             * Images
+             * @description Each image as a data URL (data:image/png;base64,...)
+             */
+            images: string[];
         };
         /** GeneratedText */
         GeneratedText: {
@@ -6800,6 +7173,129 @@ export interface components {
         Ids: {
             /** Ids */
             ids: string[];
+        };
+        /**
+         * ImageGenerationBatchInferenceRequest
+         * @description Make images from a description, by a model server that has /v1/images/generations
+         */
+        ImageGenerationBatchInferenceRequest: {
+            /**
+             * Inputs
+             * @description Run together; results come back in this order
+             */
+            inputs: components["schemas"]["ImageGenerationInput"][];
+            /** Model Id */
+            model_id: string;
+            /**
+             * Task
+             * @constant
+             */
+            task: "image-generation";
+        };
+        /** ImageGenerationBatchInferenceResponse */
+        ImageGenerationBatchInferenceResponse: {
+            /**
+             * Backend
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
+             */
+            backend?: string | null;
+            /**
+             * Cold Start
+             * @description True when this request had to load the model first
+             * @default false
+             */
+            cold_start?: boolean;
+            /** Model Used */
+            model_used: string;
+            /** Processing Time */
+            processing_time: number;
+            /**
+             * Results
+             * @description One result per input, in the same order
+             */
+            results: components["schemas"]["GeneratedImages"][];
+            /**
+             * Revision
+             * @description The Hub commit of the weights that answered; null when they are not from the Hub cache
+             */
+            revision?: string | null;
+            /**
+             * Task
+             * @constant
+             */
+            task: "image-generation";
+            /**
+             * Trace Ids
+             * @description Each input's trace (GET /admin/traces/{id}), in order, when tracing is on
+             */
+            trace_ids?: string[];
+        };
+        /**
+         * ImageGenerationInferenceRequest
+         * @description Make images from a description, by a model server that has /v1/images/generations
+         */
+        ImageGenerationInferenceRequest: {
+            input: components["schemas"]["ImageGenerationInput"];
+            /** Model Id */
+            model_id: string;
+            /**
+             * Task
+             * @constant
+             */
+            task: "image-generation";
+        };
+        /** ImageGenerationInferenceResponse */
+        ImageGenerationInferenceResponse: {
+            /**
+             * Backend
+             * @description What served a model server entry, e.g. "ollama: qwen3.5:4b"
+             */
+            backend?: string | null;
+            /**
+             * Cold Start
+             * @description True when this request had to load the model first
+             * @default false
+             */
+            cold_start?: boolean;
+            /** Model Used */
+            model_used: string;
+            /** Processing Time */
+            processing_time: number;
+            result: components["schemas"]["GeneratedImages"];
+            /**
+             * Revision
+             * @description The Hub commit of the weights that answered; null when they are not from the Hub cache
+             */
+            revision?: string | null;
+            /**
+             * Task
+             * @constant
+             */
+            task: "image-generation";
+            /**
+             * Trace Id
+             * @description This request's trace (GET /admin/traces/{id}), when tracing is on
+             */
+            trace_id?: string | null;
+        };
+        /** ImageGenerationInput */
+        ImageGenerationInput: {
+            /**
+             * Count
+             * @description How many to make
+             * @default 1
+             */
+            count?: number;
+            /**
+             * Size
+             * @description Width by height in pixels, e.g. 1024x1024; unset: the model's own
+             */
+            size?: string | null;
+            /**
+             * Text
+             * @description What the image should show
+             */
+            text: string;
         };
         /** ImagePart */
         ImagePart: {
@@ -17268,6 +17764,258 @@ export interface operations {
             };
         };
     };
+    list_desks_desks_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description The previous page's next */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeskList"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    create_desk_desks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeskSpec"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeskInfo"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    read_text_desks_text_post: {
+        parameters: {
+            query: {
+                /** @description Its name, whose extension says what it is */
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The file's bytes, as they are */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileText"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    get_desk_desks__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeskInfo"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    update_desk_desks__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeskSpec"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeskInfo"];
+                };
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    delete_desk_desks__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body or a parameter does not fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A refusal (core/errors.py: its status says which) or an internal error (500): {detail} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     enrich_enrich_post: {
         parameters: {
             query?: never;
@@ -18326,7 +19074,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TextGenerationInferenceRequest"] | components["schemas"]["TextClassificationInferenceRequest"] | components["schemas"]["ZeroShotClassificationInferenceRequest"] | components["schemas"]["QuestionAnsweringInferenceRequest"] | components["schemas"]["TokenClassificationInferenceRequest"] | components["schemas"]["VisionLanguageInferenceRequest"] | components["schemas"]["EmbeddingInferenceRequest"] | components["schemas"]["RerankInferenceRequest"] | components["schemas"]["SpeechToTextInferenceRequest"] | components["schemas"]["DecisionInferenceRequest"] | components["schemas"]["TabularPredictionInferenceRequest"] | components["schemas"]["TimeSeriesForecastingInferenceRequest"] | components["schemas"]["EchoInferenceRequest"] | components["schemas"]["UntypedInferenceRequest"];
+                "application/json": components["schemas"]["TextGenerationInferenceRequest"] | components["schemas"]["TextClassificationInferenceRequest"] | components["schemas"]["ZeroShotClassificationInferenceRequest"] | components["schemas"]["QuestionAnsweringInferenceRequest"] | components["schemas"]["TokenClassificationInferenceRequest"] | components["schemas"]["VisionLanguageInferenceRequest"] | components["schemas"]["ImageGenerationInferenceRequest"] | components["schemas"]["EmbeddingInferenceRequest"] | components["schemas"]["RerankInferenceRequest"] | components["schemas"]["SpeechToTextInferenceRequest"] | components["schemas"]["DecisionInferenceRequest"] | components["schemas"]["TabularPredictionInferenceRequest"] | components["schemas"]["TimeSeriesForecastingInferenceRequest"] | components["schemas"]["EchoInferenceRequest"] | components["schemas"]["UntypedInferenceRequest"];
             };
         };
         responses: {
@@ -18336,7 +19084,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TextGenerationInferenceResponse"] | components["schemas"]["TextClassificationInferenceResponse"] | components["schemas"]["ZeroShotClassificationInferenceResponse"] | components["schemas"]["QuestionAnsweringInferenceResponse"] | components["schemas"]["TokenClassificationInferenceResponse"] | components["schemas"]["VisionLanguageInferenceResponse"] | components["schemas"]["EmbeddingInferenceResponse"] | components["schemas"]["RerankInferenceResponse"] | components["schemas"]["SpeechToTextInferenceResponse"] | components["schemas"]["DecisionInferenceResponse"] | components["schemas"]["TabularPredictionInferenceResponse"] | components["schemas"]["TimeSeriesForecastingInferenceResponse"] | components["schemas"]["EchoInferenceResponse"] | components["schemas"]["UntypedInferenceResponse"];
+                    "application/json": components["schemas"]["TextGenerationInferenceResponse"] | components["schemas"]["TextClassificationInferenceResponse"] | components["schemas"]["ZeroShotClassificationInferenceResponse"] | components["schemas"]["QuestionAnsweringInferenceResponse"] | components["schemas"]["TokenClassificationInferenceResponse"] | components["schemas"]["VisionLanguageInferenceResponse"] | components["schemas"]["ImageGenerationInferenceResponse"] | components["schemas"]["EmbeddingInferenceResponse"] | components["schemas"]["RerankInferenceResponse"] | components["schemas"]["SpeechToTextInferenceResponse"] | components["schemas"]["DecisionInferenceResponse"] | components["schemas"]["TabularPredictionInferenceResponse"] | components["schemas"]["TimeSeriesForecastingInferenceResponse"] | components["schemas"]["EchoInferenceResponse"] | components["schemas"]["UntypedInferenceResponse"];
                 };
             };
             /** @description The body or a parameter does not fit */
@@ -18368,7 +19116,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TextGenerationBatchInferenceRequest"] | components["schemas"]["TextClassificationBatchInferenceRequest"] | components["schemas"]["ZeroShotClassificationBatchInferenceRequest"] | components["schemas"]["QuestionAnsweringBatchInferenceRequest"] | components["schemas"]["TokenClassificationBatchInferenceRequest"] | components["schemas"]["VisionLanguageBatchInferenceRequest"] | components["schemas"]["EmbeddingBatchInferenceRequest"] | components["schemas"]["RerankBatchInferenceRequest"] | components["schemas"]["SpeechToTextBatchInferenceRequest"] | components["schemas"]["DecisionBatchInferenceRequest"] | components["schemas"]["TabularPredictionBatchInferenceRequest"] | components["schemas"]["TimeSeriesForecastingBatchInferenceRequest"] | components["schemas"]["EchoBatchInferenceRequest"] | components["schemas"]["UntypedBatchInferenceRequest"];
+                "application/json": components["schemas"]["TextGenerationBatchInferenceRequest"] | components["schemas"]["TextClassificationBatchInferenceRequest"] | components["schemas"]["ZeroShotClassificationBatchInferenceRequest"] | components["schemas"]["QuestionAnsweringBatchInferenceRequest"] | components["schemas"]["TokenClassificationBatchInferenceRequest"] | components["schemas"]["VisionLanguageBatchInferenceRequest"] | components["schemas"]["ImageGenerationBatchInferenceRequest"] | components["schemas"]["EmbeddingBatchInferenceRequest"] | components["schemas"]["RerankBatchInferenceRequest"] | components["schemas"]["SpeechToTextBatchInferenceRequest"] | components["schemas"]["DecisionBatchInferenceRequest"] | components["schemas"]["TabularPredictionBatchInferenceRequest"] | components["schemas"]["TimeSeriesForecastingBatchInferenceRequest"] | components["schemas"]["EchoBatchInferenceRequest"] | components["schemas"]["UntypedBatchInferenceRequest"];
             };
         };
         responses: {
@@ -18378,7 +19126,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TextGenerationBatchInferenceResponse"] | components["schemas"]["TextClassificationBatchInferenceResponse"] | components["schemas"]["ZeroShotClassificationBatchInferenceResponse"] | components["schemas"]["QuestionAnsweringBatchInferenceResponse"] | components["schemas"]["TokenClassificationBatchInferenceResponse"] | components["schemas"]["VisionLanguageBatchInferenceResponse"] | components["schemas"]["EmbeddingBatchInferenceResponse"] | components["schemas"]["RerankBatchInferenceResponse"] | components["schemas"]["SpeechToTextBatchInferenceResponse"] | components["schemas"]["DecisionBatchInferenceResponse"] | components["schemas"]["TabularPredictionBatchInferenceResponse"] | components["schemas"]["TimeSeriesForecastingBatchInferenceResponse"] | components["schemas"]["EchoBatchInferenceResponse"] | components["schemas"]["UntypedBatchInferenceResponse"];
+                    "application/json": components["schemas"]["TextGenerationBatchInferenceResponse"] | components["schemas"]["TextClassificationBatchInferenceResponse"] | components["schemas"]["ZeroShotClassificationBatchInferenceResponse"] | components["schemas"]["QuestionAnsweringBatchInferenceResponse"] | components["schemas"]["TokenClassificationBatchInferenceResponse"] | components["schemas"]["VisionLanguageBatchInferenceResponse"] | components["schemas"]["ImageGenerationBatchInferenceResponse"] | components["schemas"]["EmbeddingBatchInferenceResponse"] | components["schemas"]["RerankBatchInferenceResponse"] | components["schemas"]["SpeechToTextBatchInferenceResponse"] | components["schemas"]["DecisionBatchInferenceResponse"] | components["schemas"]["TabularPredictionBatchInferenceResponse"] | components["schemas"]["TimeSeriesForecastingBatchInferenceResponse"] | components["schemas"]["EchoBatchInferenceResponse"] | components["schemas"]["UntypedBatchInferenceResponse"];
                 };
             };
             /** @description The body or a parameter does not fit */

@@ -73,8 +73,8 @@ from .. import contracts
 from .engines import ENGINE_NAME, FROZEN, Engine
 
 # The tasks a server elsewhere answers, through the OpenAI API (openai_client.py: chat, embeddings, rerank,
-# transcriptions). An entry for another task runs its model in this process.
-REMOTE_TASKS = ("text-generation", "vision-language", "embedding", "rerank", "speech-to-text")
+# transcriptions, images). An entry for another task runs its model in this process.
+REMOTE_TASKS = ("text-generation", "vision-language", "embedding", "rerank", "speech-to-text", "image-generation")
 
 PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$")

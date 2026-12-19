@@ -7,7 +7,8 @@ Chat tasks (text-generation, vision-language) go to the server's
 /v1/chat/completions (tools and a JSON schema included, as the server's own
 ``tools`` and ``response_format``), or to /v1/completions when a request asks
 for token IDs, log probabilities or echo; embedding goes to /v1/embeddings,
-rerank to /v1/rerank and speech-to-text to /v1/audio/transcriptions. A
+rerank to /v1/rerank, speech-to-text to /v1/audio/transcriptions and
+image-generation to /v1/images/generations. A
 streamed chat is read from the server's events as they arrive, its tool calls
 put back together from their fragments. The answers become the task
 contracts of models/contracts.py, with the server's token counts.
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Callable
 
-from ..contracts import EmbeddingOutput, GeneratedText, RerankOutput, ToolCall, Transcript
+from ..contracts import EmbeddingOutput, GeneratedImages, GeneratedText, RerankOutput, ToolCall, Transcript
 from .entries import provider_key
 
 
@@ -135,6 +136,19 @@ class OpenAIClient:
             heard = TO_LANGUAGE_CODE.get(heard.lower())
         return Transcript(text=body.get("text", "").strip(), language=heard or request.language,
                           duration=body.get("duration"), segments=segments)
+
+    async def images(self, request: Any) -> GeneratedImages:
+        """The server's /v1/images/generations, its images asked for in the answer, not as links to fetch."""
+        payload: dict[str, Any] = {**self.extra, "model": self.model, "prompt": request.text, "n": request.count}
+        if request.size:
+            payload["size"] = request.size
+        # OpenAI's own gpt-image models always answer so, and refuse the field that asks for it.
+        if not self.model.startswith("gpt-image"):
+            payload["response_format"] = "b64_json"
+        response = await self.http.post("/v1/images/generations", json=payload)
+        await _raise_for_status(response)
+        made = [item.get("b64_json") for item in self._heard(response.json()).get("data") or []]
+        return GeneratedImages(images=[f"data:{_image_type(data)};base64,{data}" for data in made if data])
 
     async def complete(self, request: Any) -> GeneratedText:
         """The server's /v1/completions: token IDs, log probabilities and echo, for evaluation harnesses."""
@@ -268,6 +282,14 @@ def _messages(request: Any) -> list[dict[str, Any]]:
             {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}},
         ]
     return [{"role": "user", "content": content}]
+
+
+def _image_type(data: str) -> str:
+    """The media type of an image in base64, by how its bytes start: the API does not say it."""
+    for start, media_type in (("/9j/", "image/jpeg"), ("UklGR", "image/webp")):
+        if data.startswith(start):
+            return media_type
+    return "image/png"
 
 
 async def _raise_for_status(response: Any) -> None:

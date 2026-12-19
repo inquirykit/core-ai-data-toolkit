@@ -31,4 +31,5 @@ from .remotes import *  # noqa: F403
 from .views import *  # noqa: F403
 from .workflows import *  # noqa: F403
 from .alerts import *  # noqa: F403
+from .desks import *  # noqa: F403
 from .backups import *  # noqa: F403

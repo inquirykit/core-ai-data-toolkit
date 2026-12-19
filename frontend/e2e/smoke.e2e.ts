@@ -287,6 +287,24 @@ test("every kind of page of the Data section opens", async ({ page, request }) =
   }
 });
 
+test("a workspace in the Data section's picker counts what it holds by kind, and lists it on hover", async ({ page, request }) => {
+  const headers = { "X-API-Key": ADMIN_KEY };
+  await request.post("/db", { headers, data: { name: "smoke_kinds" } });
+  for (const data of [{ name: "people" }, { name: "deals" }, { name: "scans", bucket: true }]) await request.post("/db/smoke_kinds", { headers, data });
+  await signIn(page);
+  const seen = watch(page);
+  await opens(seen, "Hover a workspace's counts", async () => {
+    await page.goto(`/admin${dataHash({ workspace: "default" })}`);
+    await page.getByTitle("Switch workspace, or find a table").click();
+    await page.getByRole("link", { name: "smoke_kinds" }).getByRole("img", { name: "2 tables, 1 bucket", exact: true }).hover();
+    await expect(page.getByRole("group", { name: "Tables" }).getByRole("link", { name: "people" })).toBeVisible();
+    // A link in the card opens its page, and closes the card and the picker.
+    await page.getByRole("group", { name: "Buckets" }).getByRole("link", { name: "scans" }).click();
+    await expect(page).toHaveURL(/#\/data\/smoke_kinds\/scans$/);
+    await expect(page.getByLabel("Find a table or workspace")).toBeHidden();
+  });
+});
+
 test("a CSV is imported on a table's page, filtered and exported", async ({ page, request }) => {
   await request.post("/db", { headers: { "X-API-Key": ADMIN_KEY }, data: { name: "smoke_import" } });
   await signIn(page);

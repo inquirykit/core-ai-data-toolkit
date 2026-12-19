@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronRight, ChevronsUpDown, Database, Files, LayoutDashboard, LayoutGrid, Pin, Plus, Radar, RotateCw, Search, Shapes, Spline, SquareTerminal, Table2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { fmtBytes, fmtInt, plural } from "../../shared/format";
@@ -168,8 +169,7 @@ function PickerEntry({ entry, loc, searching }: { entry: TreeEntry; loc: DataLoc
           </>
         }
         name={ws.label ? `${ws.name}: ${ws.label}` : ws.name}
-        meta={ws.tables.length ? String(ws.tables.length) : "empty"}
-        title={plural(ws.tables.length, "table")}
+        meta={ws.tables.length || ws.edges.length ? <KindCounts workspace={ws} loc={loc} /> : "empty"}
       />
       {searching && (entry.tables.length > 0 || entry.edges.length > 0) && (
         <div className="ml-4 grid min-w-0 gap-0.5 border-l pl-2">
@@ -182,6 +182,49 @@ function PickerEntry({ entry, loc, searching }: { entry: TreeEntry; loc: DataLoc
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * How many tables, buckets and relationships a workspace in the picker holds, each kind it has by its icon; hovering
+ * them lists them by name, each a link to its page. Views are not counted: GET /db does not list them.
+ */
+function KindCounts({ workspace, loc }: { workspace: WorkspaceEntry; loc: DataLocation }) {
+  const ws = workspace.name;
+  const here = ws === loc.workspace;
+  const tableRow = (t: TableEntry) => <TableRow key={t.name} workspace={ws} table={t} active={here && t.name === loc.table} />;
+  const tables = workspace.tables.filter((t) => !t.bucket);
+  const buckets = workspace.tables.filter((t) => t.bucket);
+  const kinds = [
+    { label: "Tables", one: "table", Icon: Table2, rows: tables.map(tableRow) },
+    { label: "Buckets", one: "bucket", Icon: Files, rows: buckets.map(tableRow) },
+    {
+      label: "Relationships",
+      one: "relationship",
+      Icon: Spline,
+      rows: workspace.edges.map((e) => <EdgeRow key={e.name} workspace={ws} edge={e.name} active={here && e.name === loc.edge} />),
+    },
+  ].filter((k) => k.rows.length);
+  return (
+    <HoverCard>
+      <HoverCardTrigger asChild>
+        <span role="img" aria-label={kinds.map((k) => plural(k.rows.length, k.one)).join(", ")} className="flex h-8 items-center gap-2">
+          {kinds.map(({ label, Icon, rows }) => (
+            <span key={label} className="flex items-center gap-1">
+              <Icon aria-hidden="true" />
+              {fmtInt(rows.length)}
+            </span>
+          ))}
+        </span>
+      </HoverCardTrigger>
+      <HoverCardContent side="right" align="start" aria-label={`In ${ws}`} className="grid max-h-(--radix-hover-card-content-available-height) gap-2 overflow-y-auto p-2">
+        {kinds.map(({ label, rows }) => (
+          <Group key={label} label={label}>
+            {rows}
+          </Group>
+        ))}
+      </HoverCardContent>
+    </HoverCard>
   );
 }
 
@@ -358,7 +401,7 @@ function PageRow(props: { href: string; active: boolean; disabled?: boolean; ico
 }
 
 /** A row of a list in the sidebar or the picker: a long name is cut to the row's width, ``name`` in full as its tooltip, so the count stays in view. */
-function Row(props: { href: string; active: boolean; icon: ReactNode; label: ReactNode; name: string; meta?: string; title: string }) {
+function Row(props: { href: string; active: boolean; icon: ReactNode; label: ReactNode; name: string; meta?: ReactNode; title?: string }) {
   return (
     <NavRow href={props.href} title={props.title} active={props.active}>
       {props.icon}

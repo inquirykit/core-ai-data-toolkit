@@ -1657,7 +1657,9 @@ until you send it or run a step on it. The left column lists your desks, with a 
   card's target. Check the rows opens them to be corrected: click a source's name to see the text, and the picture it
   was read from, under its row (a PDF opens in a tab). Then choose a table, or a new one, as the target and send it. A row keeps its id, so one
   corrected and sent again replaces itself. For photos and scans, read the text in them first (OCR, each on its own),
-  then take the fields out of those cards.
+  then take the fields out of those cards. A model that thinks before it answers is slow at this and may run out
+  of tokens first: turn that off in its model server entry (for llama.cpp and vLLM,
+  `"extra": {"chat_template_kwargs": {"enable_thinking": false}}`).
 - **Target.** Each card's Target is the bucket or table it goes to. One is suggested for a dropped file (the bucket or table whose page you were on, a
   bucket whose name fits, a table whose fields fit a CSV's columns), and the panel says why; a card a step made stays on the
   desk until you choose one. Select several cards (drag a box round them, or ⌘ click) to set the target of all

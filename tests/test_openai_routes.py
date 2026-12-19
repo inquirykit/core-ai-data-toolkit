@@ -5,8 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import app as app_module
+from api import openai_routes
 from core.config import Config
+from core.errors import ServiceError
 from models.chat import ChatMessage, ReplyStream, completion_text, trim_messages
+from models.contracts import GeneratedText
 from models.families.generic.transformers_model import TransformersModel
 from tests.fakes import FakeModel, registered, swapped
 
@@ -536,6 +539,15 @@ def test_a_reply_without_json_is_a_502(tool_client):
     r = chat(tool_client, response_format={"type": "json_object"})
     assert r.status_code == 502
     assert "did not reply with JSON" in r.json()["detail"]
+    assert "ran out of tokens" not in r.json()["detail"]
+
+
+def test_a_json_reply_cut_off_says_so():
+    # A model that thinks first: every token it was allowed is used, and no answer is written.
+    request = openai_routes.ChatCompletionRequest(
+        model="m", messages=[{"role": "user", "content": "Hi"}], response_format={"type": "json_object"})
+    with pytest.raises(ServiceError, match="ran out of tokens"):
+        openai_routes.finish_reply(request, {"result": GeneratedText(text="", completion_tokens=64)}, 64)
 
 
 def test_structured_replies_stream_as_one_chunk(tool_client):

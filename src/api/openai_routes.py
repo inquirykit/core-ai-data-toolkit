@@ -339,7 +339,10 @@ def finish_reply(request: ChatCompletionRequest, output: dict[str, Any], max_len
     if schema is not None:
         value = toolcalls.extract_json(text)
         if value is None:
-            raise ServiceError("The model did not reply with JSON", status=502)
+            cut = finish_reason(result, max_length) == "length"
+            raise ServiceError("The model did not reply with JSON" + (
+                ": it ran out of tokens first. One that thinks before it answers needs that turned off (extra, in its "
+                "model server entry), or more tokens" if cut else ""), status=502)
         problem = toolcalls.validate_json(value, schema)
         if problem:
             raise ServiceError(f"The model's JSON does not match the schema: {problem}", status=502)
